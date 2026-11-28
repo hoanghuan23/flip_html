@@ -8,7 +8,8 @@ import xml.etree.ElementTree as ET
 
 import flat_motion_ai as vector
 from image_asset_generator import ImageAssetGenerator, validate_png
-from character_assets import CharacterAssets, is_xeko, reference_prompt
+from character_assets import CharacterAssets, pose_asset, reference_prompt
+from character_presets import is_template_character
 from scene_logic import REAL_WORLD_RULES, CONTRACT_PROMPT, check_scene, validate_contract
 
 VERSION = "image-motion-rig-v1"
@@ -31,7 +32,8 @@ def image_specs(script):
         if not 1 <= width <= 8192 or not 1 <= height <= 8192:
             raise ValueError(f"{asset['id']}: kích thước asset ngoài khoảng 1..8192.")
         first = re.search(r"\bpose\s+([\w-]+)\s*:", asset.get("description", ""), re.I)
-        base_pose = first[1] if first else (asset["poses"][0]["description"] if asset["poses"] else "default")
+        base_pose = ("default" if is_template_character(asset) and asset.get('preset_id') else
+                     first[1] if first else (asset["poses"][0]["description"] if asset["poses"] else "default"))
         # A shared canvas must contain the complete pose envelope. In particular,
         # turning a tall subject sideways must not shrink it to the old width.
         reference_size = [width, height]
@@ -126,7 +128,8 @@ def write_asset_prompts(script, output, style_context=None):
                           *((p["id"], p["description"]) for p in asset["poses"])]:
             # Asset IDs come from validated Plans; never use them as filesystem paths.
             name = vector.digest(aid)[:16]
-            (prompts / f"image_{name}.txt").write_text(asset_prompt(script, asset, pose, style_context), encoding="utf-8")
+            (prompts / f"image_{name}.txt").write_text(
+                asset_prompt(script, pose_asset(asset, pose), pose, style_context), encoding="utf-8")
 
 
 def prompt_library(script, metadata=None):
@@ -197,25 +200,28 @@ class Renderer(vector.Renderer):
         self.progress('images', completed, total)
         for asset in specs:
             generated = {}
-            xeko = characters.enabled and is_xeko(asset)
+            template_character = characters.enabled and is_template_character(asset)
             character = characters.enabled and asset['category'] == 'character'
             for aid, pose in [(asset["id"], asset["base_pose"]),
                               *((p["id"], p["description"]) for p in asset["poses"])]:
                 if pose not in generated:
                     print(f"  generate_image: {asset['id']} ({pose})…", flush=True)
                     try:
-                        references = characters.references(pose + ' ' + asset['description'], asset) if xeko else []
+                        selected = pose_asset(asset, pose)
+                        references = characters.references(pose, selected) if template_character else []
                         if not references:
                             for index, phase in enumerate(self.script['phases'], 1):
                                 still = self.output / f'phase_{index}.preview.png'
                                 if still.is_file() and asset['id'] in json.dumps(phase):
                                     references = [still]
                                     break
-                        prompt = asset_prompt(self.script, asset, pose, self.style_context)
+                        prompt = asset_prompt(self.script, selected, pose, self.style_context)
                         prompt += reference_prompt(references, self.output)
+                        if template_character:
+                            prompt += characters.assembly_prompt(selected, pose)
                         (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
                             prompt, encoding='utf-8')
-                        generated[pose] = characters.reuse(asset, pose) or generator.generate(
+                        generated[pose] = characters.reuse(selected, pose) or generator.generate(
                             prompt, transparent=asset["transparent"],
                             requested_size=[asset["width"], asset["height"]], reference_images=references)
                     except ValueError as error:
@@ -231,7 +237,7 @@ class Renderer(vector.Renderer):
                 target.write_bytes(data)
                 if character:
                     characters.record(aid, pose, target, info,
-                                      references, asset=asset)
+                                      references, asset=pose_asset(asset, pose))
                 group = ET.SubElement(defs, f"{{{NS}}}g", {"id": aid})
                 ET.SubElement(group, f"{{{NS}}}image", {
                     "href": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),

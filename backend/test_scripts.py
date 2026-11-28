@@ -41,6 +41,33 @@ ACCEPTED = json.dumps({'valid': True, 'reason': '', 'topic': 'Mưa'})
 
 
 class PlannerTests(unittest.TestCase):
+    def test_character_preset_ids_are_validated_for_each_morph_pose(self):
+        script = screenplay()
+        script['assets'][0].update(category='character', name='Tên mới',
+                                   template_id='xeko', preset_id='front_happy')
+        script['phases'][0]['actions'][0].update(
+            type='morph',
+            **{'from': {'pose': 'vui vẻ', 'preset_id': 'front_happy'},
+               'to': {'pose': 'hào hứng', 'preset_id': 'front_excited'}})
+        self.assertEqual(planner.validate_generated(script), [])
+        script['phases'][0]['actions'][0]['to']['preset_id'] = 'missing'
+        self.assertTrue(any('preset_id trong morph không tồn tại' in error
+                            for error in planner.validate_generated(script)))
+        script['phases'][0]['actions'][0]['to']['preset_id'] = 'front_excited'
+        script['phases'][0]['actions'][0]['from'].pop('preset_id')
+        self.assertTrue(any('morph.from cần preset_id' in error
+                            for error in planner.validate_generated(script)))
+
+    def test_character_name_comes_from_preset_config(self):
+        from character_presets import is_template_character
+        config = planner.load_character_presets()
+        config['character']['name'] = 'Tên mới'
+        with patch.object(planner, 'load_character_presets', return_value=config):
+            prompt = planner.character_preset_prompt()
+        self.assertIn('Tên mới', prompt)
+        self.assertNotIn('Xeko', prompt)
+        self.assertTrue(is_template_character({'category': 'character', 'name': 'Tên mới'}, config))
+
     def test_missing_description_is_repaired_without_second_input_validation(self):
         script = screenplay()
         broken = copy.deepcopy(script)

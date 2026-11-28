@@ -10,6 +10,7 @@ import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from character_presets import is_template_character, load_character_presets
 from scene_logic import REAL_WORLD_RULES
 
 from script_analysis import (
@@ -317,6 +318,10 @@ ASSET
 - Background dùng gốc trên trái (0,0), kích thước 1920x1080. Nhân vật/đồ vật
   dùng gốc ở tâm (0,0), mô tả kích thước bằng đơn vị viewBox; actions đặt tâm lên khung.
 - category: background | character | object | effect | ui
+- Chỉ với nhân vật mẫu được khai báo trong character_presets.json, thêm
+  assets[].template_id và assets[].preset_id cho tư thế mặc định.
+  Mỗi đầu from/to của action morph đổi biểu cảm nhân vật mẫu có preset_id riêng.
+  preset_id chỉ là mã chọn ảnh tham chiếu, không ghi đường dẫn PNG trong description.
 
 QUY TẮC KỸ THUẬT
 - Tọa độ, kích thước và tốc độ chỉ là giá trị dự kiến, sẽ hiệu chỉnh khi vẽ.
@@ -332,6 +337,7 @@ QUY TẮC KỸ THUẬT
 - Chỉ dùng move, rotate, scale, fade, morph, loop trong schema hiện có.
   morph dùng from.pose/to.pose mô tả các pose tĩnh để renderer mờ chuyển;
   không phải nội suy đường path, không có action tên "pose" hoặc hệ xương tự động.
+  Với nhân vật mẫu, from/to của morph còn có preset_id tương ứng; giữ pose là câu mô tả.
 - Không thêm hành động không đóng góp cho câu chuyện.
 - Không sinh HTML/CSS/JS/SVG, không sinh ảnh.
 - Tổng duration các phase = total_duration.
@@ -507,7 +513,70 @@ def validate_generated(script):
             for field in ('initial_state', 'final_state'):
                 if not isinstance(phase.get(field), str) or not phase[field].strip():
                     errors.append(f'Phase {index}: thiếu {field}.')
-    return errors + review_errors(script)
+    return errors + review_errors(script) + validate_character_presets(script)
+
+
+def character_preset_prompt():
+    config = load_character_presets()
+    character = config['character']
+    choices = {key: preset['description'] for key, preset in config['presets'].items()}
+    return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
+            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. Asset nhân vật mẫu phải ghi '
+              'template_id bằng character.id và preset_id cho trạng thái mặc định. '
+              'Mỗi đầu from/to của morph nhân vật mẫu phải ghi preset_id riêng. '
+              'Mô tả nhận diện ổn định trong assets[].description; pose mô tả biểu cảm/tư thế '
+              'từng trạng thái. Không tự bịa diện mạo hoặc trang phục khác ảnh bộ phận. '
+              'preset_id phải là một trong các mã sau, không tự tạo mã mới: '
+            + json.dumps(choices, ensure_ascii=False)
+            + '\nVí dụ: "biểu cảm vui vẻ" chọn front_happy; "cười lớn" chọn front_laught. '
+              'Không chép đường dẫn ảnh vào kịch bản.\n')
+
+
+def validate_character_presets(script):
+    config = load_character_presets()
+    presets = config['presets']
+    assets = script.get('assets')
+    phases = script.get('phases')
+    if not isinstance(assets, list) or not isinstance(phases, list):
+        return []
+    errors = []
+    by_id = {a.get('id'): a for a in assets if isinstance(a, dict) and isinstance(a.get('id'), str)}
+    for asset in by_id.values():
+        template_character = is_template_character(asset, config)
+        if 'template_id' in asset and not template_character:
+            errors.append(f"{asset['id']}: template_id không tồn tại.")
+        if 'preset_id' in asset:
+            if not template_character:
+                errors.append(f"{asset['id']}: preset_id chỉ dành cho nhân vật mẫu.")
+            elif not isinstance(asset['preset_id'], str) or asset['preset_id'] not in presets:
+                errors.append(f"{asset['id']}: preset_id không tồn tại.")
+        seen = {}
+        for phase in phases:
+            if not isinstance(phase, dict) or not isinstance(phase.get('actions'), list):
+                continue
+            for action in phase['actions']:
+                if not isinstance(action, dict) or action.get('type') != 'morph' or action.get('target') != asset['id']:
+                    continue
+                for endpoint_name in ('from', 'to'):
+                    endpoint = action.get(endpoint_name)
+                    if not isinstance(endpoint, dict):
+                        continue
+                    chosen = endpoint.get('preset_id')
+                    if chosen is not None:
+                        if not template_character:
+                            errors.append(f"{asset['id']}: preset_id của morph chỉ dành cho nhân vật mẫu.")
+                        elif not isinstance(chosen, str) or chosen not in presets:
+                            errors.append(f"{asset['id']}: preset_id trong morph không tồn tại.")
+                    elif template_character and asset.get('preset_id'):
+                        errors.append(f"{asset['id']}: morph.{endpoint_name} cần preset_id.")
+                    pose = endpoint.get('pose')
+                    if template_character and asset.get('preset_id') and (not isinstance(pose, str) or not pose.strip()):
+                        errors.append(f"{asset['id']}: morph.{endpoint_name} cần pose mô tả tư thế.")
+                    if isinstance(pose, str) and chosen:
+                        if pose in seen and seen[pose] != chosen:
+                            errors.append(f"{asset['id']}: cùng pose {pose!r} có nhiều preset_id.")
+                        seen[pose] = chosen
+    return errors
 
 
 RESEARCH_PROMPT = """Nghiên cứu chủ đề để viết video giải thích bằng tiếng Việt.
@@ -614,7 +683,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if kind == 'topic':
         stage('researching')
         research = research_topic(original)
-    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text) + prompt_suffix
+    prompt = (mode_prompt(kind, (visual or voiceover) if voiceover else text)
+              + character_preset_prompt() + prompt_suffix)
     if voiceover:
         prompt += ('\nNARRATED INPUT: Add voiceover to each phase. Partition ALL exact source speech '
                    'into nonempty consecutive segments below 1000 characters, without rewriting or omissions. '

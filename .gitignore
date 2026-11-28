@@ -15,6 +15,10 @@ frontend/.hyperframes/
 frontend/.thumbnails/
 storage/
 .venv/
+.python312/
+.conda_pkgs/
+.conda_envs/
+.pip_cache/
 
 ketqua/
 kichban/

@@ -3,12 +3,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import unicodedata
 
 from character_library import GeneratedCharacterLibrary, CharacterNotFoundError
+from character_presets import is_template_character, load_character_presets, normalize
 from image_asset_generator import validate_png
 
-ROOT = Path(__file__).resolve().parent
 PARTS = ('head', 'suit', 'arm_L', 'arm_R', 'legs_pair')
 
 
@@ -25,7 +24,7 @@ def catalog_snapshot():
     library = GeneratedCharacterLibrary()
     catalog = library.catalog()
     root = library.asset_root(catalog)
-    presets = json.loads((ROOT / 'config/character_presets.json').read_text(encoding='utf-8'))
+    presets = load_character_presets()
     files = {}
     for preset in presets['presets'].values():
         for slot in PARTS:
@@ -35,19 +34,16 @@ def catalog_snapshot():
     return {'presets': presets, 'files': files}
 
 
-def normalize(value):
-    value = unicodedata.normalize('NFKD', str(value).lower()).replace('đ', 'd')
-    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in value if not unicodedata.combining(c))))
+def pose_asset(asset, pose):
+    """Apply the preset selected for this pose without changing the shared design."""
+    for variant in asset.get('poses', []):
+        if variant['description'] == pose and variant.get('preset_id'):
+            return {**asset, 'preset_id': variant['preset_id']}
+    return asset
 
 
-def is_xeko(asset):
-    return asset.get('category') == 'character' and bool(
-        asset.get('preset_id') or re.search(r'\bxeko\b', normalize(' '.join(str(asset.get(k, ''))
-                                                                 for k in ('id', 'name', 'description')))))
-
-
-def phase_has_xeko(script, phase):
-    return any(is_xeko(a) for a in phase_assets(script, phase))
+def phase_has_template_character(script, phase):
+    return any(is_template_character(a) for a in phase_assets(script, phase))
 
 
 def phase_assets(script, phase):
@@ -100,7 +96,7 @@ class CharacterAssets:
         return self.snapshot.get('presets', {}).get('default_preset')
 
     def identity(self, asset, pose):
-        preset = self.preset_id(asset, pose) if is_xeko(asset) else None
+        preset = self.preset_id(asset, pose) if is_template_character(asset) else None
         identity = {'design': {k: v for k, v in asset.items() if k not in ('id', 'poses', 'base_pose', 'character_id')},
                     'pose': pose, 'preset_id': preset,
                     'parts': self.snapshot.get('files') if preset else None,
@@ -133,6 +129,18 @@ class CharacterAssets:
         preset = self.snapshot['presets']['presets'][self.preset_id(asset, subject)]
         return [local_file(self.root, preset['parts'][slot]) for slot in PARTS]
 
+    def assembly_prompt(self, asset, pose):
+        if not is_template_character(asset):
+            return ''
+        preset_id = self.preset_id(asset, pose)
+        config = self.snapshot['presets']
+        character = config['character']
+        description = config['presets'][preset_id]['description']
+        return ('\nAssemble one complete character from the attached head, suit, left arm, '
+                'right arm and legs. Preserve their design and expression. '
+                f"Character {character['name']}: {character['description']} "
+                f'Use preset {preset_id}: {description}')
+
     def record(self, asset_id, pose, path, info, references, *, asset):
         character_id = info.get('character_id') or self.identity(asset, pose)
         metadata = info.get('character_metadata')
@@ -143,7 +151,7 @@ class CharacterAssets:
                         'description': asset['description'],
                         'generation': {'pose': pose, 'asset_id': asset_id, 'reference_sha256':
                                        [hashlib.sha256(p.read_bytes()).hexdigest() for p in references]}}
-            if is_xeko(asset):
+            if is_template_character(asset):
                 metadata['preset_id'] = self.preset_id(asset, pose)
                 metadata['view'] = self.snapshot['presets']['presets'][metadata['preset_id']]['view']
         entry = self.library.save(character_id, path.read_bytes(), metadata)
@@ -166,19 +174,19 @@ class CharacterAssets:
         for asset in specs:
             identity_reference = []
             for pose in dict.fromkeys([asset['base_pose'], *(p['description'] for p in asset['poses'])]):
-                reused = self.reuse(asset, pose)
+                selected = pose_asset(asset, pose)
+                reused = self.reuse(selected, pose)
                 if reused:
                     identity_reference = identity_reference or [reused[0]]
                     completed += 1
                     on_progress('images', completed, total)
                     continue
-                refs = self.references(pose, asset) if is_xeko(asset) else identity_reference
-                prompt = asset_prompt(script, asset, pose, self.context) + reference_prompt(refs, self.output)
-                if is_xeko(asset):
-                    prompt += '\nAssemble one complete character from these parts: head, suit, left arm, right arm, legs. Preserve their design and expression.'
+                refs = self.references(pose, selected) if is_template_character(selected) else identity_reference
+                prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
+                prompt += self.assembly_prompt(selected, pose)
                 path, info = generator.generate(prompt, transparent=True,
                                                 requested_size=[asset['width'], asset['height']], reference_images=refs)
-                saved = self.record(asset['id'], pose, path, info, refs, asset=asset)
+                saved = self.record(asset['id'], pose, path, info, refs, asset=selected)
                 identity_reference = identity_reference or [saved[0]]
                 completed += 1
                 on_progress('images', completed, total)
@@ -190,7 +198,16 @@ class CharacterAssets:
         for asset in image_specs(script):
             if asset['id'] not in ids:
                 continue
-            result = self.reuse(asset, asset['base_pose'])
+            pose = asset['base_pose']
+            for scene in script['phases']:
+                morphs = sorted((action for action in scene['actions']
+                                 if action['type'] == 'morph' and action['target'] == asset['id']
+                                 and action['to'].get('pose')), key=lambda action: action['end'])
+                if morphs:
+                    pose = morphs[-1]['to']['pose']
+                if scene is phase or scene['id'] == phase['id']:
+                    break
+            result = self.reuse(pose_asset(asset, pose), pose)
             if result:
                 refs.append(result[0])
         return refs[:4]

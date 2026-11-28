@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
+from contextlib import contextmanager
 import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import tempfile
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
 
 from PIL import Image, UnidentifiedImageError
 
@@ -99,6 +105,29 @@ def atomic_write(path, raw):
         pending.unlink(missing_ok=True)
 
 
+@contextmanager
+def catalog_lock(path):
+    """Lock the stable sidecar file across catalog replacements on both OS families."""
+    with path.open('a+b') as lock:
+        if os.name == 'nt':
+            lock.seek(0, io.SEEK_END)
+            if lock.tell() == 0:
+                lock.write(b'\0')
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 class GeneratedCharacterLibrary:
     def __init__(self, catalog_path=ROOT / 'config/character_assets.json', *, project_root=ROOT):
         self.catalog_path = Path(catalog_path)
@@ -154,8 +183,7 @@ class GeneratedCharacterLibrary:
         digest = hashlib.sha256(raw).hexdigest()
         entry.update(source=f'GENERATED/{character_id}-{digest}.png', sha256=digest)
         # A separate lock survives atomic catalog replacement and prevents lost updates.
-        with self.catalog_path.with_suffix('.json.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with catalog_lock(self.catalog_path.with_suffix('.json.lock')):
             catalog = self.catalog()
             previous = catalog['generated_characters'].get(character_id)
             if previous is not None and previous != entry and not overwrite:

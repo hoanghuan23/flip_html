@@ -28,13 +28,20 @@ def asset_spec(script):
     for phase in script["phases"]:
         for action in phase["actions"]:
             if action["type"] == "morph":
-                poses = variants.setdefault(action["target"], [])
+                poses = variants.setdefault(action["target"], {})
                 for endpoint in ("from", "to"):
                     pose = action[endpoint].get("pose")
-                    if pose and pose not in poses:
-                        poses.append(pose)
-    return [{**asset, "poses": [{"id": f'{asset["id"]}--pose-{i}', "description": pose}
-                                for i, pose in enumerate(variants.get(asset["id"], []), 1)]}
+                    preset_id = action[endpoint].get("preset_id")
+                    if not pose:
+                        continue
+                    previous = poses.get(pose)
+                    if previous and preset_id and previous != preset_id:
+                        raise ValueError(f'{action["target"]}: pose {pose!r} có nhiều preset_id khác nhau.')
+                    if pose not in poses or preset_id:
+                        poses[pose] = preset_id
+    return [{**asset, "poses": [{"id": f'{asset["id"]}--pose-{i}', "description": pose,
+                                  **({"preset_id": preset} if preset else {})}
+                                for i, (pose, preset) in enumerate(variants.get(asset["id"], {}).items(), 1)]}
             for asset in script["assets"]]
 
 

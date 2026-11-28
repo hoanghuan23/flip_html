@@ -1,9 +1,14 @@
 {
   "version": 1,
+  "character": {
+    "id": "xeko",
+    "name": "Xeko",
+    "description": "Nhân vật hoạt hình từ bộ ảnh bộ phận; giữ nguyên nhận diện, trang phục và tỷ lệ theo ảnh tham chiếu."
+  },
   "default_preset": "front_happy",
   "presets": {
     "front_excited": {
-      "description": "tình huống nhân vật hào hứng",
+      "description": "Phấn khích, hào hứng trước điều sắp xảy ra; mạnh hơn vui vẻ bình thường",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_excited.png",
@@ -14,7 +19,7 @@
       }
     },
     "front_think": {
-      "description": "tình huống nhân vật thắc mắc, bối rối, tò mò, hoặc đang phân tích một vấn đề",
+      "description": "Suy nghĩ, thắc mắc, tò mò hoặc đang phân tích một vấn đề",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_think.png",
@@ -25,7 +30,7 @@
       }
     },
     "front_happy": {
-      "description": "biểu cảm vui vẻ, trạng thái mặc định của nhân vật",
+      "description": "Vui vẻ, mỉm cười nhẹ; trạng thái mặc định",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
@@ -36,7 +41,7 @@
       }
     },
     "front_cry": {
-      "description": "tình huống nhân vật khóc",
+      "description": "Buồn và khóc, có nước mắt",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_cry.png",
@@ -47,7 +52,7 @@
       }
     },
     "front_laught": {
-      "description": "tình huống nhân vật cười",
+      "description": "Cười lớn thành tiếng; mạnh hơn biểu cảm vui vẻ mặc định",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_laugh.png",

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
-from character_assets import CharacterAssets, PARTS
+from character_assets import CharacterAssets, PARTS, pose_asset
 from character_library import GeneratedCharacterLibrary
 from image_motion_ai import image_specs
 from render_style import load_render_style
@@ -32,8 +32,10 @@ class CharacterPipelineTests(unittest.TestCase):
             (source / filename).write_bytes(self.png)
         self.context = load_render_style('character-cartoon')
         self.context['character_library'] = {
-            'presets': {'default_preset': 'front_happy', 'presets': {
-                'front_happy': {'parts': parts, 'view': 'front'}}},
+            'presets': {'character': {'id': 'xeko', 'name': 'Xeko',
+                                      'description': 'Nhân vật mẫu từ ảnh tham chiếu.'},
+                        'default_preset': 'front_happy', 'presets': {
+                'front_happy': {'description': 'Vui vẻ', 'parts': parts, 'view': 'front'}}},
             'files': {p: hashlib.sha256(self.png).hexdigest() for p in parts.values()}}
         self.script = graphics_script()
         self.script['assets'][0].update(category='character', name='Xeko', preset_id='front_happy')
@@ -107,3 +109,53 @@ class CharacterPipelineTests(unittest.TestCase):
         path, info = character.reuse(asset, 'default')
         character.record(asset['id'], 'default', path, info, [], asset=asset)
         self.assertEqual(self.library.get('saved_happy'), saved)
+
+    def test_morph_uses_each_selected_preset_and_phase_reference_follows_expression(self):
+        excited = {slot: 'excited_' + slot + '.png' for slot in PARTS}
+        source = self.root / 'rig'
+        for filename in excited.values():
+            (source / filename).write_bytes(self.png)
+            self.context['character_library']['files'][filename] = hashlib.sha256(self.png).hexdigest()
+        self.context['character_library']['presets']['presets']['front_excited'] = {
+            'description': 'Phấn khích', 'view': 'front', 'parts': excited}
+        self.script['phases'][1]['actions'] = [{
+            'target': 'CLOUD', 'type': 'morph',
+            'from': {'pose': 'đứng vui vẻ', 'preset_id': 'front_happy'},
+            'to': {'pose': 'hào hứng giơ tay', 'preset_id': 'front_excited'},
+            'start': 0, 'end': 2.25, 'easing': 'easeInOut', 'note': 'Xeko phấn khích.'}]
+        output = self.root / 'pose-selection'
+        output.mkdir()
+        generated = output / 'generated.png'
+        generated.write_bytes(self.png)
+        calls = []
+
+        class Generator:
+            def generate(self, prompt, *, transparent, requested_size, reference_images):
+                calls.append((prompt, [p.name for p in reference_images]))
+                return generated, {'size': [32, 32]}
+
+        characters = CharacterAssets(self.context, output)
+        characters.prepare(self.script, Generator(), lambda *args: None)
+        self.assertEqual([p['description'] for p in image_specs(self.script)[0]['poses']],
+                         ['đứng vui vẻ', 'hào hứng giơ tay'])
+        self.assertEqual([names[0] for _, names in calls],
+                         ['head.png', 'head.png', 'excited_head.png'])
+        self.assertTrue(all(len(names) == 5 for _, names in calls))
+        self.assertIn('front_excited: Phấn khích', calls[-1][0])
+        spec = image_specs(self.script)[0]
+        first = characters.phase_references(self.script, self.script['phases'][0])
+        second = characters.phase_references(self.script, self.script['phases'][1])
+        self.assertEqual(first[0], characters.reuse(spec, 'default')[0])
+        self.assertEqual(second[0], characters.reuse(pose_asset(spec, 'hào hứng giơ tay'),
+                                                      'hào hứng giơ tay')[0])
+        self.assertNotEqual(first, second)
+
+    def test_template_id_keeps_character_selection_after_display_name_changes(self):
+        self.script['assets'][0].update(name='Tên mới', description='Nhân vật mẫu.', template_id='xeko')
+        self.context['character_library']['presets']['character']['name'] = 'Tên mới'
+        output = self.root / 'renamed-character'
+        character = CharacterAssets(self.context, output)
+        spec = image_specs(self.script)[0]
+        self.assertEqual(spec['base_pose'], 'default')
+        self.assertEqual([p.name for p in character.references('default', spec)],
+                         [slot + '.png' for slot in PARTS])
