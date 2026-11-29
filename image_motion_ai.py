@@ -10,7 +10,10 @@ import flat_motion_ai as vector
 from image_asset_generator import ImageAssetGenerator, validate_png
 from character_assets import CharacterAssets, pose_asset, reference_prompt
 from character_presets import is_template_character
-from scene_logic import REAL_WORLD_RULES, CONTRACT_PROMPT, check_scene, validate_contract
+from scene_logic import (REAL_WORLD_RULES, CONTRACT_PROMPT, align_background_relation_spaces,
+                         align_overlapping_causality, clamp_rounded_relation_times,
+                         cover_visible_background_support,
+                         check_scene, validate_contract)
 
 VERSION = "image-motion-rig-v1"
 NS = vector.NS
@@ -153,6 +156,13 @@ def phase_prompt(script, index, library, previous=None, *, style_context=None):
             "Morph dùng các pose PNG riêng và crossfade theo đúng mốc Plan, không nội suy path. "
             "Không vẽ lại chủ thể bằng hình học SVG. "
             "Canvas PNG có khoảng trong suốt; không coi cạnh canvas là silhouette hoặc điểm tiếp xúc. "
+            "Với nhân vật đứng trên nền, dùng measured_geometry.bounds của TỪNG pose để "
+            "tính vị trí chân sau transform; không dùng chung y của tâm PNG cho mọi pose. "
+            "Đặt điểm chân thực lên cùng đường nền nhìn thấy được rồi khai báo supported_by "
+            "cho TỪNG <use> pose suốt toàn bộ khoảng mà opacity của nó lớn hơn 0.02, "
+            "kể cả lúc crossfade; mọi relation liên tiếp phải phủ kín mốc chuyển. "
+            "Mỗi asset chỉ được có tối đa hai pose đang hiện trong lúc morph, tổng opacity "
+            "không vượt 1; ngoài morph chỉ một pose được hiện. "
             "Dùng kích thước phần hình và các điểm neo/điểm phát mà Plan mô tả để đặt tỷ lệ và hiệu ứng. "
             "Không điều khiển riêng chi tiết đã nằm trong một PNG: gắn lớp SVG phụ cạnh <use> "
             "trong cùng hệ tọa độ, thay điểm gắn theo pose khi cần. Hiệu ứng hành động đã nêu "
@@ -270,6 +280,13 @@ class Renderer(vector.Renderer):
         # Parse untrusted SVG through the existing security checks BEFORE browser
         # inspection. Remove only the machine contract for the vector validator.
         parsed = vector.parse_svg(raw, self.cleaner, animation=True)
+        align_background_relation_spaces(parsed, {asset['id'] for asset in image_specs(self.script)
+                                                  if asset['category'] == 'background'})
+        clamp_rounded_relation_times(parsed, self.script['phases'][index - 1]['duration'])
+        align_overlapping_causality(parsed, self.script['phases'][index - 1])
+        cover_visible_background_support(parsed, {asset['id'] for asset in image_specs(self.script)
+                                                  if asset['category'] == 'background'},
+                                         self.script['phases'][index - 1]['duration'])
         ids = {e.get('id') for e in ET.fromstring(self.library).iter() if e.get('id')}
         contract, description = validate_contract(parsed, self.script['phases'][index - 1], ids)
         parsed.remove(description)
@@ -296,4 +313,41 @@ class Renderer(vector.Renderer):
     def render(self, index, previous=None):
         prompt = phase_prompt(self.script, index, prompt_library(self.script, self.geometry), previous, style_context=self.style_context)
         (self.output / "prompts" / f"phase_{index}.txt").write_text(prompt, encoding="utf-8")
-        return self.generate(prompt, lambda raw: self.clean_phase(raw, index))
+        candidate = self.output / f"phase_{index}.candidate.svg"
+        candidate_meta = self.output / f"phase_{index}.candidate.json"
+        last_raw = ""
+        error = ""
+        try:
+            reusable = (candidate.is_file() and candidate.stat().st_size <= 250_000
+                        and json.loads(candidate_meta.read_text(encoding='utf-8')).get('fingerprint') == self.fingerprint)
+        except (OSError, ValueError, AttributeError):
+            reusable = False
+        if reusable:
+            last_raw = candidate.read_text(encoding="utf-8")
+            try:
+                return self.clean_phase(last_raw, index)
+            except ValueError as problem:
+                error = str(problem)
+        for attempt in range(3):
+            feedback = ""
+            if error:
+                feedback = "\nLẦN TRƯỚC LỖI: " + error
+                if last_raw and len(last_raw) <= 60_000:
+                    feedback += ("\nSVG TRƯỚC CẦN SỬA (giữ bố cục và các phần đúng; sửa lỗi nêu trên):\n"
+                                 "```svg\n" + last_raw + "\n```")
+                feedback += "\nTrả lại SVG đầy đủ đã sửa."
+            raw = self.request(prompt + feedback)
+            try:
+                last_raw = self.cleaner(raw, require_animation=True)
+                temporary = candidate.with_suffix('.tmp')
+                temporary.write_text(last_raw, encoding='utf-8')
+                temporary.replace(candidate)
+                candidate_meta.write_text(json.dumps({'fingerprint': self.fingerprint}), encoding='utf-8')
+            except ValueError:
+                last_raw = ""
+            try:
+                return self.clean_phase(raw, index)
+            except ValueError as problem:
+                error = str(problem)
+                print(f"  Lần {attempt + 1}: {error}", flush=True)
+        raise ValueError(error)

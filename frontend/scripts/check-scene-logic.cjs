@@ -30,9 +30,9 @@ async function main() {
       await document.fonts.ready;
     });
     const report = await page.evaluate(({contract, geometry, phase, times}) => {
-      const errors = [], reported = new Set();
-      const fail = message => {
-        if (!reported.has(message) && errors.length < 30) { reported.add(message); errors.push(message); }
+      const errors = [], reported = new Set(), visibleSizeRatios = new Set();
+      const fail = (message, key = message.replace(/ at \d+(?:\.\d+)?s\b/, ' at <time>')) => {
+        if (!reported.has(key) && errors.length < 30) { reported.add(key); errors.push(message); }
       };
       const nodes = Object.fromEntries(contract.instances.map(i => [i.id, document.getElementById(i.id)]));
       const order = Array.from(document.querySelectorAll('#artwork use')).map(e => e.id);
@@ -84,12 +84,14 @@ async function main() {
             fail(`${item.id}: visible without ${needed} at ${t.toFixed(3)}s`);
           }
         }
-        for (const r of contract.relations.filter(r => active(r, t))) {
+        for (const [relationIndex, r] of contract.relations.entries()) {
+          if (!active(r, t)) continue;
           const a = states[r.a], b = states[r.b];
           if (!a || !b || a.opacity <= .02) continue;
           const label = `${r.a}/${r.b} ${r.type} at ${t.toFixed(3)}s`;
           if (b.opacity <= .02) {
-            if (r.type !== 'separate' && r.type !== 'in_front') fail(`${label}: target/support invisible`);
+            if (r.type !== 'separate' && r.type !== 'in_front' && r.type !== 'size_ratio')
+              fail(`${label}: target/support invisible`);
             continue;
           }
           const tolerance = r.tolerance ?? 8;
@@ -97,6 +99,7 @@ async function main() {
             fail(`${label}: contact points detached`);
           }
           if (r.type === 'size_ratio') {
+            visibleSizeRatios.add(relationIndex);
             const extent = (state, axis) => distance(state.point([0,0]), state.point(axis === 'width' ? [1,0] : [0,1]));
             const ratio = extent(a, r.a_axis) / extent(b, r.b_axis);
             if (ratio < r.min || ratio > r.max) fail(`${label}: physical size ratio ${ratio.toFixed(3)} outside ${r.min}..${r.max}`);
@@ -105,7 +108,11 @@ async function main() {
             const p = a.point(r.point), u = b.point(r.surface[0]), v = b.point(r.surface[1]);
             const dx = v.x - u.x, dy = v.y - u.y;
             const k = Math.max(0, Math.min(1, ((p.x-u.x)*dx + (p.y-u.y)*dy) / (dx*dx+dy*dy)));
-            if (distance(p, {x: u.x+k*dx, y: u.y+k*dy}) > tolerance) fail(`${label}: no contact with support surface`);
+            const nearest = {x: u.x+k*dx, y: u.y+k*dy};
+            const gap = distance(p, nearest);
+            if (gap > tolerance) fail(`${label}: no contact with support surface `
+              + `(point ${Math.round(p.x)},${Math.round(p.y)}; surface ${Math.round(nearest.x)},${Math.round(nearest.y)}; gap ${Math.round(gap)}px; tolerance ${tolerance}px)`,
+              `${r.a}/${r.b} supported_by: no contact with support surface`);
           }
           if (r.type === 'contained_in') {
             const inverse = b.matrix.inverse(), region = r.region;
@@ -148,6 +155,10 @@ async function main() {
           }
         }
         if (errors.length >= 30) break;
+      }
+      for (const [index, relation] of contract.relations.entries()) {
+        if (relation.type === 'size_ratio' && !visibleSizeRatios.has(index))
+          fail(`${relation.a}/${relation.b} size_ratio: objects never visible together`);
       }
       return {passed: errors.length === 0, errors, samples: times.length,
         checks: ['support', 'contact', 'containment', 'occlusion', 'separation', 'size-ratio', 'causal-visibility', 'visibility', 'object-count'],

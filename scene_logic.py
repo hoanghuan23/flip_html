@@ -61,16 +61,27 @@ Return the SVG with one direct <desc id="scene-logic"> containing JSON:
  {"type":"covers|in_front|separate","a":"use-id","b":"other-use-id","start":0,"end":2}
 ],"causality":[{"cause":0,"effect":1,"trigger":"start|end"}]}
 Include ONLY applicable relations, never copy example values or object counts.
+Every relation.type must be exactly one of supported_by, contact, contained_in,
+size_ratio, covers, in_front or separate. Do not invent synonyms such as
+touching, adjacent, aligned_with or follows.
 Every artwork <use>, including hidden states/backgrounds, must have a unique id
 and exactly one instance declaration. asset is its exact href without #. Assign
 physical objects to their real space. Overlay = diagram/annotation explicitly
 requested by the story; never classify a person or prop as an overlay to skip checks.
+Use the EXACT same space string for the background and every character/object
+physically standing on it. Space names identify distinct physical worlds, not
+asset categories, layer names, or per-object labels. Every declared relation
+requires both instances to have the same space string. Keep cutaways/diagrams
+in separate spaces only when they do not physically interact across spaces.
 free = intentional airborne/unsupported motion, not a workaround for floating.
 For supported/attached/contained instances declare respectively supported_by,
 contact or contained_in over every interval they are visible in that mode.
 Relations can cover shorter intervals and refer to individual pose-use ids, so
 support/attachment may change correctly with the story. Different poses may have
 different modes; the visible pose must satisfy its active relation throughout.
+Use PHASE.duration as the exact upper bound for every relation end. Copy its
+full numeric value for a relation that lasts until the phase ends; do not round
+the duration up or use the video's total duration.
 Every coexisting pair that interacts needs its appropriate relationship. Include
 separate for solid obstacles along a moving object's path; in_front for intended
 depth order; covers for an object that actually overlaps and covers another.
@@ -95,6 +106,147 @@ text when necessary (&amp;, &lt;). The desc is data, never visible screen text.
 This is the single exception to the earlier instruction limiting direct SVG
 children to style/artwork: the machine-readable desc is required as well.
 """
+
+
+def align_background_relation_spaces(root, background_ids):
+    """Match background relation space labels without changing scene geometry."""
+    node = root.find(f'{{{NS}}}desc[@id="scene-logic"]')
+    if node is None:
+        return
+    try:
+        contract = json.loads(node.text or '')
+    except ValueError:
+        return
+    if not isinstance(contract, dict) or not isinstance(contract.get('instances'), list) \
+            or not isinstance(contract.get('relations'), list):
+        return
+    instances = {item.get('id'): item for item in contract['instances']
+                 if isinstance(item, dict) and isinstance(item.get('id'), str)}
+    connections = {}
+    for relation in contract['relations']:
+        if not isinstance(relation, dict) or relation.get('type') not in {
+                'supported_by', 'contact', 'contained_in', 'covers', 'in_front', 'separate', 'size_ratio'}:
+            continue
+        a_id, b_id = relation.get('a'), relation.get('b')
+        if not isinstance(a_id, str) or not isinstance(b_id, str):
+            continue
+        a, b = instances.get(a_id), instances.get(b_id)
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            continue
+        a_is_background = isinstance(a.get('asset'), str) and a['asset'] in background_ids
+        background, subject = (a, b) if a_is_background else (b, a)
+        if not isinstance(subject.get('space'), str) or not subject['space'].strip() \
+                or not isinstance(background.get('asset'), str) \
+                or background['asset'] not in background_ids or background.get('mode') != 'environment' \
+                or (isinstance(subject.get('asset'), str) and subject['asset'] in background_ids) \
+                or not isinstance(background.get('space'), str) or not background['space'].strip():
+            continue
+        connections.setdefault(subject['id'], set()).add(background['space'])
+    changed = False
+    for subject_id, spaces in connections.items():
+        if len(spaces) == 1 and instances[subject_id].get('space') not in spaces:
+            instances[subject_id]['space'] = next(iter(spaces))
+            changed = True
+    if changed:
+        node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
+
+
+def clamp_rounded_relation_times(root, duration, allowance=0.05):
+    """Correct relation-only endpoint rounding within roughly one video frame."""
+    node = root.find(f'{{{NS}}}desc[@id="scene-logic"]')
+    if node is None or not _number(duration) or duration <= 0:
+        return
+    try:
+        contract = json.loads(node.text or '')
+    except ValueError:
+        return
+    if not isinstance(contract, dict) or not isinstance(contract.get('relations'), list):
+        return
+    changed = False
+    for relation in contract['relations']:
+        if not isinstance(relation, dict):
+            continue
+        start, end = relation.get('start'), relation.get('end')
+        if not _number(start) or not _number(end):
+            continue
+        corrected_start = 0 if -allowance <= start < 0 else start
+        corrected_end = duration if duration < end <= duration + allowance else end
+        if 0 <= corrected_start < corrected_end <= duration and (corrected_start, corrected_end) != (start, end):
+            relation['start'], relation['end'] = corrected_start, corrected_end
+            changed = True
+    if changed:
+        node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
+
+
+def align_overlapping_causality(root, phase, allowance=0.05):
+    """Use cause onset for near-boundary overlap in the scripted timeline."""
+    node = root.find(f'{{{NS}}}desc[@id="scene-logic"]')
+    if node is None:
+        return
+    try:
+        contract = json.loads(node.text or '')
+    except ValueError:
+        return
+    if not isinstance(contract, dict) or not isinstance(contract.get('causality'), list):
+        return
+    actions = phase.get('actions')
+    if not isinstance(actions, list):
+        return
+    changed = False
+    for edge in contract['causality']:
+        if not isinstance(edge, dict) or edge.get('trigger') != 'end':
+            continue
+        cause, effect = edge.get('cause'), edge.get('effect')
+        if type(cause) is not int or type(effect) is not int \
+                or not 0 <= cause < len(actions) or not 0 <= effect < len(actions) or cause == effect:
+            continue
+        source, target = actions[cause], actions[effect]
+        if not isinstance(source, dict) or not isinstance(target, dict):
+            continue
+        start, end, onset = source.get('start'), source.get('end'), target.get('start')
+        if all(_number(t) for t in (start, end, onset)) and start <= onset < end \
+                and end - onset <= allowance:
+            edge['trigger'] = 'start'
+            changed = True
+    if changed:
+        node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
+
+
+def cover_visible_background_support(root, background_ids, duration):
+    """Cover every visible moment when a supported instance has one background support."""
+    node = root.find(f'{{{NS}}}desc[@id="scene-logic"]')
+    if node is None or not _number(duration) or duration <= 0:
+        return
+    try:
+        contract = json.loads(node.text or '')
+    except ValueError:
+        return
+    if not isinstance(contract, dict) or not isinstance(contract.get('instances'), list) \
+            or not isinstance(contract.get('relations'), list):
+        return
+    instances = {item.get('id'): item for item in contract['instances']
+                 if isinstance(item, dict) and isinstance(item.get('id'), str)}
+    supports = {}
+    for relation in contract['relations']:
+        if isinstance(relation, dict) and relation.get('type') == 'supported_by' \
+                and isinstance(relation.get('a'), str):
+            supports.setdefault(relation['a'], []).append(relation)
+    changed = False
+    for subject_id, relations in supports.items():
+        if len(relations) != 1 or instances.get(subject_id, {}).get('mode') != 'supported':
+            continue
+        relation = relations[0]
+        background = instances.get(relation.get('b')) if isinstance(relation.get('b'), str) else None
+        if not isinstance(background, dict) or not isinstance(background.get('asset'), str) \
+                or background['asset'] not in background_ids or background.get('mode') != 'environment':
+            continue
+        start, end = relation.get('start'), relation.get('end')
+        if _number(start) and _number(end) and 0 <= start < end <= duration \
+                and (start != 0 or end != duration):
+            relation['start'], relation['end'] = 0, duration
+            changed = True
+    if changed:
+        node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
 
 
 def _number(value):
@@ -151,13 +303,15 @@ def validate_contract(root, phase, asset_ids):
         require(isinstance(relation, dict), 'relation phải là object.')
         kind, a, b = (relation.get(k) for k in ('type', 'a', 'b'))
         require(isinstance(kind, str) and kind in {'supported_by', 'contact', 'contained_in', 'covers', 'in_front', 'separate', 'size_ratio'},
-                'loại quan hệ không hỗ trợ.')
+                f'loại quan hệ {kind!r} không hỗ trợ; chỉ dùng supported_by, contact, '
+                'contained_in, covers, in_front, separate hoặc size_ratio.')
         require(isinstance(a, str) and isinstance(b, str) and a in declared and b in declared and a != b,
                 'quan hệ cần hai instance khác nhau có thật.')
         require(declared[a]['space'] == declared[b]['space'], f'{a}/{b}: tương tác giữa hai không gian khác nhau.')
         start, end = relation.get('start'), relation.get('end')
         require(_number(start) and _number(end) and 0 <= start < end <= phase['duration'],
-                f'{a}/{b}: khoảng quan hệ ngoài duration.')
+                f'{a}/{b}: khoảng quan hệ ngoài duration '
+                f'(start={start}, end={end}, duration={phase["duration"]}).')
         tolerance = relation.get('tolerance', 8)
         require(_number(tolerance) and 0 <= tolerance <= 16, f'{a}/{b}: tolerance phải trong 0..16 pixel.')
         if kind == 'supported_by':

@@ -104,6 +104,29 @@ class StyleAndPipelineTests(unittest.TestCase):
                 self.assertNotIn(script['phases'][i-1]['narration'], page)
                 self.assertTrue(json.loads((output / f'phase_{i}.logic.json').read_text())['passed'])
 
+    def test_invalid_phase_candidate_is_supplied_for_repair_and_reused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            script = graphics_script()
+            script['phases'] = script['phases'][:1]
+            script['total_duration'] = script['phases'][0]['duration']
+            good = phase_svg(script['phases'][0])
+            bad = good.replace('"relations": []',
+                '"relations": [{"type": "touching", "a": "cloud-instance", '
+                '"b": "cloud-instance", "start": 0, "end": 1}]')
+            context = load_render_style('character-cartoon')
+            with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())), \
+                    patch.object(cli, 'request_text', side_effect=[bad, good]) as text, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                build_preview(script, output, cli.request_text, style_context=context)
+                self.assertEqual(text.call_count, 2)
+                self.assertIn('"type": "touching"', text.call_args_list[1].args[0])
+                self.assertIn('loại quan hệ', text.call_args_list[1].args[0])
+                (output / 'phase_1.svg').unlink()
+                build_preview(script, output, cli.request_text, style_context=context, resume=True)
+            self.assertEqual(text.call_count, 2)
+            self.assertTrue((output / 'phase_1.candidate.svg').is_file())
+
     def test_missing_or_unregistered_style_has_no_fallback(self):
         with self.assertRaises(ValueError):
             load_render_style('flat')
@@ -223,7 +246,7 @@ class ProcessGraphicsTests(unittest.TestCase):
             with patch.dict(os.environ, {'CODEX_API_URL': f'http://127.0.0.1:{server.server_port}/generate',
                       'IMAGE_API_BASE_URL': f'http://127.0.0.1:{server.server_port}/generate-image',
                       'CODEX_API_TOKEN': 'test-only', 'IMAGE_API_KEY': 'test-only', 'CODEX_MODEL': 'fixture',
-                      'PYTHONPATH': str(fake), 'CHROME_PATH': '/usr/bin/google-chrome'}), \
+                      'PYTHONPATH': str(fake)}), \
                     TestClient(create_app(root)) as client:
                 response = client.post('/api/graphics', json=request().model_dump())
                 self.assertEqual(response.status_code, 202, response.text)
