@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const puppeteer = require("puppeteer-core");
+const {chromePath} = require("./chrome-path.cjs");
 
 const dist = path.resolve(__dirname, "../dist");
 const qa = path.resolve(__dirname, "../../storage/qa");
@@ -45,7 +46,7 @@ const server = http.createServer(async (req, res) => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   let browser;
   try {
-    browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
+    browser = await puppeteer.launch({ executablePath: chromePath(),
       headless: true, args: ["--no-sandbox"] });
     const page = await browser.newPage();
     page.on("pageerror", (error) => report.errors.push(error.message));

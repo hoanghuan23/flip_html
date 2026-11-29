@@ -30,9 +30,10 @@ def load_stills(output, *, complete=False):
 
 
 def build_stills(script, output, context, on_progress):
-    generator = ImageAssetGenerator(output / 'still_cache')
+    generator = ImageAssetGenerator(output / 'generated_stills', resume=True)
     characters = CharacterAssets(context, output)
-    characters.prepare(script, generator, on_progress)
+    # A storyboard still needs character identity, not every animation pose.
+    characters.prepare(script, generator, on_progress, preview_only=True)
     prompts = output / 'prompts'
     prompts.mkdir(exist_ok=True)
     rows = []
@@ -61,7 +62,10 @@ def build_stills(script, output, context, on_progress):
                           for p in script['phases']], ensure_ascii=False)
             + '\nPHASE TO ILLUSTRATE:\n' + json.dumps(phase, ensure_ascii=False)
         )
-        references = characters.phase_references(script, phase)
+        references = characters.phase_references(script, phase, fallback_to_base=True)
+        if references:
+            prompt += ('\nCharacter references establish identity and design. Follow this phase\'s '
+                       'actions and expression for the pose; do not copy the reference pose.\n')
         prompt += reference_prompt(references, output)
         (prompts / f'phase_{index}_still.txt').write_text(prompt, encoding='utf-8')
         with phase_usage(phase['id']):

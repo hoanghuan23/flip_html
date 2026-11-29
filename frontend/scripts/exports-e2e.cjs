@@ -1,9 +1,10 @@
 const puppeteer = require("puppeteer-core");
+const {chromePath} = require("./chrome-path.cjs");
 const assert = require("node:assert/strict");
 
 (async () => {
   const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
+    executablePath: chromePath(),
     headless: true, args: ["--no-sandbox"],
   });
   const page = await browser.newPage();

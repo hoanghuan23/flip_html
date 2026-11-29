@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const puppeteer = require('puppeteer-core');
+const {chromePath} = require('./chrome-path.cjs');
 
 const root = path.resolve(__dirname, '../..');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'character-rig-e2e-'));
@@ -51,7 +52,7 @@ async function assertPaintedHead(element, label) {
       '--gallery', '--output', output], { cwd: root, encoding: 'utf8' });
     assert.equal(build.status, 0, build.stderr);
     browser = await puppeteer.launch({
-      executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+      executablePath: chromePath(),
       headless: true, args: ['--no-sandbox'],
     });
     const page = await browser.newPage();

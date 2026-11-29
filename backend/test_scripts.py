@@ -195,7 +195,7 @@ class ScriptApiTests(unittest.TestCase):
         self.assertEqual(job['status'], 'queued')
         self.assertEqual(self.create().json()['id'], job['id'])
         self.assertEqual(self.client.get('/api/scripts/' + job['id']).json(), job)
-        self.assertEqual((self.root / 'scripts' / job['id'] / 'input.txt').read_text(), 'Vì sao có mưa?')
+        self.assertEqual((self.root / 'scripts' / job['id'] / 'input.txt').read_text(encoding='utf-8'), 'Vì sao có mưa?')
         self.assertNotIn('content', job)
 
     def test_invalid_requests_and_missing_jobs(self):
@@ -234,6 +234,42 @@ class ScriptApiTests(unittest.TestCase):
 
 
 class ProcessIntegrationTests(unittest.TestCase):
+    def test_http_error_survives_windows_legacy_stdout_encoding(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(503)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(b'{"error":"unavailable"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {
+                'CODEX_API_URL': f'http://127.0.0.1:{server.server_port}',
+                'CODEX_API_TOKEN': 'local-test-only', 'CODEX_MODEL': 'test-model',
+                'PYTHONIOENCODING': 'cp1252',
+            }):
+                with TestClient(create_app(Path(directory))) as client:
+                    job = client.post('/api/scripts', json={
+                        'projectId': 'encoding-test', 'content': 'Vì sao có mưa?',
+                    }).json()
+                    deadline = time.monotonic() + 15
+                    while job['status'] in ('queued', 'running') and time.monotonic() < deadline:
+                        time.sleep(.05)
+                        job = client.get('/api/scripts/' + job['id']).json()
+                    self.assertEqual(job['status'], 'failed', job)
+                    self.assertIn('HTTP 503', job['error'])
+                    self.assertIn('Dịch vụ AI', job['error'])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
     def test_real_subprocess_roundtrip_against_local_ai_fixture(self):
         requests = []
         replies = [ACCEPTED, json.dumps(screenplay())]
@@ -267,7 +303,7 @@ class ProcessIntegrationTests(unittest.TestCase):
                         time.sleep(.05)
                         job = client.get('/api/scripts/' + job['id']).json()
                     self.assertEqual(job['status'], 'succeeded', job)
-                    saved = json.loads((root / 'scripts' / job['id'] / 'kich_ban.json').read_text())
+                    saved = json.loads((root / 'scripts' / job['id'] / 'kich_ban.json').read_text(encoding='utf-8'))
                     self.assertEqual(saved, screenplay())
                     self.assertEqual(job['result'], project_script(saved))
                     self.assertEqual(job['tokenUsage']['script']['input_tokens'], 240)

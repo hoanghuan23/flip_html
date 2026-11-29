@@ -12,7 +12,9 @@ from token_usage import collect_usage
 
 
 def emit(**event):
-    print(json.dumps(event, ensure_ascii=False), flush=True)
+    # The parent reads JSON with UTF-8, but Windows child stdout can default to
+    # a legacy code page that cannot encode Vietnamese error messages.
+    print(json.dumps(event, ensure_ascii=True), flush=True)
 
 
 def run(directory):

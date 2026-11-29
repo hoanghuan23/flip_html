@@ -134,7 +134,7 @@ Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại tro
 `config/style_config.json` (mặc định `education_entertainment` / `character-cartoon`).
 JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio nằm trong
 `storage/previews/<graphics_id>/kich_ban.json`. Ảnh đã duyệt được gửi làm tham
-chiếu khi sinh các asset của animation; nhân vật dùng lại cùng PNG hoàn chỉnh.
+chiếu khi sinh các asset của animation; tác vụ mới gọi API ảnh cho từng asset nhân vật.
 Đây là các bước AI riêng: ảnh preview là key visual để duyệt, HTML được dựng
 từ các asset để có chuyển động và có thể khác cách dàn cảnh tĩnh.
 
@@ -165,8 +165,8 @@ Các API chính:
 - `POST /api/graphics/<id>/confirm` chỉ bắt đầu animation sau khi đủ ảnh hợp lệ.
 - `GET /api/previews/<id>` trả snapshot khi toàn bộ cảnh và audio đã được xác minh.
 
-Tác vụ đang chạy không bị tạo trùng. Khi lỗi, có thể thử lại để dùng cache ảnh,
-WAV và các phase hợp lệ; snapshot chưa hoàn thành không được công bố. Khi server
+Tác vụ đang chạy không bị tạo trùng. Khi lỗi, ảnh đã duyệt, WAV và các phase hợp lệ
+vẫn được giữ; lần thử lại tiếp tục từ PNG hợp lệ trong cùng thư mục tác vụ. Snapshot chưa hoàn thành không được công bố. Khi server
 khởi động lại, tác vụ đang chạy được đánh dấu lỗi, ảnh đang chờ duyệt vẫn được giữ.
 
 CLI dùng chung phần dựng HTML và VieNeu, bỏ qua bước duyệt ảnh của Studio:
@@ -197,87 +197,29 @@ Mặc định chạy `npx --yes hyperframes@0.9.33` (lần đầu cần mạng).
 cho backend. Script kiểm tra project, chụp giữa cảnh, render và xác minh MP4.
 Dùng `--quality draft --fps 24` để thử nhanh, `--overwrite` để ghi đè MP4.
 
-## Thư viện nhân vật AI hoàn chỉnh
+## Ảnh nhân vật trong tác vụ
 
-`skills/templates/character_rig/GENERATED/` lưu PNG nhân vật hoàn chỉnh do AI
-trả về, tách khỏi ảnh đầu, thân, tay và chân nguồn. `config/character_assets.json`
-lưu mỗi nhân vật theo ID trong `generated_characters`, gồm đường dẫn ảnh,
-SHA-256, kích thước PNG, preset nguồn, thông tin lần tạo và vị trí các khớp.
-Nhân vật hoàn chỉnh được tự lưu khi backend sinh asset nhân vật. Backend kiểm
-tra thư viện trước khi gọi AI; cùng thiết kế, pose, preset, ảnh nguồn và phong
-cách sẽ dùng lại PNG. Các thay đổi những đầu vào này tạo ID cache khác.
-
-Nhập kết quả AI và JSON thông số khớp:
-
-```bash
-python3 character_library.py add front_happy_v1 --image ketqua/character.png --metadata ketqua/joints.json
-python3 character_library.py list
-python3 character_library.py get front_happy_v1
-```
-
-Ví dụ **cấu trúc** `joints.json` dưới đây dùng ảnh 1024×1536; cần thay kích thước
-và toàn bộ tọa độ bằng số đo thực tế trên PNG được AI trả về:
-
-```json
-{
-  "preset_id": "front_happy",
-  "view": "front",
-  "image_size": [1024, 1536],
-  "coordinate_space": "image_pixels_top_left",
-  "joints": {
-    "neck": [512, 600],
-    "shoulder_L": [380, 690],
-    "shoulder_R": [644, 690],
-    "hip_L": [460, 1100],
-    "hip_R": [564, 1100]
-  },
-  "generation": {"provider": "codex", "model": "your-image-model"}
-}
-```
-
-Tọa độ `[x, y]` tính bằng pixel trên **PNG hoàn chỉnh gốc**: gốc ở góc trên trái,
-trục x sang phải, trục y hướng xuống. Không dùng tọa độ của từng ảnh bộ phận hoặc
-ảnh preview đã co giãn. Tên `_L`/`_R` theo bên trái/phải của người xem. Có thể
-thêm các khớp khuỷu tay, cổ tay, đầu gối và cổ chân theo cùng quy ước.
-
-`GeneratedCharacterLibrary.save(id, png_bytes, metadata)` là điểm lưu kết quả
-cho luồng AI sau này. `get_or_create(id, generate)` đọc và kiểm tra ảnh đã lưu
-trước; callback AI chỉ chạy khi ID chưa có và phải trả `(png_bytes, metadata)`.
-Ảnh và thông số đã lưu dùng được sau khi khởi động lại, không cần ảnh bộ phận
-nguồn hoặc dịch vụ AI. Nếu PNG bị sửa/mất, thư viện báo lỗi để kiểm tra lại.
-
-Mỗi ID đại diện cho một bộ biểu cảm, trang phục và tư thế cụ thể. Khi thay đổi,
-dùng ID mới hoặc `add ... --overwrite` để cập nhật ảnh cùng thông số khớp.
-Ảnh cũ được giữ nguyên; catalog được cập nhật nguyên tử và giữ các phần cấu hình
-khác. Backend dùng công cụ này để lưu PNG hoàn chỉnh và tái sử dụng giữa các tác vụ.
-
-Nếu API ảnh trả thêm `character_metadata` (ở cấp response hoặc trong `data[0]`)
-theo cấu trúc `joints.json` ở trên, backend tự ghi các tọa độ đó cùng PNG,
-với `rig_status: "ready"`. Nếu server chỉ trả PNG, ảnh vẫn được lưu và dùng lại
-dưới dạng sprite tĩnh, với `joints: {}`, `rig_status: "pending"`. Trạng thái này
-nghĩa là chưa có số đo khớp; backend không tự đặt tọa độ giả. Có thể bổ sung
-metadata thực tế bằng lệnh `add ... --overwrite` với cùng ID và cùng PNG đã lưu.
-
-```bash
-python3 -m unittest backend.test_character_library backend.test_character_pipeline
-```
+Backend sinh mới PNG nhân vật cho mỗi tác vụ preview và animation. Ảnh dùng làm
+tham chiếu và sprite được giữ trong `storage/previews/<graphics_id>/` để hoàn tất
+tác vụ. Thư mục `skills/templates/character_rig/GENERATED/` đã được dọn sạch;
+pipeline không tạo lại ảnh ở đó. Danh mục `config/character_assets.json` đã được xóa.
+Nếu cùng tác vụ phải thử lại, backend kiểm tra prompt, hash và PNG trong thư mục
+tác vụ rồi tiếp tục từ ảnh hợp lệ; tác vụ mới không dùng ảnh của tác vụ cũ.
 
 ## Ghép SVG bằng rig (công cụ cũ)
 
 Config mặc định hiện có 5 preset chỉ chọn ảnh bộ phận,
-không có transforms hoặc tọa độ rig. Trong `config/character_assets.json`,
-`assets` và `rig_profiles` của công cụ ghép cũ hiện để trống; `generated_characters`
-dành riêng cho ảnh nhân vật hoàn chỉnh và thông số khớp.
-Các lệnh ghép SVG bên dưới chỉ dùng khi cung cấp lại catalog assets và preset
-có cấu hình rig tương ứng qua `--assets` và `--presets`. Gallery đã xuất vẫn mở được.
+không có transforms hoặc tọa độ rig. Công cụ ghép SVG cũ cần một catalog riêng
+có `assets` và `rig_profiles`, truyền qua `--assets`; không còn catalog mặc định.
+Gallery đã xuất vẫn mở được.
 Phần dưới mô tả bộ rig cũ, không phải config mặc định hiện tại.
 
 `assemble_character.py` ghép bộ nhân vật áo đỏ `DEFAULT`, góc chính diện. Chạy:
 
 ```bash
-python3 assemble_character.py --check
-python3 assemble_character.py --gallery --output storage/character_rig/index.html
-python3 assemble_character.py --preset front_happy --output storage/character_rig/happy.svg
+python3 assemble_character.py --assets path/to/catalog.json --check
+python3 assemble_character.py --assets path/to/catalog.json --gallery --output storage/character_rig/index.html
+python3 assemble_character.py --assets path/to/catalog.json --preset front_happy --output storage/character_rig/happy.svg
 ```
 
 Mở `storage/character_rig/index.html` trực tiếp trong trình duyệt để so sánh 5 preset.
@@ -293,7 +235,7 @@ lại file đã có, `--debug` để hiện các điểm nối và `--list` đ�
 
 - `config/character_presets.json`: chọn ảnh đầu, suit, tay trái/phải và chân cho
   từng tư thế. Mỗi preset khai báo đầy đủ `parts`, không kế thừa ngầm.
-- `config/character_assets.json`: đăng ký ảnh được hỗ trợ, đường dẫn gốc/hiển thị,
+- Catalog truyền qua `--assets`: đăng ký ảnh được hỗ trợ, đường dẫn gốc/hiển thị,
   điểm nối, tâm xoay, tỉ lệ và trang phục tương thích; `rig_profiles` lưu canvas,
   vị trí khớp và thứ tự các lớp từ sau ra trước.
 
@@ -345,11 +287,8 @@ người xem, không phải quy ước giải phẫu. Mỗi preset có thể ghi
 hoặc thêm `transforms` cho từng slot với `offset: [x, y]`, `rotation` (độ) và
 `scale` (hệ số nhân). Ví dụ `front_raise` xoay tay quanh khớp vai.
 
-Hiện có 45 asset đã đăng ký, bao gồm toàn bộ 35 ảnh trong `HEAD`: 34 head chính
-diện và `back.png` có `view: back`. Có thể đổi `parts.head` sang bất kỳ head chính
-diện nào rồi xuất lại gallery; `back.png` cần rig và suit cùng góc quay lưng.
-Các lựa chọn trong 5 preset hiện tại được giữ nguyên. Các ảnh tay/chân/trang phục
-khác ngoài danh mục vẫn cần đăng ký/căn chỉnh. Khi thêm ảnh hoặc bộ đồ mới, cần khai báo đúng slot,
+Các ảnh bộ phận trong `HEAD/`, `HAND/`, `LEG/` và `SUIT/` vẫn còn. Catalog ngoài
+cần đăng ký/căn chỉnh các ảnh muốn dùng. Khi thêm ảnh hoặc bộ đồ mới, cần khai báo đúng slot,
 góc nhìn, `compatible_suits`, điểm nối và tỉ lệ trước khi dùng trong preset.
 Chân có thể dùng `legs_pair` hoặc cả `leg_L` và `leg_R` nếu profile có đủ sockets;
 không dùng đồng thời hai kiểu. Bộ kiểm tra báo lỗi khi thiếu ảnh, sai bên tay,
@@ -367,6 +306,7 @@ npm run test:characters
 ```
 
 Test trình duyệt dùng fixture preview và giả lập job render; cần backend đang chạy tại `http://127.0.0.1:8001`, hoặc đặt
-`STUDIO_URL`. `CHROME_PATH` đổi đường dẫn Chrome (mặc định `/usr/bin/google-chrome`).
+`STUDIO_URL`. Ứng dụng tự tìm Chrome hoặc Edge trên Windows, macOS và Linux; có thể đặt
+`CHROME_PATH` để chỉ định đường dẫn trình duyệt.
 Riêng `test:characters` tự xuất gallery vào thư mục tạm, không cần backend;
 kiểm tra ảnh đầu neutral đã được vẽ sau khi cuộn xuống và tình huống ảnh head bị lỗi.

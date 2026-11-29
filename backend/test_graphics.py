@@ -4,6 +4,9 @@ import copy
 import io
 import json
 from pathlib import Path
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -67,7 +70,20 @@ def request(script_id='a' * 32):
 
 
 class StyleAndPipelineTests(unittest.TestCase):
-    def test_current_style_guides_both_images_and_animation_and_resumes_from_cache(self):
+    def test_worker_error_survives_windows_legacy_stdout_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, '-m', 'backend.graphics_worker', directory, 'invalid'],
+                cwd=Path(__file__).resolve().parent.parent,
+                env={**os.environ, 'PYTHONIOENCODING': 'cp1252'},
+                capture_output=True, timeout=15,
+            )
+        events = [json.loads(line) for line in result.stdout.decode('ascii').splitlines()]
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(events[-1]['status'], 'failed')
+        self.assertIn('Chế độ dựng', events[-1]['error'])
+
+    def test_current_style_resumes_images_and_valid_phases_within_the_same_job(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             script = graphics_script()
@@ -80,9 +96,9 @@ class StyleAndPipelineTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(images.call_count, 1)
             self.assertEqual(text.call_count, 2)
-            self.assertIn('Character Cartoon Style', (output / 'prompts/phase_1.txt').read_text())
+            self.assertIn('Character Cartoon Style', (output / 'prompts/phase_1.txt').read_text(encoding='utf-8'))
             for i in (1, 2):
-                page = (output / f'phase_{i}.html').read_text()
+                page = (output / f'phase_{i}.html').read_text(encoding='utf-8')
                 self.assertIn('window.renderAt', page)
                 self.assertNotIn('program-captions', page)
                 self.assertNotIn(script['phases'][i-1]['narration'], page)

@@ -97,12 +97,20 @@ def resolve_images(storage: Path, project_id: str, bindings: list[ImageBinding],
         try:
             metadata = json.loads((directory / 'image.json').read_text(encoding='utf-8'))
         except (OSError, ValueError) as error:
+            if binding.number not in mentions:
+                continue
             raise ValueError(f'Ảnh @image_{binding.number} không còn trên server. Hãy tải ảnh lại.') from error
         if (metadata['projectId'] != project_id or metadata['number'] != binding.number or
                 metadata['kind'] != binding.kind):
             raise ValueError(f'Ảnh @image_{binding.number} không thuộc dự án hoặc đã thay đổi.')
         path = directory / f"original.{metadata['extension']}"
-        if hashlib.sha256(path.read_bytes()).hexdigest() != metadata['sha256']:
+        try:
+            raw = path.read_bytes()
+        except OSError as error:
+            if binding.number not in mentions:
+                continue
+            raise ValueError(f'Ảnh @image_{binding.number} không còn trên server. Hãy tải ảnh lại.') from error
+        if hashlib.sha256(raw).hexdigest() != metadata['sha256']:
             raise ValueError(f'Ảnh @image_{binding.number} đã thay đổi trên server.')
         resolved.append({**metadata, 'path': path})
     return resolved

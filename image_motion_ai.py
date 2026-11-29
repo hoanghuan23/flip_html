@@ -49,7 +49,7 @@ def image_specs(script):
 
 
 def asset_prompt(script, asset, pose, style_context=None):
-    prompt = ("Generate exactly ONE reusable PNG illustration asset, not a complete scene.\n"
+    prompt = ("Generate exactly ONE PNG illustration asset, not a complete scene.\n"
             "Keep palette, identity, lighting and anchor consistent across poses. "
             "No captions, watermark, invented labels or unrelated objects.\n"
             "Apply the illustration skill's visual style. The asset, pose, canvas and PNG output "
@@ -187,7 +187,7 @@ def measured_geometry(library):
 class Renderer(vector.Renderer):
     def prepare(self):
         write_asset_prompts(self.script, self.output, self.style_context)
-        generator = ImageAssetGenerator(self.output / "image_cache")
+        generator = ImageAssetGenerator(self.output / "generated_images", resume=True)
         characters = CharacterAssets(self.style_context, self.output)
         root = ET.Element(f"{{{NS}}}svg", {"viewBox": "0 0 1920 1080"})
         defs = ET.SubElement(root, f"{{{NS}}}defs", {"id": "shared-assets"})
@@ -221,7 +221,7 @@ class Renderer(vector.Renderer):
                             prompt += characters.assembly_prompt(selected, pose)
                         (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
                             prompt, encoding='utf-8')
-                        generated[pose] = characters.reuse(selected, pose) or generator.generate(
+                        generated[pose] = generator.generate(
                             prompt, transparent=asset["transparent"],
                             requested_size=[asset["width"], asset["height"]], reference_images=references)
                     except ValueError as error:
@@ -235,9 +235,6 @@ class Renderer(vector.Renderer):
                 target = assets_dir / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
-                if character:
-                    characters.record(aid, pose, target, info,
-                                      references, asset=pose_asset(asset, pose))
                 group = ET.SubElement(defs, f"{{{NS}}}g", {"id": aid})
                 ET.SubElement(group, f"{{{NS}}}image", {
                     "href": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),

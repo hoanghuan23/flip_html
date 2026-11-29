@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Ghép PNG theo config thành HTML/SVG độc lập, không sửa ảnh nguồn.
 
-python3 assemble_character.py --check
-python3 assemble_character.py --gallery --output storage/character_rig/index.html
-python3 assemble_character.py --preset front_happy --output storage/character_rig/happy.svg
+python3 assemble_character.py --assets catalog.json --check
+python3 assemble_character.py --assets catalog.json --gallery --output storage/character_rig/index.html
+python3 assemble_character.py --assets catalog.json --preset front_happy --output storage/character_rig/happy.svg
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ class Layer:
 
 
 class CharacterRig:
-    def __init__(self, assets_path=ROOT / "config/character_assets.json",
+    def __init__(self, assets_path,
                  presets_path=ROOT / "config/character_presets.json"):
         self.catalog = load_json(assets_path)
         self.config = load_json(presets_path)
@@ -327,7 +327,8 @@ window.characterPreviewReady = Promise.all([...document.querySelectorAll('.chara
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--assets", type=Path, default=ROOT / "config/character_assets.json")
+    parser.add_argument("--assets", type=Path, required=True,
+                        help="Danh mục asset và rig profile do người dùng cung cấp")
     parser.add_argument("--presets", type=Path, default=ROOT / "config/character_presets.json")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preset", help="ID preset; mặc định dùng default_preset trong config")

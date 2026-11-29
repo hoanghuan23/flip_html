@@ -34,7 +34,7 @@ class JobManager:
         self.process = None
         self.stopping = False
         for path in self.jobs.glob('*/job.json'):
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding='utf-8'))
             if data['status'] in ('queued', 'running'):
                 self.update(data['id'], status='failed', stage='failed',
                             error='Máy chủ đã khởi động lại. Hãy thử xuất lại video.')
@@ -63,12 +63,12 @@ class JobManager:
         with self.lock:
             snapshot_root = self.storage / 'previews' / request.snapshotId
             try:
-                snapshot = json.loads((snapshot_root / 'snapshot.json').read_text())
+                snapshot = json.loads((snapshot_root / 'snapshot.json').read_text(encoding='utf-8'))
             except FileNotFoundError as error:
                 raise PreviewNotFoundError(request.snapshotId) from error
             config = request.config.model_dump()
             for path in self.jobs.glob('*/job.json'):
-                job = json.loads(path.read_text())
+                job = json.loads(path.read_text(encoding='utf-8'))
                 if (job['status'] in ('queued', 'running') and
                         job['snapshotId'] == request.snapshotId and job['config'] == config):
                     return job
@@ -181,7 +181,7 @@ class JobManager:
             self.kill_process(self.process)
         self.executor.shutdown(wait=True, cancel_futures=True)
         for path in self.jobs.glob('*/job.json'):
-            job = json.loads(path.read_text())
+            job = json.loads(path.read_text(encoding='utf-8'))
             if job['status'] in ('queued', 'running'):
                 self.update(job['id'], status='failed', stage='failed',
                             error='Máy chủ đã dừng. Hãy thử xuất lại video.')

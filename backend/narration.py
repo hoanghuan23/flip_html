@@ -68,7 +68,7 @@ def synthesize(text, cache, *, previous_text='', next_text=''):
     audio, metadata = cache / f'{digest}.wav', cache / f'{digest}.json'
     if audio.exists() and metadata.exists():
         try:
-            saved = json.loads(metadata.read_text())
+            saved = json.loads(metadata.read_text(encoding='utf-8'))
             if saved['sha256'] != hashlib.sha256(audio.read_bytes()).hexdigest():
                 raise ValueError()
             duration = probe_audio(audio)

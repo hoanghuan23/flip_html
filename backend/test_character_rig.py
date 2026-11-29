@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 from assemble_character import CharacterConfigError, CharacterRig, main
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'config/character_assets.json').is_file(),
+                     'Legacy rig catalog is not bundled.')
 class CharacterRigTests(unittest.TestCase):
     def setUp(self):
         self.rig = CharacterRig()

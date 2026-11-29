@@ -15,7 +15,8 @@ def run(output, mode='complete'):
     protocol = sys.stdout
 
     def emit(**event):
-        print(json.dumps(event, ensure_ascii=False), file=protocol, flush=True)
+        # Child stdout may use a Windows code page that cannot encode Vietnamese.
+        print(json.dumps(event, ensure_ascii=True), file=protocol, flush=True)
 
     try:
         if mode not in ('stills', 'complete'):

@@ -17,7 +17,7 @@ from render_style import load_render_style
 
 
 class StillGenerationTests(unittest.TestCase):
-    def test_progressive_static_images_cache_and_no_animation_or_narration(self):
+    def test_progressive_static_images_resume_within_job_without_animation_or_narration(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             script = graphics_script()
@@ -40,7 +40,7 @@ class StillGenerationTests(unittest.TestCase):
                 self.assertEqual(generate.call_count, 2)
             self.assertEqual(events, [('stills', 0, 2, 0), ('stills', 1, 2, 1), ('stills', 2, 2, 2)])
             self.assertEqual(len(load_stills(output, complete=True)), 2)
-            prompt = (output / 'prompts/phase_1_still.txt').read_text()
+            prompt = (output / 'prompts/phase_1_still.txt').read_text(encoding='utf-8')
             self.assertIn('SELECTED ILLUSTRATION STYLE: character-cartoon', prompt)
             self.assertIn('PHASE TO ILLUSTRATE', prompt)
             self.assertIn('No animation', prompt)

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -49,16 +49,6 @@ class GeneratedCharacterLibraryTests(unittest.TestCase):
         self.assertEqual(catalog['generated_characters']['front_happy_v1']['joints'], self.metadata['joints'])
         self.assertEqual(self.store.get('front_happy_v1'), saved)
 
-    def test_reuses_saved_character_after_restart_without_ai_or_source_png(self):
-        source = self.root / 'ai-returned.png'
-        source.write_bytes(self.png)
-        generate = Mock(side_effect=lambda: (source.read_bytes(), self.metadata))
-        first = self.store.get_or_create('front_happy_v1', generate)
-        source.unlink()
-        reopened = library.GeneratedCharacterLibrary(self.catalog_path, project_root=self.root)
-        self.assertEqual(reopened.get_or_create('front_happy_v1', generate), first)
-        generate.assert_called_once_with()
-
     def test_same_result_is_idempotent_but_changed_joints_require_explicit_overwrite(self):
         first = self.store.save('happy', self.png, self.metadata)
         before = self.catalog_path.read_bytes()
@@ -94,17 +84,15 @@ class GeneratedCharacterLibraryTests(unittest.TestCase):
                 self.store.save(character_id, raw, self.metadata)
         self.assertEqual(self.store.catalog()['generated_characters'], {})
 
-    def test_modified_or_missing_cached_png_is_reported_without_an_ai_call(self):
+    def test_modified_or_missing_saved_png_is_reported(self):
         saved = self.store.save('happy', self.png, self.metadata)
         path = self.root / self.original['asset_root'] / saved['source']
-        generate = Mock()
         path.write_bytes(b'changed')
         with self.assertRaisesRegex(library.CharacterLibraryError, 'PNG đã thay đổi'):
-            self.store.get_or_create('happy', generate)
+            self.store.get('happy')
         path.unlink()
         with self.assertRaisesRegex(library.CharacterLibraryError, 'Không đọc được PNG'):
-            self.store.get_or_create('happy', generate)
-        generate.assert_not_called()
+            self.store.get('happy')
 
     def test_different_characters_are_retained_during_concurrent_saves(self):
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -149,15 +137,16 @@ class GeneratedCharacterLibraryTests(unittest.TestCase):
         metadata.write_text(json.dumps(self.metadata))
         with patch.object(library, 'GeneratedCharacterLibrary', return_value=self.store), \
                 patch('sys.stdout', new_callable=io.StringIO) as output:
-            library.main(['add', 'happy', '--image', str(source), '--metadata', str(metadata)])
+            library.main(['--catalog', str(self.catalog_path), 'add', 'happy',
+                          '--image', str(source), '--metadata', str(metadata)])
             self.assertEqual(json.loads(output.getvalue())['joints'], self.metadata['joints'])
             output.seek(0)
             output.truncate()
-            library.main(['list'])
+            library.main(['--catalog', str(self.catalog_path), 'list'])
             self.assertEqual(json.loads(output.getvalue()), ['happy'])
             output.seek(0)
             output.truncate()
-            library.main(['get', 'happy'])
+            library.main(['--catalog', str(self.catalog_path), 'get', 'happy'])
             self.assertEqual(json.loads(output.getvalue())['source'], self.store.get('happy')['source'])
 
 

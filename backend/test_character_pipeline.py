@@ -1,5 +1,4 @@
 import base64
-import copy
 import hashlib
 import io
 import json
@@ -7,11 +6,11 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
-from character_assets import CharacterAssets, PARTS, pose_asset
-from character_library import GeneratedCharacterLibrary
+from character_assets import CharacterAssets, PARTS
 from image_motion_ai import image_specs
 from render_style import load_render_style
 
@@ -21,9 +20,6 @@ class CharacterPipelineTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.catalog = self.root / 'character_assets.json'
-        self.catalog.write_text(json.dumps({'version': 1, 'asset_root': 'rig', 'generated_characters': {}}))
-        self.library = GeneratedCharacterLibrary(self.catalog, project_root=self.root)
         self.png = base64.b64decode(json.loads(png_response())['data'][0]['b64_json'])
         source = self.root / 'rig'
         source.mkdir()
@@ -39,7 +35,7 @@ class CharacterPipelineTests(unittest.TestCase):
             'files': {p: hashlib.sha256(self.png).hexdigest() for p in parts.values()}}
         self.script = graphics_script()
         self.script['assets'][0].update(category='character', name='Xeko', preset_id='front_happy')
-        patcher = patch('character_assets.GeneratedCharacterLibrary', return_value=self.library)
+        patcher = patch('character_assets.ASSET_ROOT', source)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -48,32 +44,107 @@ class CharacterPipelineTests(unittest.TestCase):
         (output / 'kich_ban.json').write_text(json.dumps(self.script))
         build_stills(self.script, output, self.context, lambda *args: None)
 
-    def test_saves_complete_sprite_and_reuses_it_in_another_preview_without_character_generation(self):
+    def test_generates_without_writing_a_shared_character_library(self):
         calls = []
         def respond(request, **kwargs):
             calls.append(json.loads(request.data))
             return io.BytesIO(png_response())
         with patch('image_asset_generator.urlopen', side_effect=respond):
             self.build(self.root / 'first')
-            entries = self.library.catalog()['generated_characters']
-            self.assertEqual(len(entries), 1)
-            entry = next(iter(entries.values()))
-            self.assertEqual(entry['rig_status'], 'pending')
-            self.assertEqual(entry['joints'], {})
-            saved = self.root / 'rig' / entry['source']
-            self.assertEqual(saved.read_bytes(), self.png)
             self.build(self.root / 'second')
-        character_calls = [p for p in calls if 'Generate exactly ONE reusable PNG' in p['prompt']]
-        self.assertEqual(len(character_calls), 1)
-        self.assertEqual(len(character_calls[0]['reference_images']), 5)
+        character_calls = [p for p in calls if 'Generate exactly ONE PNG illustration asset' in p['prompt']]
+        self.assertEqual(len(character_calls), 2)
+        self.assertTrue(all(len(p['reference_images']) == 5 for p in character_calls))
         still_calls = [p for p in calls if 'Generate ONE complete static' in p['prompt']]
         self.assertEqual(len(still_calls), 4)
         self.assertTrue(all(len(p['reference_images']) == 1 for p in still_calls))
-        character = CharacterAssets(self.context, self.root / 'animation')
-        self.assertIsNotNone(character.reuse(image_specs(self.script)[0], 'default'))
-        self.assertEqual(self.library.catalog()['generated_characters'], entries)
+        self.assertFalse((self.root / 'rig/GENERATED').exists())
+        for name in ('first', 'second'):
+            self.assertFalse((self.root / name / 'assets/characters/catalog.json').exists())
+            self.assertFalse((self.root / name / 'assets/characters/completed').exists())
 
-    def test_real_joint_metadata_returned_with_png_is_saved_without_rewriting_coordinates(self):
+    def test_image_generator_calls_api_again_for_the_same_prompt(self):
+        from image_asset_generator import ImageAssetGenerator
+        generator = ImageAssetGenerator(self.root / 'generated', configuration={
+            'url': 'http://localhost/generate-image', 'model': 'fixture',
+            'key': 'test-only', 'quality': 'medium'})
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            first, _ = generator.generate('same prompt', transparent=True, requested_size=[32, 32])
+            second, _ = generator.generate('same prompt', transparent=True, requested_size=[32, 32])
+        self.assertEqual(first, second)
+        self.assertEqual(request.call_count, 2)
+        self.assertTrue(all(call.kwargs['timeout'] is None for call in request.call_args_list))
+
+    def test_retry_uses_only_matching_valid_images_from_the_same_job(self):
+        from image_asset_generator import ImageAssetGenerator
+        generator = ImageAssetGenerator(self.root / 'job/generated_images', configuration={
+            'url': 'http://localhost/generate-image', 'model': 'fixture',
+            'key': 'test-only', 'quality': 'medium'}, resume=True)
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            path, first = generator.generate('same prompt', transparent=True, requested_size=[32, 32])
+            same, resumed = generator.generate('same prompt', transparent=True, requested_size=[32, 32])
+            self.assertEqual(path, same)
+            self.assertFalse(first['resumed'])
+            self.assertTrue(resumed['resumed'])
+            self.assertEqual(request.call_count, 1)
+            path.write_bytes(b'corrupt')
+            _, rebuilt = generator.generate('same prompt', transparent=True, requested_size=[32, 32])
+            generator.generate('different prompt', transparent=True, requested_size=[32, 32])
+        self.assertFalse(rebuilt['resumed'])
+        self.assertEqual(request.call_count, 3)
+
+    def test_gateway_timeout_is_reported_as_a_service_limit(self):
+        from image_asset_generator import ImageAssetGenerator
+        generator = ImageAssetGenerator(self.root / 'generated', configuration={
+            'url': 'http://localhost/generate-image', 'model': 'fixture',
+            'key': 'test-only', 'quality': 'medium'})
+        error = HTTPError('http://localhost/generate-image', 504, 'Gateway Timeout', {}, io.BytesIO())
+        with patch('image_asset_generator.urlopen', side_effect=error), \
+                self.assertRaisesRegex(ValueError, 'HTTP 504.*phía dịch vụ'):
+            generator.generate('prompt', transparent=True, requested_size=[32, 32])
+
+    def test_animation_resumes_character_within_job_without_writing_shared_sprite(self):
+        from image_motion_ai import Renderer
+        output = self.root / 'animation'
+        output.mkdir()
+        requests = []
+
+        def respond(request, **kwargs):
+            requests.append(json.loads(request.data))
+            return io.BytesIO(png_response())
+
+        with patch('image_asset_generator.urlopen', side_effect=respond):
+            for _ in range(2):
+                Renderer(self.script, output, lambda _: None, lambda _: None,
+                         style_context=self.context).prepare()
+        character_requests = [row for row in requests
+                              if 'Generate exactly ONE PNG illustration asset' in row['prompt']]
+        self.assertEqual(len(character_requests), 1)
+        self.assertFalse((self.root / 'rig/GENERATED').exists())
+        self.assertFalse((output / 'assets/characters/catalog.json').exists())
+
+    def test_still_preview_uses_base_character_reference_without_generating_morph_poses(self):
+        for phase, pose in zip(self.script['phases'], ('vẫy tay', 'chỉ tay')):
+            phase['actions'] = [{'target': 'CLOUD', 'type': 'morph',
+                                 'from': {'pose': 'default'}, 'to': {'pose': pose},
+                                 'start': 0, 'end': 1, 'easing': 'linear', 'note': ''}]
+        requests = []
+
+        def respond(request, **kwargs):
+            requests.append(json.loads(request.data))
+            return io.BytesIO(png_response())
+
+        with patch('image_asset_generator.urlopen', side_effect=respond):
+            self.build(self.root / 'preview-only')
+        character_requests = [row for row in requests if 'Generate exactly ONE PNG illustration asset' in row['prompt']]
+        still_requests = [row for row in requests if 'Generate ONE complete static' in row['prompt']]
+        self.assertEqual(len(character_requests), 1)
+        self.assertEqual(len(still_requests), 2)
+        self.assertTrue(all(len(row['reference_images']) == 1 for row in still_requests))
+        self.assertTrue(all('Character references establish identity' in row['prompt']
+                            for row in still_requests))
+
+    def test_joint_metadata_remains_in_job_output_only(self):
         payload = json.loads(png_response())
         payload['character_metadata'] = {'joints': {'neck': [16, 12], 'shoulder_L': [10, 16]},
                                          'image_size': [32, 32], 'preset_id': 'front_happy'}
@@ -83,32 +154,26 @@ class CharacterPipelineTests(unittest.TestCase):
             output = self.root / 'metadata'
             output.mkdir()
             character = CharacterAssets(self.context, output)
-            character.prepare(self.script, ImageAssetGenerator(output / 'cache'), lambda *args: None)
-        entry = next(iter(self.library.catalog()['generated_characters'].values()))
-        self.assertEqual(entry['rig_status'], 'ready')
-        self.assertEqual(entry['joints'], payload['character_metadata']['joints'])
+            character.prepare(self.script, ImageAssetGenerator(output / 'generated'), lambda *args: None)
+        metadata = json.loads(next((output / 'generated').glob('*.json')).read_text(encoding='utf-8'))
+        self.assertEqual(metadata['character_metadata']['joints'], payload['character_metadata']['joints'])
+        self.assertFalse((self.root / 'rig/GENERATED').exists())
 
     def test_modified_source_parts_require_new_job_instead_of_silently_switching_identity(self):
         (self.root / 'rig/head.png').write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
             CharacterAssets(self.context, self.root / 'new-output')
 
-    def test_new_camera_view_does_not_reuse_a_sprite_for_another_view(self):
-        with patch('image_asset_generator.urlopen', side_effect=lambda *args, **kwargs: io.BytesIO(png_response())):
-            self.build(self.root / 'original-view')
-        character = CharacterAssets(self.context, self.root / 'new-view')
-        self.assertIsNotNone(character.reuse(image_specs(self.script)[0], 'default'))
-        changed = copy.deepcopy(self.script)
-        changed['phases'][0]['camera']['view'] = 'top-down'
-        self.assertIsNone(character.reuse(image_specs(changed)[0], 'default'))
-
-    def test_manually_registered_character_keeps_its_metadata_during_animation_reuse(self):
-        saved = self.library.save('saved_happy', self.png, {'joints': {'neck': [16, 12]}})
-        asset = {**image_specs(self.script)[0], 'character_id': 'saved_happy'}
-        character = CharacterAssets(self.context, self.root / 'manual-reuse')
-        path, info = character.reuse(asset, 'default')
-        character.record(asset['id'], 'default', path, info, [], asset=asset)
-        self.assertEqual(self.library.get('saved_happy'), saved)
+    def test_existing_generated_file_is_not_used_or_modified(self):
+        old = self.root / 'rig/GENERATED/old.png'
+        old.parent.mkdir()
+        old.write_bytes(self.png)
+        self.script['assets'][0]['character_id'] = 'saved_happy'
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            self.build(self.root / 'manual-selection')
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(list(old.parent.iterdir()), [old])
+        self.assertEqual(old.read_bytes(), self.png)
 
     def test_morph_uses_each_selected_preset_and_phase_reference_follows_expression(self):
         excited = {slot: 'excited_' + slot + '.png' for slot in PARTS}
@@ -125,13 +190,14 @@ class CharacterPipelineTests(unittest.TestCase):
             'start': 0, 'end': 2.25, 'easing': 'easeInOut', 'note': 'Xeko phấn khích.'}]
         output = self.root / 'pose-selection'
         output.mkdir()
-        generated = output / 'generated.png'
-        generated.write_bytes(self.png)
+        png = self.png
         calls = []
 
         class Generator:
             def generate(self, prompt, *, transparent, requested_size, reference_images):
                 calls.append((prompt, [p.name for p in reference_images]))
+                generated = output / f'generated_{len(calls)}.png'
+                generated.write_bytes(png)
                 return generated, {'size': [32, 32]}
 
         characters = CharacterAssets(self.context, output)
@@ -142,12 +208,10 @@ class CharacterPipelineTests(unittest.TestCase):
                          ['head.png', 'head.png', 'excited_head.png'])
         self.assertTrue(all(len(names) == 5 for _, names in calls))
         self.assertIn('front_excited: Phấn khích', calls[-1][0])
-        spec = image_specs(self.script)[0]
         first = characters.phase_references(self.script, self.script['phases'][0])
         second = characters.phase_references(self.script, self.script['phases'][1])
-        self.assertEqual(first[0], characters.reuse(spec, 'default')[0])
-        self.assertEqual(second[0], characters.reuse(pose_asset(spec, 'hào hứng giơ tay'),
-                                                      'hào hứng giơ tay')[0])
+        self.assertTrue(first[0].is_file())
+        self.assertTrue(second[0].is_file())
         self.assertNotEqual(first, second)
 
     def test_template_id_keeps_character_selection_after_display_name_changes(self):

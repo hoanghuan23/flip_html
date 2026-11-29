@@ -16,6 +16,26 @@ from .image_store import ImageUpload, save_image
 from .graphics import GraphicsInputError, GraphicsJobManager
 
 
+def chrome_available():
+    configured = os.environ.get('CHROME_PATH') or os.environ.get('PUPPETEER_EXECUTABLE_PATH')
+    if configured:
+        return Path(configured).is_file()
+    if any(shutil.which(name) for name in ('google-chrome', 'google-chrome-stable',
+                                            'chromium', 'chromium-browser', 'chrome', 'msedge')):
+        return True
+    if os.name == 'nt':
+        for variable in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
+            directory = os.environ.get(variable)
+            if directory and any((Path(directory) / vendor / product / 'Application' / executable).is_file()
+                                 for vendor, product, executable in (
+                                     ('Google', 'Chrome', 'chrome.exe'),
+                                     ('Microsoft', 'Edge', 'msedge.exe'))):
+                return True
+    return any(Path(candidate).is_file() for candidate in (
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'))
+
+
 def create_app(storage_root: Path | None = None):
     storage = (storage_root or Path(os.environ.get('VIDEO_STORAGE_DIR', ROOT / 'storage'))).resolve()
 
@@ -54,8 +74,7 @@ def create_app(storage_root: Path | None = None):
     @app.get('/api/health')
     def health():
         dependencies = {name: bool(shutil.which(name)) for name in ('node', 'npx', 'ffmpeg', 'ffprobe')}
-        dependencies['chrome'] = bool(os.environ.get('PUPPETEER_EXECUTABLE_PATH') or
-                                      any(shutil.which(p) for p in ('google-chrome', 'chromium', 'chromium-browser')))
+        dependencies['chrome'] = chrome_available()
         return {'ready': all(dependencies.values()), 'dependencies': dependencies}
 
     @app.post('/api/previews', status_code=202)
@@ -133,7 +152,7 @@ def create_app(storage_root: Path | None = None):
 
     @app.get('/api/previews/{snapshot_id}')
     def get_preview(snapshot_id: str):
-        return json.loads((snapshot_path(snapshot_id) / 'snapshot.json').read_text())
+        return json.loads((snapshot_path(snapshot_id) / 'snapshot.json').read_text(encoding='utf-8'))
 
     @app.get('/api/previews/{snapshot_id}/index.html')
     def preview_playlist(snapshot_id: str):

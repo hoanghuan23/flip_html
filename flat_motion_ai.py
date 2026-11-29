@@ -269,7 +269,7 @@ class Renderer:
         prompt = library_prompt(self.script, self.style_context)
         fingerprint = digest({"version": VERSION, "prompt": prompt})
         try:
-            data, meta = path.read_text(encoding="utf-8"), json.loads(meta_path.read_text())
+            data, meta = path.read_text(encoding="utf-8"), json.loads(meta_path.read_text(encoding="utf-8"))
             if meta["fingerprint"] == fingerprint and meta["sha256"] == digest(data):
                 self.library = validate_library(data, self.script, self.cleaner)
         except (OSError, ValueError, KeyError):

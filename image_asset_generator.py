@@ -67,11 +67,12 @@ def validate_png(data, *, transparent=False, expected_size=None):
 
 
 class ImageAssetGenerator:
-    def __init__(self, cache_dir, configuration=None):
-        self.cache_dir = Path(cache_dir)
+    def __init__(self, output_dir, configuration=None, *, resume=False):
+        self.output_dir = Path(output_dir)
         self.config = configuration if configuration is not None else image_config()
+        self.resume = resume
 
-    def generate(self, prompt, *, transparent, requested_size, offline=False, reference_images=None):
+    def generate(self, prompt, *, transparent, requested_size, reference_images=None):
         references = []
         for source in reference_images or []:
             data = Path(source).read_bytes()
@@ -93,19 +94,20 @@ class ImageAssetGenerator:
         if references:
             recipe['reference_sha256'] = [hashlib.sha256(data).hexdigest() for data in references]
         key = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        path = self.cache_dir / f"{key}.png"
+        path = self.output_dir / f"{key}.png"
         meta_path = path.with_suffix(".json")
-        if path.is_file() and meta_path.is_file():
-            data = path.read_bytes()
+        if self.resume and path.is_file() and meta_path.is_file():
             try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (ValueError, OSError):
-                meta = {}
-            if meta.get("recipe") == recipe and meta.get("sha256") == hashlib.sha256(data).hexdigest():
-                return path, {**validate_png(data, transparent=transparent), "cache_key": key, "cached": True,
-                              **({'character_metadata': meta['character_metadata']} if meta.get('character_metadata') else {})}
-        if offline:
-            raise ValueError(f"Chưa có cache PNG hợp lệ: {key}. Cần gọi generate_image để sinh ảnh.")
+                metadata = json.loads(meta_path.read_text(encoding='utf-8'))
+                data = path.read_bytes()
+                if (isinstance(metadata, dict) and metadata.get('recipe') == recipe
+                        and metadata.get('sha256') == hashlib.sha256(data).hexdigest()):
+                    info = validate_png(data, transparent=transparent)
+                    extra = ({'character_metadata': metadata['character_metadata']}
+                             if isinstance(metadata.get('character_metadata'), dict) else {})
+                    return path, {**info, 'request_key': key, 'resumed': True, **extra}
+            except (OSError, ValueError):
+                pass
         if not self.config.get("key"):
             raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
         body = {"prompt": full_prompt, "model": self.config["model"]}
@@ -117,7 +119,7 @@ class ImageAssetGenerator:
                           headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
         try:
             with track_request() as observe:
-                with urlopen(request, timeout=660) as response:
+                with urlopen(request, timeout=None) as response:
                     # Base64 adds ~1/3 overhead. Bound the JSON response too.
                     raw = response.read(MAX_BYTES * 2 + 1)
                 if len(raw) > MAX_BYTES * 2:
@@ -128,6 +130,9 @@ class ImageAssetGenerator:
             if references and error.code == 422:
                 raise ValueError('/generate-image từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
                                  'tham chiếu để ghép đủ đầu, thân, hai tay và chân; kiểm tra cấu hình server.') from error
+            if error.code == 504:
+                raise ValueError('Dịch vụ /generate-image trả HTTP 504 (timeout ở phía dịch vụ). '
+                                 'Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.') from error
             raise ValueError(f"/generate-image trả HTTP {error.code}; kiểm tra model, API key và server.") from error
         except (URLError, TimeoutError) as error:
             raise ValueError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.") from error
@@ -139,16 +144,16 @@ class ImageAssetGenerator:
             data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
         except (KeyError, IndexError, TypeError, binascii.Error) as error:
             raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         try:
             info = validate_png(data, transparent=transparent)
         except ValueError:
-            # Keep the original for diagnosis, but never mark it as a usable cache entry.
-            (self.cache_dir / f"{key}.rejected.png").write_bytes(data)
+            # Keep the rejected response for diagnosis.
+            (self.output_dir / f"{key}.rejected.png").write_bytes(data)
             raise
         path.write_bytes(data)
         character_metadata = payload['data'][0].get('character_metadata', payload.get('character_metadata'))
         extra = {'character_metadata': character_metadata} if isinstance(character_metadata, dict) else {}
         meta_path.write_text(json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(), **extra,
                                         "validation": info}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return path, {**info, "cache_key": key, "cached": False, **extra}
+        return path, {**info, "request_key": key, 'resumed': False, **extra}

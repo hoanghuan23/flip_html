@@ -129,7 +129,7 @@ def catalog_lock(path):
 
 
 class GeneratedCharacterLibrary:
-    def __init__(self, catalog_path=ROOT / 'config/character_assets.json', *, project_root=ROOT):
+    def __init__(self, catalog_path, *, project_root=ROOT):
         self.catalog_path = Path(catalog_path)
         self.project_root = Path(project_root).resolve()
 
@@ -198,18 +198,10 @@ class GeneratedCharacterLibrary:
                                                           allow_nan=False) + '\n').encode('utf-8'))
         return {'id': character_id, **entry}
 
-    def get_or_create(self, character_id, generate):
-        """generate() returns (PNG bytes, metadata); called only for a missing ID."""
-        try:
-            return self.get(character_id)
-        except CharacterNotFoundError:
-            raw, metadata = generate()
-            return self.save(character_id, raw, metadata)
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--catalog', type=Path, default=ROOT / 'config/character_assets.json')
+    parser.add_argument('--catalog', type=Path, required=True,
+                        help='Danh mục nhân vật do người dùng cung cấp.')
     actions = parser.add_subparsers(dest='action', required=True)
     actions.add_parser('list', help='Liệt kê ID nhân vật đã lưu.')
     get = actions.add_parser('get', help='Đọc ảnh và thông số đã lưu, không gọi AI.')

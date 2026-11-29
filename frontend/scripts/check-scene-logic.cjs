@@ -2,11 +2,12 @@
 // the transparent image canvas or model-reported screen coordinates.
 const fs = require('node:fs');
 const puppeteer = require('puppeteer-core');
+const {chromePath} = require('./chrome-path.cjs');
 
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    executablePath: chromePath(),
     headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   try {
