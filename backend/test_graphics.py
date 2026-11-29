@@ -135,7 +135,9 @@ class StyleAndPipelineTests(unittest.TestCase):
             load_render_context('character-cartoon', 'all_styles')
         context = load_render_context('character-cartoon', 'education_entertainment')
         self.assertEqual(context['id'], 'character-cartoon')
-        self.assertEqual(len(context['character_library']['presets']['presets']), 5)
+        presets = context['character_library']['presets']['presets']
+        self.assertTrue({'front_happy', 'front_think', 'front_point_right',
+                         'front_wave_right', 'front_sit', 'front_jump'} <= set(presets))
 
     def test_untrusted_svg_cannot_add_scripts_external_images_or_event_handlers(self):
         bad = ['<script>alert(1)</script>', '<image href="https://example.com/image.png"/>',

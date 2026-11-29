@@ -13,8 +13,8 @@
       "parts": {
         "head": "HEAD/variant_excited.png",
         "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
+        "arm_L": "HAND/07_ARM/diagonal_up_L.png",
+        "arm_R": "HAND/07_ARM/diagonal_up_R.png",
         "legs_pair": "LEG/01_PAIRS/stand_front.png"
       }
     },
@@ -25,7 +25,7 @@
         "head": "HEAD/variant_think.png",
         "suit": "SUIT/DEFAULT/torso_front.png",
         "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
+        "arm_R": "HAND/06_EXPRESSION/think_R.png",
         "legs_pair": "LEG/01_PAIRS/stand_front.png"
       }
     },
@@ -57,9 +57,427 @@
       "parts": {
         "head": "HEAD/variant_laugh.png",
         "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/curl_front_L.png",
+        "arm_R": "HAND/07_ARM/curl_front_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_neutral": {
+      "description": "Bình thường, nét mặt trung tính; đứng yên với hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_neutral.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
         "arm_L": "HAND/07_ARM/down_L.png",
         "arm_R": "HAND/07_ARM/down_R.png",
         "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_sad": {
+      "description": "Buồn, nét mặt trầm xuống; hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_sad.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_angry": {
+      "description": "Tức giận, nhíu mày; tay phải nắm lại",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_angry.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/01_BASIC/fist_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_furious": {
+      "description": "Giận dữ mạnh, hai tay nắm lại",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_furious.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/01_BASIC/fist_L.png",
+        "arm_R": "HAND/01_BASIC/fist_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_anxious": {
+      "description": "Lo âu, căng thẳng; hai cánh tay co về phía trước",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_anxious.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/curl_front_L.png",
+        "arm_R": "HAND/07_ARM/curl_front_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_worried": {
+      "description": "Lo lắng, đưa tay phải lên trán",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_worried.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/forehead_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_surprised": {
+      "description": "Ngạc nhiên, mở to mắt; tay phải che miệng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_surprised.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_astonished": {
+      "description": "Sững sờ, mắt mở lớn; hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_astonished.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_shock": {
+      "description": "Bàng hoàng trước sự việc đột ngột; hai tay giơ lên",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_shock.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/up_L.png",
+        "arm_R": "HAND/07_ARM/up_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_shocked": {
+      "description": "Sốc, miệng há; tay phải che miệng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_shocked.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_awkward": {
+      "description": "Lúng túng, ngượng nghịu; một tay co, một tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_awkward.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_embarrassed": {
+      "description": "Xấu hổ, tay phải che miệng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_embarrassed.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_blush": {
+      "description": "Đỏ mặt, ngại ngùng; tay phải che miệng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_blush.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_shy": {
+      "description": "Rụt rè, e thẹn; hai tay ôm sát người",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_shy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/06_EXPRESSION/hug_L.png",
+        "arm_R": "HAND/06_EXPRESSION/hug_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_focus": {
+      "description": "Tập trung quan sát; hai tay hạ chéo",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_focus.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/diagonal_down_L.png",
+        "arm_R": "HAND/07_ARM/diagonal_down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_cool": {
+      "description": "Bình tĩnh, tự tin; hai tay co nhẹ",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_cool.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/bend_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_proud": {
+      "description": "Tự hào, tay phải giơ ngón cái",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_proud.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_cheer": {
+      "description": "Hò reo cổ vũ, hai tay giơ cao",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_cheer.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/up_L.png",
+        "arm_R": "HAND/07_ARM/up_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_happy_closed": {
+      "description": "Cười vui và nhắm mắt; hai tay co nhẹ",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy_closed.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/bend_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_wink": {
+      "description": "Nháy mắt vui vẻ, tay phải giơ ngón cái",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_wink.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_love": {
+      "description": "Yêu mến, hai tay ôm trước người",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_love.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/06_EXPRESSION/hug_L.png",
+        "arm_R": "HAND/06_EXPRESSION/hug_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_kiss": {
+      "description": "Chu môi gửi nụ hôn; hai tay co nhẹ",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_kiss.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/bend_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_mischief": {
+      "description": "Tinh nghịch, nụ cười láu lỉnh; hai tay co",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_mischief.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/bend_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_sick": {
+      "description": "Mệt ốm, đưa tay phải lên trán",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_sick.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/forehead_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_sleep": {
+      "description": "Ngủ, mắt nhắm; hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_sleep.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_sleepy": {
+      "description": "Buồn ngủ, lờ đờ; tay phải tựa vào đầu",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_sleepy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/head_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_tired": {
+      "description": "Mệt mỏi, hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_tired.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_yummy": {
+      "description": "Thích thú với món ngon, tay phải đặt gần cằm",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_yummy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/06_EXPRESSION/chin_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_point_right": {
+      "description": "Chỉ bằng ngón trỏ tay phải về phía người xem bên phải; tay trái buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/point_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_wave_right": {
+      "description": "Vẫy tay phải chào; tay trái buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/wave_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_thumb_up_right": {
+      "description": "Giơ ngón cái tay phải tán thành; tay trái buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_ok_right": {
+      "description": "Ra dấu OK bằng tay phải; tay trái buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/02_GESTURE/ok_R.png",
+        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+      }
+    },
+    "front_tiptoe": {
+      "description": "Nhón chân, hai tay nâng chéo để giữ thăng bằng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/diagonal_up_L.png",
+        "arm_R": "HAND/07_ARM/diagonal_up_R.png",
+        "legs_pair": "LEG/01_PAIRS/tiptoe.png"
+      }
+    },
+    "front_sit": {
+      "description": "Ngồi, hai tay buông thư giãn",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_neutral.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/sit.png"
+      }
+    },
+    "front_squat": {
+      "description": "Ngồi xổm, hai tay co",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_happy.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/bend_L.png",
+        "arm_R": "HAND/07_ARM/bend_R.png",
+        "legs_pair": "LEG/01_PAIRS/squat.png"
+      }
+    },
+    "front_kneel": {
+      "description": "Quỳ một gối, hai tay buông",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_neutral.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
+        "legs_pair": "LEG/01_PAIRS/kneel_one.png"
+      }
+    },
+    "front_jump": {
+      "description": "Bật nhảy, hai tay giơ cao",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_excited.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/up_L.png",
+        "arm_R": "HAND/07_ARM/up_R.png",
+        "legs_pair": "LEG/01_PAIRS/jump.png"
+      }
+    },
+    "front_land": {
+      "description": "Tiếp đất sau khi nhảy, hai tay hạ chéo",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/variant_excited.png",
+        "suit": "SUIT/DEFAULT/torso_front.png",
+        "arm_L": "HAND/07_ARM/diagonal_down_L.png",
+        "arm_R": "HAND/07_ARM/diagonal_down_R.png",
+        "legs_pair": "LEG/01_PAIRS/land.png"
       }
     }
   }
