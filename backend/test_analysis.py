@@ -329,6 +329,75 @@ class TopicTests(unittest.TestCase):
 
 
 class NormalizationTests(unittest.TestCase):
+    def test_detailed_labels_are_restored_in_their_source_phase_without_retries(self):
+        text = '''Phase 1: Giới thiệu
+Hoạt ảnh: Mây chuyển động.
+Audio: Quan sát những đám mây.
+
+Phase 2: Kết quả
+Hoạt ảnh: Mây tiếp tục chuyển động.
+
+Dòng chữ “Thích nghi với môi trường” xuất hiện phía trên khung hình,
+phóng to nhẹ rồi giữ yên.
+
+Nhãn "Giữ nước" xuất hiện bên cạnh giọt nước.
+Audio: Nước được giữ lại.
+'''
+        raw = generated('detailed_script', text)
+        # Finding a label elsewhere must not satisfy the source phase's requirement.
+        raw['phases'][0]['description'] += ' Dòng chữ “Thích nghi với môi trường”.'
+        raw['phases'][1]['annotations'][0]['text'] = 'Giữ nước'
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('detailed_script'), json.dumps(raw)]) as call:
+            result = planner.generate_script(text)
+        self.assertEqual(call.call_count, 2)
+        first, second = result['phases']
+        self.assertEqual(first['description'], raw['phases'][0]['description'])
+        self.assertTrue(second['description'].startswith(raw['phases'][1]['description']))
+        self.assertIn('Dòng chữ “Thích nghi với môi trường” xuất hiện phía trên khung hình,\n'
+                      'phóng to nhẹ rồi giữ yên.', second['description'])
+        self.assertIn('Nhãn "Giữ nước" xuất hiện bên cạnh giọt nước.', second['description'])
+        self.assertNotIn('Giữ nước', first['description'])
+        for phase, original, source in zip(result['phases'], raw['phases'], parse_detailed(text)):
+            self.assertEqual(phase['voiceover'], source['voiceover'])
+            self.assertEqual(phase['actions'], original['actions'])
+            self.assertEqual(phase['annotations'], original['annotations'])
+        self.assertEqual(planner.validate_generated(result), [])
+
+    def test_existing_source_label_description_is_not_duplicated(self):
+        text = 'Phase 1: Kết quả\nHoạt ảnh: Dòng chữ “Giữ nước” xuất hiện.\nAudio: Nước được giữ lại.'
+        raw = generated('detailed_script', text)
+        raw['phases'][0]['description'] = 'Dòng chữ “Giữ nước” xuất hiện phía trên mây.'
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('detailed_script'), json.dumps(raw)]) as call:
+            result = planner.generate_script(text)
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(result['phases'][0]['description'], raw['phases'][0]['description'])
+
+    def test_quoted_labels_in_source_audio_are_not_display_instructions(self):
+        text = ('Phase 1: Lời giải thích\nHoạt ảnh: Mây chuyển động.\n'
+                'Audio: Đừng nhầm nhãn “Giữ nước” với một cơ chế khác.')
+        raw = generated('detailed_script', text)
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('detailed_script'), json.dumps(raw)]) as call:
+            result = planner.generate_script(text)
+        self.assertEqual(call.call_count, 2)
+        self.assertEqual(result['phases'][0]['description'], raw['phases'][0]['description'])
+        self.assertEqual(result['phases'][0]['voiceover'], parse_detailed(text)[0]['voiceover'])
+
+    def test_source_labels_do_not_mask_an_invalid_description(self):
+        text = 'Phase 1: Kết quả\nHoạt ảnh: Dòng chữ “Giữ nước” xuất hiện.\nAudio: Nước được giữ lại.'
+        correct = generated('detailed_script', text)
+        for value in (None, '', '   ', 42):
+            broken = copy.deepcopy(correct)
+            broken['phases'][0]['description'] = value
+            with self.subTest(value=value), patch.object(planner, 'request_text', side_effect=[
+                    classification('detailed_script'), json.dumps(broken), json.dumps(correct)]) as call:
+                result = planner.generate_script(text)
+            self.assertEqual(call.call_count, 3)
+            self.assertIn('thiếu description', call.call_args.args[0])
+            self.assertIn('Giữ nước', result['phases'][0]['description'])
+
     def test_duration_status_is_set_before_validation_without_ai_repairs(self):
         detailed = '\n\n'.join(
             f'Phase {i}: Ý {i}\nHoạt ảnh: Mây chuyển động.\nAudio: Lời đọc cho cảnh {i}.'
@@ -435,8 +504,11 @@ class NormalizationTests(unittest.TestCase):
     def test_cli_and_web_share_text_and_scene_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            content = root / 'input.txt'; content.write_text(DETAIL)
-            replies = [classification('detailed_script'), json.dumps(generated('detailed_script'))]
+            text = DETAIL.replace('Vệ tinh chuyển động phía trên Trái Đất.',
+                                  'Vệ tinh chuyển động phía trên Trái Đất.\n\n'
+                                  'Dòng chữ “Độ cao quỹ đạo” xuất hiện phía trên vệ tinh.')
+            content = root / 'input.txt'; content.write_text(text)
+            replies = [classification('detailed_script'), json.dumps(generated('detailed_script', text))]
             with patch.multiple(planner, API_URL='test', API_KEY='test', MODEL='test'), \
                     patch.object(planner, 'request_text', side_effect=replies) as api, \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -452,7 +524,11 @@ class NormalizationTests(unittest.TestCase):
             for phase in normalized['phases']:
                 self.assertEqual(phase.pop('illustration_events', []), [])
             self.assertEqual(cli, normalized)
+            self.assertIn('Dòng chữ “Độ cao quỹ đạo” xuất hiện phía trên vệ tinh.',
+                          web['phases'][0]['description'])
+            self.assertNotIn('Độ cao quỹ đạo', web['phases'][1]['description'])
             projection = project_script(web)
+            self.assertEqual(projection['scenes'][0]['description'], web['phases'][0]['description'])
             self.assertEqual(projection['warnings'], web['warnings'])
             self.assertEqual(projection['scenes'][0]['annotations'], web['phases'][0]['annotations'])
 

@@ -258,16 +258,19 @@ class Renderer(vector.Renderer):
         assets_dir.mkdir(exist_ok=True)
         metadata = []
         specs = image_specs(self.script)
-        total = sum(len({a['base_pose'], *(p['description'] for p in a['poses'])}) for a in specs)
+        total = sum(len({characters.image_key(a, pose)
+                        for pose in [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
         completed = 0
         self.progress('images', completed, total)
         for asset in specs:
             generated = {}
+            files = {}
             template_character = characters.enabled and is_template_character(asset)
             character = characters.enabled and asset['category'] == 'character'
             for aid, pose in [(asset["id"], asset["base_pose"]),
                               *((p["id"], p["description"]) for p in asset["poses"])]:
-                if pose not in generated:
+                key = characters.image_key(asset, pose)
+                if key not in generated:
                     print(f"  Asset: {asset['id']} ({pose})…", flush=True)
                     try:
                         selected = pose_asset(asset, pose)
@@ -284,22 +287,25 @@ class Renderer(vector.Renderer):
                             prompt += characters.assembly_prompt(selected, pose)
                         (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
                             prompt, encoding='utf-8')
-                        generated[pose] = generator.generate(
+                        generated[key] = generator.generate(
                             prompt, transparent=asset["transparent"],
                             requested_size=[asset["width"], asset["height"]], reference_images=references)
-                        print('    Đã dùng lại ảnh có sẵn.' if generated[pose][1].get('resumed')
+                        print('    Đã dùng lại ảnh có sẵn.' if generated[key][1].get('resumed')
                               else '    Đã sinh ảnh mới.', flush=True)
                     except ValueError as error:
                         raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
                     completed += 1
                     self.progress('images', completed, total)
-                path, info = generated[pose]
+                path, info = generated[key]
                 data = path.read_bytes()
-                filename = vector.digest(aid)[:16] + ".png"
-                relative = 'characters/poses/' + filename if character else filename
-                target = assets_dir / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
+                if key not in files:
+                    filename = vector.digest(aid)[:16] + ".png"
+                    relative = 'characters/poses/' + filename if character else filename
+                    target = assets_dir / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                    files[key] = relative
+                relative = files[key]
                 group = ET.SubElement(defs, f"{{{NS}}}g", {"id": aid})
                 ET.SubElement(group, f"{{{NS}}}image", {
                     "href": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),

@@ -1,4 +1,5 @@
 import base64
+import copy
 import hashlib
 import io
 import json
@@ -7,11 +8,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+import xml.etree.ElementTree as ET
 
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
 from character_assets import CharacterAssets, PARTS
-from image_motion_ai import image_specs
+from image_motion_ai import NS, Renderer, image_specs
 from render_style import load_render_style
 
 
@@ -215,7 +217,7 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertEqual([p['description'] for p in image_specs(self.script)[0]['poses']],
                          ['đứng vui vẻ', 'hào hứng giơ tay'])
         self.assertEqual([names[0] for _, names in calls],
-                         ['head.png', 'head.png', 'excited_head.png'])
+                         ['head.png', 'excited_head.png'])
         self.assertTrue(all(len(names) == 5 for _, names in calls))
         self.assertIn('front_excited: Phấn khích', calls[-1][0])
         first = characters.phase_references(self.script, self.script['phases'][0])
@@ -223,6 +225,82 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertTrue(first[0].is_file())
         self.assertTrue(second[0].is_file())
         self.assertNotEqual(first, second)
+
+    def repeated_preset_script(self):
+        presets = self.context['character_library']['presets']['presets']
+        presets['front_wave_right'] = {**presets['front_happy'], 'description': 'Vẫy tay phải'}
+        for phase, standing, waving in zip(self.script['phases'],
+                ('Vui vẻ, hai tay co nhẹ.', 'Đứng mỉm cười, hai tay co.'),
+                ('Vẫy tay phải, tay trái buông.', 'Vẫy tay phải chào, bàn chân giữ nguyên.')):
+            phase['actions'] = [{
+                'target': 'CLOUD', 'type': 'morph',
+                'from': {'pose': standing, 'preset_id': 'front_happy'},
+                'to': {'pose': waving, 'preset_id': 'front_wave_right'},
+                'start': 0, 'end': phase['duration'], 'easing': 'linear', 'note': ''}]
+
+    def test_animation_reuses_each_preset_across_phases_and_preserves_pose_ids(self):
+        self.repeated_preset_script()
+        original = copy.deepcopy(self.script)
+        output = self.root / 'repeated-animation'
+        output.mkdir()
+        progress = []
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            renderer = Renderer(self.script, output, None, None, style_context=self.context,
+                                on_progress=lambda *args: progress.append(args)).prepare()
+            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+        # The base pose and both descriptions of front_happy share one image;
+        # the descriptions of front_wave_right share another, also after resuming.
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(progress[-1], ('images', 2, 2))
+        self.assertEqual(self.script, original)
+        metadata = json.loads((output / 'assets.meta.json').read_text())['assets']
+        by_id = {row['id']: row for row in metadata}
+        spec = image_specs(self.script)[0]
+        self.assertEqual(set(by_id), {'CLOUD', *(p['id'] for p in spec['poses'])})
+        self.assertEqual(len(list((output / 'assets/characters/poses').glob('*.png'))), 2)
+        root = ET.fromstring(renderer.library)
+        by_preset = {}
+        for pose in [{'id': 'CLOUD', 'preset_id': 'front_happy'}, *spec['poses']]:
+            row = by_id[pose['id']]
+            expected = by_preset.setdefault(pose['preset_id'], row['file'])
+            self.assertEqual(row['file'], expected)
+            self.assertIsNotNone(root.find(f".//{{{NS}}}g[@id='{pose['id']}']/{{{NS}}}image"))
+        self.assertNotEqual(by_preset['front_happy'], by_preset['front_wave_right'])
+
+    def test_character_references_reuse_a_preset_described_differently_in_later_phases(self):
+        from image_asset_generator import ImageAssetGenerator
+        self.repeated_preset_script()
+        output = self.root / 'repeated-references'
+        characters = CharacterAssets(self.context, output)
+        generator = ImageAssetGenerator(output / 'generated', configuration={
+            'url': 'http://localhost/generate-image', 'model': 'fixture',
+            'key': 'test-only', 'quality': 'medium'})
+        progress = []
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            characters.prepare(self.script, generator, lambda *args: progress.append(args))
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(progress[-1], ('images', 2, 2))
+        first, second = [characters.phase_references(self.script, p) for p in self.script['phases']]
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first, second)
+        spec = image_specs(self.script)[0]
+        for variant in spec['poses']:
+            reference = characters.generated[('CLOUD', variant['description'])]
+            if variant['preset_id'] == 'front_happy':
+                self.assertEqual(reference, characters.generated[('CLOUD', spec['base_pose'])])
+            else:
+                self.assertEqual(reference[0], first[0])
+
+    def test_legacy_poses_without_explicit_presets_are_not_merged_with_the_base(self):
+        self.repeated_preset_script()
+        for phase in self.script['phases']:
+            for endpoint in ('from', 'to'):
+                phase['actions'][0][endpoint].pop('preset_id')
+        output = self.root / 'legacy-poses'
+        output.mkdir()
+        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+        self.assertEqual(request.call_count, 5)  # Base plus four unspecified poses.
 
     def test_template_id_keeps_character_selection_after_display_name_changes(self):
         self.script['assets'][0].update(name='Tên mới', description='Nhân vật mẫu.', template_id='xeko')

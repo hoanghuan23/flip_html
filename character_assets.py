@@ -109,31 +109,46 @@ class CharacterAssets:
                 f"Character {character['name']}: {character['description']} "
                 f'Use preset {preset_id}: {description}')
 
+    def image_key(self, asset, pose):
+        """Explicit presets identify reusable artwork; prose identifies legacy poses."""
+        if self.enabled and is_template_character(asset):
+            variant = next((p for p in asset.get('poses', []) if p['description'] == pose), None)
+            preset_id = (variant.get('preset_id') if variant is not None else
+                         asset.get('preset_id') if pose == asset['base_pose'] else None)
+            if preset_id:
+                return (asset['id'], 'preset', preset_id)
+        # An unspecified preset must not inherit the base pose's artwork.
+        return (asset['id'], 'pose', pose)
+
     def prepare(self, script, generator, on_progress, *, preview_only=False):
         if not self.enabled:
             return
         from image_motion_ai import image_specs, asset_prompt
         specs = [a for a in image_specs(script) if a['category'] == 'character']
-        total = sum(1 if preview_only else
-                    len(set([a['base_pose'], *(p['description'] for p in a['poses'])])) for a in specs)
+        total = sum(1 if preview_only else len({self.image_key(a, pose)
+                    for pose in [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
         completed = 0
         if total:
             on_progress('images', 0, total)
         for asset in specs:
             identity_reference = []
+            generated = {}
             poses = ([asset['base_pose']] if preview_only else
                      dict.fromkeys([asset['base_pose'], *(p['description'] for p in asset['poses'])]))
             for pose in poses:
-                selected = pose_asset(asset, pose)
-                refs = self.references(pose, selected) if is_template_character(selected) else identity_reference
-                prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
-                prompt += self.assembly_prompt(selected, pose)
-                path, _ = generator.generate(prompt, transparent=True,
-                                             requested_size=[asset['width'], asset['height']], reference_images=refs)
-                self.generated[(asset['id'], pose)] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
-                identity_reference = identity_reference or [path]
-                completed += 1
-                on_progress('images', completed, total)
+                key = self.image_key(asset, pose)
+                if key not in generated:
+                    selected = pose_asset(asset, pose)
+                    refs = self.references(pose, selected) if is_template_character(selected) else identity_reference
+                    prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
+                    prompt += self.assembly_prompt(selected, pose)
+                    path, _ = generator.generate(prompt, transparent=True,
+                                                 requested_size=[asset['width'], asset['height']], reference_images=refs)
+                    generated[key] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
+                    identity_reference = identity_reference or [path]
+                    completed += 1
+                    on_progress('images', completed, total)
+                self.generated[(asset['id'], pose)] = generated[key]
 
     def phase_references(self, script, phase, *, fallback_to_base=False):
         from image_motion_ai import image_specs

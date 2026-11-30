@@ -86,6 +86,20 @@ class PlannerTests(unittest.TestCase):
                 planner.generate_script('Mưa')
         self.assertEqual(call.call_count, 4)
 
+    def test_all_missing_labels_are_reported_in_the_same_repair(self):
+        text = 'Dòng chữ “Giữ nước” xuất hiện. Nhãn “Bảo vệ” xuất hiện sau đó.'
+        broken = screenplay()
+        correct = copy.deepcopy(broken)
+        correct['phases'][0]['description'] += ' ' + text
+        with patch.object(planner, 'request_text', side_effect=[
+                ACCEPTED, json.dumps(broken), json.dumps(correct)]) as call:
+            result = planner.generate_script(text)
+        self.assertEqual(call.call_count, 3)
+        self.assertEqual(result, correct)
+        repair = call.call_args.args[0].split('LẦN TRƯỚC BỊ LỖI', 1)[1]
+        self.assertIn('"Giữ nước"', repair)
+        self.assertIn('"Bảo vệ"', repair)
+
     def test_rejected_input_never_generates(self):
         rejected = json.dumps({'valid': False, 'reason': 'Cần bổ sung sự kiện cụ thể.', 'topic': ''})
         with patch.object(planner, 'request_text', return_value=rejected) as call:

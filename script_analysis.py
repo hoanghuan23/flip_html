@@ -259,3 +259,15 @@ def attach_voiceover(script, original):
 
 def requested_labels(text):
     return re.findall(r'(?i)(?:dòng chữ|nhãn|chú thích)\s*[:：]?\s*(?:\*\*)?["“]([^"”]+)["”]', text)
+
+
+def preserve_source_labels(phase, animation):
+    """Copy explicit display instructions into the already matched source phase."""
+    description = phase.get('description')
+    if not isinstance(description, str) or not description.strip():
+        return  # Leave missing/invalid descriptions to the regular repair checks.
+    for paragraph in re.split(r'\n[ \t]*\n', animation):
+        if any(label not in description for label in requested_labels(paragraph)):
+            # Keep source placement, timing and motion together with the exact label.
+            description += '\n\n' + paragraph.strip()
+    phase['description'] = description

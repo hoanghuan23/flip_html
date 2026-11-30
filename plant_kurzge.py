@@ -16,7 +16,7 @@ from scene_logic import REAL_WORLD_RULES
 from script_analysis import (
     InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
     attach_voiceover, check_source_limits, limit_errors, normalize_cues, normalize_timing,
-    parse_detailed, requested_labels, review_errors, split_input,
+    parse_detailed, preserve_source_labels, requested_labels, review_errors, split_input,
 )
 
 
@@ -708,6 +708,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         prompt += ('\nDETAILED SCRIPT: Giữ ĐÚNG số phase, thứ tự và tên đã có. '
                    'KHÔNG tách/gộp phase. Dùng voiceover nguyên văn từ nguồn của đúng phase. '
                    'Không đổi số liệu, thông điệp hoặc diễn biến. Chỉ bổ sung chi tiết dựng cảnh. '
+                   'Giữ nguyên nhãn/dòng chữ từ Hoạt ảnh trong description của đúng phase, '
+                   'kèm vị trí, thời điểm và chuyển động được yêu cầu. '
                    'Phát hiện mâu thuẫn thì ghi warnings, không sửa ngầm. Nguồn từng phase:\n'
                    + json.dumps(sources, ensure_ascii=False))
     if kind == 'topic':
@@ -740,6 +742,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                     # rather than making the model reproduce every character.
                     phase['voiceover'] = source['voiceover']
                     phase['source'] = dict(source)
+                    preserve_source_labels(phase, source['animation'])
             elif voiceover:
                 attach_voiceover(script, voiceover)
             if kind != 'legacy' or 'input_type' in validation:
@@ -760,9 +763,10 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                     phase['duration_status'] = 'estimated'
             normalize_cues(script)
             errors = validate_generated(script)
-            for label in requested_labels(visual):
-                if not errors and not any(label in p.get('description', '') for p in script['phases']):
-                    errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
+            if not errors and not sources:
+                for label in requested_labels(visual):
+                    if not any(label in p.get('description', '') for p in phases):
+                        errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
             if not errors and kind in ('general_script', 'topic', 'detailed_script'):
                 stage('normalizing')
                 normalize_timing(script)
