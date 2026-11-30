@@ -41,6 +41,69 @@ ACCEPTED = json.dumps({'valid': True, 'reason': '', 'topic': 'Mưa'})
 
 
 class PlannerTests(unittest.TestCase):
+    def test_missing_expression_description_is_reported_without_retry(self):
+        config = planner.load_character_presets()
+        # The ID alone must not make the emotion available.
+        config['presets'] = {'front_angry': config['presets']['front_happy']}
+        config['default_preset'] = 'front_angry'
+        source = ('Phase 1: Cơn giận\n'
+                  'Hoạt ảnh: Xeko tức giận, nhíu mày và nắm tay phải.\n'
+                  'Audio: Xeko đang tức giận.')
+        message = ('Thiếu preset cho Xeko ở Phase 1: tức giận, nhíu mày và nắm tay phải. '
+                   'Hãy bổ sung preset có description và ảnh bộ phận tương ứng '
+                   'vào config/character_presets.json rồi tạo lại kịch bản.')
+        with patch.object(planner, 'load_character_presets', return_value=config), \
+                patch.object(planner, 'request_text', side_effect=[
+                    ACCEPTED, json.dumps({'rejection_reason': message})]) as call:
+            with self.assertRaises(planner.InputRejectedError) as caught:
+                planner.generate_script(source)
+        self.assertEqual(str(caught.exception), message)
+        self.assertEqual(call.call_count, 2)
+        prompt = call.call_args.args[0]
+        self.assertIn(source, prompt)
+        self.assertIn('"front_angry": "Vui vẻ, mỉm cười nhẹ; trạng thái mặc định"', prompt)
+        self.assertIn('Không chọn preset gần giống', prompt)
+        self.assertIn('"rejection_reason"', prompt)
+
+    def test_supported_expression_keeps_ai_selection(self):
+        script = screenplay()
+        script['assets'][0].update(category='character', name='Xeko',
+                                   template_id='xeko', preset_id='front_angry',
+                                   description='Nhân vật Xeko từ bộ ảnh tham chiếu.')
+        with patch.object(planner, 'request_text', side_effect=[
+                ACCEPTED, json.dumps(script)]) as call:
+            result = planner.generate_script('Xeko tức giận, nhíu mày và nắm tay phải.')
+        self.assertEqual(result, script)
+        self.assertEqual(call.call_count, 2)
+
+    def test_description_only_input_repairs_missing_internal_preset_selections(self):
+        source = 'Xeko đứng vui vẻ, sau đó hào hứng giơ hai tay.'
+        script = screenplay()
+        script['assets'][0].update(category='character', name='Xeko',
+                                   description='Nhân vật Xeko từ bộ ảnh tham chiếu.',
+                                   template_id='xeko', preset_id='front_happy')
+        script['phases'][0]['actions'][0].update(
+            type='morph',
+            **{'from': {'pose': 'đứng vui vẻ', 'preset_id': 'front_happy'},
+               'to': {'pose': 'hào hứng giơ hai tay', 'preset_id': 'front_excited'}})
+        broken = copy.deepcopy(script)
+        broken['assets'][0].pop('preset_id')
+        for endpoint in ('from', 'to'):
+            broken['phases'][0]['actions'][0][endpoint].pop('preset_id')
+        with patch.object(planner, 'request_text', side_effect=[
+                ACCEPTED, json.dumps(broken), json.dumps(script)]) as call:
+            result = planner.generate_script(source)
+        self.assertEqual(result, script)
+        self.assertEqual(call.call_count, 3)
+        prompt = call.call_args_list[1].args[0]
+        self.assertIn(source, prompt)
+        for preset_id, preset in planner.load_character_presets()['presets'].items():
+            self.assertIn(json.dumps({preset_id: preset['description']}, ensure_ascii=False)[1:-1], prompt)
+        repair = call.call_args.args[0].split('LẦN TRƯỚC BỊ LỖI', 1)[1]
+        self.assertIn('nhân vật mẫu cần preset_id cho trạng thái mặc định', repair)
+        self.assertIn('morph.from cần preset_id', repair)
+        self.assertIn('morph.to cần preset_id', repair)
+
     def test_character_preset_ids_are_validated_for_each_morph_pose(self):
         script = screenplay()
         script['assets'][0].update(category='character', name='Tên mới',
@@ -62,10 +125,14 @@ class PlannerTests(unittest.TestCase):
         from character_presets import is_template_character
         config = planner.load_character_presets()
         config['character']['name'] = 'Tên mới'
+        config['presets'] = {'calm': {'description': 'Bình tĩnh, hai tay buông'}}
+        config['default_preset'] = 'calm'
         with patch.object(planner, 'load_character_presets', return_value=config):
             prompt = planner.character_preset_prompt()
         self.assertIn('Tên mới', prompt)
         self.assertNotIn('Xeko', prompt)
+        self.assertIn('"calm": "Bình tĩnh, hai tay buông"', prompt)
+        self.assertNotIn('front_', prompt)
         self.assertTrue(is_template_character({'category': 'character', 'name': 'Tên mới'}, config))
 
     def test_missing_description_is_repaired_without_second_input_validation(self):
@@ -156,6 +223,19 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(events[-1]['status'], 'rejected')
         self.assertIn('Thiếu bối cảnh', events[-1]['error'])
         self.assertFalse((self.root / 'kich_ban.json').exists())
+
+    def test_missing_character_preset_reaches_user_without_saving_script(self):
+        message = ('Thiếu preset cho Xeko: tức giận, nhíu mày. '
+                   'Hãy bổ sung preset cùng description và ảnh bộ phận '
+                   'vào config/character_presets.json rồi tạo lại kịch bản.')
+        (self.root / 'input.txt').write_text('Xeko tức giận, nhíu mày.', encoding='utf-8')
+        with patch.object(planner, 'request_text', side_effect=[
+                ACCEPTED, json.dumps({'rejection_reason': message})]) as call:
+            events = self.run_events()
+        self.assertEqual(events[-1], {'status': 'rejected', 'error': message})
+        self.assertEqual(call.call_count, 2)
+        self.assertFalse((self.root / 'kich_ban.json').exists())
+        self.assertFalse((self.root / 'kich_ban.tmp').exists())
 
     def test_api_error_is_distinct_from_rejection(self):
         from urllib.error import HTTPError

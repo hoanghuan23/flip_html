@@ -347,7 +347,7 @@ class Renderer(vector.Renderer):
                     print(f"  Asset: {asset['id']} ({pose})…", flush=True)
                     try:
                         selected = pose_asset(asset, pose)
-                        references = characters.references(pose, selected) if template_character else []
+                        references = characters.references(selected) if template_character else []
                         if not references:
                             for index, phase in enumerate(self.script['phases'], 1):
                                 still = self.output / f'phase_{index}.preview.png'
@@ -357,7 +357,7 @@ class Renderer(vector.Renderer):
                         prompt = asset_prompt(self.script, selected, pose, self.style_context)
                         prompt += reference_prompt(references, self.output)
                         if template_character:
-                            prompt += characters.assembly_prompt(selected, pose)
+                            prompt += characters.assembly_prompt(selected)
                         (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
                             prompt, encoding='utf-8')
                         generated[key] = generator.generate(
@@ -365,7 +365,7 @@ class Renderer(vector.Renderer):
                             requested_size=[asset["width"], asset["height"]], reference_images=references,
                             legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.style_context)
                                             + reference_prompt(references, self.output)
-                                            + (characters.assembly_prompt(selected, pose) if template_character else '')])
+                                            + (characters.assembly_prompt(selected) if template_character else '')])
                         print('    Đã dùng lại ảnh có sẵn.' if generated[key][1].get('resumed')
                               else '    Đã sinh ảnh mới.', flush=True)
                     except ValueError as error:

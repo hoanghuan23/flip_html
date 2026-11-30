@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from character_presets import is_template_character, load_character_presets, normalize
+from character_presets import is_template_character, load_character_presets
 
 PARTS = ('head', 'suit', 'arm_L', 'arm_R', 'legs_pair')
 ASSET_ROOT = Path(__file__).resolve().parent / 'skills/templates/character_rig'
@@ -76,31 +76,24 @@ class CharacterAssets:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(raw)
 
-    def preset_id(self, asset, pose):
+    def preset_id(self, asset):
+        """Use the planner's selection; old scripts without one use the catalog default."""
         presets = self.snapshot.get('presets', {}).get('presets', {})
-        explicit = asset.get('preset_id') or (pose if pose in presets else None)
-        if explicit:
-            if explicit not in presets:
-                raise ValueError(f'Preset nhân vật không tồn tại: {explicit}')
-            return explicit
-        text = normalize(pose + ' ' + asset.get('description', ''))
-        for words, key in [('khoc buon cry sad', 'front_cry'), ('suy nghi think confused', 'front_think'),
-                           ('hao hung excited', 'front_excited'), ('cuoi laugh', 'front_laught')]:
-            if any(re.search(r'\b' + word + r'\b', text) for word in words.split()):
-                return key
-        return self.snapshot.get('presets', {}).get('default_preset')
+        selected = asset.get('preset_id') or self.snapshot.get('presets', {}).get('default_preset')
+        if selected not in presets:
+            raise ValueError(f'Preset nhân vật không tồn tại: {selected}')
+        return selected
 
-    def references(self, subject, asset=None):
+    def references(self, asset):
         if not self.enabled:
             return []
-        asset = asset or {'description': subject}
-        preset = self.snapshot['presets']['presets'][self.preset_id(asset, subject)]
+        preset = self.snapshot['presets']['presets'][self.preset_id(asset)]
         return [local_file(self.root, preset['parts'][slot]) for slot in PARTS]
 
-    def assembly_prompt(self, asset, pose):
+    def assembly_prompt(self, asset):
         if not is_template_character(asset):
             return ''
-        preset_id = self.preset_id(asset, pose)
+        preset_id = self.preset_id(asset)
         config = self.snapshot['presets']
         character = config['character']
         description = config['presets'][preset_id]['description']
@@ -139,14 +132,14 @@ class CharacterAssets:
                 key = self.image_key(asset, pose)
                 if key not in generated:
                     selected = pose_asset(asset, pose)
-                    refs = self.references(pose, selected) if is_template_character(selected) else identity_reference
+                    refs = self.references(selected) if is_template_character(selected) else identity_reference
                     prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
-                    prompt += self.assembly_prompt(selected, pose)
+                    prompt += self.assembly_prompt(selected)
                     path, _ = generator.generate(prompt, transparent=True,
                                                  requested_size=[asset['width'], asset['height']], reference_images=refs,
                                                  legacy_prompts=[legacy_asset_prompt(script, selected, pose, self.context)
                                                                  + reference_prompt(refs, self.output)
-                                                                 + self.assembly_prompt(selected, pose)])
+                                                                 + self.assembly_prompt(selected)])
                     generated[key] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
                     identity_reference = identity_reference or [path]
                     completed += 1

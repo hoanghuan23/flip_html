@@ -344,6 +344,26 @@ class CharacterPipelineTests(unittest.TestCase):
             Renderer(self.script, output, None, None, style_context=self.context).prepare()
         self.assertEqual(request.call_count, 5)  # Base plus four unspecified poses.
 
+    def test_legacy_description_uses_catalog_default_without_keyword_guessing(self):
+        self.script['assets'][0].pop('preset_id')
+        self.script['assets'][0]['description'] = 'Xeko đang buồn khóc, sau đó hào hứng.'
+        catalog = self.context['character_library']['presets']
+        catalog['presets']['calm'] = catalog['presets'].pop('front_happy')
+        catalog['default_preset'] = 'calm'
+        calls = []
+
+        def respond(request, **kwargs):
+            calls.append(json.loads(request.data))
+            return io.BytesIO(png_response())
+
+        output = self.root / 'legacy-default'
+        output.mkdir()
+        with patch('image_asset_generator.urlopen', side_effect=respond):
+            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls[0]['reference_images']), 5)
+        self.assertIn('Use preset calm: Vui vẻ', calls[0]['prompt'])
+
     def test_template_id_keeps_character_selection_after_display_name_changes(self):
         self.script['assets'][0].update(name='Tên mới', description='Nhân vật mẫu.', template_id='xeko')
         self.context['character_library']['presets']['character']['name'] = 'Tên mới'
@@ -351,5 +371,5 @@ class CharacterPipelineTests(unittest.TestCase):
         character = CharacterAssets(self.context, output)
         spec = image_specs(self.script)[0]
         self.assertEqual(spec['base_pose'], 'default')
-        self.assertEqual([p.name for p in character.references('default', spec)],
+        self.assertEqual([p.name for p in character.references(spec)],
                          [slot + '.png' for slot in PARTS])

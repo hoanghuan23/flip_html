@@ -521,15 +521,30 @@ def character_preset_prompt():
     character = config['character']
     choices = {key: preset['description'] for key, preset in config['presets'].items()}
     return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
-            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. Asset nhân vật mẫu phải ghi '
+            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. Người dùng chỉ cần mô tả '
+              'biểu cảm và tư thế bằng ngôn ngữ tự nhiên, không cần cung cấp mã preset. '
+              'Chỉ chọn preset có mô tả đáp ứng yêu cầu bằng cách đối chiếu mô tả trong nguồn với '
+              'description của từng preset bên dưới, xét cả cảm xúc, mức độ và tư thế tay/chân. '
+              'Đối chiếu theo ý nghĩa, chấp nhận cách diễn đạt đồng nghĩa, không cần trùng từng từ. '
+              'Không suy ra từ tên mã hoặc gán cố định theo một vài từ khóa. '
+              'Nếu không có description phù hợp với biểu cảm/tư thế nguồn yêu cầu, '
+              'dừng tạo kịch bản và chỉ trả JSON {"rejection_reason":"..."}. '
+              'Thông báo bằng tiếng Việt: nêu tên nhân vật, phase/cảnh liên quan nếu có, '
+              'liệt kê các biểu cảm/tư thế còn thiếu và yêu cầu người dùng bổ sung preset '
+              'cùng description và ảnh bộ phận tương ứng vào config/character_presets.json '
+              'rồi tạo lại kịch bản. Không chọn preset gần giống, không dùng preset mặc định '
+              'để thay thế yêu cầu cụ thể, không tự tạo mã hoặc bỏ qua biểu cảm/tư thế còn thiếu. '
+              'Asset nhân vật mẫu phải ghi '
               'template_id bằng character.id và preset_id cho trạng thái mặc định. '
               'Mỗi đầu from/to của morph nhân vật mẫu phải ghi preset_id riêng. '
               'Mô tả nhận diện ổn định trong assets[].description; pose mô tả biểu cảm/tư thế '
               'từng trạng thái. Không tự bịa diện mạo hoặc trang phục khác ảnh bộ phận. '
+              'Nếu nguồn không nêu biểu cảm/tư thế cụ thể, dùng preset mặc định: '
+            + json.dumps(config['default_preset'], ensure_ascii=False) + '. '
               'preset_id phải là một trong các mã sau, không tự tạo mã mới: '
             + json.dumps(choices, ensure_ascii=False)
-            + '\nVí dụ: "biểu cảm vui vẻ" chọn front_happy; "cười lớn" chọn front_laught. '
-              'Không chép đường dẫn ảnh vào kịch bản.\n')
+            + '\nMã preset chỉ dùng trong preset_id của JSON nội bộ; giữ các trường mô tả '
+              'và pose bằng ngôn ngữ tự nhiên. Không chép đường dẫn ảnh vào kịch bản.\n')
 
 
 def validate_character_presets(script):
@@ -545,6 +560,9 @@ def validate_character_presets(script):
         template_character = is_template_character(asset, config)
         if 'template_id' in asset and not template_character:
             errors.append(f"{asset['id']}: template_id không tồn tại.")
+        if template_character and 'preset_id' not in asset:
+            errors.append(f"{asset['id']}: nhân vật mẫu cần preset_id cho trạng thái mặc định; "
+                          'chọn theo description của preset.')
         if 'preset_id' in asset:
             if not template_character:
                 errors.append(f"{asset['id']}: preset_id chỉ dành cho nhân vật mẫu.")
@@ -567,10 +585,10 @@ def validate_character_presets(script):
                             errors.append(f"{asset['id']}: preset_id của morph chỉ dành cho nhân vật mẫu.")
                         elif not isinstance(chosen, str) or chosen not in presets:
                             errors.append(f"{asset['id']}: preset_id trong morph không tồn tại.")
-                    elif template_character and asset.get('preset_id'):
+                    elif template_character:
                         errors.append(f"{asset['id']}: morph.{endpoint_name} cần preset_id.")
                     pose = endpoint.get('pose')
-                    if template_character and asset.get('preset_id') and (not isinstance(pose, str) or not pose.strip()):
+                    if template_character and (not isinstance(pose, str) or not pose.strip()):
                         errors.append(f"{asset['id']}: morph.{endpoint_name} cần pose mô tả tư thế.")
                     if isinstance(pose, str) and chosen:
                         if pose in seen and seen[pose] != chosen:
