@@ -111,17 +111,21 @@ def create_app(storage_root: Path | None = None):
     @app.get('/api/graphics/{graphics_id}/previews/{filename}')
     def graphics_still(graphics_id: str, filename: str):
         checked_id(graphics_id)
-        match = re.fullmatch(r'phase_([1-9][0-9]*)\.png', filename)
+        match = re.fullmatch(r'([a-f0-9]{64})\.png', filename)
         if not match:
-            raise HTTPException(404, 'Không tìm thấy ảnh preview.')
+            raise HTTPException(404, 'Không tìm thấy PNG thành phần.')
         try:
-            job = app.state.graphics.read(graphics_id)
+            app.state.graphics.read(graphics_id)
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ đồ họa.')
-        index = int(match[1])
-        path = storage / 'previews' / graphics_id / f'phase_{index}.preview.png'
-        if index > len(job.get('previews', [])) or not path.is_file():
-            raise HTTPException(404, 'Ảnh preview chưa sẵn sàng.')
+        from asset_review import load_review_images
+        output = storage / 'previews' / graphics_id
+        try:
+            script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
+            images = load_review_images(output, script, digest=match[1])
+            path = next(path for path, info in images.values() if info['sha256'] == match[1])
+        except (OSError, ValueError, KeyError, TypeError, StopIteration):
+            raise HTTPException(404, 'PNG thành phần chưa sẵn sàng hoặc đã thay đổi.')
         return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/scripts', status_code=202)

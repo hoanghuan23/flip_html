@@ -329,7 +329,7 @@ export default function App() {
           scenes={project.scenes}
           graphicsJob={graphics.reviewJob}
           readyToConfirm={graphics.ready}
-          usage={project.tokenUsage?.graphics}
+          usage={project.tokenUsage?.images ?? project.tokenUsage?.graphics}
           onGenerate={() => void graphics.create()}
         />
         <PreviewPanel

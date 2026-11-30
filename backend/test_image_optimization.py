@@ -9,7 +9,6 @@ from unittest.mock import patch
 from PIL import Image
 
 from backend.test_graphics import graphics_script, png_response
-from backend.still_previews import still_prompt, legacy_still_prompt, build_stills
 from character_assets import reference_prompt
 from image_asset_generator import ImageAssetGenerator, normalize_png, validate_png
 from image_motion_ai import asset_prompt, legacy_asset_prompt, image_specs
@@ -84,27 +83,3 @@ class ImageOptimizationTests(unittest.TestCase):
         self.assertLessEqual(bottom, 75)
         self.assertGreaterEqual(left, 0)
         self.assertLessEqual(right, 100)
-
-    def test_still_excludes_other_phases_narration_and_unrelated_assets(self):
-        script = graphics_script()
-        script['phases'][1]['description'] = 'UNRELATED_SCENE'
-        script['assets'].append({'id': 'UNUSED', 'name': 'UNUSED_NAME', 'description': 'UNRELATED_DESIGN'})
-        script['phases'][0]['voiceover'] = 'UNRELATED_VOICEOVER'
-        prompt = still_prompt(script, script['phases'][0], load_render_style('character-cartoon'))
-        self.assertNotIn('UNRELATED_', prompt)
-        self.assertIn('PHASE TO ILLUSTRATE', prompt)
-
-    def test_old_storyboard_cache_survives_new_prompt_format(self):
-        script = graphics_script()
-        context = load_render_style('character-cartoon')
-        # Disable character templates for this cloud-only fixture.
-        context['preset']['character_policy']['use_template_references'] = False
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            generator = ImageAssetGenerator(output / 'generated_stills', CONFIG, resume=True)
-            with patch('image_asset_generator.urlopen', side_effect=lambda *args, **kwargs: io.BytesIO(png_response())):
-                for phase in script['phases']:
-                    generator.generate(legacy_still_prompt(script, phase, context), transparent=False, requested_size=[1920, 1080])
-            with patch('image_asset_generator.image_config', return_value=CONFIG), \
-                    patch('image_asset_generator.urlopen', side_effect=AssertionError('legacy still must be reused')):
-                build_stills(script, output, context, lambda *args: None)

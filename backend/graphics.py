@@ -113,7 +113,7 @@ class GraphicsJobManager(ScriptJobManager):
         identity = {'config': config, 'script': hashlib.sha256(raw).hexdigest(),
                     'style': context, 'renderer': VERSION}
         if request.previewOnly:
-            identity['workflow'] = 'stills-v1'
+            identity['workflow'] = 'assets-v1'
         key = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         with self.lock:
             if self.stopping:
@@ -176,7 +176,7 @@ class GraphicsJobManager(ScriptJobManager):
                    'result': None, 'error': None,
                    **({'tokenUsage': retry['tokenUsage']} if retry and 'tokenUsage' in retry else {})}
             if request.previewOnly:
-                job.update(workflow='stills-v1', confirmed=bool(retry and retry.get('confirmed')),
+                job.update(workflow='assets-v1', confirmed=bool(retry and retry.get('confirmed')),
                            sourceSignature=signature(config), previews=load_stills(output))
             self.write(job_id, job)
             self.executor.submit(self.run, job_id)
@@ -185,13 +185,13 @@ class GraphicsJobManager(ScriptJobManager):
     def confirm(self, job_id):
         with self.lock:
             job = self.read(job_id)
-            if job.get('workflow') != 'stills-v1':
-                raise GraphicsInputError('Tác vụ này không có bước duyệt ảnh tĩnh.')
+            if job.get('workflow') != 'assets-v1':
+                raise GraphicsInputError('Hãy tạo lại đồ họa để duyệt các PNG thành phần.')
             if job.get('confirmed') and job['status'] in (*ACTIVE, 'succeeded'):
                 return job
             if job['status'] != 'awaiting_confirmation' and not (
                     job['status'] == 'failed' and job.get('confirmed')):
-                raise GraphicsInputError('Ảnh preview chưa sẵn sàng để xác nhận.')
+                raise GraphicsInputError('PNG thành phần chưa sẵn sàng để xác nhận.')
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng.')
             for path in self.root.glob('*/job.json'):
@@ -202,7 +202,7 @@ class GraphicsJobManager(ScriptJobManager):
             try:
                 previews = load_stills(output, complete=True)
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise GraphicsInputError('Ảnh preview thiếu hoặc không hợp lệ. Hãy tạo lại đồ họa.') from error
+                raise GraphicsInputError('PNG thành phần thiếu hoặc không hợp lệ. Hãy tạo lại đồ họa.') from error
             job = self.update(job_id, confirmed=True, status='queued', stage='queued',
                               completed=0, total=0, error=None, previews=previews)
             self.executor.submit(self.run, job_id)
@@ -214,7 +214,7 @@ class GraphicsJobManager(ScriptJobManager):
             directory = self.root / job_id
             output = self.storage / 'previews' / job_id
             job = self.read(job_id)
-            mode = 'stills' if job.get('workflow') == 'stills-v1' and not job.get('confirmed') else 'complete'
+            mode = 'stills' if job.get('workflow') == 'assets-v1' and not job.get('confirmed') else 'complete'
             with (directory / 'worker.log').open('a', encoding='utf-8') as log:
                 with self.lock:
                     if self.stopping:

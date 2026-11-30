@@ -25,7 +25,7 @@ def run(output, mode='complete'):
         script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
         context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
         progress = lambda stage, completed, total: emit(stage=stage, completed=completed, total=total)
-        with collect_usage(output, 'graphics' if mode == 'stills' else 'animation', emit,
+        with collect_usage(output, 'images' if mode == 'stills' else 'animation', emit,
                            phase_ids=[phase['id'] for phase in script['phases']]), \
                 (output / 'render.log').open('a', encoding='utf-8') as log, redirect_stdout(log):
             if mode == 'stills':

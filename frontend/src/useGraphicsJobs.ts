@@ -11,7 +11,7 @@ const stages: Record<string, string> = {
   images: "AI đang sinh hình ảnh",
   phases: "AI đang dựng animation",
   checking: "Đang kiểm tra toàn bộ phase…",
-  stills: "AI đang tạo ảnh preview tĩnh",
+  stills: "AI đang tạo PNG thành phần",
 };
 
 export function useGraphicsJobs(notify: (message: string, error?: boolean) => void) {
@@ -79,7 +79,7 @@ export function useGraphicsJobs(notify: (message: string, error?: boolean) => vo
             dispatch({ type: "patch", id: projectId, patch: {
               graphicsJobId: undefined, graphicsPreviewId: jobId,
             } });
-            if (stateRef.current.activeId === projectId) notify("Đã có đủ ảnh preview tĩnh. Xem ảnh và xác nhận để tạo animation.");
+            if (stateRef.current.activeId === projectId) notify("Đã đủ PNG thành phần. Xem ảnh và xác nhận để tạo animation.");
           } else if (job.status === "failed") {
             const message = job.error || "Không thể tạo đồ họa. Hãy thử lại ở mục 2.";
             dispatch({ type: "patch", id: projectId, patch: { graphicsJobId: undefined } });
@@ -136,10 +136,11 @@ export function useGraphicsJobs(notify: (message: string, error?: boolean) => vo
   }, [current.id, currentSignature, current.scriptJobId, reviewJob, dispatch]);
   const job = current.graphicsJobId ? storedJob : reviewJob;
   const ready = !!reviewJob && reviewJob.previews?.length === current.scenes.length &&
+    reviewJob.previews.every((phase) => phase.complete && Array.isArray(phase.assets)) &&
     (reviewJob.status === "awaiting_confirmation" || (reviewJob.status === "failed" && !!reviewJob.confirmed));
   const progress = job && job.total > 0 ? ` · ${job.completed}/${job.total}` : "";
   const error = errors[current.id] || (job?.status === "failed" ? job.error : "");
   const status = error || (busy ? `${stages[job?.stage || "queued"] || "Đang xử lý…"}${progress}` :
-    ready ? "Tất cả phase đã có preview tĩnh. Xác nhận để bắt đầu dựng animation." : "");
+    ready ? "Tất cả phase đã đủ PNG thành phần. Xác nhận để dựng animation từ các ảnh này." : "");
   return { busy, status, error: !!error, create, ready, reviewJob };
 }

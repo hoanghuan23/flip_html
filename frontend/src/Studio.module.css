@@ -822,7 +822,16 @@
   line-height: 1.6;
   color: #7b728e;
 }
-.phaseStillsHeading > span {
+.phaseStillsHeading > div:first-child {
+  flex: 1;
+  min-width: min(100%, 260px);
+}
+.phaseStillsActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phaseStillsActions > span {
   flex-shrink: 0;
   border-radius: 6px;
   padding: 6px 9px;
@@ -832,8 +841,54 @@
 }
 .phaseStillsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
   gap: 12px;
+}
+.phaseAssetGroups {
+  display: grid;
+  gap: 18px;
+}
+.phaseAssetGroup {
+  padding: 16px;
+  border: 1px solid #e5dfed;
+  border-radius: 10px;
+  min-width: 0;
+}
+.phaseAssetHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.phaseAssetHeading h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.phaseAssetHeading strong {
+  color: #6850c7;
+}
+.phaseAssetHeading > span {
+  color: #7b728e;
+  font-size: 13px;
+}
+.phaseAssetPending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 140px;
+  padding: 16px;
+  border: 1px dashed #e5dfed;
+  border-radius: 9px;
+  color: #7b728e;
+  font-size: 14px;
+  text-align: center;
 }
 .phaseStillCard {
   min-width: 0;
@@ -844,6 +899,7 @@
   border-radius: 9px;
   background: white;
   color: #544a60;
+  align-self: start;
 }
 .phaseStillCard:enabled {
   cursor: zoom-in;
@@ -900,6 +956,10 @@
   color: #6850c7;
   font-weight: 600;
 }
+.phaseStillCaption small {
+  color: #7b728e;
+  font-size: 12px;
+}
 .phaseStillCaption > span {
   overflow: hidden;
   white-space: nowrap;
@@ -916,6 +976,11 @@
   object-fit: contain;
   border-radius: 8px;
   background: #f6f4fa;
+}
+.transparentImage {
+  background-color: #fff;
+  background-image: conic-gradient(#eeeaf3 25%, transparent 0 50%, #eeeaf3 0 75%, transparent 0);
+  background-size: 20px 20px;
 }
 @media (max-width: 540px) {
   .categoryList {

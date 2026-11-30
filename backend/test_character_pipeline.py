@@ -59,8 +59,7 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertEqual(len(character_calls), 2)
         self.assertTrue(all(len(p['reference_images']) == 5 for p in character_calls))
         still_calls = [p for p in calls if 'Generate ONE complete static' in p['prompt']]
-        self.assertEqual(len(still_calls), 4)
-        self.assertTrue(all(len(p['reference_images']) == 1 for p in still_calls))
+        self.assertEqual(len(still_calls), 0)
         self.assertFalse((self.root / 'rig/GENERATED').exists())
         for name in ('first', 'second'):
             self.assertFalse((self.root / name / 'assets/characters/catalog.json').exists())
@@ -126,7 +125,7 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertFalse((self.root / 'rig/GENERATED').exists())
         self.assertFalse((output / 'assets/characters/catalog.json').exists())
 
-    def test_still_preview_uses_base_character_reference_without_generating_morph_poses(self):
+    def test_png_review_generates_character_poses_without_composed_stills(self):
         for phase, pose in zip(self.script['phases'], ('vẫy tay', 'chỉ tay')):
             phase['actions'] = [{'target': 'CLOUD', 'type': 'morph',
                                  'from': {'pose': 'default'}, 'to': {'pose': pose},
@@ -141,52 +140,46 @@ class CharacterPipelineTests(unittest.TestCase):
             self.build(self.root / 'preview-only')
         character_requests = [row for row in requests if 'Generate exactly ONE PNG illustration asset' in row['prompt']]
         still_requests = [row for row in requests if 'Generate ONE complete static' in row['prompt']]
-        self.assertEqual(len(character_requests), 1)
-        self.assertEqual(len(still_requests), 2)
-        self.assertTrue(all(len(row['reference_images']) == 1 for row in still_requests))
-        self.assertTrue(all('Character references establish identity' in row['prompt']
-                            for row in still_requests))
+        self.assertEqual(len(character_requests), 3)
+        self.assertEqual(len(still_requests), 0)
+        self.assertTrue(all(len(row['reference_images']) == 5 for row in character_requests))
 
-    def test_preview_usage_includes_character_and_phases_without_counting_resume_twice(self):
+    def test_png_review_counts_shared_images_once_across_phases_and_retries(self):
         output = self.root / 'preview-usage'
         output.mkdir()
         (output / 'kich_ban.json').write_text(json.dumps(self.script))
-        cached = json.loads(png_response())
-        cached.update(usage={'input_tokens': 0, 'cached_input_tokens': 0, 'output_tokens': 0},
-                      metrics={'model_steps': 0, 'image_tool_calls': 0})
         fresh = json.loads(png_response())
         fresh.update(usage={'input_tokens': 120, 'cached_input_tokens': 80, 'output_tokens': 30},
                      metrics={'model_steps': 1, 'image_tool_calls': 1})
-        responses = [io.BytesIO(json.dumps(value).encode()) for value in (cached, fresh, fresh)]
+        responses = [io.BytesIO(json.dumps(fresh).encode())]
         config = {'url': 'http://localhost/generate-image', 'model': 'fixture',
                   'key': 'test-only', 'quality': 'medium'}
         with patch('image_asset_generator.image_config', return_value=config), \
                 patch('image_asset_generator.urlopen', side_effect=responses) as request:
             for _ in range(2):
-                with collect_usage(output, 'graphics', lambda **event: None,
+                with collect_usage(output, 'images', lambda **event: None,
                                    phase_ids=[p['id'] for p in self.script['phases']]):
                     build_stills(self.script, output, self.context, lambda *args: None)
-        request_count = len(self.script['phases']) + 1
+        request_count = 1
         self.assertEqual(request.call_count, request_count)
         stages = json.loads((output / 'token_usage.json').read_text())
-        self.assertEqual(set(stages), {'graphics'})
-        usage = stages['graphics']
+        self.assertEqual(set(stages), {'images'})
+        usage = stages['images']
         self.assertEqual(usage['requests'], request_count)
-        self.assertEqual(usage['input_tokens'], 240)
-        self.assertEqual(usage['cached_input_tokens'], 160)
-        self.assertEqual(usage['fresh_input_tokens'], 80)
-        self.assertEqual(usage['output_tokens'], 60)
-        self.assertEqual(usage['total_tokens'], 300)
-        self.assertEqual(usage['model_steps'], 2)
-        self.assertEqual(usage['image_tool_calls'], 2)
+        self.assertEqual(usage['input_tokens'], 120)
+        self.assertEqual(usage['cached_input_tokens'], 80)
+        self.assertEqual(usage['fresh_input_tokens'], 40)
+        self.assertEqual(usage['output_tokens'], 30)
+        self.assertEqual(usage['total_tokens'], 150)
+        self.assertEqual(usage['model_steps'], 1)
+        self.assertEqual(usage['image_tool_calls'], 1)
         self.assertEqual(usage['unknown_requests'], 0)
         self.assertEqual(usage['shared']['requests'], 1)
-        self.assertEqual(usage['shared']['input_tokens'], 0)
+        self.assertEqual(usage['shared']['input_tokens'], 120)
         for phase in self.script['phases']:
             row = usage['phases'][str(phase['id'])]
-            self.assertEqual(row['requests'], 1)
-            self.assertEqual(row['input_tokens'], 120)
-            self.assertEqual(row['image_tool_calls'], 1)
+            self.assertEqual(row['requests'], 0)
+            self.assertEqual(row['input_tokens'], 0)
 
     def test_joint_metadata_is_ignored_for_new_and_resumed_images(self):
         from image_asset_generator import ImageAssetGenerator
@@ -225,7 +218,7 @@ class CharacterPipelineTests(unittest.TestCase):
         self.script['assets'][0]['character_id'] = 'saved_happy'
         with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
             self.build(self.root / 'manual-selection')
-        self.assertEqual(request.call_count, 3)
+        self.assertEqual(request.call_count, 1)
         self.assertEqual(list(old.parent.iterdir()), [old])
         self.assertEqual(old.read_bytes(), self.png)
 

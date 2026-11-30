@@ -118,7 +118,19 @@ export interface GraphicsJob {
   result: PreviewSnapshot | null;
   sourceSignature?: string;
   confirmed?: boolean;
-  previews?: { id: string; name: string; url: string; width: number; height: number; sha256: string }[];
+  previews?: { id: string; name: string; complete: boolean; assets: PhaseImage[] }[];
+}
+export interface PhaseImage {
+  id: string;
+  assetId: string;
+  name: string;
+  category: string;
+  pose: string;
+  transparent: boolean;
+  url: string;
+  width: number;
+  height: number;
+  sha256: string;
 }
 export interface ExportConfig {
   filename: string;

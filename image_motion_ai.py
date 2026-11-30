@@ -320,10 +320,13 @@ def measured_geometry(library):
 
 
 class Renderer(vector.Renderer):
-    def prepare(self):
+    def prepare(self, *, on_asset=None):
+        from asset_review import MANIFEST, load_review_images
+        reviewed = (load_review_images(self.output, self.script, complete=True)
+                    if on_asset is None and (self.output / MANIFEST).exists() else {})
         write_asset_prompts(self.script, self.output, self.style_context)
         migrate_asset_image_cache(self.output / 'generated_images')
-        generator = ImageAssetGenerator(self.output / "generated_images", resume=True)
+        generator = None if reviewed else ImageAssetGenerator(self.output / "generated_images", resume=True)
         characters = CharacterAssets(self.style_context, self.output)
         root = ET.Element(f"{{{NS}}}svg", {"viewBox": "0 0 1920 1080"})
         defs = ET.SubElement(root, f"{{{NS}}}defs", {"id": "shared-assets"})
@@ -360,7 +363,7 @@ class Renderer(vector.Renderer):
                             prompt += characters.assembly_prompt(selected)
                         (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
                             prompt, encoding='utf-8')
-                        generated[key] = generator.generate(
+                        generated[key] = reviewed[aid] if reviewed else generator.generate(
                             prompt, transparent=asset["transparent"],
                             requested_size=[asset["width"], asset["height"]], reference_images=references,
                             legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.style_context)
@@ -389,8 +392,10 @@ class Renderer(vector.Renderer):
                     "y": str(-asset["height"] / 2 if asset["transparent"] else 0),
                     "width": str(asset["width"]), "height": str(asset["height"]),
                     "preserveAspectRatio": "xMidYMid meet"})
-                metadata.append({"id": aid, "pose": pose, "file": "assets/" + relative,
-                                 "sha256": hashlib.sha256(data).hexdigest(), **info})
+                metadata.append({**info, "id": aid, "pose": pose, "file": "assets/" + relative,
+                                 "sha256": hashlib.sha256(data).hexdigest()})
+                if on_asset is not None:
+                    on_asset(metadata[-1])
         self.library = ET.tostring(root, encoding="unicode")
         self.geometry = measured_geometry(self.library)
         bounds = {row['id']: row['bounds'] for row in self.geometry}

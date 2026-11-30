@@ -120,23 +120,24 @@ các ID phong cách cũ vẫn được giữ. Config đăng ký lựa chọn và
 Backend đọc các đường dẫn này để đưa đúng skill và preset vào prompt sinh ảnh
 và animation; không dùng cấu hình template hoặc danh mục cũ của `main`.
 
-## Từ kịch bản đến ảnh preview và HTML animation
+## Từ kịch bản đến PNG thành phần và HTML animation
 
 1. Hoàn tất **Tạo kịch bản** để có JSON đầy đủ trong `storage/scripts/<id>/`.
-2. Bấm **Tạo đồ họa**. Backend tạo ảnh tĩnh lần lượt cho từng phase, hiển thị
-   dần để xem/phóng to; bước này chưa tạo audio hoặc animation.
+2. Bấm **Tạo đồ họa**. Backend sinh các PNG riêng lẻ cho background, nhân vật,
+   từng tư thế/biểu cảm và đồ vật. Giao diện nhóm ảnh theo phase, hiển thị dần
+   để xem/phóng to; bước này chưa tạo audio hoặc animation và không sinh ảnh ghép preview.
 3. Duyệt đủ ảnh rồi xác nhận dựng animation. Backend dùng VieNeu tạo WAV từ
-   `voiceover`, đo thời lượng và đồng bộ lại timeline, sinh thư viện PNG cùng
+   `voiceover`, đo thời lượng và đồng bộ lại timeline, dùng chính bộ PNG đã duyệt để dựng
    SVG/CSS animation, kiểm tra từng cảnh bằng Chrome và tạo playlist HTML.
 4. Xem/tua trong Studio rồi xuất MP4 bằng luồng HyperFrames hiện có.
 
 Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại trong
 `config/style_config.json` (mặc định `education_entertainment` / `character-cartoon`).
 JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio nằm trong
-`storage/previews/<graphics_id>/kich_ban.json`. Ảnh đã duyệt được gửi làm tham
-chiếu khi sinh các asset của animation; tác vụ mới gọi API ảnh cho từng asset nhân vật.
-Đây là các bước AI riêng: ảnh preview là key visual để duyệt, HTML được dựng
-từ các asset để có chuyển động và có thể khác cách dàn cảnh tĩnh.
+`storage/previews/<graphics_id>/kich_ban.json`. PNG dùng chung giữa nhiều phase chỉ sinh
+một lần trong tác vụ. Danh sách `asset_previews.json` ghi nhận file và hash của từng PNG;
+khi xác nhận, backend kiểm tra đủ ảnh và giữ nguyên các pixel đã duyệt khi dựng animation,
+không gọi API để sinh lại chúng. Token sinh ảnh được ghi vào giai đoạn `images`.
 
 Cấu hình ảnh dùng chung `.env` với dịch vụ văn bản:
 

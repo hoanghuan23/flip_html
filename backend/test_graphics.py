@@ -180,7 +180,7 @@ class GraphicsApiTests(unittest.TestCase):
         response = self.client.post('/api/graphics', json=self.config)
         self.assertEqual(response.status_code, 202, response.text)
         job = response.json()
-        self.assertEqual(job['workflow'], 'stills-v1')
+        self.assertEqual(job['workflow'], 'assets-v1')
         self.assertEqual(job['sourceSignature'], json.dumps(job['config'], ensure_ascii=False, separators=(',', ':')))
         self.assertEqual(self.client.get('/api/graphics/' + job['id']).json(), job)
         self.assertEqual(self.client.post('/api/graphics', json=self.config).json()['id'], job['id'])
@@ -267,7 +267,8 @@ class ProcessGraphicsTests(unittest.TestCase):
 
                 ready = wait_for('awaiting_confirmation')
                 self.assertEqual(len(ready['previews']), 2)
-                self.assertEqual(client.get(ready['previews'][0]['url']).status_code, 200)
+                self.assertTrue(all(phase['complete'] for phase in ready['previews']))
+                self.assertEqual(client.get(ready['previews'][0]['assets'][0]['url']).status_code, 200)
                 output = root / 'previews' / job['id']
                 self.assertFalse((output / 'snapshot.json').exists())
                 self.assertFalse((output / 'assets/audio').exists())
@@ -285,8 +286,9 @@ class ProcessGraphicsTests(unittest.TestCase):
                 self.assertEqual(manifest['audio'], 'voiceover')
                 self.assertIn('<audio ', (project / 'index.html').read_text())
                 self.assertEqual((root / 'scripts' / ('a'*32) / 'kich_ban.json').read_bytes(), original)
-                self.assertEqual(len([row for row in requests if row[0] == '/generate-image']), 3)
-                self.assertTrue(any('reference_images' in payload for path, payload in requests if path == '/generate-image'))
+                self.assertEqual(len([row for row in requests if row[0] == '/generate-image']), 1)
+                self.assertFalse(any('Generate ONE complete static' in payload['prompt']
+                                     for path, payload in requests if path == '/generate-image'))
 
 
 if __name__ == '__main__':

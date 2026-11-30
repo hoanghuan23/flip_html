@@ -3,7 +3,7 @@ import s from "./Studio.module.css";
 
 const stages = [
   ["script", "Tạo kịch bản"],
-  ["graphics", "Preview phong cách đồ họa"],
+  ["graphics", "Preview phong cách đồ họa (cũ)"],
   ["images", "Sinh ảnh (PNG)"],
   ["animation", "Preview HTML animation"],
 ] as const;
@@ -84,6 +84,7 @@ export function PhaseUsage({ phaseId, label, usage }: { phaseId: string; label: 
 }
 
 export function TokenSummary({ usage }: { usage?: PipelineUsage }) {
+  const visibleStages = stages.filter(([key]) => key !== "graphics" || usage?.graphics);
   const rows = stages.flatMap(([key]) => usage?.[key] ? [usage[key]!] : []);
   const total = sumUsage(rows);
   const incomplete = !usage?.script || !usage?.animation || !(usage?.graphics || usage?.images) || !!total?.unknown_requests;
@@ -91,7 +92,7 @@ export function TokenSummary({ usage }: { usage?: PipelineUsage }) {
     <h3>Thống kê token AI</h3>
     <div className={s.tokenTableScroll}><table>
       <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Bước model</th><th scope="col">Lần sinh ảnh</th></tr></thead>
-      <tbody>{stages.map(([key, label]) => <tr key={key}>
+      <tbody>{visibleStages.map(([key, label]) => <tr key={key}>
         <th scope="row">{label}</th><td>{count(usage?.[key], "fresh_input_tokens")}</td>
         <td>{count(usage?.[key], "cached_input_tokens")}</td>
         <td>{count(usage?.[key], "output_tokens")}</td><td>{count(usage?.[key], "total_tokens")}</td>
