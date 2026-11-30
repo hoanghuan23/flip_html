@@ -144,20 +144,30 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertTrue(all('Character references establish identity' in row['prompt']
                             for row in still_requests))
 
-    def test_joint_metadata_remains_in_job_output_only(self):
+    def test_joint_metadata_is_ignored_for_new_and_resumed_images(self):
+        from image_asset_generator import ImageAssetGenerator
         payload = json.loads(png_response())
-        payload['character_metadata'] = {'joints': {'neck': [16, 12], 'shoulder_L': [10, 16]},
-                                         'image_size': [32, 32], 'preset_id': 'front_happy'}
-        with patch('image_asset_generator.urlopen', return_value=io.BytesIO(json.dumps(payload).encode())):
-            # One completed character needs one request; no storyboard calls here.
-            from image_asset_generator import ImageAssetGenerator
-            output = self.root / 'metadata'
-            output.mkdir()
-            character = CharacterAssets(self.context, output)
-            character.prepare(self.script, ImageAssetGenerator(output / 'generated'), lambda *args: None)
-        metadata = json.loads(next((output / 'generated').glob('*.json')).read_text(encoding='utf-8'))
-        self.assertEqual(metadata['character_metadata']['joints'], payload['character_metadata']['joints'])
-        self.assertFalse((self.root / 'rig/GENERATED').exists())
+        legacy = {'joints': {'neck': [16, 12], 'shoulder_L': [10, 16]},
+                  'image_size': [32, 32], 'preset_id': 'front_happy'}
+        payload['character_metadata'] = payload['data'][0]['character_metadata'] = legacy
+        generator = ImageAssetGenerator(self.root / 'metadata', configuration={
+            'url': 'http://localhost/generate-image', 'model': 'fixture',
+            'key': 'test-only', 'quality': 'medium'}, resume=True)
+        with patch('image_asset_generator.urlopen', return_value=io.BytesIO(json.dumps(payload).encode())) as request:
+            path, result = generator.generate('character', transparent=True, requested_size=[32, 32])
+            metadata = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
+            self.assertNotIn('character_metadata', metadata)
+            self.assertNotIn('character_metadata', result)
+            self.assertEqual(path.read_bytes(), self.png)
+
+            # Existing job caches stay usable without exposing obsolete rig metadata.
+            metadata['character_metadata'] = legacy
+            path.with_suffix('.json').write_text(json.dumps(metadata), encoding='utf-8')
+            resumed_path, resumed = generator.generate('character', transparent=True, requested_size=[32, 32])
+            self.assertEqual(resumed_path, path)
+            self.assertTrue(resumed['resumed'])
+            self.assertNotIn('character_metadata', resumed)
+            self.assertEqual(request.call_count, 1)
 
     def test_modified_source_parts_require_new_job_instead_of_silently_switching_identity(self):
         (self.root / 'rig/head.png').write_bytes(b'changed')

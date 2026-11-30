@@ -1,4 +1,4 @@
-"""Frozen character-rig references for images generated within one job."""
+"""Character reference images and presets for images generated within one job."""
 import hashlib
 import json
 from pathlib import Path

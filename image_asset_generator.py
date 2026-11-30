@@ -103,9 +103,7 @@ class ImageAssetGenerator:
                 if (isinstance(metadata, dict) and metadata.get('recipe') == recipe
                         and metadata.get('sha256') == hashlib.sha256(data).hexdigest()):
                     info = validate_png(data, transparent=transparent)
-                    extra = ({'character_metadata': metadata['character_metadata']}
-                             if isinstance(metadata.get('character_metadata'), dict) else {})
-                    return path, {**info, 'request_key': key, 'resumed': True, **extra}
+                    return path, {**info, 'request_key': key, 'resumed': True}
             except (OSError, ValueError):
                 pass
         if not self.config.get("key"):
@@ -152,8 +150,6 @@ class ImageAssetGenerator:
             (self.output_dir / f"{key}.rejected.png").write_bytes(data)
             raise
         path.write_bytes(data)
-        character_metadata = payload['data'][0].get('character_metadata', payload.get('character_metadata'))
-        extra = {'character_metadata': character_metadata} if isinstance(character_metadata, dict) else {}
-        meta_path.write_text(json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(), **extra,
+        meta_path.write_text(json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
                                         "validation": info}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return path, {**info, "request_key": key, 'resumed': False, **extra}
+        return path, {**info, "request_key": key, 'resumed': False}
