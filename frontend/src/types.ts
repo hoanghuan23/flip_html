@@ -41,12 +41,17 @@ export interface TokenCounts {
   total_tokens: number;
   requests: number;
   unknown_requests: number;
+  fresh_input_tokens?: number;
+  model_steps?: number;
+  image_tool_calls?: number;
+  unknown_model_steps_requests?: number;
+  unknown_image_tool_calls_requests?: number;
 }
 export interface TokenUsage extends TokenCounts {
   phases?: Record<string, TokenCounts>;
   shared?: TokenCounts;
 }
-export type PipelineUsage = Partial<Record<"script" | "graphics" | "animation", TokenUsage>>;
+export type PipelineUsage = Partial<Record<"script" | "graphics" | "images" | "animation", TokenUsage>>;
 
 function validTokenCounts(value: unknown): value is TokenCounts {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -54,14 +59,17 @@ function validTokenCounts(value: unknown): value is TokenCounts {
   return (["input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "requests", "unknown_requests"] as const)
     .every((field) => Number.isSafeInteger(row[field]) && row[field] >= 0) &&
     row.cached_input_tokens <= row.input_tokens && row.unknown_requests <= row.requests &&
-    row.total_tokens === row.input_tokens + row.output_tokens;
+    row.total_tokens === row.input_tokens + row.output_tokens &&
+    (["fresh_input_tokens", "model_steps", "image_tool_calls", "unknown_model_steps_requests", "unknown_image_tool_calls_requests"] as const)
+      .every((field) => row[field] === undefined || (Number.isSafeInteger(row[field]) && row[field]! >= 0)) &&
+    (row.fresh_input_tokens === undefined || row.fresh_input_tokens === row.input_tokens - row.cached_input_tokens);
 }
 
 export function validTokenUsage(value: unknown): value is PipelineUsage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   return Object.entries(value).every(([key, value]) => {
     const row = value as TokenUsage;
-    return ["script", "graphics", "animation"].includes(key) && validTokenCounts(value) &&
+    return ["script", "graphics", "images", "animation"].includes(key) && validTokenCounts(value) &&
     (row.shared === undefined || validTokenCounts(row.shared)) &&
     (row.phases === undefined || (!!row.phases && typeof row.phases === "object" && !Array.isArray(row.phases) &&
       Object.keys(row.phases).length <= 100 && Object.entries(row.phases).every(([id, phase]) =>

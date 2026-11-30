@@ -54,6 +54,18 @@ def style_prompt(context):
               'that does not request him. Do not copy unrelated examples from the skill.\n')
 
 
+def image_style_prompt(context=None):
+    """Only visual instructions; animation workflows and skill prose cost no image tokens."""
+    context = context if context is not None else load_render_style('character-cartoon')
+    preset = context.get('preset', {})
+    fields = ('visual', 'palette', 'character_policy', 'prompt')
+    visual = {key: preset[key] for key in fields if key in preset}
+    # Custom styles without a structured preset retain their supplied instructions.
+    return ('ILLUSTRATION SKILL: ' + context.get('id', 'custom') + '\n'
+            + (json.dumps(visual, ensure_ascii=False, separators=(',', ':'))
+               if visual else context.get('skill', '')))
+
+
 def caption_colors(context):
     preset = context.get('preset', {})
     valid = lambda color: isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color)

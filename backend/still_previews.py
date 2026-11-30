@@ -1,9 +1,10 @@
 """Generate reviewable phase artwork without narration or animation."""
 import hashlib
 import json
+import re
 
 from image_asset_generator import ImageAssetGenerator, validate_png
-from render_style import style_prompt
+from render_style import style_prompt, image_style_prompt
 from token_usage import phase_usage
 from scene_logic import REAL_WORLD_RULES
 from .illustrations import still_with_illustration
@@ -44,35 +45,18 @@ def build_stills(script, output, context, on_progress):
     total = len(script['phases'])
     on_progress('stills', 0, total)
     for index, phase in enumerate(script['phases'], 1):
-        prompt = (
-            'Generate ONE complete static key visual for this phase of a video storyboard. '
-            'A single composed scene in a 16:9 canvas, with the requested background, subjects '
-            'and objects together. Choose a clear representative moment of the phase. '
-            'No animation, motion sequence, multi-panel layout, player controls or watermark. '
-            'Do not print narration, voiceover, phase number or a caption strip. '
-            'Only include short labels explicitly required by the phase. '
-            'Keep cast identities, clothing, object design, proportions and palette consistent '
-            'with the shared design descriptions across all phases. '
-            'The style controls drawing technique; the script controls the subject and staging.\n'
-            + style_prompt(context)
-            + REAL_WORLD_RULES
-            + '\nSHARED DESIGN CONTEXT:\n'
-            + json.dumps({'title': script['title'], 'assets': script['assets'],
-                          'style': script.get('style', {})}, ensure_ascii=False)
-            + '\nSTORY CONTEXT:\n'
-            + json.dumps([{'name': p['name'], 'description': p['description']}
-                          for p in script['phases']], ensure_ascii=False)
-            + '\nPHASE TO ILLUSTRATE:\n' + json.dumps(phase, ensure_ascii=False)
-        )
+        prompt = still_prompt(script, phase, context)
         references = characters.phase_references(script, phase, fallback_to_base=True)
+        legacy = legacy_still_prompt(script, phase, context)
         if references:
-            prompt += ('\nCharacter references establish identity and design. Follow this phase\'s '
+            legacy += ('\nCharacter references establish identity and design. Follow this phase\'s '
                        'actions and expression for the pose; do not copy the reference pose.\n')
         prompt += reference_prompt(references, output)
+        legacy += reference_prompt(references, output)
         (prompts / f'phase_{index}_still.txt').write_text(prompt, encoding='utf-8')
         with phase_usage(phase['id']):
             source, info = generator.generate(prompt, transparent=False, requested_size=[1920, 1080],
-                                              reference_images=references)
+                                              reference_images=references, legacy_prompts=[legacy])
         data = still_with_illustration(source.read_bytes(), phase, output, manifest)
         target = output / f'phase_{index}.preview.png'
         temporary = target.with_suffix('.tmp')
@@ -86,3 +70,47 @@ def build_stills(script, output, context, on_progress):
         temporary.replace(output / 'stills.json')
         on_progress('stills', index, total)
 
+
+
+def legacy_still_prompt(script, phase, context):
+    """Frozen wire format for exact reuse of approved pre-optimization artwork."""
+    return (
+        'Generate ONE complete static key visual for this phase of a video storyboard. '
+        'A single composed scene in a 16:9 canvas, with the requested background, subjects '
+        'and objects together. Choose a clear representative moment of the phase. '
+        'No animation, motion sequence, multi-panel layout, player controls or watermark. '
+        'Do not print narration, voiceover, phase number or a caption strip. '
+        'Only include short labels explicitly required by the phase. '
+        'Keep cast identities, clothing, object design, proportions and palette consistent '
+        'with the shared design descriptions across all phases. '
+        'The style controls drawing technique; the script controls the subject and staging.\n'
+        + style_prompt(context)
+        + REAL_WORLD_RULES
+        + '\nSHARED DESIGN CONTEXT:\n'
+        + json.dumps({'title': script['title'], 'assets': script['assets'],
+                      'style': script.get('style', {})}, ensure_ascii=False)
+        + '\nSTORY CONTEXT:\n'
+        + json.dumps([{'name': p['name'], 'description': p['description']}
+                      for p in script['phases']], ensure_ascii=False)
+        + '\nPHASE TO ILLUSTRATE:\n' + json.dumps(phase, ensure_ascii=False)
+        )
+
+
+def still_prompt(script, phase, context):
+    phase_text = json.dumps(phase, ensure_ascii=False)
+    assets = [asset for asset in script['assets'] if any(
+        re.search(r'(?<!\w)' + re.escape(str(asset.get(key, ''))) + r'(?!\w)', phase_text, re.I)
+        for key in ('id', 'name') if asset.get(key))]
+    visual = {key: phase[key] for key in ('name', 'description', 'initial_state', 'final_state', 'camera') if key in phase}
+    # Current-phase actions alone provide poses and spatial relations for the still.
+    visual['actions'] = [{k: v for k, v in action.items() if k not in ('start', 'end', 'duration')}
+                         for action in phase.get('actions', [])]
+    return ('Generate ONE complete static key visual for this phase of a video storyboard. '
+            'A single composed 16:9 scene. No animation, pose sheet, watermark, narration, '
+            'caption strip or player controls. Include only explicitly requested labels. '
+            'Preserve reference identity, palette and clothing. Keep physical support and '
+            'spatial relations plausible. Character references establish identity and design; this phase sets poses.\n'
+            + 'SELECTED ILLUSTRATION STYLE: ' + context['id'] + '\n' + image_style_prompt(context)
+            + '\nSTYLE: ' + json.dumps(script.get('style', {}), ensure_ascii=False, separators=(',', ':'))
+            + '\nVISIBLE DESIGN: ' + json.dumps(assets, ensure_ascii=False, separators=(',', ':'))
+            + '\nPHASE TO ILLUSTRATE: ' + json.dumps(visual, ensure_ascii=False, separators=(',', ':')))

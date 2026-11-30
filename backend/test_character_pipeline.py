@@ -206,7 +206,7 @@ class CharacterPipelineTests(unittest.TestCase):
         calls = []
 
         class Generator:
-            def generate(self, prompt, *, transparent, requested_size, reference_images):
+            def generate(self, prompt, *, transparent, requested_size, reference_images, legacy_prompts=()):
                 calls.append((prompt, [p.name for p in reference_images]))
                 generated = output / f'generated_{len(calls)}.png'
                 generated.write_bytes(png)

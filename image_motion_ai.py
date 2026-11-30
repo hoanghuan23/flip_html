@@ -114,8 +114,8 @@ def image_specs(script):
     return specs
 
 
-def asset_prompt(script, asset, pose, style_context=None):
-    """Describe one asset's artwork without sending scene timelines or other assets."""
+def legacy_asset_prompt(script, asset, pose, style_context=None):
+    """Frozen pre-optimization wire format, used only to look up existing artwork."""
     prompt = ("Generate exactly ONE PNG illustration asset, not a complete scene.\n"
             "Keep palette, identity, lighting and anchor consistent across poses. "
             "No captions, watermark, invented labels or unrelated objects.\n"
@@ -167,6 +167,32 @@ def asset_prompt(script, asset, pose, style_context=None):
                    "Never return a blank or fully transparent PNG. The animation will hide this image "
                    "with opacity=0 until its appearance cue. Use this visible artwork for the subject: "
                    + visible)
+    return prompt
+
+
+def asset_prompt(script, asset, pose, style_context=None):
+    from render_style import image_style_prompt
+    description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
+                           maxsplit=1, flags=re.I)[0].strip()
+    # Enumerations of alternative poses are timeline metadata, not identity.
+    description = re.sub(r'(?:Có các pose|gồm các pose riêng):?[^.]*\.', '', description, flags=re.I)
+    prompt = ('Generate exactly ONE PNG illustration asset, not a complete scene.\n'
+              + image_style_prompt(style_context)
+              + '\nASSET: ' + json.dumps({k: asset.get(k) for k in ('id', 'name', 'category')}, ensure_ascii=False)
+              + '\nIDENTITY: ' + description
+              + '\nRender ONLY this pose: ' + pose
+              + '\nSTYLE: ' + json.dumps(script.get('style', {}), ensure_ascii=False, separators=(',', ':'))
+              + f"\nLogical local canvas: {asset['width']}x{asset['height']}. "
+              + f"Reference visible dimensions: {asset['reference_size']}. "
+              'Keep identity, clothing colors, part lengths, scale and support anchor consistent. '
+              'Preserve margins and local coordinates. No pose sheet, captions, watermark or unrelated objects. '
+              'Do not bake separately animated parts or annotations into this asset. '
+              + ('True transparent alpha; no scenery. Origin at center; never tightly crop or recenter.'
+                 if asset['transparent'] else 'Opaque scenery, full canvas; origin top left.' + SCENERY_OWNERSHIP))
+    if hidden_pose(pose):
+        visible = next((p['description'] for p in asset['poses'] if not hidden_pose(p['description'])), description)
+        prompt += ('\nVISIBILITY OVERRIDE: Draw the underlying subject fully visible with nonzero alpha. '
+                   'The animation handles hiding. Visible subject: ' + visible)
     return prompt
 
 
@@ -289,7 +315,10 @@ class Renderer(vector.Renderer):
                             prompt, encoding='utf-8')
                         generated[key] = generator.generate(
                             prompt, transparent=asset["transparent"],
-                            requested_size=[asset["width"], asset["height"]], reference_images=references)
+                            requested_size=[asset["width"], asset["height"]], reference_images=references,
+                            legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.style_context)
+                                            + reference_prompt(references, self.output)
+                                            + (characters.assembly_prompt(selected, pose) if template_character else '')])
                         print('    Đã dùng lại ảnh có sẵn.' if generated[key][1].get('resumed')
                               else '    Đã sinh ảnh mới.', flush=True)
                     except ValueError as error:

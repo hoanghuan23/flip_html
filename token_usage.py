@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 
 _collector = ContextVar('token_usage_collector', default=None)
 _phase = ContextVar('token_usage_phase', default=None)
+_stage = ContextVar('token_usage_stage', default=None)
 FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
 
 
@@ -20,7 +21,8 @@ def measured_usage(value):
             or value['cached_input_tokens'] > value['input_tokens']):
         return None
     return {**{k: value[k] for k in FIELDS},
-            'total_tokens': value['input_tokens'] + value['output_tokens']}
+            'total_tokens': value['input_tokens'] + value['output_tokens'],
+            'fresh_input_tokens': value['input_tokens'] - value['cached_input_tokens']}
 
 
 @contextmanager
@@ -41,8 +43,8 @@ def collect_usage(directory, stage, emit, *, phase_ids=()):
         temporary.replace(path)
         emit(tokenUsage=stages)
 
-    def record(value, *, initialize=False):
-        row = stages[stage]
+    def record(value, *, initialize=False, metrics=None):
+        row = stages.setdefault(_stage.get() or stage, empty_usage())
         phase_id = _phase.get()
         detail = (row.setdefault('phases', {}).setdefault(phase_id, empty_usage())
                   if phase_id is not None else row.setdefault('shared', empty_usage()))
@@ -51,12 +53,22 @@ def collect_usage(directory, stage, emit, *, phase_ids=()):
             return
         measured = measured_usage(value)
         for target in (row, detail):
+            target.setdefault('fresh_input_tokens', target['input_tokens'] - target['cached_input_tokens'])
+            for key in ('model_steps', 'image_tool_calls'):
+                target.setdefault('unknown_' + key + '_requests', target['requests'] if key not in target else 0)
             target['requests'] += 1
             if measured is None:
                 target['unknown_requests'] += 1
             else:
                 for key, count in measured.items():
-                    target[key] += count
+                    target[key] = target.get(key, 0) + count
+            for key in ('model_steps', 'image_tool_calls'):
+                count = (metrics or {}).get(key)
+                if type(count) is int and count >= 0:
+                    target[key] = target.get(key, 0) + count
+                else:
+                    missing = 'unknown_' + key + '_requests'
+                    target[missing] = target.get(missing, 0) + 1
         publish()
 
     token = _collector.set(record)
@@ -65,6 +77,15 @@ def collect_usage(directory, stage, emit, *, phase_ids=()):
         yield
     finally:
         _collector.reset(token)
+
+
+@contextmanager
+def usage_stage(stage):
+    token = _stage.set(stage)
+    try:
+        yield
+    finally:
+        _stage.reset(token)
 
 
 @contextmanager
@@ -85,10 +106,12 @@ def track_request():
     """Count even responses rejected by validators or returned as HTTP errors."""
     record = _collector.get()
     value = None
+    metrics = None
 
     def observe(payload):
-        nonlocal value
+        nonlocal value, metrics
         value = payload.get('usage') if isinstance(payload, dict) else None
+        metrics = payload.get('metrics') if isinstance(payload, dict) else None
 
     try:
         yield observe
@@ -101,4 +124,4 @@ def track_request():
         raise
     finally:
         if record:
-            record(value)
+            record(value, metrics=metrics)

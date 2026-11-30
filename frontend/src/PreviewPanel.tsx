@@ -96,6 +96,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
         </span>}
       />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Toàn bộ phase sẽ xuất hiện khi hoàn tất.</p>}
+      <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo đồ họa” ở mục 2 để cập nhật.</span>

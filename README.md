@@ -150,10 +150,12 @@ VIENEU_VOICE=Hải Đăng
 
 Nếu bỏ các biến ảnh, backend suy ra `/generate-image` từ `CODEX_API_URL` và
 dùng `CODEX_API_TOKEN`, `CODEX_MODEL`. `CODEX_IMAGE_API_URL` được hỗ trợ như tên
-cũ của URL ảnh. Server ảnh nhận `{prompt, model, reference_images?}` và trả
+cũ của URL ảnh. Server ảnh nhận `{prompt, model, reference_images?, size?, quality?, transparent?}` và trả
 `{success: true, data: [{b64_json: "..."}]}` với PNG thật. `reference_images`
 là các PNG data URL; ghép preset nhân vật cần server hỗ trợ **5 ảnh** tham chiếu.
-Mọi ảnh được giữ nguyên byte; backend không tự xóa nền. Sprite phải có alpha
+Ảnh mới được kiểm tra và resize bằng Python/Pillow; ảnh gốc của response được lưu
+trong `*.source.png`. PNG đã thành công từ tác vụ cũ được giữ nguyên và tiếp tục
+được tái sử dụng qua hash recipe cũ, dù prompt mới ngắn hơn. Backend không tự xóa nền. Sprite phải có alpha
 trong suốt thật; ảnh không hợp lệ làm tác vụ báo lỗi để kiểm tra lại.
 
 Các API chính:
@@ -168,6 +170,26 @@ Các API chính:
 Tác vụ đang chạy không bị tạo trùng. Khi lỗi, ảnh đã duyệt, WAV và các phase hợp lệ
 vẫn được giữ; lần thử lại tiếp tục từ PNG hợp lệ trong cùng thư mục tác vụ. Snapshot chưa hoàn thành không được công bố. Khi server
 khởi động lại, tác vụ đang chạy được đánh dấu lỗi, ảnh đang chờ duyệt vẫn được giữ.
+
+Pipeline ảnh dùng server ở dự án **`../codex_server`** (port 8000). Sau khi sửa,
+cần khởi động lại server đó và worker/backend `flip_html`. Backend ảnh mặc định
+là Codex app-server với thread tạm mới, reasoning `low`, không shell/web/apps/skill
+workflow; server ngắt khi đạt ngân sách mặc định 3 bước model. Resize, copy, đặt tên,
+giải mã PNG, kiểm tra kích thước và alpha đều chạy bằng Python/Pillow. Server lưu
+response thành công vào cache bền vững để retry không gọi sinh ảnh thêm lần nữa.
+
+Muốn gọi Image API trực tiếp, đặt **trong môi trường của `codex_server`**:
+`CODEX_IMAGE_BACKEND=openai`, `OPENAI_API_KEY` và `OPENAI_IMAGE_MODEL` là model
+`gpt-image-*` mà tài khoản có quyền dùng. Không tự đổi từ model Codex sang model ảnh
+hay fallback sang agent khi API lỗi. Đường này bỏ toàn bộ model trung gian;
+xem [OpenAI Image API](https://developers.openai.com/api/docs/guides/image-generation).
+
+`token_usage.json` và giao diện có mục `images` riêng với `animation`, gồm input
+mới, cached input, output, tổng token, số bước model và số lần sinh ảnh quan sát
+được. Số liệu không có được hiển thị là chưa biết. Cached input đã nằm trong input;
+không cộng thêm vào tổng lần nữa. Snapshot usage tích lũy thay thế snapshot trước,
+không cộng các snapshot. Số liệu lịch sử giữ nguyên mục đã ghi nhận vì thiếu event
+để phân loại lại an toàn.
 
 CLI dùng chung phần dựng HTML và VieNeu, bỏ qua bước duyệt ảnh của Studio:
 

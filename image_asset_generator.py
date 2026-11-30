@@ -1,4 +1,4 @@
-"""Codex /generate-image client. Preserve PNG bytes and never remove backgrounds."""
+"""Validated image assets, local resizing and exact legacy-cache reuse."""
 
 import base64
 import binascii
@@ -6,18 +6,48 @@ import hashlib
 import io
 import json
 import os
+import time
+import tempfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from token_usage import track_request
+from token_usage import track_request, usage_stage
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 import plant_kurzge as config  # Loads the existing .env without modifying it.
 
 MAX_BYTES = 20 * 1024 * 1024
+
+
+def atomic_write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(data)
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def normalize_png(data, size, *, transparent):
+    """Resize locally, preserving a sprite's alpha and full silhouette. Never remove backgrounds."""
+    info = validate_png(data, transparent=transparent)
+    if info['size'] == list(size):
+        return data
+    with Image.open(io.BytesIO(data)) as source:
+        image = source.convert('RGBA' if transparent else 'RGB')
+        image = (ImageOps.pad(image, tuple(size), method=Image.Resampling.LANCZOS, color=(0, 0, 0, 0))
+                 if transparent else image.resize(tuple(size), Image.Resampling.LANCZOS))
+        stream = io.BytesIO()
+        image.save(stream, format='PNG')
+    result = stream.getvalue()
+    validate_png(result, transparent=transparent, expected_size=size)
+    return result
 
 
 def image_config():
@@ -72,7 +102,9 @@ class ImageAssetGenerator:
         self.config = configuration if configuration is not None else image_config()
         self.resume = resume
 
-    def generate(self, prompt, *, transparent, requested_size, reference_images=None):
+    def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=()):
+        if (len(requested_size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in requested_size)):
+            raise ValueError('Kích thước ảnh phải gồm hai số nguyên trong khoảng 1..8192.')
         references = []
         for source in reference_images or []:
             data = Path(source).read_bytes()
@@ -96,19 +128,25 @@ class ImageAssetGenerator:
         key = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         path = self.output_dir / f"{key}.png"
         meta_path = path.with_suffix(".json")
-        if self.resume and path.is_file() and meta_path.is_file():
+        candidates = [(path, recipe)]
+        for old_prompt in legacy_prompts:
+            old_recipe = {**recipe, 'prompt': old_prompt + full_prompt[len(prompt):]}
+            old_key = hashlib.sha256(json.dumps(old_recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            candidates.append((self.output_dir / f'{old_key}.png', old_recipe))
+        for candidate, expected in candidates if self.resume else []:
             try:
-                metadata = json.loads(meta_path.read_text(encoding='utf-8'))
-                data = path.read_bytes()
-                if (isinstance(metadata, dict) and metadata.get('recipe') == recipe
+                metadata = json.loads(candidate.with_suffix('.json').read_text(encoding='utf-8'))
+                data = candidate.read_bytes()
+                if (isinstance(metadata, dict) and metadata.get('recipe') == expected
                         and metadata.get('sha256') == hashlib.sha256(data).hexdigest()):
                     info = validate_png(data, transparent=transparent)
-                    return path, {**info, 'request_key': key, 'resumed': True}
+                    return candidate, {**info, 'request_key': candidate.stem, 'resumed': True}
             except (OSError, ValueError):
                 pass
         if not self.config.get("key"):
             raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
-        body = {"prompt": full_prompt, "model": self.config["model"]}
+        body = {"prompt": full_prompt, "model": self.config["model"],
+                "size": list(requested_size), "quality": self.config['quality'], "transparent": transparent}
         if references:
             body['reference_images'] = ['data:image/png;base64,' + base64.b64encode(data).decode('ascii')
                                         for data in references]
@@ -116,7 +154,8 @@ class ImageAssetGenerator:
                           data=json.dumps(body).encode(),
                           headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
         try:
-            with track_request() as observe:
+            started = time.monotonic()
+            with usage_stage('images'), track_request() as observe:
                 with urlopen(request, timeout=None) as response:
                     # Base64 adds ~1/3 overhead. Bound the JSON response too.
                     raw = response.read(MAX_BYTES * 2 + 1)
@@ -149,7 +188,13 @@ class ImageAssetGenerator:
             # Keep the rejected response for diagnosis.
             (self.output_dir / f"{key}.rejected.png").write_bytes(data)
             raise
-        path.write_bytes(data)
-        meta_path.write_text(json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
-                                        "validation": info}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # Keep the original output for quality inspection; all image operations are local.
+        atomic_write(path.with_suffix('.source.png'), data)
+        data = normalize_png(data, requested_size, transparent=transparent)
+        info = validate_png(data, transparent=transparent, expected_size=requested_size)
+        atomic_write(path, data)
+        atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
+                    "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
+                    'elapsed_seconds': round(time.monotonic() - started, 3)},
+                    ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
         return path, {**info, "request_key": key, 'resumed': False}

@@ -9,8 +9,9 @@ const usage: TokenUsage = { input_tokens: 120, output_tokens: 30, cached_input_t
 describe("AI usage reporting", () => {
   it("sums three distinct stages without adding cached input again", () => {
     const html = renderToStaticMarkup(<TokenSummary usage={{ script: usage, graphics: usage, animation: usage }} />);
-    expect(html).toContain("Tổng 3 giai đoạn");
-    expect(html).toContain(">360<");
+    expect(html).toContain("Tổng pipeline");
+    expect(html).toContain(">120<"); // New input: (120 - 80) * 3
+    expect(html).toContain(">240<"); // Cached input is a separate column.
     expect(html).toContain(">90<");
     expect(html).toContain(">450<");
   });
@@ -18,12 +19,26 @@ describe("AI usage reporting", () => {
     expect(renderToStaticMarkup(<StageUsage label="Kịch bản" />)).toContain("Chưa có dữ liệu");
     const partial = renderToStaticMarkup(<TokenSummary usage={{ script: { ...usage, requests: 2, unknown_requests: 1 } }} />);
     expect(partial).toContain("Tổng đã ghi nhận");
-    expect(partial).toContain("≥ 120");
+    expect(partial).toContain("≥ 40");
     const zero = { ...usage, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, total_tokens: 0 };
     expect(renderToStaticMarkup(<StageUsage label="Ảnh" usage={{ ...zero, unknown_requests: 1 }} />)).toContain("Chưa có dữ liệu");
     const measuredZero = renderToStaticMarkup(<StageUsage label="Ảnh" usage={{ ...zero, requests: 0 }} />);
     expect(measuredZero).toContain(">0<");
     expect(measuredZero).not.toContain("Chưa có dữ liệu");
+  });
+  it("reports image generation separately from HTML and retains model/tool counters", () => {
+    const images = { ...usage, fresh_input_tokens: 40, model_steps: 2, image_tool_calls: 1 };
+    const value = { images, animation: { ...usage, model_steps: 1, image_tool_calls: 0 } };
+    expect(validTokenUsage(value)).toBe(true);
+    expect(validTokenUsage({ images: { ...images, fresh_input_tokens: 120 } })).toBe(false);
+    expect(validTokenUsage({ images: { ...images, model_steps: -1 } })).toBe(false);
+    const html = renderToStaticMarkup(<TokenSummary usage={value} />);
+    expect(html).toContain("Sinh ảnh (PNG)");
+    expect(html).toContain("Input mới");
+    expect(html).toContain("Cached input");
+    expect(html).toContain("Bước model");
+    expect(html).toContain("Lần sinh ảnh");
+    expect(html).toContain(">300<");
   });
   it("persists usage across reloads and drops malformed imported data", () => {
     expect(parseDraft({ ...newProject(), tokenUsage: { script: usage } }).tokenUsage).toEqual({ script: usage });

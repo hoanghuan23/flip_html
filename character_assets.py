@@ -123,7 +123,7 @@ class CharacterAssets:
     def prepare(self, script, generator, on_progress, *, preview_only=False):
         if not self.enabled:
             return
-        from image_motion_ai import image_specs, asset_prompt
+        from image_motion_ai import image_specs, asset_prompt, legacy_asset_prompt
         specs = [a for a in image_specs(script) if a['category'] == 'character']
         total = sum(1 if preview_only else len({self.image_key(a, pose)
                     for pose in [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
@@ -143,7 +143,10 @@ class CharacterAssets:
                     prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
                     prompt += self.assembly_prompt(selected, pose)
                     path, _ = generator.generate(prompt, transparent=True,
-                                                 requested_size=[asset['width'], asset['height']], reference_images=refs)
+                                                 requested_size=[asset['width'], asset['height']], reference_images=refs,
+                                                 legacy_prompts=[legacy_asset_prompt(script, selected, pose, self.context)
+                                                                 + reference_prompt(refs, self.output)
+                                                                 + self.assembly_prompt(selected, pose)])
                     generated[key] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
                     identity_reference = identity_reference or [path]
                     completed += 1
