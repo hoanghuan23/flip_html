@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,68 @@ from scene_logic import (REAL_WORLD_RULES, CONTRACT_PROMPT, align_background_rel
 
 VERSION = "image-motion-rig-v1"
 NS = vector.NS
+SCENERY_OWNERSHIP = (
+    '\nSCENERY OWNERSHIP: Draw only the room/landscape/static environment described '
+    'for this background. Leave space for foreground subjects. Do not add characters, '
+    'props, supports or moving parts that are supplied as separate assets.')
+
+
+def migrate_asset_image_cache(directory):
+    """Alias the previous asset prompt format to the shorter one; preserve originals.
+
+    Only removed scene context is stripped. The image client still matches the
+    complete resulting recipe, including design, pose, style and reference hashes.
+    """
+    directory = Path(directory)
+    decoder = json.JSONDecoder()
+    migrated = 0
+    for meta_path in sorted(directory.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            metadata = json.loads(meta_path.read_text(encoding='utf-8'))
+            recipe = metadata['recipe']
+            prompt = recipe['prompt']
+            if (not prompt.startswith('Generate exactly ONE PNG illustration asset, not a complete scene.\n')
+                    or REAL_WORLD_RULES not in prompt):
+                continue
+            prompt = prompt.replace(REAL_WORLD_RULES, '\n', 1)
+            for marker in ('\nSHARED CAST/OBJECT DESIGN CONTEXT: ',
+                           '\nCAMERA/STATE CONTEXT (choose the view specified for this pose): '):
+                start = prompt.index(marker)
+                value, length = decoder.raw_decode(prompt[start + len(marker):])
+                if not isinstance(value, list):
+                    raise ValueError('Unexpected legacy scene context.')
+                prompt = prompt[:start] + prompt[start + len(marker) + length:]
+            if not recipe['transparent']:
+                marker = ('\nSCENERY OWNERSHIP: Do NOT draw any of these independently rendered '
+                          'subjects/objects, even if the background description mentions their '
+                          'location or support region:\n')
+                suffix = ('\nLeave their occupied regions available. Draw only the room/landscape/static '
+                          'environment; a support supplied as a separate asset must not also be painted '
+                          'into this image.')
+                start = prompt.index(marker)
+                value, length = decoder.raw_decode(prompt[start + len(marker):])
+                end = start + len(marker) + length
+                if not isinstance(value, list) or not prompt[end:].startswith(suffix):
+                    raise ValueError('Unexpected legacy scenery context.')
+                prompt = prompt[:start] + SCENERY_OWNERSHIP + prompt[end + len(suffix):]
+            updated = {**recipe, 'prompt': prompt}
+            key = hashlib.sha256(json.dumps(updated, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            target = directory / f'{key}.png'
+            target_meta = target.with_suffix('.json')
+            if target.is_file() and target_meta.is_file():
+                continue
+            data = meta_path.with_suffix('.png').read_bytes()
+            if metadata.get('sha256') != hashlib.sha256(data).hexdigest():
+                continue
+            validate_png(data, transparent=recipe['transparent'])
+            target.write_bytes(data)
+            target_meta.write_text(json.dumps({**metadata, 'recipe': updated,
+                'reused_from': meta_path.stem}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            migrated += 1
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # Unknown, damaged or unrelated entries never qualify as cache hits.
+            continue
+    return migrated
 
 
 def hidden_pose(pose):
@@ -52,6 +115,7 @@ def image_specs(script):
 
 
 def asset_prompt(script, asset, pose, style_context=None):
+    """Describe one asset's artwork without sending scene timelines or other assets."""
     prompt = ("Generate exactly ONE PNG illustration asset, not a complete scene.\n"
             "Keep palette, identity, lighting and anchor consistent across poses. "
             "No captions, watermark, invented labels or unrelated objects.\n"
@@ -75,20 +139,13 @@ def asset_prompt(script, asset, pose, style_context=None):
             "separate assets, transient action effects, safety/result checkmarks or UI annotations "
             "into the base artwork. A dedicated effect asset must depict its requested effect. "
             "Render only the requested pose, never a pose sheet or multiple views.\n"
-            + REAL_WORLD_RULES
-            + "ILLUSTRATION SKILL:\n" + vector.load_style(style_context)
+            + "\nILLUSTRATION SKILL:\n" + vector.load_style(style_context)
             + "\nASSET: " + json.dumps({k: asset.get(k) for k in ("id", "name", "category", "description")}, ensure_ascii=False)
             + "\nBASE POSE (shared identity/scale description): " + asset["base_pose"]
             + "\nCOMPLETE POSE SET (design consistently; render only the requested one): "
             + json.dumps([asset["base_pose"], *(p["description"] for p in asset["poses"])], ensure_ascii=False)
-            + "\nSHARED CAST/OBJECT DESIGN CONTEXT: "
-            + json.dumps([{k: a.get(k) for k in ("id", "category", "description")}
-                          for a in script["assets"]], ensure_ascii=False)
             + "\nRender ONLY this pose: " + pose
             + "\nSTYLE: " + json.dumps(script.get("style", {}), ensure_ascii=False)
-            + "\nCAMERA/STATE CONTEXT (choose the view specified for this pose): "
-            + json.dumps([{k: p.get(k) for k in ("camera", "initial_state", "final_state", "actions")}
-                          for p in script["phases"]], ensure_ascii=False)
             + f"\nLogical local canvas: {asset['width']}x{asset['height']}. "
             + f"Reference visible dimensions before a pose change: {asset['reference_size']}. "
               "The canvas reserves the envelope of all poses; empty space is allowed. "
@@ -100,12 +157,7 @@ def asset_prompt(script, asset, pose, style_context=None):
                "Respect the described local coordinates and silhouette bounds. "
                "Do not crop tightly or recenter between poses. No scenery or painted background."))
     if not asset['transparent']:
-        prompt += ('\nSCENERY OWNERSHIP: Do NOT draw any of these independently rendered subjects/objects, '
-                   'even if the background description mentions their location or support region:\n'
-                   + json.dumps([{k: a.get(k) for k in ('id', 'name', 'description')}
-                                 for a in script['assets'] if a['category'] != 'background'], ensure_ascii=False)
-                   + '\nLeave their occupied regions available. Draw only the room/landscape/static environment; '
-                     'a support supplied as a separate asset must not also be painted into this image.')
+        prompt += SCENERY_OWNERSHIP
     if hidden_pose(pose):
         visible = next((p['description'] for p in asset['poses'] if not hidden_pose(p['description'])),
                        asset.get('description', ''))
@@ -197,6 +249,7 @@ def measured_geometry(library):
 class Renderer(vector.Renderer):
     def prepare(self):
         write_asset_prompts(self.script, self.output, self.style_context)
+        migrate_asset_image_cache(self.output / 'generated_images')
         generator = ImageAssetGenerator(self.output / "generated_images", resume=True)
         characters = CharacterAssets(self.style_context, self.output)
         root = ET.Element(f"{{{NS}}}svg", {"viewBox": "0 0 1920 1080"})
@@ -215,7 +268,7 @@ class Renderer(vector.Renderer):
             for aid, pose in [(asset["id"], asset["base_pose"]),
                               *((p["id"], p["description"]) for p in asset["poses"])]:
                 if pose not in generated:
-                    print(f"  generate_image: {asset['id']} ({pose})…", flush=True)
+                    print(f"  Asset: {asset['id']} ({pose})…", flush=True)
                     try:
                         selected = pose_asset(asset, pose)
                         references = characters.references(pose, selected) if template_character else []
@@ -234,6 +287,8 @@ class Renderer(vector.Renderer):
                         generated[pose] = generator.generate(
                             prompt, transparent=asset["transparent"],
                             requested_size=[asset["width"], asset["height"]], reference_images=references)
+                        print('    Đã dùng lại ảnh có sẵn.' if generated[pose][1].get('resumed')
+                              else '    Đã sinh ảnh mới.', flush=True)
                     except ValueError as error:
                         raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
                     completed += 1
