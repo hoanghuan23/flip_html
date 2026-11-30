@@ -66,6 +66,23 @@ def image_style_prompt(context=None):
                if visual else context.get('skill', '')))
 
 
+def animation_style_prompt(context=None):
+    """Style for composing existing sprites, without image-generation workflows."""
+    context = context if context is not None else load_render_style('character-cartoon')
+    preset = context.get('preset', {})
+    fields = ('visual', 'palette', 'composition', 'character_policy', 'prompt')
+    settings = {key: preset[key] for key in fields if key in preset}
+    name = preset.get('name', context['id'])
+    adaptation = re.search(r'(?ms)^## HTML animation adaptation\s*\n(.*?)(?=^## |\Z)',
+                           context.get('skill', ''))
+    return (f'SELECTED ILLUSTRATION STYLE: {name} Style ({context["id"]})\n'
+            + (json.dumps(settings, ensure_ascii=False, separators=(',', ':'))
+               if settings else context.get('skill', ''))
+            + ('\n' + adaptation.group(1).strip() if settings and adaptation else '')
+            + '\nPreserve supplied sprite identity, proportions and colors. '
+              'The phase controls subjects, camera, actions and timing.\n')
+
+
 def caption_colors(context):
     preset = context.get('preset', {})
     valid = lambda color: isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color)

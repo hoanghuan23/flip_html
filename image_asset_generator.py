@@ -97,10 +97,11 @@ def validate_png(data, *, transparent=False, expected_size=None):
 
 
 class ImageAssetGenerator:
-    def __init__(self, output_dir, configuration=None, *, resume=False):
+    def __init__(self, output_dir, configuration=None, *, resume=False, usage_stage='images'):
         self.output_dir = Path(output_dir)
         self.config = configuration if configuration is not None else image_config()
         self.resume = resume
+        self.usage_stage = usage_stage
 
     def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=()):
         if (len(requested_size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in requested_size)):
@@ -155,7 +156,7 @@ class ImageAssetGenerator:
                           headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
         try:
             started = time.monotonic()
-            with usage_stage('images'), track_request() as observe:
+            with usage_stage(self.usage_stage), track_request() as observe:
                 with urlopen(request, timeout=None) as response:
                     # Base64 adds ~1/3 overhead. Bound the JSON response too.
                     raw = response.read(MAX_BYTES * 2 + 1)
@@ -188,10 +189,15 @@ class ImageAssetGenerator:
             # Keep the rejected response for diagnosis.
             (self.output_dir / f"{key}.rejected.png").write_bytes(data)
             raise
-        # Keep the original output for quality inspection; all image operations are local.
-        atomic_write(path.with_suffix('.source.png'), data)
+        original = data
         data = normalize_png(data, requested_size, transparent=transparent)
         info = validate_png(data, transparent=transparent, expected_size=requested_size)
+        # Keep a source only when local resizing actually changes the response.
+        source_path = path.with_suffix('.source.png')
+        if original != data:
+            atomic_write(source_path, original)
+        else:
+            source_path.unlink(missing_ok=True)
         atomic_write(path, data)
         atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
                     "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),

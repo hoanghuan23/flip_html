@@ -13,7 +13,7 @@ from character_assets import CharacterAssets, pose_asset, reference_prompt
 from character_presets import is_template_character
 from scene_logic import (REAL_WORLD_RULES, CONTRACT_PROMPT, align_background_relation_spaces,
                          align_overlapping_causality, clamp_rounded_relation_times,
-                         cover_visible_background_support,
+                         cover_visible_background_support, align_morph_relation_handoffs,
                          check_scene, validate_contract)
 
 VERSION = "image-motion-rig-v1"
@@ -213,21 +213,68 @@ def write_asset_prompts(script, output, style_context=None):
                 asset_prompt(script, pose_asset(asset, pose), pose, style_context), encoding="utf-8")
 
 
-def prompt_library(script, metadata=None):
+def prompt_library(script, metadata=None, *, index=None, previous=None):
     """Describe local geometry without sending PNG base64 to the text endpoint."""
-    return json.dumps({'assets': image_specs(script), 'measured_geometry': metadata or [],
+    assets = image_specs(script)
+    if index is not None:
+        phase = script['phases'][index - 1]
+        # Narrative references also cover static subjects absent from actions.
+        text = json.dumps({key: phase.get(key) for key in (
+            'name', 'description', 'camera', 'initial_state', 'final_state', 'actions', 'annotations',
+        )}, ensure_ascii=False)
+        source = phase.get('source')
+        if isinstance(source, dict) and isinstance(source.get('animation'), str):
+            text += source['animation']
+        previous_ids = set()
+        if previous:
+            root = ET.fromstring(previous)
+            previous_ids = {(node.get('href') or node.get('{http://www.w3.org/1999/xlink}href', ''))[1:]
+                            for node in root.findall(f'.//{{{NS}}}use')}
+        needed = {action['target'] for action in phase['actions']}
+        for asset in assets:
+            names = [asset['id'], asset.get('name', ''), *(pose['id'] for pose in asset['poses'])]
+            if any(re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text, re.I)
+                   for name in names if name):
+                needed.add(asset['id'])
+        # Preserve every ID used by the reference SVG; it remains interpretable.
+        needed.update(aid.split('--pose-', 1)[0] for aid in previous_ids)
+        if not any(a['category'] == 'background' and a['id'] in needed for a in assets):
+            needed.update(a['id'] for a in assets if a['category'] == 'background')
+        selected = []
+        for asset in assets:
+            if asset['id'] not in needed:
+                continue
+            poses = {endpoint.get('pose') for action in phase['actions']
+                     if action['target'] == asset['id'] and action['type'] == 'morph'
+                     for endpoint in (action['from'], action['to'])}
+            row = {key: value for key, value in asset.items() if key != 'camera_views'}
+            row['poses'] = [pose for pose in asset['poses']
+                            if pose['description'] in poses or pose['id'] in previous_ids
+                            or re.search(r'(?<![\w-])' + re.escape(pose['id']) + r'(?![\w-])', text)]
+            # Pose enumerations in description duplicate the structured pose table.
+            row['description'] = re.split(r'\bpose\s+[\w-]+\s*:', row.get('description', ''),
+                                          maxsplit=1, flags=re.I)[0].strip()
+            selected.append(row)
+        assets = selected
+    ids = {aid for asset in assets for aid in [asset['id'], *(p['id'] for p in asset['poses'])]}
+    return json.dumps({'assets': assets,
+                       'measured_geometry': [row for row in (metadata or []) if row['id'] in ids],
                        'coordinates': 'bounds are actual visible alpha in local SVG units; PNG margins are empty'},
-                      ensure_ascii=False)
+                      ensure_ascii=False, separators=(',', ':'))
 
 
 def phase_prompt(script, index, library, previous=None, *, style_context=None):
     if previous:
         root = ET.fromstring(previous)
         for element in list(root):
-            if element.get("id") == "program-assets":
+            if element.get("id") in {"program-assets", "program-captions", "scene-logic"}:
                 root.remove(element)
+        # Retain CSS and wrappers to preserve the exact final pose/placement.
+        for key in list(root.attrib):
+            if key.startswith('data-'):
+                del root.attrib[key]
         previous = ET.tostring(root, encoding="unicode")
-    return (vector.phase_prompt(script, index, library, previous, style_context=style_context).replace("texture, ảnh raster", "texture")
+    return (vector.phase_prompt(script, index, library, previous, style_context=style_context, compact=True).replace("texture, ảnh raster", "texture")
             + "\nTHƯ VIỆN PNG: chương trình đã vẽ mọi asset/pose qua generate_image. "
             "Chỉ tham chiếu các ID được liệt kê bằng <use>; không trả image, base64 hoặc defs. "
             "Mỗi PNG đã nằm trong nhóm local: nền gốc trên trái, asset khác gốc giữa. "
@@ -378,6 +425,10 @@ class Renderer(vector.Renderer):
                                                   if asset['category'] == 'background'},
                                          self.script['phases'][index - 1]['duration'])
         ids = {e.get('id') for e in ET.fromstring(self.library).iter() if e.get('id')}
+        # Validate before merging handoffs so an invalid short-lived incoming
+        # relation cannot disappear as a side effect of normalization.
+        validate_contract(parsed, self.script['phases'][index - 1], ids)
+        align_morph_relation_handoffs(parsed, self.script['phases'][index - 1])
         contract, description = validate_contract(parsed, self.script['phases'][index - 1], ids)
         parsed.remove(description)
         raw = ET.tostring(parsed, encoding='unicode')
@@ -401,7 +452,9 @@ class Renderer(vector.Renderer):
         return result
 
     def render(self, index, previous=None):
-        prompt = phase_prompt(self.script, index, prompt_library(self.script, self.geometry), previous, style_context=self.style_context)
+        prompt = phase_prompt(self.script, index,
+                              prompt_library(self.script, self.geometry, index=index, previous=previous),
+                              previous, style_context=self.style_context)
         (self.output / "prompts" / f"phase_{index}.txt").write_text(prompt, encoding="utf-8")
         candidate = self.output / f"phase_{index}.candidate.svg"
         candidate_meta = self.output / f"phase_{index}.candidate.json"

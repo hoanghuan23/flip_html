@@ -237,7 +237,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         if plan_only:
             prompts = output / "prompts"
             prompts.mkdir(exist_ok=True)
-            prompt = general.phase_prompt(script, index, general.prompt_library(script), previous_svg, style_context=style_context)
+            prompt = general.phase_prompt(script, index,
+                                          general.prompt_library(script, index=index, previous=previous_svg),
+                                          previous_svg, style_context=style_context)
             (prompts / f"phase_{index}.txt").write_text(prompt, encoding="utf-8")
             print(f"  Phase {index}: đã lưu prompt.", flush=True)
             continue

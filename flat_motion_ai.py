@@ -139,11 +139,26 @@ def validate_library(raw, script, cleaner):
     return ET.tostring(root, encoding="unicode")
 
 
-def phase_prompt(script, index, library, previous=None, *, style_context=None):
+def phase_prompt(script, index, library, previous=None, *, style_context=None, compact=False):
     phase = script["phases"][index - 1]
     before = script["phases"][(phase.get("branch_from") or index - 1) - 1] if index > 1 else None
+    if compact:
+        from render_style import animation_style_prompt
+        style = animation_style_prompt(style_context)
+        # Keep narrative/timing constraints once; source.block and source.voiceover
+        # repeat them, while audio paths/hashes are implementation metadata.
+        phase = {key: phase[key] for key in (
+            'id', 'name', 'duration', 'branch_from', 'caption', 'description', 'narration',
+            'voiceover', 'annotations', 'camera', 'initial_state', 'final_state', 'actions',
+        ) if key in phase}
+        source = script['phases'][index - 1].get('source')
+        original_animation = source.get('animation') if isinstance(source, dict) else None
+        if isinstance(original_animation, str) and original_animation:
+            phase['source_animation'] = original_animation
+    else:
+        style = load_style(style_context)
     return ("Dàn cảnh MỘT phase bằng SVG + CSS animation. Chỉ trả một <svg xmlns=\""
-            + NS + "\" viewBox=\"0 0 1920 1080\">...</svg>.\n" + load_style(style_context) + REAL_WORLD_RULES + """
+            + NS + "\" viewBox=\"0 0 1920 1080\">...</svg>.\n" + style + REAL_WORLD_RULES + """
 Canvas 1920x1080. Dùng toàn bộ khung hình cho diễn hoạt, không chừa dải chữ
 phía dưới. Không vẽ phụ đề hoặc chép caption/narration lên hình.
 
@@ -233,10 +248,10 @@ Tự kiểm tra khung đầu, giữa, cuối và lúc đổi pose: hình thể h
 đủ khoảng trống, không mất tham chiếu, trạng thái tái hiện đúng khi tua ngược/xuôi.
 Rà cả lúc hai đối tượng đi ngang nhau và lúc chạm bề mặt: nhận diện có giữ nguyên,
 silhouette có chồng mất ý, điểm tựa/điểm nối có khớp và tác động có thật sự nhìn thấy?
-""" + "\nPHASE:\n" + json.dumps(phase, ensure_ascii=False)
-            + "\nSTYLE:\n" + json.dumps(script.get("style", {}), ensure_ascii=False)
+""" + "\nPHASE:\n" + json.dumps(phase, ensure_ascii=False, separators=(',', ':') if compact else None)
+            + "\nSTYLE:\n" + json.dumps(script.get("style", {}), ensure_ascii=False, separators=(',', ':') if compact else None)
             + "\nTHƯ VIỆN ASSET (chỉ tham chiếu, KHÔNG trả lại):\n" + library
-            + "\nASSET/POSE IDS:\n" + json.dumps(asset_spec(script), ensure_ascii=False)
+            + ("\nASSET/POSE IDS:\n" + json.dumps(asset_spec(script), ensure_ascii=False) if not compact else '')
             + ("\nTRẠNG THÁI PHASE GỐC:\n" + before["final_state"] if before else "")
             + ("\nSVG PHASE GỐC:\n" + previous if previous else ""))
 

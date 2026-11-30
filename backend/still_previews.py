@@ -33,7 +33,7 @@ def load_stills(output, *, complete=False):
 def build_stills(script, output, context, on_progress):
     from image_motion_ai import migrate_asset_image_cache
     migrate_asset_image_cache(output / 'generated_stills')
-    generator = ImageAssetGenerator(output / 'generated_stills', resume=True)
+    generator = ImageAssetGenerator(output / 'generated_stills', resume=True, usage_stage='graphics')
     characters = CharacterAssets(context, output)
     # A storyboard still needs character identity, not every animation pose.
     characters.prepare(script, generator, on_progress, preview_only=True)

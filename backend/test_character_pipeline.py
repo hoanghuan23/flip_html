@@ -15,6 +15,7 @@ from backend.test_graphics import graphics_script, png_response
 from character_assets import CharacterAssets, PARTS
 from image_motion_ai import NS, Renderer, image_specs
 from render_style import load_render_style
+from token_usage import collect_usage
 
 
 class CharacterPipelineTests(unittest.TestCase):
@@ -145,6 +146,47 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertTrue(all(len(row['reference_images']) == 1 for row in still_requests))
         self.assertTrue(all('Character references establish identity' in row['prompt']
                             for row in still_requests))
+
+    def test_preview_usage_includes_character_and_phases_without_counting_resume_twice(self):
+        output = self.root / 'preview-usage'
+        output.mkdir()
+        (output / 'kich_ban.json').write_text(json.dumps(self.script))
+        cached = json.loads(png_response())
+        cached.update(usage={'input_tokens': 0, 'cached_input_tokens': 0, 'output_tokens': 0},
+                      metrics={'model_steps': 0, 'image_tool_calls': 0})
+        fresh = json.loads(png_response())
+        fresh.update(usage={'input_tokens': 120, 'cached_input_tokens': 80, 'output_tokens': 30},
+                     metrics={'model_steps': 1, 'image_tool_calls': 1})
+        responses = [io.BytesIO(json.dumps(value).encode()) for value in (cached, fresh, fresh)]
+        config = {'url': 'http://localhost/generate-image', 'model': 'fixture',
+                  'key': 'test-only', 'quality': 'medium'}
+        with patch('image_asset_generator.image_config', return_value=config), \
+                patch('image_asset_generator.urlopen', side_effect=responses) as request:
+            for _ in range(2):
+                with collect_usage(output, 'graphics', lambda **event: None,
+                                   phase_ids=[p['id'] for p in self.script['phases']]):
+                    build_stills(self.script, output, self.context, lambda *args: None)
+        request_count = len(self.script['phases']) + 1
+        self.assertEqual(request.call_count, request_count)
+        stages = json.loads((output / 'token_usage.json').read_text())
+        self.assertEqual(set(stages), {'graphics'})
+        usage = stages['graphics']
+        self.assertEqual(usage['requests'], request_count)
+        self.assertEqual(usage['input_tokens'], 240)
+        self.assertEqual(usage['cached_input_tokens'], 160)
+        self.assertEqual(usage['fresh_input_tokens'], 80)
+        self.assertEqual(usage['output_tokens'], 60)
+        self.assertEqual(usage['total_tokens'], 300)
+        self.assertEqual(usage['model_steps'], 2)
+        self.assertEqual(usage['image_tool_calls'], 2)
+        self.assertEqual(usage['unknown_requests'], 0)
+        self.assertEqual(usage['shared']['requests'], 1)
+        self.assertEqual(usage['shared']['input_tokens'], 0)
+        for phase in self.script['phases']:
+            row = usage['phases'][str(phase['id'])]
+            self.assertEqual(row['requests'], 1)
+            self.assertEqual(row['input_tokens'], 120)
+            self.assertEqual(row['image_tool_calls'], 1)
 
     def test_joint_metadata_is_ignored_for_new_and_resumed_images(self):
         from image_asset_generator import ImageAssetGenerator

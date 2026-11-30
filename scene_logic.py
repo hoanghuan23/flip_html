@@ -79,6 +79,11 @@ contact or contained_in over every interval they are visible in that mode.
 Relations can cover shorter intervals and refer to individual pose-use ids, so
 support/attachment may change correctly with the story. Different poses may have
 different modes; the visible pose must satisfy its active relation throughout.
+When a support/container crossfades between poses, the incoming pose is invisible
+at morph start. Keep dependent objects related to the outgoing pose until the
+handoff (normally the morph midpoint), then use the visible incoming pose. If the
+dependent object fades out before that handoff, keep its outgoing relation until
+it disappears. Never switch its support/container to an invisible incoming pose.
 Use PHASE.duration as the exact upper bound for every relation end. Copy its
 full numeric value for a relation that lasts until the phase ends; do not round
 the duration up or use the video's total duration.
@@ -246,6 +251,75 @@ def cover_visible_background_support(root, background_ids, duration):
             relation['start'], relation['end'] = 0, duration
             changed = True
     if changed:
+        node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
+
+
+def align_morph_relation_handoffs(root, phase):
+    """Delay a premature relation handoff between two poses of the same object.
+
+    Only contiguous, declared relationships switched exactly at a planned morph
+    onset qualify. Geometry and visibility still go through the browser checker;
+    this never invents a support, changes artwork or bridges undeclared gaps.
+    """
+    node = root.find(f'{{{NS}}}desc[@id="scene-logic"]')
+    if node is None:
+        return
+    try:
+        contract = json.loads(node.text or '')
+    except ValueError:
+        return
+    if not isinstance(contract, dict) or not isinstance(contract.get('instances'), list) \
+            or not isinstance(contract.get('relations'), list):
+        return
+    instances = {item.get('id'): item for item in contract['instances']
+                 if isinstance(item, dict) and isinstance(item.get('id'), str)}
+    relations = contract['relations']
+    removed = set()
+    changed = False
+    for action in phase.get('actions', []):
+        if not isinstance(action, dict) or action.get('type') != 'morph':
+            continue
+        start, end, target = (action.get(k) for k in ('start', 'end', 'target'))
+        if not all(_number(t) for t in (start, end)) or not 0 <= start < end <= phase['duration'] \
+                or not isinstance(target, str):
+            continue
+        prefix = target + '--pose-'
+        for i, outgoing in enumerate(relations):
+            if i in removed or not isinstance(outgoing, dict) \
+                    or outgoing.get('type') not in {'contained_in', 'supported_by', 'contact', 'in_front'}:
+                continue
+            if not all(_number(outgoing.get(k)) for k in ('start', 'end')) \
+                    or not 0 <= outgoing['start'] < outgoing['end'] \
+                    or abs(outgoing['end'] - start) > 1e-6:
+                continue
+            old = instances.get(outgoing.get('b')) if isinstance(outgoing.get('b'), str) else None
+            if not old or not isinstance(old.get('asset'), str) or not old['asset'].startswith(prefix):
+                continue
+            incoming = []
+            for j, candidate in enumerate(relations):
+                if j in removed or not isinstance(candidate, dict) or candidate.get('a') != outgoing.get('a') \
+                        or candidate.get('type') != outgoing['type'] or candidate.get('b') == outgoing.get('b'):
+                    continue
+                if not all(_number(candidate.get(k)) for k in ('start', 'end')) \
+                        or abs(candidate['start'] - outgoing['end']) > 1e-6 \
+                        or not 0 <= candidate['start'] < candidate['end'] <= phase['duration']:
+                    continue
+                new = instances.get(candidate.get('b')) if isinstance(candidate.get('b'), str) else None
+                if new and isinstance(new.get('asset'), str) and new['asset'].startswith(prefix) \
+                        and new['asset'] != old['asset'] and new.get('space') == old.get('space'):
+                    incoming.append((j, candidate))
+            if len(incoming) != 1:
+                continue
+            j, candidate = incoming[0]
+            boundary = min((start + end) / 2, candidate['end'])
+            outgoing['end'] = boundary
+            if boundary == candidate['end']:
+                removed.add(j)
+            else:
+                candidate['start'] = boundary
+            changed = True
+    if changed:
+        contract['relations'] = [r for i, r in enumerate(relations) if i not in removed]
         node.text = json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
 
 

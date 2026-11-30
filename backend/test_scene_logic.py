@@ -11,11 +11,93 @@ import xml.etree.ElementTree as ET
 from PIL import Image
 
 from scene_logic import (align_background_relation_spaces, align_overlapping_causality, check_scene,
-                         clamp_rounded_relation_times, cover_visible_background_support,
+                         clamp_rounded_relation_times, cover_visible_background_support, align_morph_relation_handoffs,
                          validate_contract)
 
 
 class SceneLogicFeedbackTests(unittest.TestCase):
+    def morphing_container(self, droplet_end=0.5):
+        image = BytesIO()
+        Image.new('RGBA', (10, 10), (255, 0, 0, 255)).save(image, format='PNG')
+        png = base64.b64encode(image.getvalue()).decode('ascii')
+        contract = {'version': 1, 'instances': [
+            {'id': 'old', 'asset': 'CACTUS--pose-1', 'space': 'world', 'mode': 'free', 'reason': 'diagram'},
+            {'id': 'new', 'asset': 'CACTUS--pose-2', 'space': 'world', 'mode': 'free', 'reason': 'diagram'},
+            {'id': 'drop', 'asset': 'DROP', 'space': 'world', 'mode': 'contained', 'reason': 'water in cactus'},
+        ], 'relations': [
+            {'type': 'contained_in', 'a': 'drop', 'b': 'old', 'start': 0, 'end': 0.4,
+             'region': [0, 0, 1, 1], 'tolerance': 0},
+            {'type': 'contained_in', 'a': 'drop', 'b': 'new', 'start': 0.4, 'end': droplet_end,
+             'region': [0, 0, 1, 1], 'tolerance': 0},
+        ], 'causality': []}
+        groups = ''.join(f'<g id="{asset}"><image href="data:image/png;base64,{png}" '
+                         'width="10" height="10"/></g>'
+                         for asset in ('CACTUS--pose-1', 'CACTUS--pose-2', 'DROP'))
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">'
+               f'<desc id="scene-logic">{json.dumps(contract)}</desc><defs>{groups}</defs>'
+               '<style>@keyframes outgoing{0%,40%{opacity:1}80%,100%{opacity:0}}'
+               '@keyframes incoming{0%,40%{opacity:0}80%,100%{opacity:1}}'
+               f'@keyframes drop{{0%,{(droplet_end-0.1)*100}%{{opacity:1}}'
+               f'{droplet_end*100}%,100%{{opacity:0}}}}'
+               '.old{animation:outgoing 1s linear both}.new{animation:incoming 1s linear both}'
+               '.drop{animation:drop 1s linear both}</style>'
+               '<g id="artwork"><g class="old"><use id="old" href="#CACTUS--pose-1"/></g>'
+               '<g class="new"><use id="new" href="#CACTUS--pose-2"/></g>'
+               '<g class="drop"><use id="drop" href="#DROP"/></g></g></svg>')
+        phase = {'duration': 1, 'actions': [
+            {'target': 'CACTUS', 'type': 'morph', 'start': 0.4, 'end': 0.8},
+        ]}
+        geometry = {asset: {'bounds': [0, 0, 10, 10]} for asset in ('CACTUS--pose-1', 'CACTUS--pose-2', 'DROP')}
+        return ET.fromstring(svg), phase, geometry
+
+    def test_containment_uses_outgoing_pose_until_dependent_object_disappears(self):
+        root, phase, geometry = self.morphing_container()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            parsed, _ = validate_contract(root, phase, set(geometry))
+            with self.assertRaisesRegex(ValueError, 'target/support invisible'):
+                check_scene(ET.tostring(root, encoding='unicode'), parsed, geometry, phase, output, 1)
+            align_morph_relation_handoffs(root, phase)
+            parsed, _ = validate_contract(root, phase, set(geometry))
+            self.assertEqual([(r['b'], r['start'], r['end']) for r in parsed['relations']], [('old', 0, 0.5)])
+            check_scene(ET.tostring(root, encoding='unicode'), parsed, geometry, phase, output, 2)
+
+    def test_long_containment_hands_over_at_morph_midpoint(self):
+        root, phase, geometry = self.morphing_container(0.9)
+        align_morph_relation_handoffs(root, phase)
+        parsed, _ = validate_contract(root, phase, set(geometry))
+        self.assertAlmostEqual(parsed['relations'][0]['end'], 0.6)
+        self.assertEqual(parsed['relations'][0]['end'], parsed['relations'][1]['start'])
+        with tempfile.TemporaryDirectory() as directory:
+            check_scene(ET.tostring(root, encoding='unicode'), parsed, geometry, phase, Path(directory), 1)
+
+    def test_handoff_repair_still_rejects_invisible_or_misaligned_containers(self):
+        for mutation, expected in [('hidden', 'target/support invisible'), ('moved', 'outside receiving region')]:
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root, phase, geometry = self.morphing_container()
+                old = root.find('.//{http://www.w3.org/2000/svg}use[@id="old"]')
+                old.set('opacity' if mutation == 'hidden' else 'transform',
+                        '0' if mutation == 'hidden' else 'translate(100 0)')
+                align_morph_relation_handoffs(root, phase)
+                parsed, _ = validate_contract(root, phase, set(geometry))
+                with self.assertRaisesRegex(ValueError, expected):
+                    check_scene(ET.tostring(root, encoding='unicode'), parsed, geometry, phase, Path(directory), 1)
+
+    def test_handoff_repair_does_not_bridge_gaps_or_other_objects(self):
+        for mutation in ('gap', 'other-object'):
+            with self.subTest(mutation=mutation):
+                root, phase, _ = self.morphing_container()
+                node = root.find('{http://www.w3.org/2000/svg}desc')
+                contract = json.loads(node.text)
+                if mutation == 'gap':
+                    contract['relations'][0]['end'] = 0.39
+                else:
+                    contract['instances'][1]['asset'] = 'OTHER--pose-2'
+                node.text = json.dumps(contract)
+                before = ET.tostring(root)
+                align_morph_relation_handoffs(root, phase)
+                self.assertEqual(ET.tostring(root), before)
+
     def test_single_background_support_covers_entire_visible_lifetime(self):
         contract = {'version': 1, 'instances': [
             {'id': 'background', 'asset': 'BG', 'space': 'room', 'mode': 'environment', 'reason': 'floor'},
