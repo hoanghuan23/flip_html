@@ -7,6 +7,28 @@
   },
   "default_preset": "front_happy",
   "presets": {
+    "front_prof_research": {
+      "description": "nhân vật mặc trang phục giáo sư nghiên cứu, nét mặt tập trung; nhìn chính diện, đội mũ học vị, mặc áo blouse trắng bên ngoài áo len nâu và cà vạt đỏ, đứng thẳng, tay trái cầm kính lúp, tay phải cầm sách",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/prof_head_focus.png",
+        "suit": "SUIT/10_PROF_RESEARCH/prof_body.png",
+        "arm_L": "HAND/10_PROF_RESEARCH/prof_arm_L_magnifier.png",
+        "arm_R": "HAND/10_PROF_RESEARCH/prof_arm_R_book.png",
+        "legs_pair": "LEG/01_PAIRS/prof_leg_stand.png"
+      }
+    },
+    "front_ghost": {
+      "description": "nhân vật mặc trang phục ma quái, nhìn chính diện; đội mũ ma trắng, mặc áo ma trắng viền tím, hai tay buông và phần thân dưới là đuôi ma lơ lửng",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/ghost_head.png",
+        "suit": "SUIT/09_GHOST/ghost_body.png",
+        "arm_L": "HAND/09_GHOST/ghost_arm_L.png",
+        "arm_R": "HAND/09_GHOST/ghost_arm_R.png",
+        "legs_pair": "LEG/01_PAIRS/ghost_leg_tail.png"
+      }
+    },
     "front_doctor_point": {
       "description": "nhân vật mặc trang phục bác sĩ, nét mặt trung tính; đứng thẳng, tay trái cầm bảng hồ sơ, tay phải giơ ngón trỏ chỉ để giải thích",
       "view": "front",

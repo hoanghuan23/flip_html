@@ -257,6 +257,18 @@ thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong
 chọn đủ năm ảnh cho Xeko mặc trang phục bác sĩ, tay trái cầm bảng hồ sơ và tay
 phải giơ ngón trỏ để giải thích.
 
+Bộ ảnh ghost được lưu theo cùng cấu trúc: đầu trong `HEAD/`, thân
+trong `SUIT/09_GHOST/`, hai tay trong `HAND/09_GHOST/` và đuôi ma trong
+`LEG/01_PAIRS/` (giữ nguyên tên file `ghost_*.png`). Preset `front_ghost` chọn
+đủ năm ảnh cho Xeko cosplay ghost (hóa trang ma), với đuôi ma thay cho chân.
+
+Bộ ảnh giáo sư nghiên cứu được lưu với đầu trong `HEAD/`, thân trong
+`SUIT/10_PROF_RESEARCH/`, hai tay trong `HAND/10_PROF_RESEARCH/` và chân trong
+`LEG/01_PAIRS/` (giữ nguyên tên file `prof_*.png`). Preset `front_prof_research`
+chọn đủ năm ảnh cho nhân vật mặc trang phục giáo sư nghiên cứu, nét mặt tập
+trung, tay trái cầm kính lúp và tay phải cầm sách. Hai thư mục nhập ảnh ban đầu
+`ghost_rig/` và `prof_research/` đã được xóa sau khi kiểm tra bản sao trong thư viện.
+
 Backend sinh mới PNG nhân vật cho mỗi tác vụ preview và animation. Ảnh dùng làm
 tham chiếu và sprite được giữ trong `storage/previews/<graphics_id>/` để hoàn tất
 tác vụ. Nếu cùng tác vụ phải thử lại, backend kiểm tra prompt, hash và PNG trong
