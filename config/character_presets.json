@@ -63,7 +63,7 @@
       }
     },
     "front_happy": {
-      "description": "Vui vẻ, mỉm cười nhẹ; trạng thái mặc định",
+      "description": "Vui vẻ, mỉm cười nhẹ",
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",

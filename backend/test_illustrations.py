@@ -26,6 +26,121 @@ from image_motion_ai import NS, Renderer, image_specs, phase_prompt, prompt_libr
 from render_style import load_render_style
 
 
+class IllustrationCueTests(unittest.TestCase):
+    def test_ancient_records_resolve_three_exact_uploads_and_spoken_cues(self):
+        script = graphics_script()
+        phase = script['phases'][0]
+        phase['voiceover'] = ('Những ghi chép về bệnh dại đầu tiên đã xuất hiện những phiến đá cổ. '
+                              'Aristotle cũng từng mô tả bệnh nhân dại. Trong khi Celsus phát hiện nước bọt chó.')
+        visual = (
+            '1. **Cảnh 3.1 — Những phiến đá cổ.** Khi đọc “Những ghi chép về bệnh dại đầu tiên”, '
+            'ảnh @image_3 dùng làm chú giải các phiến đá cổ xuất hiện ở nửa trái. Xeko ở nửa phải.\n'
+            '2. **Cảnh 3.2 — Aristotle.** Đến “Aristotle cũng từng mô tả”, thay cảnh trước bằng '
+            'ảnh @image_4 chú giải Aristotle ở bên trái, có nhãn “Aristotle”.\n'
+            '3. **Cảnh 3.3 — Celsus.** Đến “Trong khi Celsus”, xóa ảnh Aristotle và Xeko. '
+            'Ảnh @image_5 chú giải Celsus xuất hiện ở bên trái, có nhãn “Celsus”.')
+        refs = [{'number': n, 'kind': 'illustration'} for n in (3, 4, 5)]
+        attach_events(script, [{'animation': visual}, {'animation': 'CLOUD chuyển động.'}], refs)
+        validate_events(script, refs)
+        events = phase['illustration_events']
+        self.assertEqual([e['number'] for e in events], [3, 4, 5])
+        self.assertEqual([e['operation'] for e in events], ['show', 'replace', 'replace'])
+        self.assertEqual([e['cue'] for e in events], ['Những ghi chép về bệnh dại đầu tiên',
+                                                   'Aristotle cũng từng mô tả', 'Trong khi Celsus'])
+        self.assertTrue(all(e['bounds'] == [130, 160, 780, 620] for e in events))
+        self.assertEqual([e['caption'] for e in events], ['', 'Aristotle', 'Celsus'])
+        self.assertEqual(script['phases'][1]['illustration_events'], [])
+        prompt = phase_prompt(script, 1, prompt_library(script, index=1))
+        self.assertIn('Không lấy asset/pose từ phase trước', prompt)
+        self.assertIn('"number": 3', prompt)
+
+    def test_quoted_read_until_and_from_cues_and_missing_cue(self):
+        for intro in ('Khi đọc đến', 'Khi đọc', 'Khi nói', 'Khi nhắc đến', 'Đến', 'Từ'):
+            with self.subTest(intro=intro):
+                script = graphics_script()
+                script['phases'][0]['voiceover'] = 'Nghĩ tới chó đầu tiên.'
+                attach_events(script, [{'animation': f'{intro} “chó đầu tiên”, ảnh @image_2 hiện ở nửa phải.'}],
+                              [{'number': 2, 'kind': 'illustration'}])
+                event = script['phases'][0]['illustration_events'][0]
+                self.assertEqual(event['cue'], 'chó đầu tiên')
+                self.assertEqual(event['bounds'], [1010, 160, 780, 620])
+        with self.assertRaisesRegex(ValueError, 'Không tìm được cụm lời đọc'):
+            attach_events(graphics_script(), [{'animation': 'Khi đọc “Không có”, ảnh @image_2 xuất hiện.'}],
+                          [{'number': 2, 'kind': 'illustration'}])
+
+    def test_prior_phase_artwork_cannot_substitute_for_an_uploaded_illustration(self):
+        script = graphics_script()
+        script['assets'].append({'id': 'OLD_TIMELINE', 'name': 'Old timeline', 'category': 'object',
+                                 'description': 'Only belongs to the previous phase.'})
+        script['phases'][0]['description'] = 'OLD_TIMELINE is visible.'
+        script['phases'][1]['illustration_events'] = [
+            {'operation': 'show', 'number': 3, 'cue': 'Mây', 'bounds': [130, 160, 780, 620]}]
+        tree = ET.fromstring(phase_svg(script['phases'][1]))
+        description = tree.find(f'{{{NS}}}desc')
+        contract = json.loads(description.text)
+        contract['instances'].append({'id': 'wrong-image3', 'asset': 'OLD_TIMELINE',
+                                      'space': 'annotation-space', 'mode': 'overlay',
+                                      'reason': 'Placeholder for @image_3.'})
+        description.text = json.dumps(contract)
+        tree.find(f'{{{NS}}}g[@id="artwork"]').append(
+            ET.Element(f'{{{NS}}}use', {'id': 'wrong-image3', 'href': '#OLD_TIMELINE'}))
+        with tempfile.TemporaryDirectory() as directory:
+            renderer = Renderer(script, Path(directory), None, clean_svg)
+            renderer.library = (f'<svg xmlns="{NS}"><defs>'
+                                '<g id="CLOUD"/><g id="OLD_TIMELINE"/></defs></svg>')
+            with self.assertRaisesRegex(ValueError, 'Không dùng đồ họa phase trước thay ảnh chú giải'):
+                renderer.clean_phase(ET.tostring(tree, encoding='unicode'), 2)
+
+    def test_upload_overlays_seek_backward_and_keep_original_aspect_ratio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            references = {}
+            for number, color in ((3, 'red'), (4, 'green'), (5, 'blue')):
+                stream = io.BytesIO()
+                Image.new('RGB', (100, 200), color).save(stream, format='PNG')
+                references[number] = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
+            phase = {'name': 'Ghi chép cổ xưa', 'duration': 12, 'illustration_events': [
+                {'operation': 'show' if n == 3 else 'replace', 'number': n, 'time': t,
+                 'caption': '', 'bounds': [130, 160, 780, 620]}
+                for n, t in ((3, 0), (4, 4), (5, 8))]}
+            write_phase(output, 1, phase, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', {},
+                        background='#ffffff', references=references)
+            browser_script = r'''
+const puppeteer = require('puppeteer-core');
+const {chromePath} = require('./scripts/chrome-path.cjs');
+(async () => {
+  const browser = await puppeteer.launch({executablePath: chromePath(), headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage']});
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({width: 1920, height: 1080});
+    await page.goto(require('node:url').pathToFileURL(require('node:fs').readFileSync(0, 'utf8')).href);
+    await page.evaluate(() => window.previewReady);
+    const results = [];
+    for (const t of [1, 5, 9, 5, 1]) {
+      await page.evaluate(t => window.renderAt(t), t);
+      await page.evaluate(() => document.querySelector('#illustration-card img').decode());
+      results.push((await page.screenshot()).toString('base64'));
+    }
+    // The parent's seek path also updates images, without calling renderAt.
+    await page.evaluate(() => { window.renderAt(9); window.postMessage({t: 1}, '*'); });
+    await page.waitForFunction(() => document.querySelector('#illustration-card img').alt === '@image_3');
+    process.stdout.write(JSON.stringify(results));
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });
+'''
+            result = subprocess.run(['node', '-e', browser_script], input=str(output / 'phase_1.html'),
+                                    capture_output=True, text=True, timeout=30,
+                                    cwd=Path(__file__).resolve().parent.parent / 'frontend')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for frame, color in zip(json.loads(result.stdout), [(255, 0, 0), (0, 128, 0), (0, 0, 255),
+                                                                (0, 128, 0), (255, 0, 0)]):
+                with Image.open(io.BytesIO(base64.b64decode(frame))) as screenshot:
+                    self.assertEqual(screenshot.getpixel((520, 400))[:3], color)
+                    # Portrait upload fits inside the box, with white side margins.
+                    self.assertEqual(screenshot.getpixel((150, 400))[:3], (255, 255, 255))
+
+
 class BackgroundTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

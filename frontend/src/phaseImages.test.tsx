@@ -13,6 +13,24 @@ const references: ReferenceImage[] = [1, 2, 3, 10].map((number) => ({
 }));
 
 describe("phase gallery uploads", () => {
+  it("shows shared pose PNGs once per phase while keeping different artwork and subjects", () => {
+    const happy: PhaseImage = { id: "xeko", assetId: "xeko", name: "Xeko", category: "character",
+      pose: "default", transparent: true, url: "/happy.png", width: 620, height: 620, sha256: "a".repeat(64) };
+    const thinking: PhaseImage = { ...happy, id: "xeko--pose-2", pose: "Suy nghĩ, tay phải đặt gần cằm",
+      url: "/thinking.png", sha256: "b".repeat(64) };
+    const ghost: PhaseImage = { ...happy, id: "xeko--pose-4", pose: "Trang phục ma quái",
+      url: "/ghost.png", sha256: "c".repeat(64) };
+    const other: PhaseImage = { ...happy, id: "other", assetId: "other", name: "Nhân vật khác" };
+    const assets = [happy, { ...happy, id: "xeko--pose-1", pose: "Vui vẻ, mỉm cười nhẹ" },
+      thinking, { ...thinking, id: "xeko--pose-3", pose: "Suy nghĩ, tay phải gần cằm", url: "/thinking-alias.png" },
+      ghost, other];
+    expect(phaseGalleryImages(scene, assets, []).map((image) => image.id))
+      .toEqual(["xeko", "xeko--pose-2", "xeko--pose-4", "other"]);
+    // A repeated subject still belongs in another phase; source pose data stays intact.
+    expect(phaseGalleryImages({ ...scene, id: "2" }, [happy], [])).toEqual([happy]);
+    expect(assets).toHaveLength(6);
+  });
+
   it("shows phase-local illustrations before graphics generation without marking PNGs ready", () => {
     const project = parseDraft({ ...newProject(), referenceImages: references,
       scenes: [scene, { ...scene, id: "2", name: "Cơ chế bệnh", illustrationNumbers: [] }] });

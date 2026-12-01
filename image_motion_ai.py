@@ -288,6 +288,15 @@ def phase_prompt(script, index, library, previous=None, *, style_context=None):
                 del root.attrib[key]
         previous = ET.tostring(root, encoding="unicode")
     number = script['phases'][index - 1].get('background_image')
+    illustrations = [event for event in script['phases'][index - 1].get('illustration_events', [])
+                     if event['operation'] != 'hide']
+    illustration_prompt = ('\nẢNH CHÚ GIẢI TẢI LÊN: chương trình tự chèn đúng ảnh gốc theo timeline này: '
+                           + json.dumps(illustrations, ensure_ascii=False) + '. '
+                           'bounds là [x,y,width,height] trong khung 1920×1080; chừa trống vùng đó. '
+                           'Không tạo use/instance hay hình thay thế cho @image_N. '
+                           'Không lấy asset/pose từ phase trước để giả làm ảnh chú giải. '
+                           'SVG phase trước chỉ là tham khảo chuyển cảnh; giữ đúng chủ thể của phase hiện tại.\n'
+                           if illustrations else '')
     background_prompt = (f'\nẢNH NỀN TẢI LÊN: @image_{number} đã nằm trong asset {background_id(number)}. '
                          'Đây là bảng/ảnh trình chiếu tĩnh phía sau chủ thể, không phải sàn vật lý. '
                          f'Đặt <use id="uploaded-background" href="#{background_id(number)}"/> '
@@ -301,6 +310,7 @@ def phase_prompt(script, index, library, previous=None, *, style_context=None):
                          if number is not None else '')
     return (vector.phase_prompt(script, index, library, previous, style_context=style_context, compact=True).replace("texture, ảnh raster", "texture")
             + background_prompt
+            + illustration_prompt
             + "\nTHƯ VIỆN PNG: chương trình đã vẽ mọi asset/pose qua generate_image. "
             "Chỉ tham chiếu các ID được liệt kê bằng <use>; không trả image, base64 hoặc defs. "
             "Mỗi PNG đã nằm trong nhóm local: nền gốc trên trái, asset khác gốc giữa. "
@@ -489,7 +499,15 @@ class Renderer(vector.Renderer):
         ids = {e.get('id') for e in ET.fromstring(self.library).iter() if e.get('id')}
         # Validate before merging handoffs so an invalid short-lived incoming
         # relation cannot disappear as a side effect of normalization.
-        validate_contract(parsed, self.script['phases'][index - 1], ids)
+        contract, _ = validate_contract(parsed, self.script['phases'][index - 1], ids)
+        if phase.get('illustration_events'):
+            from asset_review import phase_images
+            local = {asset['assetId'] for asset in phase_images(self.script, image_specs(self.script))[index - 1]['assets']}
+            for instance in contract['instances']:
+                if instance['mode'] == 'overlay' and instance['asset'].split('--pose-', 1)[0] not in local:
+                    raise ValueError(f"Asset {instance['asset']} không thuộc phase {index}. "
+                                     'Không dùng đồ họa phase trước thay ảnh chú giải @image_N; '
+                                     'chương trình tự chèn ảnh tải lên, hãy chừa trống vùng ảnh.')
         align_morph_relation_handoffs(parsed, self.script['phases'][index - 1])
         contract, description = validate_contract(parsed, self.script['phases'][index - 1], ids)
         parsed.remove(description)

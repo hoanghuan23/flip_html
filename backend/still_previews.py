@@ -7,11 +7,20 @@ from image_asset_generator import atomic_write
 
 def load_stills(output, *, complete=False):
     from image_motion_ai import image_specs
+    from .local_preview_edits import phase_edits
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
     images = load_review_images(output, script, complete=complete)
     phases = phase_images(script, image_specs(script))
     rows = []
-    for phase in phases:
+    metadata_path = output / 'assets.meta.json'
+    revision = json.loads(metadata_path.read_text(encoding='utf-8')).get('fingerprint') if metadata_path.exists() else ''
+    for index, phase in enumerate(phases, 1):
+        edits = phase_edits(output, index, revision)
+        excluded = set(edits.get('excludedAssets', []))
+        included = set(edits['includedImageIds']) if 'includedImageIds' in edits else None
+        phase = {**phase, 'assets': [asset for asset in phase['assets']
+                                   if asset['assetId'] not in excluded and asset['id'] not in excluded
+                                   and (included is None or asset['id'] in included)]}
         assets = []
         seen = set()
         for asset in phase['assets']:

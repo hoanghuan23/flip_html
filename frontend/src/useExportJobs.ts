@@ -51,8 +51,8 @@ export function useExportJobs() {
 
   async function create(config: ExportConfig) {
     const project = current;
-    if (busy || starting.current.has(project.id) || !project.snapshot || project.scriptJobId ||
-        project.graphicsJobId || project.snapshot.sourceSignature !== signature(project)) return false;
+    if (busy || starting.current.has(project.id) || !project.snapshot || project.snapshot.complete === false ||
+        project.scriptJobId || project.graphicsJobId || project.snapshot.sourceSignature !== signature(project)) return false;
     starting.current.add(project.id);
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));

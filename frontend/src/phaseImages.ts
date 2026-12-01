@@ -6,6 +6,14 @@ export type PhaseGalleryImage = Pick<PhaseImage, "id" | "name" | "category" | "p
 };
 
 export function phaseGalleryImages(scene: Scene, assets: PhaseImage[], references: ReferenceImage[]): PhaseGalleryImage[] {
+  const seen = new Set<string>();
+  const uniqueAssets = assets.filter((asset) => {
+    // Pose aliases can share a PNG. Show each subject's artwork once per phase.
+    const key = JSON.stringify([asset.assetId, asset.sha256 || asset.url]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   // Older drafts can still resolve explicit mentions in their visual description.
   const used = new Set(scene.illustrationNumbers ??
     [...scene.description.matchAll(/@image_([1-9][0-9]*)\b/g)].map((match) => Number(match[1])));
@@ -17,5 +25,5 @@ export function phaseGalleryImages(scene: Scene, assets: PhaseImage[], reference
       id: `uploaded-illustration:${image.number}`, name: `@image_${image.number}`,
       category: "illustration", pose: "default", transparent: false, url: image.dataUrl, uploaded: true,
     }));
-  return [...assets, ...uploads];
+  return [...uniqueAssets, ...uploads];
 }

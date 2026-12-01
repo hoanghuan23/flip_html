@@ -129,7 +129,8 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 3. Duyệt đủ ảnh rồi xác nhận dựng animation. Backend dùng VieNeu tạo WAV từ
    `voiceover`, đo thời lượng và đồng bộ lại timeline, dùng chính bộ PNG đã duyệt để dựng
    SVG/CSS animation, kiểm tra từng cảnh bằng Chrome và tạo playlist HTML.
-4. Xem/tua trong Studio rồi xuất MP4 bằng luồng HyperFrames hiện có.
+4. Phase nào dựng và kiểm tra xong sẽ hiện ngay để xem/tua trong Studio, trong khi
+   các phase còn lại tiếp tục chạy. Xuất MP4 bằng luồng HyperFrames khi toàn bộ phase hoàn tất.
 
 Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại trong
 `config/style_config.json` (mặc định `education_entertainment` / `character-cartoon`).
@@ -138,6 +139,15 @@ JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio 
 một lần trong tác vụ. Danh sách `asset_previews.json` ghi nhận file và hash của từng PNG;
 khi xác nhận, backend kiểm tra đủ ảnh và giữ nguyên các pixel đã duyệt khi dựng animation,
 không gọi API để sinh lại chúng. Token sinh ảnh được ghi vào giai đoạn `images`.
+
+Khi sửa preview thủ công, cập nhật cả `phase_N.svg` và `phase_N.candidate.svg`;
+HTML được xuất lại từ SVG mỗi lần tiếp tục dựng. Ảnh minh họa chèn thêm và các PNG
+cần loại khỏi danh sách một phase được lưu trong `preview_edits.json` của tác vụ
+(`version: 1`, `revision` khớp fingerprint, `phases` theo số thứ tự phase).
+Mỗi phase có thể khai báo `excludedAssets` (ID asset hoặc ID pose cụ thể) và `illustrations`, trong đó ảnh có
+`number`, `start`, `end`, `bounds: [x, y, width, height]` theo canvas 1920×1080
+và `fade` tính bằng giây. Các chỉnh sửa này được áp dụng lại khi xuất HTML hoặc
+nạp danh sách PNG; không đưa ảnh tải lên trực tiếp vào SVG do AI tạo.
 
 Cấu hình ảnh dùng chung `.env` với dịch vụ văn bản:
 
@@ -165,12 +175,14 @@ Các API chính:
 - `POST /api/graphics` với `{projectId, scriptId, categoryId, styleId, previewOnly: true}`.
   `POST /api/previews` là alias, nhận cùng payload từ kịch bản đã lưu.
 - `GET /api/graphics/<id>` theo dõi tiến độ, ảnh đã có và trạng thái
-  `awaiting_confirmation`.
+  `awaiting_confirmation`; trả thêm `result` với các phase đã kiểm tra ngay khi còn đang dựng.
 - `POST /api/graphics/<id>/confirm` chỉ bắt đầu animation sau khi đủ ảnh hợp lệ.
-- `GET /api/previews/<id>` trả snapshot khi toàn bộ cảnh và audio đã được xác minh.
+- `GET /api/previews/<id>` trả các phase đã sẵn sàng; `complete: false` và `totalPhases`
+  cho biết preview chưa hoàn tất. Chỉ xuất MP4 khi có snapshot đầy đủ.
 
 Tác vụ đang chạy không bị tạo trùng. Khi lỗi, ảnh đã duyệt, WAV và các phase hợp lệ
-vẫn được giữ; lần thử lại tiếp tục từ PNG hợp lệ trong cùng thư mục tác vụ. Snapshot chưa hoàn thành không được công bố. Khi server
+vẫn được giữ; lần thử lại tiếp tục từ PNG hợp lệ trong cùng thư mục tác vụ. Các phase đã kiểm tra
+được lưu trong `preview.json` để tiếp tục xem; `snapshot.json` chỉ được công bố khi hoàn tất toàn bộ. Khi server
 khởi động lại, tác vụ đang chạy được đánh dấu lỗi, ảnh đang chờ duyệt vẫn được giữ.
 
 Pipeline ảnh: `flip_html` → `codex_server /generate-image` → `codex app-server`

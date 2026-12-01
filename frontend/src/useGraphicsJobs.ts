@@ -59,6 +59,11 @@ export function useGraphicsJobs(notify: (message: string, error?: boolean) => vo
             } });
           }
           setErrors((values) => ({ ...values, [projectId]: "" }));
+          if (job.result?.phases.length && job.result.sourceSignature === signature(project) &&
+              job.status !== "succeeded") {
+            if (project.snapshot?.id !== job.result.id) scrollProject.current = projectId;
+            dispatch({ type: "patch", id: projectId, patch: { snapshot: job.result } });
+          }
           if (project.graphicsJobId !== jobId) {
             if (job.sourceSignature === signature(project)) {
               if (job.status === "queued" || job.status === "running") {

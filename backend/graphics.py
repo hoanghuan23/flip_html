@@ -25,8 +25,8 @@ def signature(config):
     return json.dumps(config, ensure_ascii=False, separators=(',', ':'))
 
 
-def completed_snapshot(storage, job, fingerprint):
-    """Publish only after every expected phase is present and validated."""
+def completed_snapshot(storage, job, fingerprint, *, completed=None):
+    """Publish validated phases for viewing; reserve snapshot.json for export."""
     from generate_kurzge import clean_svg
     from image_motion_ai import Renderer, VERSION
     from plant_kurzge import validate
@@ -40,14 +40,19 @@ def completed_snapshot(storage, job, fingerprint):
     verifier = Renderer(script, output, None, clean_svg, style_context=context)
     verifier.library = (output / 'assets.svg').read_text(encoding='utf-8')
     verifier.fingerprint = fingerprint
-    playlist_page = (output / 'index.html').read_text(encoding='utf-8')
-    match = re.search(r'<script type="application/json" id="data">(.*?)</script>', playlist_page, re.S)
-    entries = json.loads(match[1]) if match else []
-    expected = [(f'phase_{i}.html', p['name'], p['duration']) for i, p in enumerate(script['phases'], 1)]
-    if [(p.get('src'), p.get('title'), p.get('duration')) for p in entries] != expected:
-        raise ValueError('Playlist không khớp đầy đủ các phase của kịch bản.')
+    partial = completed is not None
+    if partial and not 1 <= completed <= len(script['phases']):
+        raise ValueError('Số phase hoàn tất không hợp lệ.')
+    if not partial:
+        playlist_page = (output / 'index.html').read_text(encoding='utf-8')
+        match = re.search(r'<script type="application/json" id="data">(.*?)</script>', playlist_page, re.S)
+        entries = json.loads(match[1]) if match else []
+        expected = [(f'phase_{i}.html', p['name'], p['duration']) for i, p in enumerate(script['phases'], 1)]
+        if [(p.get('src'), p.get('title'), p.get('duration')) for p in entries] != expected:
+            raise ValueError('Playlist không khớp đầy đủ các phase của kịch bản.')
+    phases = script['phases'][:completed] if partial else script['phases']
     rows = []
-    for index, phase in enumerate(script['phases'], 1):
+    for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
         svg = (output / f'phase_{index}.svg').read_text(encoding='utf-8')
         root = ET.fromstring(svg)
@@ -60,7 +65,7 @@ def completed_snapshot(storage, job, fingerprint):
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
                      'url': f"/api/previews/{job['id']}/{filename}"})
     from .narration import probe_audio
-    for phase, row in zip(script['phases'], rows):
+    for phase, row in zip(phases, rows):
         if phase.get('voiceover') and not phase.get('audio'):
             raise ValueError('Thiếu audio cho cảnh có lời thuyết minh.')
         if phase.get('audio'):
@@ -76,12 +81,14 @@ def completed_snapshot(storage, job, fingerprint):
     usage = json.loads(usage_path.read_text(encoding='utf-8')) if usage_path.is_file() else job.get('tokenUsage')
     snapshot = {'id': job['id'], 'revision': fingerprint, 'renderer': VERSION,
                 **job['config'], 'sourceSignature': signature(job['config']),
-                'duration': sum(p['duration'] for p in script['phases']),
+                'duration': sum(p['duration'] for p in phases),
+                'complete': not partial, 'totalPhases': len(script['phases']),
                 'width': 1920, 'height': 1080, 'phases': rows,
                 **({'tokenUsage': usage} if usage is not None else {})}
-    temporary = output / 'snapshot.tmp'
+    target = output / ('preview.json' if partial else 'snapshot.json')
+    temporary = target.with_suffix('.tmp')
     temporary.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.replace(output / 'snapshot.json')
+    temporary.replace(target)
     return snapshot
 
 
@@ -167,8 +174,9 @@ class GraphicsJobManager(ScriptJobManager):
                 json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
             from character_assets import CharacterAssets
             CharacterAssets(context, output)
-            # An incomplete attempt is never served, including after a failed publication.
+            # A new attempt must publish its own validated phases before serving them.
             (output / 'snapshot.json').unlink(missing_ok=True)
+            (output / 'preview.json').unlink(missing_ok=True)
             job = {'id': job_id, 'projectId': request.projectId, 'config': config, 'key': key,
                    'status': 'queued', 'stage': 'queued', 'completed': 0, 'total': 0,
                    'createdAt': retry['createdAt'] if retry else now(), 'updatedAt': now(),
@@ -231,8 +239,15 @@ class GraphicsJobManager(ScriptJobManager):
                     if isinstance(event.get('tokenUsage'), dict):
                         self.update(job_id, tokenUsage=event['tokenUsage'])
                     if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases', 'checking', 'stills'):
+                        result = {}
+                        if event['stage'] == 'phases' and event.get('completed', 0) > 0:
+                            metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))
+                            result['result'] = completed_snapshot(
+                                self.storage, self.read(job_id), metadata['fingerprint'],
+                                completed=event['completed'])
                         self.update(job_id, stage=event['stage'], completed=event.get('completed', 0),
                                     total=event.get('total', 0),
+                                    **result,
                                     **({'previews': load_stills(output)} if event['stage'] == 'stills' else {}))
                     if event.get('status') in ('succeeded', 'failed'):
                         outcome = event
@@ -256,7 +271,7 @@ class GraphicsJobManager(ScriptJobManager):
                     log.write(diagnostic)
             except OSError:
                 sys.stderr.write(diagnostic)
-            self.update(job_id, status='failed', stage='failed', result=None,
+            self.update(job_id, status='failed', stage='failed',
                         error='Không thể hoàn tất hoặc lưu đồ họa. Hãy thử lại ở mục 2.')
         finally:
             if process is not None:

@@ -92,10 +92,10 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
         subtitle="Xem từng cảnh rồi xuất toàn bộ phase thành video MP4."
         action={snapshot && <span className={stale ? s.warningBadge : s.successBadge}>
           {stale ? <AlertCircle size={13} /> : <CheckCircle2 size={13} />}
-          {stale ? "Cần cập nhật preview" : `${snapshot.phases.length}/${snapshot.phases.length} phase sẵn sàng`}
+          {stale ? "Cần cập nhật preview" : `${snapshot.phases.length}/${snapshot.totalPhases ?? snapshot.phases.length} phase sẵn sàng`}
         </span>}
       />
-      {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Toàn bộ phase sẽ xuất hiện khi hoàn tất.</p>}
+      {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Phase nào hoàn tất sẽ hiển thị ngay tại đây.</p>}
       <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />

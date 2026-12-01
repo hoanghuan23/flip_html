@@ -60,9 +60,15 @@ def create_app(storage_root: Path | None = None):
 
     def snapshot_path(snapshot_id):
         path = storage / 'previews' / checked_id(snapshot_id)
-        if not (path / 'snapshot.json').is_file():
+        if not any((path / name).is_file() for name in ('snapshot.json', 'preview.json')):
             raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
         return path
+
+    def preview_data(path):
+        manifest = path / 'snapshot.json'
+        if not manifest.is_file():
+            manifest = path / 'preview.json'
+        return json.loads(manifest.read_text(encoding='utf-8'))
 
     def read_job(job_id):
         checked_id(job_id)
@@ -156,19 +162,22 @@ def create_app(storage_root: Path | None = None):
 
     @app.get('/api/previews/{snapshot_id}')
     def get_preview(snapshot_id: str):
-        return json.loads((snapshot_path(snapshot_id) / 'snapshot.json').read_text(encoding='utf-8'))
+        return preview_data(snapshot_path(snapshot_id))
 
     @app.get('/api/previews/{snapshot_id}/index.html')
     def preview_playlist(snapshot_id: str):
-        path = snapshot_path(snapshot_id) / 'index.html'
-        if not path.is_file():
+        directory = snapshot_path(snapshot_id)
+        path = directory / 'index.html'
+        if not (directory / 'snapshot.json').is_file() or not path.is_file():
             raise HTTPException(404, 'Không tìm thấy trình phát preview.')
         return FileResponse(path, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/previews/{snapshot_id}/{filename}')
     def phase(snapshot_id: str, filename: str):
         path = snapshot_path(snapshot_id)
-        if not re.fullmatch(r'phase_[1-9][0-9]*\.html', filename) or not (path / filename).is_file():
+        published = {phase['url'] for phase in preview_data(path)['phases']}
+        if (not re.fullmatch(r'phase_[1-9][0-9]*\.html', filename) or not (path / filename).is_file()
+                or f'/api/previews/{snapshot_id}/{filename}' not in published):
             raise HTTPException(404, 'Không tìm thấy phase.')
         return FileResponse(path / filename, media_type='text/html', headers={'Cache-Control': 'no-store'})
 

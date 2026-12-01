@@ -36,6 +36,14 @@ const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   if (pathname.endsWith('.png')) { res.setHeader('Content-Type', 'image/png'); return res.end(image); }
+  if (pathname.startsWith(`/api/previews/${id}/phase_`)) {
+    res.setHeader('Content-Type', 'text/html');
+    return res.end('<html><body>Animation preview</body></html>');
+  }
+  if (pathname === `/api/previews/${id}`) {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify(job.result));
+  }
   if (pathname === `/api/graphics/${id}/confirm`) {
     confirms++;
     job = { ...job, status: 'running', stage: 'phases', confirmed: true };
@@ -115,8 +123,52 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(() => document.body.textContent.includes('Đang tạo hoàn chỉnh'));
     assert.equal(confirms, 1);
     assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 7);
+    const snapshot = { id, revision: 'e'.repeat(64), sourceSignature, projectId: project.id,
+      width: 1920, height: 1080, renderer: 'image-motion-v1', complete: false, totalPhases: 2,
+      duration: 4, phases: [{ ...project.scenes[0], url: `/api/previews/${id}/phase_1.html` }] };
+    job = { ...job, completed: 1, total: 2, result: snapshot };
+    await page.waitForSelector('#xem-truoc iframe');
+    await page.waitForFunction(() => document.querySelector('#xem-truoc').textContent.includes('1/2 phase sẵn sàng'));
+    assert.equal(await page.$$eval('[aria-label="Danh sách phase"] button', (nodes) => nodes.length), 1);
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Phát preview"]').disabled);
+    await page.click('[aria-label="Phát preview"]');
+    await page.waitForFunction(() => Number(document.querySelector('[aria-label="Tua preview"]').value) > .1);
+    await page.click('[aria-label="Tạm dừng preview"]');
+    await page.evaluate(() => {
+      window.partialFrame = document.querySelector('#xem-truoc iframe');
+      window.partialTime = document.querySelector('[aria-label="Tua preview"]').value;
+    });
+    const exportDisabled = () => page.$$eval('button', (buttons) =>
+      buttons.find((button) => button.textContent.includes('Xuất video')).disabled);
+    assert.equal(await exportDisabled(), true);
+    // Keep completed phases available if a later phase fails, including after reload.
+    job = { ...job, status: 'failed', stage: 'failed', error: 'Phase 2 cần thử lại' };
+    await page.waitForFunction(() => document.body.textContent.includes('Phase 2 cần thử lại'));
+    assert.equal(await page.$eval('#xem-truoc iframe', (frame) => frame === window.partialFrame), true);
+    assert.equal(await page.$eval('[aria-label="Tua preview"]', (slider) => slider.value === window.partialTime), true);
+    assert.equal(await exportDisabled(), true);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].snapshot?.phases.length === 1);
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.waitForSelector('#xem-truoc iframe');
+    assert.equal(await exportDisabled(), true);
+    await page.waitForFunction(() => [...document.querySelectorAll('button')]
+      .some((button) => button.textContent.includes('Xác nhận và tạo hoàn chỉnh') && !button.disabled));
+    await page.evaluate(() => [...document.querySelectorAll('button')]
+      .find((button) => button.textContent.includes('Xác nhận và tạo hoàn chỉnh')).click());
+    await page.waitForFunction(() => document.body.textContent.includes('Đang tạo hoàn chỉnh'));
+    await page.evaluate(() => { window.partialFrame = document.querySelector('#xem-truoc iframe'); });
+    job = { ...job, error: null, completed: 2, result: { ...snapshot, duration: 8,
+      phases: [...snapshot.phases, { ...project.scenes[1], url: `/api/previews/${id}/phase_2.html` }] } };
+    await page.waitForFunction(() => document.querySelector('#xem-truoc').textContent.includes('2/2 phase sẵn sàng'));
+    assert.equal(await page.$eval('#xem-truoc iframe', (frame) => frame === window.partialFrame), true);
+    assert.equal(await exportDisabled(), true);
+    await page.evaluate(() => [...document.querySelectorAll('[aria-label="Danh sách phase"] button')][1].click());
+    await page.waitForSelector(`iframe[src="/api/previews/${id}/phase_2.html"]`);
+    job = { ...job, status: 'succeeded', stage: 'completed', result: { ...job.result, complete: true } };
+    await page.waitForFunction(() => [...document.querySelectorAll('button')]
+      .some((button) => button.textContent.includes('Xuất video') && !button.disabled));
     assert.deepEqual(errors, []);
-    console.log('Passed: phase-local uploaded illustrations before generation, enlarge/close, PNG collapse/expand, progress while collapsed, confirmation, desktop/mobile layout.');
+    console.log('Passed: PNG review, confirmation, incremental playable phases, recovery after failure/reload, stable iframe, phase switching, export after completion, desktop/mobile layout.');
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

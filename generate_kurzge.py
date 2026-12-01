@@ -159,6 +159,7 @@ def select_renderer(script, requested="auto"):
 
 
 def write_phase(output, index, phase, svg, script, *, background=BACKGROUND, references=None):
+    from backend.local_preview_edits import illustration_fragment
     (output / f"phase_{index}.svg").write_text(svg + "\n", encoding="utf-8")
     title = html.escape(f"Phase {index} - {phase.get('name', '')}")
     page = (PHASE_HTML.replace("<<TITLE>>", title).replace("<<SVG>>", svg)
@@ -169,6 +170,11 @@ def write_phase(output, index, phase, svg, script, *, background=BACKGROUND, ref
         page = page.replace('</head>', '<script type="application/json" id="scene-data">' + data + '</script></head>')
     if references and phase.get('illustration_events'):
         page = page.replace('</body>', overlay_fragment(phase, references) + '</body>')
+    fragment = illustration_fragment(output, index, svg, references or {}, phase['duration'])
+    if fragment:
+        page = page.replace('</body>', fragment + '</body>')
+    if fragment or (references and phase.get('illustration_events')):
+        page = page.replace('requestedTime=t;', 'requestedTime=t;dispatchEvent(new CustomEvent("preview-seek",{detail:t}));')
     (output / f"phase_{index}.html").write_text(page, encoding="utf-8")
 
 

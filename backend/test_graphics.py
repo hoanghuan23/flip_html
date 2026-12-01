@@ -206,6 +206,7 @@ class ProcessGraphicsTests(unittest.TestCase):
         script = graphics_script()
         script['phases'][0]['voiceover'] = 'Mây trôi.'
         requests = []
+        release_second_phase = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -214,7 +215,10 @@ class ProcessGraphicsTests(unittest.TestCase):
                 if self.path == '/generate-image':
                     raw = png_response()
                 else:
-                    phase = script['phases'][0] if 'PHASE 1/' in payload['prompt'] else script['phases'][1]
+                    prompted_phase, _ = json.JSONDecoder().raw_decode(payload['prompt'].split('\nPHASE:\n', 1)[1])
+                    phase = next(phase for phase in script['phases'] if phase['id'] == prompted_phase['id'])
+                    if phase['id'] == script['phases'][1]['id']:
+                        release_second_phase.wait(45)
                     # The narrated scene's real measured duration is one second.
                     raw = json.dumps({'success': True, 'result': phase_svg({**phase, 'duration':
                         1 if phase.get('voiceover') else phase['duration']})}).encode()
@@ -273,8 +277,30 @@ class ProcessGraphicsTests(unittest.TestCase):
                 self.assertFalse((output / 'snapshot.json').exists())
                 self.assertFalse((output / 'assets/audio').exists())
                 self.assertEqual(client.post('/api/graphics/' + job['id'] + '/confirm').status_code, 202)
+                try:
+                    deadline = time.monotonic() + 40
+                    partial = client.get('/api/graphics/' + job['id']).json()
+                    while not partial.get('result') and partial['status'] in ('queued', 'running') and time.monotonic() < deadline:
+                        time.sleep(.05)
+                        partial = client.get('/api/graphics/' + job['id']).json()
+                    self.assertEqual(partial['status'], 'running', partial)
+                    preview = partial['result']
+                    self.assertIsNotNone(preview, partial)
+                    self.assertFalse(preview['complete'])
+                    self.assertEqual(preview['totalPhases'], 2)
+                    self.assertEqual(len(preview['phases']), 1)
+                    self.assertAlmostEqual(preview['duration'], 1)
+                    self.assertEqual(client.get('/api/previews/' + job['id']).json(), preview)
+                    self.assertEqual(client.get(preview['phases'][0]['url']).status_code, 200)
+                    self.assertEqual(client.get(preview['phases'][0]['audio']['url']).status_code, 200)
+                    self.assertEqual(client.get('/api/previews/' + job['id'] + '/phase_2.html').status_code, 404)
+                    self.assertFalse((output / 'snapshot.json').exists())
+                    self.assertEqual(client.post('/api/exports', json={'snapshotId': job['id'], 'config': {}}).status_code, 404)
+                finally:
+                    release_second_phase.set()
                 final = wait_for('succeeded')
                 snapshot = final['result']
+                self.assertTrue(snapshot['complete'])
                 self.assertEqual(len(snapshot['phases']), 2)
                 self.assertAlmostEqual(snapshot['phases'][0]['duration'], 1)
                 self.assertEqual(client.get(snapshot['phases'][0]['audio']['url']).status_code, 200)

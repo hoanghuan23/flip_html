@@ -26,7 +26,7 @@ export default function ExportControls({ project, disabled, exporting }: {
   const audioLabel = snapshot?.phases.some(phase => phase.audio) ? "Có thuyết minh" : "Không âm thanh";
   const { job, busy, error, starting } = exporting;
   const stale = !!snapshot && snapshot.sourceSignature !== signature(project);
-  const blocked = disabled || !snapshot || stale || busy;
+  const blocked = disabled || !snapshot || snapshot.complete === false || stale || busy;
   const result = job?.status === "succeeded" ? job.result : null;
 
   function openExport() {
@@ -40,6 +40,7 @@ export default function ExportControls({ project, disabled, exporting }: {
     <div className={s.exportFooter}>
       <div><strong>Sẵn sàng mang câu chuyện đi xa?</strong><p>
         {stale ? "Cập nhật đồ họa theo kịch bản và phong cách mới trước khi xuất."
+          : snapshot?.complete === false ? "Bạn có thể xem các phase đã xong. Hoàn tất toàn bộ phase để xuất MP4."
           : snapshot ? `Ghép toàn bộ ${snapshot.phases.length} phase thành một MP4 · ${Number(snapshot.duration.toFixed(2))}s · ${audioLabel}.`
           : "Tạo đồ họa để xuất toàn bộ phase thành video MP4."}
       </p></div>

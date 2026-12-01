@@ -93,6 +93,8 @@ export interface ChatMessage {
   text: string;
 }
 export interface PreviewSnapshot {
+  complete?: boolean;
+  totalPhases?: number;
   tokenUsage?: PipelineUsage;
   id: string;
   revision: string;

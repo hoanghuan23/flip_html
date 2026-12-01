@@ -65,6 +65,20 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(job['config']['filename'], 'video-cua-toi.mp4')
         self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 409)
 
+    def test_partial_preview_serves_only_published_phases_and_cannot_export(self):
+        snapshot = self.preview()
+        directory = self.root / 'previews' / snapshot['id']
+        snapshot.update(complete=False, totalPhases=2)
+        (directory / 'snapshot.json').unlink()
+        (directory / 'preview.json').write_text(json.dumps(snapshot))
+        # A leftover file from an earlier attempt must not become visible.
+        (directory / 'phase_2.html').write_text('stale phase')
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
+        self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
+        for filename in ('phase_2.html', 'index.html'):
+            self.assertEqual(self.client.get('/api/previews/' + snapshot['id'] + '/' + filename).status_code, 404)
+        self.assertEqual(self.export(snapshot).status_code, 404)
+
     def test_missing_snapshots_jobs_and_paths(self):
         unknown = 'a'*32
         self.assertEqual(self.client.post('/api/exports', json={'snapshotId': unknown, 'config': {}}).status_code, 404)
