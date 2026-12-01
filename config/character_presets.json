@@ -7,6 +7,17 @@
   },
   "default_preset": "front_happy",
   "presets": {
+    "front_doctor_point": {
+      "description": "nhân vật mặc trang phục bác sĩ, nét mặt trung tính; đứng thẳng, tay trái cầm bảng hồ sơ, tay phải giơ ngón trỏ chỉ để giải thích",
+      "view": "front",
+      "parts": {
+        "head": "HEAD/doc_head_neutral.png",
+        "suit": "SUIT/08_DOCTOR/doc_body_default.png",
+        "arm_L": "HAND/08_DOCTOR/doc_arm_L_clipboard.png",
+        "arm_R": "HAND/08_DOCTOR/doc_arm_R_point.png",
+        "legs_pair": "LEG/01_PAIRS/doc_leg_stand.png"
+      }
+    },
     "front_excited": {
       "description": "Phấn khích, hào hứng trước điều sắp xảy ra; mạnh hơn vui vẻ bình thường",
       "view": "front",
