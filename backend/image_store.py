@@ -64,8 +64,10 @@ def decode_image(data_url):
             fmt = image.format.lower()
     except (OSError, ValueError) as error:
         raise ValueError('Không đọc được ảnh tải lên.') from error
-    if MIME.get(fmt) != match[1]:
-        raise ValueError('Định dạng ảnh không khớp dữ liệu.')
+    # Browsers infer MIME from the filename, which may have the wrong extension.
+    # Trust the verified image content and store it with its detected extension.
+    if fmt not in MIME:
+        raise ValueError('Chỉ nhận ảnh JPG, PNG hoặc WEBP.')
     return raw, fmt
 
 
