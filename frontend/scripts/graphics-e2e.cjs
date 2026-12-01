@@ -8,12 +8,16 @@ const { chromePath } = require('./chrome-path.cjs');
 
 const dist = path.resolve(__dirname, '../dist');
 const id = 'c'.repeat(32);
+const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 const project = {
   id: 'png-review', title: 'Bộ PNG cây xương rồng', sourceContent: 'Cây xương rồng',
   scriptId: 'a'.repeat(32), categoryId: 'education_entertainment', styleId: 'character-cartoon',
   messages: [], updatedAt: new Date().toISOString(), graphicsJobId: id, graphicsPreviewId: id,
+  referenceImages: [1, 2, 3].map((number) => ({ id: `upload-${number}`, name: `image_${number}`,
+    number, kind: number === 2 ? 'reference' : 'illustration', dataUrl: imageData })),
   scenes: ['Cây xương rồng kỳ lạ', 'Cuộc sống giữa sa mạc'].map((name, index) => ({
     id: String(index + 1), name, duration: 4, narration: '', description: name,
+    illustrationNumbers: index === 0 ? [1, 2] : [],
   })),
 };
 const sourceSignature = JSON.stringify({ projectId: project.id, scriptId: project.scriptId,
@@ -57,12 +61,27 @@ const server = http.createServer((req, res) => {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.setViewport({ width: 1440, height: 1050 });
     await page.goto(`http://127.0.0.1:${server.address().port}`, { waitUntil: 'networkidle0' });
+    await page.evaluate((project) => {
+      const draft = { ...project };
+      delete draft.graphicsJobId;
+      delete draft.graphicsPreviewId;
+      localStorage.setItem('ai-video-studio:v1', JSON.stringify({
+        version: 1, activeId: draft.id, projects: [draft],
+      }));
+    }, project);
+    await page.reload({ waitUntil: 'networkidle0' });
+    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 1);
+    assert.equal(await page.$$eval('[aria-label="Phase 2: Cuộc sống giữa sa mạc"] img', (nodes) => nodes.length), 0);
+    await page.click('button[aria-label="Phóng to @image_1 · Phase 1"]');
+    await page.waitForSelector('dialog[open] img');
+    assert.equal(await page.$eval('dialog[open] img', (image) => image.src), imageData);
+    await page.keyboard.press('Escape');
     await page.evaluate((project) => localStorage.setItem('ai-video-studio:v1', JSON.stringify({
       version: 1, activeId: project.id, projects: [project],
     })), project);
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForFunction(() => document.body.textContent.includes('0/2 phase đủ ảnh'));
-    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 2);
+    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 3);
     assert.equal(await page.$eval('#phong-cach button:last-child', (button) => button.disabled), true);
     await page.click('button[aria-label="Thu gọn ảnh PNG theo phase"]');
     assert.equal(await page.$eval('button[aria-label="Mở rộng ảnh PNG theo phase"]', (button) =>
@@ -77,7 +96,7 @@ const server = http.createServer((req, res) => {
     await page.click('button[aria-label="Mở rộng ảnh PNG theo phase"]');
     assert.equal(await page.$eval('[aria-label="Ảnh PNG thành phần theo phase"]', (group) =>
       group.checkVisibility()), true);
-    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 6);
+    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 7);
     for (const image of await page.$$('#phong-cach img')) await image.scrollIntoView();
     await page.waitForFunction(() => [...document.querySelectorAll('#phong-cach img')]
       .every((image) => image.complete && image.naturalWidth > 0));
@@ -95,9 +114,9 @@ const server = http.createServer((req, res) => {
       .find((button) => button.textContent.includes('Xác nhận và tạo hoàn chỉnh')).click());
     await page.waitForFunction(() => document.body.textContent.includes('Đang tạo hoàn chỉnh'));
     assert.equal(confirms, 1);
-    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 6);
+    assert.equal(await page.$$eval('#phong-cach img', (nodes) => nodes.length), 7);
     assert.deepEqual(errors, []);
-    console.log('Passed: PNG collapse/expand, progress while collapsed, individual images, enlarge/close, confirmation, desktop/mobile layout.');
+    console.log('Passed: phase-local uploaded illustrations before generation, enlarge/close, PNG collapse/expand, progress while collapsed, confirmation, desktop/mobile layout.');
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

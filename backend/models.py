@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 import math
 import json
 from pathlib import Path
@@ -79,6 +79,8 @@ class Scene(BaseModel):
     voiceover: str | None = Field(default=None, max_length=10000)
     annotations: list[Annotation] | None = None
     duration_status: Literal['estimated'] | None = None
+    illustrationNumbers: list[Annotated[int, Field(strict=True, gt=0, le=10000)]] = Field(
+        default_factory=list, max_length=100)
 
     @field_validator('duration')
     @classmethod

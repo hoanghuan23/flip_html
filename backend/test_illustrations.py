@@ -18,6 +18,7 @@ from asset_review import phase_images
 from backend.illustrations import (attach_events, background_id, uploaded_background,
                                    validate_events)
 from backend.script_worker import run_script
+from backend.scripts import project_script
 from backend.still_previews import build_stills, load_stills
 from backend.test_graphics import graphics_script, phase_svg, png_response
 from generate_kurzge import clean_svg, write_phase
@@ -66,6 +67,22 @@ class BackgroundTests(unittest.TestCase):
         second = json.loads(prompt_library(self.script, index=2))
         self.assertIn(background_id(1), {a['id'] for a in first['assets']})
         self.assertNotIn(background_id(1), {a['id'] for a in second['assets']})
+
+    def test_ui_preserves_phase_uploads_from_source_events_and_background_without_duplicates(self):
+        first, second = self.script['phases']
+        first['source'] = {'animation': 'Ảnh @image_1 làm chú giải. Hiện lại @image_1.'}
+        first['background_image'] = 2
+        first['illustration_events'] = [
+            {'operation': 'show', 'number': 1, 'cue': 'Mây'},
+            {'operation': 'replace', 'number': 10, 'cue': 'trôi'},
+            {'operation': 'hide'},
+        ]
+        second['source'] = {'animation': 'Chỉ Xeko xuất hiện.'}
+        original = copy.deepcopy(self.script)
+        scenes = project_script(self.script)['scenes']
+        self.assertEqual(scenes[0]['illustrationNumbers'], [1, 2, 10])
+        self.assertEqual(scenes[1]['illustrationNumbers'], [])
+        self.assertEqual(self.script, original)
 
     def test_background_and_timed_card_can_coexist_and_backgrounds_can_change(self):
         self.script['phases'][0]['voiceover'] = 'Xin chào. Mây trôi qua.'
@@ -151,6 +168,8 @@ class BackgroundTests(unittest.TestCase):
         rows = load_stills(self.output, complete=True)
         self.assertTrue(all(row['complete'] for row in rows))
         self.assertTrue(all(any(a['id'] == background_id(1) for a in row['assets']) for row in rows))
+        self.assertTrue(all(next(a for a in row['assets'] if a['id'] == background_id(1))
+                            ['illustrationNumber'] == 1 for row in rows))
         with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('no new images')), \
                 contextlib.redirect_stdout(io.StringIO()):
             renderer = Renderer(self.script, self.output, None, clean_svg, style_context=context).prepare()

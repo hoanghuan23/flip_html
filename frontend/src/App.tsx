@@ -328,6 +328,7 @@ export default function App() {
           statusError={graphics.error}
           scenes={project.scenes}
           graphicsJob={graphics.reviewJob}
+          referenceImages={project.referenceImages}
           readyToConfirm={graphics.ready}
           usage={project.tokenUsage?.images ?? project.tokenUsage?.graphics}
           onGenerate={() => void graphics.create()}

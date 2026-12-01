@@ -210,7 +210,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(events[-1], {'status': 'succeeded'})
         self.assertEqual([e['stage'] for e in events if 'stage' in e], ['validating', 'classifying', 'generating', 'saving'])
         row = project_script(saved)['scenes'][0]
-        self.assertEqual(set(row), {'id', 'name', 'narration', 'description', 'duration'})
+        self.assertEqual(set(row), {'id', 'name', 'narration', 'description', 'duration', 'illustrationNumbers'})
+        self.assertEqual(row['illustrationNumbers'], [])
         for field in ('name', 'narration', 'description', 'duration'):
             self.assertEqual(row[field], saved['phases'][0][field])
         self.assertEqual(row['duration'], 7.25)

@@ -52,7 +52,9 @@ def phase_images(script, specs):
                     if aid in needed:
                         images.append({'id': aid, 'assetId': asset['id'], 'name': asset['name'],
                                        'category': asset['category'], 'pose': pose,
-                                       'transparent': asset['transparent']})
+                                       'transparent': asset['transparent'],
+                                       **({'illustrationNumber': asset['illustration_number']}
+                                          if 'illustration_number' in asset else {})})
             for action in morphs:
                 pose = action['to'].get('pose')
                 if pose in poses:

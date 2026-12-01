@@ -13,6 +13,7 @@ from .jobs import ROOT, JobManager, now
 from .models import Scene, ScriptRequest
 from .image_store import resolve_images
 import shutil
+from .illustrations import MENTION
 
 ACTIVE = ('queued', 'running')
 
@@ -30,6 +31,15 @@ def project_script(script):
         scene = {'id': str(phase['id']), 'name': phase.get('name'),
                  'narration': phase.get('narration'), 'description': phase.get('description'),
                  'duration': phase['duration']}
+        # Preserve upload membership even when AI descriptions omit @image_N.
+        # The source is phase-local; never infer it from the whole screenplay.
+        visual = phase.get('source', {}).get('animation', phase.get('description', ''))
+        numbers = {int(match[1]) for match in MENTION.finditer(visual)}
+        numbers.update(event['number'] for event in phase.get('illustration_events', [])
+                       if event.get('operation') != 'hide')
+        if phase.get('background_image') is not None:
+            numbers.add(phase['background_image'])
+        scene['illustrationNumbers'] = sorted(numbers)
         if 'voiceover' in phase:
             scene['voiceover'] = phase['voiceover']
         for field in ('annotations', 'duration_status'):

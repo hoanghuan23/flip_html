@@ -33,6 +33,7 @@ export interface Scene {
   voiceover?: string;
   annotations?: Annotation[];
   duration_status?: "estimated";
+  illustrationNumbers?: number[];
 }
 export interface TokenCounts {
   input_tokens: number;
@@ -131,6 +132,7 @@ export interface PhaseImage {
   width: number;
   height: number;
   sha256: string;
+  illustrationNumber?: number;
 }
 export interface ExportConfig {
   filename: string;
@@ -238,6 +240,10 @@ export function sceneValid(s: Scene) {
     (s.annotations === undefined || (annotationsValid(s.annotations) && s.annotations.every((note) =>
       !note.cue || !!s.voiceover?.includes(note.cue)))) &&
     (s.duration_status === undefined || s.duration_status === "estimated") &&
+    (s.illustrationNumbers === undefined || (Array.isArray(s.illustrationNumbers) &&
+      s.illustrationNumbers.length <= 100 && s.illustrationNumbers.every((number) =>
+        Number.isSafeInteger(number) && number > 0 && number <= 10000) &&
+      new Set(s.illustrationNumbers).size === s.illustrationNumbers.length)) &&
     s.description.length <= 3000 &&
     Number.isFinite(s.duration) &&
     s.duration > 0 &&

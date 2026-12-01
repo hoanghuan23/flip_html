@@ -11,6 +11,8 @@ import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
 import { categories } from "./styleConfig";
+import type { ReferenceImage } from "./referenceImages";
+import { phaseGalleryImages } from "./phaseImages";
 import s from "./Studio.module.css";
 
 export function SectionHeading({
@@ -97,24 +99,30 @@ export function Modal({
   );
 }
 
-function PhaseStillPreviews({ scenes, job, busy }: { scenes: Scene[]; job?: GraphicsJob; busy: boolean }) {
+function PhaseStillPreviews({ scenes, job, busy, referenceImages }: {
+  scenes: Scene[]; job?: GraphicsJob; busy: boolean; referenceImages: ReferenceImage[];
+}) {
   const [expanded, setExpanded] = useState(true);
   const contentId = useId();
   const [openedId, setOpenedId] = useState<string>();
   const previews = job?.previews ?? [];
-  const opened = previews.flatMap((phase) => (phase.assets ?? []).map((asset) => ({ phase, asset })))
+  const galleries = scenes.map((scene) => ({ ...scene,
+    assets: phaseGalleryImages(scene, previews.find((phase) => phase.id === scene.id)?.assets ?? [], referenceImages),
+  }));
+  const opened = galleries.flatMap((phase) => phase.assets.map((asset) => ({ phase, asset })))
     .find(({ phase, asset }) => JSON.stringify([phase.id, asset.id]) === openedId);
   const generating = busy && !job?.confirmed;
   const completed = previews.filter((phase) => phase.complete).length;
   const categories: Record<string, string> = {
     background: "Background", character: "Nhân vật", prop: "Đồ vật", object: "Đồ vật", effect: "Hiệu ứng",
+    illustration: "Chú giải",
   };
   useEffect(() => setOpenedId(undefined), [job?.id]);
   return <div className={s.phaseStills}>
     <div className={s.phaseStillsHeading}>
       <div>
         <h3>Ảnh PNG theo phase</h3>
-        <p>Background, nhân vật và đồ vật được tách thành từng PNG. Bấm vào ảnh để xem lớn, sau đó xác nhận để dựng animation từ các ảnh này.</p>
+        <p>Background, nhân vật, đồ vật và ảnh chú giải tải lên được hiển thị theo phase. Bấm vào ảnh để xem lớn, sau đó xác nhận để dựng animation.</p>
       </div>
       <div className={s.phaseStillsActions}>
         <span role="status">{completed}/{scenes.length} phase đủ ảnh</span>
@@ -137,7 +145,7 @@ function PhaseStillPreviews({ scenes, job, busy }: { scenes: Scene[]; job?: Grap
               <span>{preview?.complete ? "Đủ ảnh" : generating ? "Đang tạo ảnh…" : "Chưa đủ ảnh"}</span>
             </div>
             <div className={s.phaseStillsGrid}>
-              {(preview?.assets ?? []).map((asset) => <button key={asset.id} type="button" className={s.phaseStillCard}
+              {galleries[index].assets.map((asset) => <button key={asset.id} type="button" className={s.phaseStillCard}
                 onClick={() => setOpenedId(JSON.stringify([scene.id, asset.id]))}
                 aria-label={`Phóng to ${asset.name}${asset.pose === "default" ? "" : ` · ${asset.pose}`} · Phase ${index + 1}`}>
                 <span className={`${s.phaseStillImage} ${asset.transparent ? s.transparentImage : ""}`}>
@@ -145,7 +153,7 @@ function PhaseStillPreviews({ scenes, job, busy }: { scenes: Scene[]; job?: Grap
                   <Expand size={16} className={s.phaseStillExpand} />
                 </span>
                 <span className={s.phaseStillCaption}>
-                  <small>{categories[asset.category] ?? "Thành phần"} · PNG</small>
+                  <small>{categories[asset.category] ?? "Thành phần"} · {asset.uploaded ? "Ảnh tải lên" : "PNG"}</small>
                   <strong>{asset.name}</strong>
                   {asset.pose !== "default" && <span title={asset.pose}>{asset.pose}</span>}
                 </span>
@@ -178,6 +186,7 @@ export function StylePicker({
   statusError,
   scenes,
   graphicsJob,
+  referenceImages = [],
   readyToConfirm,
   usage,
 }: {
@@ -193,6 +202,7 @@ export function StylePicker({
   statusError?: boolean;
   scenes: Scene[];
   graphicsJob?: GraphicsJob;
+  referenceImages?: ReferenceImage[];
   readyToConfirm: boolean;
   usage?: TokenUsage;
 }) {
@@ -259,7 +269,7 @@ export function StylePicker({
         </div>
         <div className={s.stylePreview} />
       </div>
-      {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} />}
+      {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Hoàn tất tạo kịch bản ở mục 1 để tạo đồ họa.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
       <StageUsage label="Ảnh PNG thành phần" usage={usage} />

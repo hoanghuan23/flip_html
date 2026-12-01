@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StylePicker } from "./components";
+import { phaseGalleryImages } from "./phaseImages";
+import type { ReferenceImage } from "./referenceImages";
+import { newProject, parseDraft, type PhaseImage, type Scene } from "./types";
+
+const scene: Scene = { id: "1", name: "Giới thiệu", narration: "", description: "Xeko đứng bên trái.",
+  duration: 5, illustrationNumbers: [1, 2, 10] };
+const references: ReferenceImage[] = [1, 2, 3, 10].map((number) => ({
+  id: `upload-${number}`, name: `image_${number}`, number,
+  kind: number === 2 ? "reference" : "illustration", dataUrl: "data:image/png;base64,YQ==",
+}));
+
+describe("phase gallery uploads", () => {
+  it("shows phase-local illustrations before graphics generation without marking PNGs ready", () => {
+    const project = parseDraft({ ...newProject(), referenceImages: references,
+      scenes: [scene, { ...scene, id: "2", name: "Cơ chế bệnh", illustrationNumbers: [] }] });
+    const html = renderToStaticMarkup(<StylePicker categoryId={project.categoryId} value={project.styleId}
+      onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
+      busy={false} canGenerate hasScript readyToConfirm={false}
+      scenes={project.scenes} referenceImages={project.referenceImages} />);
+    const first = html.slice(html.indexOf('aria-label="Phase 1:'), html.indexOf('aria-label="Phase 2:'));
+    const second = html.slice(html.indexOf('aria-label="Phase 2:'));
+    expect(first).toContain('aria-label="Phóng to @image_1 · Phase 1"');
+    expect(first).toContain('aria-label="Phóng to @image_10 · Phase 1"');
+    expect(first).toContain("Chú giải");
+    expect(first).toContain("Ảnh tải lên");
+    expect(first).not.toContain("@image_2");
+    expect(first).not.toContain("@image_3");
+    expect(second).not.toContain("<img");
+    expect(html).toContain("0/2 phase đủ ảnh");
+  });
+
+  it("keeps generated images and shows an uploaded background only once", () => {
+    const background: PhaseImage = { id: "UPLOADED_BACKGROUND_1", assetId: "UPLOADED_BACKGROUND_1",
+      illustrationNumber: 1, name: "Ảnh nền @image_1", category: "background", pose: "default",
+      transparent: false, url: "/background.png", width: 100, height: 100, sha256: "a".repeat(64) };
+    const images = phaseGalleryImages(scene, [background], references);
+    expect(images.map((image) => image.name)).toEqual(["Ảnh nền @image_1", "@image_10"]);
+    expect(images[0].url).toBe("/background.png");
+    expect(phaseGalleryImages(scene, [{ ...background, illustrationNumber: undefined }], references)
+      .map((image) => image.name)).toEqual(images.map((image) => image.name));
+  });
+
+  it("supports old descriptions and matches image numbers exactly", () => {
+    const legacy = { ...scene, illustrationNumbers: undefined, description: "Hiện @image_10 rồi @image_10." };
+    expect(phaseGalleryImages(legacy, [], references).map((image) => image.name)).toEqual(["@image_10"]);
+    expect(phaseGalleryImages({ ...legacy, illustrationNumbers: [] }, [], references)).toEqual([]);
+    expect(phaseGalleryImages(scene, [], [])).toEqual([]);
+  });
+});
