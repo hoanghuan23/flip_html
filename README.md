@@ -228,9 +228,34 @@ Dùng `--quality draft --fps 24` để thử nhanh, `--overwrite` để ghi đè
 
 ## Ảnh nhân vật trong tác vụ
 
+Upload background trong mục **Ảnh minh họa**, rồi ghi trong phần **Hoạt ảnh**
+của phase: `ảnh @image_1 dùng làm nền` (thay bằng đúng mã ảnh đã upload).
+Ảnh xuất hiện suốt phase, phía sau nhân vật, giữ nguyên tỷ lệ và toàn bộ nội dung;
+khoảng trống ngoài ảnh là màu trắng. Ảnh được dùng trực tiếp, không gọi AI vẽ lại.
+Không cần gắn câu lệnh nền với cụm lời đọc. Ví dụ:
+
+```text
+Phase 1: Bác sĩ giới thiệu
+Hoạt ảnh: Ảnh @image_1 dùng làm nền. Xeko mặc trang phục bác sĩ,
+nét mặt trung tính, tay trái cầm bảng hồ sơ, tay phải giơ ngón trỏ để giải thích;
+đứng ở góc trái dưới, phía trước ảnh nền.
+Audio: Hôm nay chúng ta cùng tìm hiểu về các dịch bệnh.
+```
+
+Mỗi phase chọn một ảnh nền; phase tiếp theo muốn dùng lại thì ghi lại câu lệnh,
+hoặc chọn mã ảnh khác để đổi nền. Với nội dung không chia phase, chỉ dẫn nền
+áp dụng cho mọi phase được tạo. Ảnh minh họa hiển thị theo mốc lời đọc vẫn là
+thẻ ở góc phải và có thể dùng đồng thời với nền.
+
 `config/character_presets.json` chọn ảnh đầu, thân, hai tay và chân cho từng tư thế.
 Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
 sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép SVG.
+
+Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
+thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong
+`LEG/01_PAIRS/` (giữ nguyên tên file `doc_*.png`). Preset `front_doctor_point`
+chọn đủ năm ảnh cho Xeko mặc trang phục bác sĩ, tay trái cầm bảng hồ sơ và tay
+phải giơ ngón trỏ để giải thích.
 
 Backend sinh mới PNG nhân vật cho mỗi tác vụ preview và animation. Ảnh dùng làm
 tham chiếu và sprite được giữ trong `storage/previews/<graphics_id>/` để hoàn tất

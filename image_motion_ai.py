@@ -11,6 +11,7 @@ import flat_motion_ai as vector
 from image_asset_generator import ImageAssetGenerator, validate_png
 from character_assets import CharacterAssets, pose_asset, reference_prompt
 from character_presets import is_template_character
+from backend.illustrations import background_id, phase_backgrounds, uploaded_background
 from scene_logic import (REAL_WORLD_RULES, CONTRACT_PROMPT, align_background_relation_spaces,
                          align_overlapping_causality, clamp_rounded_relation_times,
                          cover_visible_background_support, align_morph_relation_handoffs,
@@ -197,7 +198,8 @@ def asset_prompt(script, asset, pose, style_context=None):
 
 
 def library_prompt(script, style_context=None):
-    return "\n\n".join(asset_prompt(script, a, a["base_pose"], style_context) for a in image_specs(script))
+    return "\n\n".join(asset_prompt(script, a, a["base_pose"], style_context) for a in image_specs(script)
+                         if 'illustration_number' not in a)
 
 
 def write_asset_prompts(script, output, style_context=None):
@@ -205,6 +207,8 @@ def write_asset_prompts(script, output, style_context=None):
     prompts.mkdir(exist_ok=True)
     (prompts / "assets.txt").write_text(library_prompt(script, style_context), encoding="utf-8")
     for asset in image_specs(script):
+        if 'illustration_number' in asset:
+            continue
         for aid, pose in [(asset["id"], asset["base_pose"]),
                           *((p["id"], p["description"]) for p in asset["poses"])]:
             # Asset IDs come from validated Plans; never use them as filesystem paths.
@@ -218,6 +222,8 @@ def prompt_library(script, metadata=None, *, index=None, previous=None):
     assets = image_specs(script)
     if index is not None:
         phase = script['phases'][index - 1]
+        backgrounds = phase_backgrounds(script, phase)
+        assets = [a for a in assets if a['category'] != 'background' or a['id'] in backgrounds]
         # Narrative references also cover static subjects absent from actions.
         text = json.dumps({key: phase.get(key) for key in (
             'name', 'description', 'camera', 'initial_state', 'final_state', 'actions', 'annotations',
@@ -269,12 +275,32 @@ def phase_prompt(script, index, library, previous=None, *, style_context=None):
         for element in list(root):
             if element.get("id") in {"program-assets", "program-captions", "scene-logic"}:
                 root.remove(element)
+        backgrounds = {asset['id'] for asset in script['assets'] if asset['category'] == 'background'}
+        inactive = backgrounds - phase_backgrounds(script, script['phases'][index - 1])
+        for parent in root.iter():
+            for element in list(parent):
+                href = element.get('href') or element.get('{http://www.w3.org/1999/xlink}href', '')
+                if element.tag == f'{{{NS}}}use' and href.lstrip('#').split('--pose-', 1)[0] in inactive:
+                    parent.remove(element)
         # Retain CSS and wrappers to preserve the exact final pose/placement.
         for key in list(root.attrib):
             if key.startswith('data-'):
                 del root.attrib[key]
         previous = ET.tostring(root, encoding="unicode")
+    number = script['phases'][index - 1].get('background_image')
+    background_prompt = (f'\nẢNH NỀN TẢI LÊN: @image_{number} đã nằm trong asset {background_id(number)}. '
+                         'Đây là bảng/ảnh trình chiếu tĩnh phía sau chủ thể, không phải sàn vật lý. '
+                         f'Đặt <use id="uploaded-background" href="#{background_id(number)}"/> '
+                         'làm phần tử đầu tiên trực tiếp trong artwork, giữ nguyên suốt phase. '
+                         'artwork chỉ có thuộc tính id; đặt mọi transform/animation của chủ thể trong nhóm con. '
+                         'Không thêm class/style/transform/x/y khác 0 cho use nền, không vẽ nền khác, '
+                         'không chép chữ hoặc vẽ lại nội dung ảnh. Chương trình giữ đúng tỷ lệ và toàn bộ ảnh. '
+                         'Đặt nhân vật/đồ vật và hiệu ứng phía trước ảnh theo bố cục kịch bản. '
+                         'Khai báo instance nền mode environment; nhân vật dẫn chuyện là lớp screen overlay '
+                         'với mode free và reason rõ, không gắn chân lên chi tiết bất kỳ trong ảnh.\n'
+                         if number is not None else '')
     return (vector.phase_prompt(script, index, library, previous, style_context=style_context, compact=True).replace("texture, ảnh raster", "texture")
+            + background_prompt
             + "\nTHƯ VIỆN PNG: chương trình đã vẽ mọi asset/pose qua generate_image. "
             "Chỉ tham chiếu các ID được liệt kê bằng <use>; không trả image, base64 hoặc defs. "
             "Mỗi PNG đã nằm trong nhóm local: nền gốc trên trái, asset khác gốc giữa. "
@@ -326,7 +352,7 @@ class Renderer(vector.Renderer):
                     if on_asset is None and (self.output / MANIFEST).exists() else {})
         write_asset_prompts(self.script, self.output, self.style_context)
         migrate_asset_image_cache(self.output / 'generated_images')
-        generator = None if reviewed else ImageAssetGenerator(self.output / "generated_images", resume=True)
+        generator = None
         characters = CharacterAssets(self.style_context, self.output)
         root = ET.Element(f"{{{NS}}}svg", {"viewBox": "0 0 1920 1080"})
         defs = ET.SubElement(root, f"{{{NS}}}defs", {"id": "shared-assets"})
@@ -341,6 +367,10 @@ class Renderer(vector.Renderer):
         for asset in specs:
             generated = {}
             files = {}
+            supplied = (uploaded_background(self.output, asset['illustration_number'])
+                        if 'illustration_number' in asset else None)
+            if supplied is not None and asset['poses']:
+                raise ValueError('Ảnh nền tải lên không có pose hoặc morph.')
             template_character = characters.enabled and is_template_character(asset)
             character = characters.enabled and asset['category'] == 'character'
             for aid, pose in [(asset["id"], asset["base_pose"]),
@@ -349,26 +379,35 @@ class Renderer(vector.Renderer):
                 if key not in generated:
                     print(f"  Asset: {asset['id']} ({pose})…", flush=True)
                     try:
-                        selected = pose_asset(asset, pose)
-                        references = characters.references(selected) if template_character else []
-                        if not references:
-                            for index, phase in enumerate(self.script['phases'], 1):
-                                still = self.output / f'phase_{index}.preview.png'
-                                if still.is_file() and asset['id'] in json.dumps(phase):
-                                    references = [still]
-                                    break
-                        prompt = asset_prompt(self.script, selected, pose, self.style_context)
-                        prompt += reference_prompt(references, self.output)
-                        if template_character:
-                            prompt += characters.assembly_prompt(selected)
-                        (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
-                            prompt, encoding='utf-8')
-                        generated[key] = reviewed[aid] if reviewed else generator.generate(
-                            prompt, transparent=asset["transparent"],
-                            requested_size=[asset["width"], asset["height"]], reference_images=references,
-                            legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.style_context)
-                                            + reference_prompt(references, self.output)
-                                            + (characters.assembly_prompt(selected) if template_character else '')])
+                        if supplied is not None:
+                            generated[key] = supplied
+                            if reviewed and reviewed[aid][0].read_bytes() != supplied[0].read_bytes():
+                                raise ValueError('Ảnh nền không khớp PNG đã xác nhận. Hãy tạo lại đồ họa.')
+                        elif reviewed:
+                            generated[key] = reviewed[aid]
+                        else:
+                            selected = pose_asset(asset, pose)
+                            references = characters.references(selected) if template_character else []
+                            if not references:
+                                for index, phase in enumerate(self.script['phases'], 1):
+                                    still = self.output / f'phase_{index}.preview.png'
+                                    if still.is_file() and asset['id'] in json.dumps(phase):
+                                        references = [still]
+                                        break
+                            prompt = asset_prompt(self.script, selected, pose, self.style_context)
+                            prompt += reference_prompt(references, self.output)
+                            if template_character:
+                                prompt += characters.assembly_prompt(selected)
+                            (self.output / 'prompts' / f'image_{vector.digest(aid)[:16]}.txt').write_text(
+                                prompt, encoding='utf-8')
+                            if generator is None:
+                                generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                            generated[key] = generator.generate(
+                                prompt, transparent=asset["transparent"],
+                                requested_size=[asset["width"], asset["height"]], reference_images=references,
+                                legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.style_context)
+                                                + reference_prompt(references, self.output)
+                                                + (characters.assembly_prompt(selected) if template_character else '')])
                         print('    Đã dùng lại ảnh có sẵn.' if generated[key][1].get('resumed')
                               else '    Đã sinh ảnh mới.', flush=True)
                     except ValueError as error:
@@ -386,6 +425,9 @@ class Renderer(vector.Renderer):
                     files[key] = relative
                 relative = files[key]
                 group = ET.SubElement(defs, f"{{{NS}}}g", {"id": aid})
+                if supplied is not None:
+                    ET.SubElement(group, f"{{{NS}}}rect", {
+                        'width': str(asset['width']), 'height': str(asset['height']), 'fill': '#ffffff'})
                 ET.SubElement(group, f"{{{NS}}}image", {
                     "href": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),
                     "x": str(-asset["width"] / 2 if asset["transparent"] else 0),
@@ -422,6 +464,21 @@ class Renderer(vector.Renderer):
         # Parse untrusted SVG through the existing security checks BEFORE browser
         # inspection. Remove only the machine contract for the vector validator.
         parsed = vector.parse_svg(raw, self.cleaner, animation=True)
+        phase = self.script['phases'][index - 1]
+        if phase.get('background_image') is not None:
+            expected = background_id(phase['background_image'])
+            artwork = parsed.find(f'{{{NS}}}g[@id="artwork"]')
+            node = artwork[0] if artwork is not None and len(artwork) else None
+            backgrounds = {a['id'] for a in self.script['assets'] if a['category'] == 'background'}
+            uses = [use for use in parsed.findall(f'.//{{{NS}}}use')
+                    if use.get('href', '').lstrip('#').split('--pose-', 1)[0] in backgrounds]
+            if (node is None or uses != [node] or node.tag != f'{{{NS}}}use'
+                    or node.get('href') != '#' + expected or set(artwork.attrib) != {'id'}
+                    or set(node.attrib) - {'id', 'href', 'x', 'y'}
+                    or node.get('x', '0') != '0' or node.get('y', '0') != '0'):
+                raise ValueError('Ảnh nền tải lên phải là use đầu tiên trực tiếp trong artwork, '
+                                 f'href="#{expected}", không transform/class/style; '
+                                 'artwork chỉ có id, không dùng nền khác. Đặt chủ thể trong nhóm con.')
         align_background_relation_spaces(parsed, {asset['id'] for asset in image_specs(self.script)
                                                   if asset['category'] == 'background'})
         clamp_rounded_relation_times(parsed, self.script['phases'][index - 1]['duration'])

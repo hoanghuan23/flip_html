@@ -136,6 +136,7 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
           <div>
             <h3 id="reference-images-title">Thêm ảnh {imageLabel} <span>(tùy chọn)</span></h3>
             <small id="reference-images-help">JPG, PNG, WEBP · tối đa 5 MB/ảnh · có thể kéo thả</small>
+            {tab === "illustration" && <small>Để dùng làm nền, ghi trong Hoạt ảnh: “ảnh @image_1 dùng làm nền” (thay bằng mã ảnh đã tải).</small>}
           </div>
         </div>
         <div className={s.referenceGallery}>

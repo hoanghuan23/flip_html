@@ -327,7 +327,8 @@ class Renderer:
         required = {a["target"] for a in self.script["phases"][index - 1]["actions"]}
         if required - refs:
             raise ValueError("Thiếu <use> cho asset: " + ", ".join(sorted(required - refs)))
-        backgrounds = {a["id"] for a in self.script["assets"] if a["category"] == "background"}
+        from backend.illustrations import phase_backgrounds
+        backgrounds = phase_backgrounds(self.script, self.script['phases'][index - 1])
         if backgrounds and not backgrounds & refs:
             raise ValueError("Phase thiếu <use> nền từ thư viện chung.")
         defs = ET.Element(f"{{{NS}}}defs", {"id": "program-assets"})

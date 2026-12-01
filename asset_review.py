@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from image_asset_generator import validate_png
+from backend.illustrations import phase_backgrounds
 
 MANIFEST = 'asset_previews.json'
 
@@ -26,8 +27,11 @@ def phase_images(script, specs):
             if any(re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text, re.I)
                    for name in names if name):
                 selected.add(asset['id'])
+        backgrounds = phase_backgrounds(script, phase)
+        selected.difference_update(a['id'] for a in specs if a['category'] == 'background'
+                                   and a['id'] not in backgrounds)
         if not any(a['category'] == 'background' and a['id'] in selected for a in specs):
-            selected.update(a['id'] for a in specs if a['category'] == 'background')
+            selected.update(backgrounds)
         images = []
         for asset in specs:
             poses = {asset['base_pose']: asset['id'],

@@ -33,7 +33,7 @@ def run_script(directory):
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
-        attach_events(script, parse_detailed(content), references)
+        attach_events(script, parse_detailed(content), references, content=content)
         validate_events(script, references)
         project_script(script)
         emit(stage='saving')
