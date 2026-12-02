@@ -1,8 +1,13 @@
 {
   "version": 1,
-  "default_category": "education_entertainment",
+  "default_category": "all_styles",
   "default_style": "character-cartoon",
   "categories": [
+    {
+      "id": "all_styles",
+      "label": "Tất cả",
+      "allowed_styles": ["character-cartoon", "art-svg"]
+    },
     {
       "id": "education_entertainment",
       "label": "Giáo dục & giải trí",
@@ -13,14 +18,16 @@
     {
       "id": "character-cartoon",
       "name": "Character Cartoon",
-      "description": "Hoạt hình 2D với viền đen rõ nét, màu phẳng tươi sáng cho nội dung giáo dục, kể chuyện và giải trí.",
+      "description": "Hoạt hình 2D, màu sắc tươi sáng",
+      "preview_path": "skills/styles/character-cartoon/preview_cartoon.png",
       "skill_path": "skills/styles/character-cartoon/SKILL.md",
       "style_path": "skills/styles/character-cartoon/style.json"
     },
     {
       "id": "art-svg",
       "name": "Art SVG",
-      "description": "Thiết kế vector với phong cách nghệ thuật đơn giản nội dung giáo dục và giải trí.",
+      "description": "Đồ họa vector nghệ thuật",
+      "preview_path": "skills/styles/art-svg/preview_svg.png",
       "skill_path": "skills/styles/art-svg/SKILL.md",
       "style_path": "skills/styles/art-svg/style.json"
     }

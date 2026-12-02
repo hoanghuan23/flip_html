@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { X, Check, Sparkles, Image as ImageIcon, Expand, ChevronUp, ChevronDown } from "lucide-react";
+import { X, CircleCheck, Plus, Sparkles, Image as ImageIcon, Expand, ChevronUp, ChevronDown } from "lucide-react";
 import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./types";
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
@@ -13,6 +13,7 @@ import { getStyle } from "./styleCatalog";
 import { categories } from "./styleConfig";
 import type { ReferenceImage } from "./referenceImages";
 import { phaseGalleryImages } from "./phaseImages";
+import StyleStudio, { type DemoStyle } from "./StyleStudio";
 import s from "./Studio.module.css";
 
 export function SectionHeading({
@@ -204,6 +205,8 @@ export function StylePicker({
   referenceImages?: ReferenceImage[];
   usage?: TokenUsage;
 }) {
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [demoStyle, setDemoStyle] = useState<DemoStyle>();
   const category = categories.find((p) => p.id === categoryId);
   const availableStyles = [...new Set(category?.allowedStyles ?? [])].map(getStyle);
   return (
@@ -211,9 +214,7 @@ export function StylePicker({
       <SectionHeading
         number={2}
         title="Nhóm chủ đề & phong cách đồ họa"
-        subtitle={value === "art-svg"
-          ? "Chọn Art SVG rồi bấm Tạo. AI tự tạo kịch bản, SVG animation và video MP4."
-          : "Chọn phong cách rồi bấm Tạo. AI tự tạo kịch bản, hình ảnh, animation và video MP4."}
+        subtitle="Chọn phong cách đồ họa cho video của bạn."
       />
       <div className={s.categorySection}>
         <p className={s.fieldLabel} id="category-heading">
@@ -239,35 +240,47 @@ export function StylePicker({
       </div>
       <div className={s.styleLayout}>
         <div className={s.styleList}>
-          <p className={s.styleHeading}>
-            {categoryId === "all_styles"
-              ? (category?.label ?? "Chưa có cấu hình")
-              : `Phong cách cho “${(category?.label ?? "Chưa có cấu hình")}”`} ({availableStyles.length} lựa chọn)
-          </p>
           {!availableStyles.length && (
             <p className={s.scriptStatus}>
               Chưa có cấu hình phong cách.
             </p>
           )}
-          <div className={s.styleGrid}>
+          <div className={s.styleGrid} role="group" aria-label="Phong cách đồ họa">
             {availableStyles.map((style) => (
               <button
                 key={style.id}
+                type="button"
                 className={`${s.styleCard} ${style.id === value ? s.selected : ""}`}
                 disabled={busy}
+                aria-label={style.name}
                 aria-pressed={style.id === value}
                 onClick={() => onChange(style.id)}
               >
-                <span>
+                {style.previewUrl && <img className={s.styleThumbnail} src={style.previewUrl} alt="" />}
+                <span className={s.styleCardTitle}>
                   {style.name}
-                  {style.id === value && <Check size={16} />}
+                  {style.id === value && <CircleCheck size={16} aria-hidden="true" />}
                 </span>
-                <p className={s.styleDescription}>{style.description}</p>
+                <span className={s.styleDescription}>{style.description}</span>
               </button>
             ))}
+            {demoStyle && <button type="button" className={s.styleCard} disabled={busy}
+              aria-label={`Chỉnh sửa phong cách demo ${demoStyle.name}`} onClick={() => setStudioOpen(true)}>
+              <img className={s.styleThumbnail} src={demoStyle.previewUrl} alt="" style={{ filter: demoStyle.filter }} />
+              <span className={s.styleCardTitle}>{demoStyle.name}</span>
+              <span className={s.styleDescription}>Phong cách cá nhân · Demo</span>
+            </button>}
+            <button type="button" className={s.createStyleCard} disabled={busy}
+              onClick={() => setStudioOpen(true)} aria-haspopup="dialog">
+              <Plus size={28} strokeWidth={1.7} aria-hidden="true" />
+              <span>Tạo phong cách mới</span>
+              <p>Trò chuyện với AI để thiết kế phong cách của riêng bạn</p>
+            </button>
           </div>
         </div>
       </div>
+      {studioOpen && <StyleStudio initialStyle={demoStyle} onClose={() => setStudioOpen(false)}
+        onSave={(style) => { setDemoStyle(style); setStudioOpen(false); }} />}
       {value !== "art-svg" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}

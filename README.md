@@ -4,7 +4,7 @@ Nhánh `characer-assembly` giữ giao diện React/TypeScript, backend FastAPI v
 xuất video từ preview HTML có sẵn. Bố cục giao diện vẫn giữ nguyên.
 
 Frontend đọc nhóm chủ đề và phong cách từ `config/style_config.json`, mặc định
-chọn **Giáo dục & giải trí → Character Cartoon**. Luồng nhập văn
+chọn **Tất cả → Character Cartoon**, hiển thị các thẻ phong cách kèm ảnh xem trước. Luồng nhập văn
 bản → tạo kịch bản đã được chuyển từ `main`, dùng chung logic cho web và CLI.
 Studio dùng một nút **Tạo** để chạy liền mạch: kịch bản → ảnh AI → audio và HTML animation → MP4.
 Video hoàn chỉnh hiển thị trực tiếp cùng nút tải về; kịch bản và ảnh mặc định thu gọn, người dùng có thể tự mở xem.
@@ -116,6 +116,7 @@ phong cách đồ họa**:
 
 - `categories`: ID, nhãn hiển thị và `allowed_styles` của từng nhóm chủ đề.
 - `styles`: ID, tên, mô tả và đường dẫn tới `SKILL.md` / `style.json` của phong cách.
+  `preview_path` trỏ tới ảnh `preview_*.png` trong thư mục phong cách để hiển thị trên thẻ.
   Các đường dẫn tính từ thư mục gốc repository; `character-cartoon` trỏ tới
   `skills/styles/character-cartoon/`.
 - `default_category`, `default_style`: lựa chọn mặc định; ID phải có trong danh sách
@@ -123,6 +124,7 @@ phong cách đồ họa**:
 
 Khi thêm phong cách mới, đăng ký trong `styles`, thêm ID vào `allowed_styles` của
 nhóm muốn hiển thị và tạo đủ hai file `SKILL.md`, `style.json` theo đường dẫn đã khai báo.
+Nhóm `all_styles` (Tất cả) cần chứa mọi ID phong cách đã đăng ký.
 
 Frontend import trực tiếp file JSON này; chạy lại `npm run build` khi phục vụ
 qua FastAPI. Bản nháp trước đây chưa chọn phong cách sẽ nhận giá trị mặc định;
@@ -173,7 +175,7 @@ Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.
    HTML animation theo từng cảnh vẫn xem được trong mục thu gọn riêng.
 
 Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại trong
-`config/style_config.json` (mặc định `education_entertainment` / `character-cartoon`).
+`config/style_config.json` (mặc định `all_styles` / `character-cartoon`).
 JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio nằm trong
 `storage/previews/<graphics_id>/kich_ban.json`. PNG dùng chung giữa nhiều phase chỉ sinh
 một lần trong tác vụ. Danh sách `asset_previews.json` ghi nhận file và hash của từng PNG;

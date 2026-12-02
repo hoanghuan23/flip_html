@@ -78,7 +78,7 @@ class VideoPipelineTests(unittest.TestCase):
         self.addCleanup(self.client.__exit__, None, None, None)
         self.addCleanup(self.release_export.set)
         self.payload = {'projectId': 'one-click', 'content': 'Vì sao có mưa?',
-                        'categoryId': 'education_entertainment', 'styleId': 'character-cartoon'}
+                        'categoryId': 'all_styles', 'styleId': 'character-cartoon'}
 
     def start(self):
         response = self.client.post('/api/videos', json=self.payload)
@@ -143,7 +143,7 @@ class VideoPipelineTests(unittest.TestCase):
                 self.assertEqual(self.calls, {'script': 1, 'images': images, 'confirm': confirms, 'export': 0})
 
     def test_validates_input_before_starting_any_workers(self):
-        for changes in ({'content': ' '}, {'styleId': 'unknown'}, {'categoryId': 'all_styles'}):
+        for changes in ({'content': ' '}, {'styleId': 'unknown'}, {'categoryId': 'unknown_category'}):
             response = self.client.post('/api/videos', json={**self.payload, **changes})
             self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(self.calls, dict.fromkeys(self.calls, 0))

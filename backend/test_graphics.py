@@ -132,7 +132,8 @@ class StyleAndPipelineTests(unittest.TestCase):
             load_render_style('flat')
         from render_style import load_render_context
         with self.assertRaises(ValueError):
-            load_render_context('character-cartoon', 'all_styles')
+            load_render_context('character-cartoon', 'unknown_category')
+        self.assertEqual(load_render_context('character-cartoon', 'all_styles')['id'], 'character-cartoon')
         context = load_render_context('character-cartoon', 'education_entertainment')
         self.assertEqual(context['id'], 'character-cartoon')
         presets = context['character_library']['presets']['presets']
@@ -191,7 +192,7 @@ class GraphicsApiTests(unittest.TestCase):
 
     def test_rejects_missing_foreign_or_unfinished_script_and_wrong_style(self):
         for changes, code in [({'scriptId': 'b'*32}, 409), ({'projectId': 'another-project'}, 409),
-                              ({'styleId': 'flat'}, 422), ({'categoryId': 'all_styles'}, 422)]:
+                              ({'styleId': 'flat'}, 422), ({'categoryId': 'unknown_category'}, 422)]:
             response = self.client.post('/api/graphics', json={**self.config, **changes})
             self.assertEqual(response.status_code, code, response.text)
         source = self.root / 'scripts' / ('a'*32) / 'job.json'
