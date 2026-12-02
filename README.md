@@ -114,6 +114,9 @@ phong cách đồ họa**:
 - `default_category`, `default_style`: lựa chọn mặc định; ID phải có trong danh sách
   tương ứng và phong cách phải được nhóm cho phép.
 
+Khi thêm phong cách mới, đăng ký trong `styles`, thêm ID vào `allowed_styles` của
+nhóm muốn hiển thị và tạo đủ hai file `SKILL.md`, `style.json` theo đường dẫn đã khai báo.
+
 Frontend import trực tiếp file JSON này; chạy lại `npm run build` khi phục vụ
 qua FastAPI. Bản nháp trước đây chưa chọn phong cách sẽ nhận giá trị mặc định;
 các ID phong cách cũ vẫn được giữ. Config đăng ký lựa chọn và đường dẫn phong cách;

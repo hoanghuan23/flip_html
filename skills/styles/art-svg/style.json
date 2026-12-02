@@ -1,0 +1,59 @@
+{
+  "id": "art-svg",
+  "name": "Art SVG",
+  "version": "1.0.0",
+  "description": "Thin hand-drawn ink lines on warm paper with sparse muted accents.",
+  "background": "#fdfcf8",
+  "visual": {
+    "dimension": "2D",
+    "rendering": "hand-drawn line art",
+    "outline": {
+      "color": "#1c1c1c",
+      "weight": "thin, about 1.4 percent of figure height",
+      "quality": "slightly wobbly curves with round caps and joins"
+    },
+    "coloring": {
+      "mode": "flat",
+      "saturation": "muted",
+      "accents": "one or two colors used sparingly",
+      "shading": "none on objects"
+    },
+    "figures": "small oval faceless heads, adult heads about one tenth of figure height, limbs formed by two open curved strokes",
+    "background": "warm paper with generous empty space; buildings drawn as front elevations"
+  },
+  "palette": [
+    { "name": "ink", "hex": "#1c1c1c" },
+    { "name": "paper", "hex": "#fdfcf8" }
+  ],
+  "composition": {
+    "readability": "high",
+    "negative_space": "generous",
+    "avoid_clutter": true,
+    "avoid_unwanted_cropping": true
+  },
+  "character_policy": {
+    "preserve_identity": true,
+    "use_template_references": false
+  },
+  "prompt": {
+    "positive": [
+      "thin economical ink lines on warm paper",
+      "subtle hand-drawn line variation",
+      "rounded open strokes and gently curved limbs",
+      "sparse flat muted color accents",
+      "character expressed through hair, clothing, pose and props"
+    ],
+    "negative": [
+      "thick cartoon outlines",
+      "oversized cartoon heads",
+      "bright saturated fills",
+      "photorealistic",
+      "3D render",
+      "object gradients",
+      "heavy shadows",
+      "cluttered composition",
+      "unrequested text",
+      "watermark"
+    ]
+  }
+}
