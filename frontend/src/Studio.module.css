@@ -2896,3 +2896,13 @@
   .tokenSummary th, .tokenSummary td { padding: 10px 6px; white-space: normal; overflow-wrap: anywhere; }
   .tokenSummary th:first-child { min-width: 0; width: 40%; }
 }
+
+.animationDetails {
+  margin-top: 20px;
+}
+.animationDetails > summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--text-secondary, #646078);
+  font-weight: 600;
+}

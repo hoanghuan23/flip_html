@@ -36,7 +36,7 @@ describe("phase gallery uploads", () => {
       scenes: [scene, { ...scene, id: "2", name: "Cơ chế bệnh", illustrationNumbers: [] }] });
     const html = renderToStaticMarkup(<StylePicker categoryId={project.categoryId} value={project.styleId}
       onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-      busy={false} canGenerate hasScript readyToConfirm={false}
+      busy={false} canGenerate hasScript
       scenes={project.scenes} referenceImages={project.referenceImages} />);
     const first = html.slice(html.indexOf('aria-label="Phase 1:'), html.indexOf('aria-label="Phase 2:'));
     const second = html.slice(html.indexOf('aria-label="Phase 2:'));

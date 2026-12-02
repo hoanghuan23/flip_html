@@ -4,6 +4,7 @@ import type {
   GraphicsJob,
   ExportConfig,
   RenderJob,
+  VideoJob,
 } from "./types";
 import { previewInput } from "./types";
 import type { ReferenceImage } from "./referenceImages";
@@ -60,6 +61,12 @@ export const createScriptJob = (projectId: string, content: string, images: Refe
     })) } : {}),
   });
 export const getScriptJob = (id: string) => api<ScriptJob>(`/api/scripts/${id}`);
+export const createVideoJob = (p: ProjectDraft, images: ReferenceImage[]) =>
+  api<VideoJob>("/api/videos", {
+    projectId: p.id, content: p.sourceContent, categoryId: p.categoryId, styleId: p.styleId,
+    images: images.map((image) => ({ number: image.number, kind: image.kind || "reference", imageId: image.serverId })),
+  });
+export const getVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}`);
 export const scriptStages: Record<string, string> = {
   queued: "Đang chờ tạo kịch bản…",
   validating: "AI đang kiểm tra nội dung…",

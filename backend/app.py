@@ -10,10 +10,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .jobs import JobManager, PreviewNotFoundError, ROOT
-from .models import ExportRequest, ScriptRequest, GraphicsRequest
+from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest
 from .scripts import ScriptJobManager
 from .image_store import ImageUpload, save_image
 from .graphics import GraphicsInputError, GraphicsJobManager
+from .videos import VideoJobManager
 
 
 def chrome_available():
@@ -44,9 +45,11 @@ def create_app(storage_root: Path | None = None):
         app.state.jobs = JobManager(storage)
         app.state.scripts = ScriptJobManager(storage)
         app.state.graphics = GraphicsJobManager(storage)
+        app.state.videos = VideoJobManager(storage, app.state.scripts, app.state.graphics, app.state.jobs)
         try:
             yield
         finally:
+            app.state.videos.close()
             app.state.graphics.close()
             app.state.scripts.close()
             app.state.jobs.close()
@@ -142,6 +145,23 @@ def create_app(storage_root: Path | None = None):
             raise HTTPException(422, str(error))
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể tạo tác vụ kịch bản. Hãy kiểm tra máy chủ và thử lại.')
+
+    @app.post('/api/videos', status_code=202)
+    def video(request: VideoRequest):
+        try:
+            return app.state.videos.view(app.state.videos.create(request)['id'])
+        except ValueError as error:
+            raise HTTPException(422, str(error))
+        except (OSError, RuntimeError):
+            raise HTTPException(503, 'Không thể bắt đầu tạo video. Hãy thử lại.')
+
+    @app.get('/api/videos/{video_id}')
+    def get_video(video_id: str):
+        checked_id(video_id)
+        try:
+            return app.state.videos.view(video_id)
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy tác vụ video. Bấm Tạo để thử lại.')
 
     @app.get('/api/scripts/{script_id}')
     def get_script(script_id: str):

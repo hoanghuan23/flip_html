@@ -9,7 +9,7 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   const resolved = project.snapshot?.sourceSignature === signature(project) ? project.snapshot : undefined;
   const durationOf = (id: string, fallback: number) => resolved?.phases.find(p => p.id === id)?.duration ?? fallback;

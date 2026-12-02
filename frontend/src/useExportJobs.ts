@@ -5,7 +5,7 @@ import { signature, type ExportConfig, type RenderJob } from "./types";
 
 const finished = (job?: RenderJob) => job?.status === "succeeded" || job?.status === "failed";
 
-export function useExportJobs() {
+export function useExportJobs(legacyOnly = false) {
   const { state, dispatch } = useStudio();
   const current = state.projects.find((p) => p.id === state.activeId)!;
   const stateRef = useRef(state);
@@ -15,7 +15,7 @@ export function useExportJobs() {
   const [jobs, setJobs] = useState<Record<string, RenderJob>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const pendingKey = JSON.stringify(state.projects
-    .filter((p) => p.jobId && !finished(jobs[p.jobId]))
+    .filter((p) => p.jobId && (!legacyOnly || !p.videoJobId) && !finished(jobs[p.jobId]))
     .map((p) => ({ projectId: p.id, jobId: p.jobId! })));
 
   useEffect(() => {
@@ -46,8 +46,9 @@ export function useExportJobs() {
     return () => { stopped = true; clearTimeout(timer); };
   }, [pendingKey, dispatch]);
 
-  const job = current.jobId ? jobs[current.jobId] : undefined;
-  const busy = startingIds.includes(current.id) || (!!current.jobId && !finished(job));
+  const currentJobId = !legacyOnly || !current.videoJobId ? current.jobId : undefined;
+  const job = currentJobId ? jobs[currentJobId] : undefined;
+  const busy = startingIds.includes(current.id) || (!!currentJobId && !finished(job));
 
   async function create(config: ExportConfig) {
     const project = current;

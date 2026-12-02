@@ -43,6 +43,9 @@ function initial(): State {
         return {
           ...validated,
           updatedAt: p.updatedAt,
+          videoJobId:
+            typeof p.videoJobId === "string" && /^[a-f0-9]{32}$/.test(p.videoJobId)
+              ? p.videoJobId : undefined,
           scriptJobId:
             typeof p.scriptJobId === "string" && /^[a-f0-9]{32}$/.test(p.scriptJobId)
               ? p.scriptJobId : undefined,
@@ -113,7 +116,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       } catch {
         setSaveStatus("Không thể tự lưu bản nháp trên trình duyệt");
       }
-    }, state.projects.some((p) => p.scriptJobId || p.graphicsJobId || p.jobId) ? 0 : 500);
+    }, state.projects.some((p) => p.videoJobId || p.scriptJobId || p.graphicsJobId || p.jobId) ? 0 : 500);
     return () => clearTimeout(timer);
   }, [state]);
   return (

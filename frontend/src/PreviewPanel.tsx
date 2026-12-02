@@ -5,14 +5,13 @@ import { SectionHeading, timeLabel } from "./components";
 import { signature, type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
-import ExportControls from "./ExportControls";
-import type { useExportJobs } from "./useExportJobs";
+import ExportControls, { type ExportState } from "./ExportControls";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
-  exporting: ReturnType<typeof useExportJobs>;
+  exporting: ExportState;
 }) {
   const snapshot = project.snapshot;
   const [phaseIndex, setPhaseIndex] = useState(0);
@@ -88,26 +87,27 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
 
   return (
     <section className={s.card} id="xem-truoc">
-      <SectionHeading number={3} title="Nhìn ý tưởng chuyển động"
-        subtitle="Xem từng cảnh rồi xuất toàn bộ phase thành video MP4."
+      <SectionHeading number={3} title="Video của bạn"
+        subtitle="Video MP4 sẽ tự xuất hiện tại đây khi quá trình tạo hoàn tất."
         action={snapshot && <span className={stale ? s.warningBadge : s.successBadge}>
           {stale ? <AlertCircle size={13} /> : <CheckCircle2 size={13} />}
           {stale ? "Cần cập nhật preview" : `${snapshot.phases.length}/${snapshot.totalPhases ?? snapshot.phases.length} phase sẵn sàng`}
         </span>}
       />
+      <ExportControls key={project.id} project={project} exporting={exporting} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Phase nào hoàn tất sẽ hiển thị ngay tại đây.</p>}
       <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />
-        <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo đồ họa” ở mục 2 để cập nhật.</span>
-        <button className={s.textButton} disabled title="Tạo đồ họa được thực hiện ở mục 2.">Cập nhật</button>
+        <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo” ở mục 2 để cập nhật.</span>
       </div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>
         <h3>Sân khấu đang chờ câu chuyện của bạn</h3>
-        <p>Duyệt kịch bản, chọn phong cách rồi bấm “Tạo đồ họa” ở mục 2.</p>
+        <p>Nhập nội dung, chọn phong cách rồi bấm “Tạo” ở mục 2.</p>
         <span className={s.outlineBadge}>HTML PREVIEW · 1920 × 1080</span>
-      </div> : <>
+      </div> : <details className={s.animationDetails}>
+        <summary>Xem HTML animation theo cảnh</summary>
         <div className={s.playerLayout}>
           <div className={s.phaseList} aria-label="Danh sách phase">
             {snapshot.phases.map((item, index) => <button key={item.id}
@@ -147,21 +147,20 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
             <div className={s.playerActions}>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Pencil size={14} /> Sửa phase này</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Trash2 size={14} /> Xóa phase này</button>
-              <button className={s.secondarySmall} disabled title="Bấm Tạo đồ họa ở mục 2."><RotateCcw size={14} /> Tạo lại animation</button>
+              <button className={s.secondarySmall} disabled title="Bấm Tạo ở mục 2."><RotateCcw size={14} /> Tạo lại animation</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><MessageSquare size={14} /> Chat với AI</button>
             </div>
           </div>
         </div>
         <div className={s.previewDisclaimer}><Film size={14} />
           {aiPreview ? "Hình ảnh và animation được AI tạo từ kịch bản và phong cách đã chọn. " : "Preview từ phiên bản trước. "}
-          Video xuất giữ nguyên animation, thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}
+          HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}
         </div>
-      </>}
+      </details>}
       {snapshot && phase ? <PhaseUsage phaseId={phase.id} label={`Phase ${phaseIndex + 1} — ${phase.name}`}
         usage={snapshot.tokenUsage || (!stale ? project.tokenUsage : undefined)} /> :
         <StageUsage label="Preview HTML animation" usage={project.tokenUsage?.animation} />}
       <TokenSummary usage={project.tokenUsage} />
-      <ExportControls key={project.id} project={project} disabled={previewBusy || !!project.scriptJobId} exporting={exporting} />
     </section>
   );
 }

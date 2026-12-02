@@ -5,7 +5,6 @@ import {
   X,
   AlignLeft,
   ArrowUpRight,
-  Sparkles,
 } from "lucide-react";
 import { SectionHeading, errorText } from "./components";
 import type { ProjectDraft } from "./types";
@@ -17,19 +16,15 @@ export default function InputPanel({
   project,
   patch,
   notify,
-  onGenerate,
   busy,
-  status,
-  statusError,
+  onReadingChange,
   children,
 }: {
   project: ProjectDraft;
   patch: (p: Partial<ProjectDraft>) => void;
   notify: (t: string, error?: boolean) => void;
-  onGenerate: () => void;
   busy: boolean;
-  status?: string;
-  statusError?: boolean;
+  onReadingChange: (reading: boolean) => void;
   children?: ReactNode;
 }) {
   const [tab, setTab] = useState<"text" | "file">("text");
@@ -47,6 +42,7 @@ export default function InputPanel({
       return;
     }
     setReading(true);
+    onReadingChange(true);
     try {
       const content = /\.txt$/i.test(file.name)
         ? await file.text()
@@ -64,6 +60,7 @@ export default function InputPanel({
       notify(`Không thể đọc tài liệu. ${errorText(e)}`, true);
     } finally {
       setReading(false);
+      onReadingChange(false);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -223,21 +220,9 @@ export default function InputPanel({
             >
               Thử với nội dung mẫu: Bão nhiệt đới <ArrowUpRight size={13} />
             </button>
-            <button
-              type="button"
-              className={s.primary}
-              disabled={!project.sourceContent.trim() || busy || reading}
-              onClick={onGenerate}
-              aria-busy={busy}
-            >
-              <Sparkles size={17} className={busy ? s.spin : ""} />
-              {busy ? "Đang tạo kịch bản…" : "Tạo kịch bản"}
-            </button>
+
           </div>
       </div>
-      {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>
-        {status}
-      </p>}
       {children}
     </section>
   );

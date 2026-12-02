@@ -156,6 +156,18 @@ export interface RenderJob {
   progress?: number | null;
   result: { videoUrl: string; downloadUrl: string; bytes: number } | null;
 }
+export interface VideoJob {
+  id: string;
+  projectId: string;
+  categoryId: CategoryId;
+  styleId: StyleId;
+  status: "queued" | "running" | "succeeded" | "failed";
+  stage: "script" | "graphics" | "export" | "completed" | "failed";
+  error: string | null;
+  script?: ScriptJob;
+  graphics?: GraphicsJob;
+  export?: RenderJob;
+}
 export interface ProjectDraft {
   tokenUsage?: PipelineUsage;
   id: string;
@@ -176,6 +188,7 @@ export interface ProjectDraft {
   scriptId?: string;
   graphicsJobId?: string;
   graphicsPreviewId?: string;
+  videoJobId?: string;
   lastExportConfig?: ExportConfig;
 }
 export const defaultConfig: ExportConfig = {

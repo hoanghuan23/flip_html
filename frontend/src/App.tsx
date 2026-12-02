@@ -18,9 +18,8 @@ import {
   parseDraft,
   type ProjectDraft,
   type PreviewSnapshot,
-  type ScriptJob,
 } from "./types";
-import { api, ApiError, createScriptJob, getScriptJob, scriptStages, uploadImage } from "./services";
+import { api, ApiError } from "./services";
 import { Modal, errorText } from "./components";
 import InputPanel from "./InputPanel";
 import { StageUsage } from "./TokenUsage";
@@ -29,7 +28,7 @@ import { styleForCategory } from "./styleConfig";
 import ScenePanel from "./ScenePanel";
 import PreviewPanel from "./PreviewPanel";
 import s from "./Studio.module.css";
-import { useGraphicsJobs } from "./useGraphicsJobs";
+import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
 
 export default function App() {
@@ -46,38 +45,14 @@ export default function App() {
     [dispatch, project.id],
   );
   const [projectsOpen, setProjectsOpen] = useState(false);
-  const [startingScripts, setStartingScripts] = useState<string[]>([]);
-  const startingRef = useRef(new Set<string>());
-  const [scriptJobs, setScriptJobs] = useState<Record<string, ScriptJob>>({});
-  const [scriptErrors, setScriptErrors] = useState<Record<string, string>>({});
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const scriptBusy = startingScripts.includes(project.id) || !!project.scriptJobId;
-  const scriptStatus = scriptErrors[project.id] || (project.scriptJobId
-    ? scriptStages[scriptJobs[project.scriptJobId]?.stage] || "Đang theo dõi tác vụ AI…"
-    : startingScripts.includes(project.id) ? "Đang gửi yêu cầu…" : undefined);
-  const pendingScripts = JSON.stringify(state.projects
-    .filter((p) => p.scriptJobId)
-    .map((p) => ({ projectId: p.id, jobId: p.scriptJobId! })));
-  const graphics = useGraphicsJobs(notify);
-  const exporting = useExportJobs();
-  const previewBusy = graphics.busy;
+  const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
+  const video = useVideoJobs(notify);
+  const legacyExporting = useExportJobs(true);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
   const [renameId, setRenameId] = useState<string>();
   const [renameText, setRenameText] = useState("");
-  const [regenerateOpen, setRegenerateOpen] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
-  const scriptScrollRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (scriptScrollRef.current !== project.id || !project.scenes.length) return;
-    scriptScrollRef.current = null;
-    document
-      .getElementById("kich-ban")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [project.id, project.scenes]);
-
   useEffect(() => {
     if (!toast || toast.error) return;
     const timer = setTimeout(() => setToast(undefined), 6500);
@@ -93,7 +68,7 @@ export default function App() {
       if (!cancelled && e instanceof ApiError && e.status === 404) {
         patch({ snapshot: undefined });
         notify(
-          "Preview không còn trên máy chủ. Hãy tạo lại animation trước khi xuất.",
+          "Preview không còn trên máy chủ. Bấm Tạo để tạo lại video.",
           true,
         );
       }
@@ -103,82 +78,6 @@ export default function App() {
     };
   }, [project.id, project.snapshot?.id, patch, notify]);
 
-  useEffect(() => {
-    const pending: { projectId: string; jobId: string }[] = JSON.parse(pendingScripts);
-    if (!pending.length) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      await Promise.all(pending.map(async ({ projectId, jobId }) => {
-        try {
-          const job = await getScriptJob(jobId);
-          if (cancelled) return;
-          const current = stateRef.current.projects.find((p) => p.id === projectId);
-          if (!current || current.scriptJobId !== jobId) return;
-          setScriptJobs((jobs) => ({ ...jobs, [jobId]: job }));
-          if (job.tokenUsage) dispatch({ type: "patch", id: projectId, patch: { tokenUsage: job.tokenUsage } });
-          setScriptErrors((errors) => ({ ...errors, [projectId]: "" }));
-          if (job.status === "succeeded" && job.result) {
-            scriptScrollRef.current = projectId;
-            dispatch({ type: "patch", id: projectId, patch: {
-              scenes: job.result.scenes, scriptId: job.id, scriptJobId: undefined,
-              scriptReview: {
-                input_type: job.result.input_type,
-                research: job.result.research,
-                warnings: job.result.warnings,
-              },
-              messages: [],
-              ...(current.title === "Dự án chưa đặt tên" ? { title: job.result.title } : {}),
-            } });
-            if (stateRef.current.activeId === projectId) {
-              setSelectedId(job.result.scenes[0]?.id || "");
-              notify("Kịch bản đã sẵn sàng. Bản JSON chi tiết đã được lưu trên máy chủ.");
-            }
-          } else if (job.status === "rejected" || job.status === "failed") {
-            const message = job.error || "Không thể tạo kịch bản. Hãy thử lại.";
-            dispatch({ type: "patch", id: projectId, patch: { scriptJobId: undefined } });
-            setScriptErrors((errors) => ({ ...errors, [projectId]: message }));
-            if (stateRef.current.activeId === projectId) notify(message, true);
-          }
-        } catch (error) {
-          if (cancelled) return;
-          const missing = error instanceof ApiError && error.status === 404;
-          if (missing) dispatch({ type: "patch", id: projectId, patch: { scriptJobId: undefined } });
-          setScriptErrors((errors) => ({ ...errors, [projectId]: missing
-            ? errorText(error)
-            : "Tạm mất kết nối máy chủ. Đang tự kết nối lại để theo dõi kịch bản…" }));
-        }
-      }));
-      if (!cancelled) timer = setTimeout(() => void poll(), 1500);
-    }
-    void poll();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [pendingScripts, dispatch, notify]);
-
-  async function createScript() {
-    if (!project.sourceContent.trim() || scriptBusy || previewBusy || startingRef.current.has(project.id)) return;
-    setRegenerateOpen(false);
-    const id = project.id;
-    startingRef.current.add(id);
-    setStartingScripts((ids) => [...ids, id]);
-    setScriptErrors((errors) => ({ ...errors, [id]: "" }));
-    try {
-      const images = await Promise.all((project.referenceImages || []).map(async (image) =>
-        image.serverId ? image : { ...image, serverId: (await uploadImage(id, image, image.dataUrl)).id }));
-      if (images.some((image, index) => image.serverId !== project.referenceImages?.[index].serverId))
-        dispatch({ type: "patch", id, patch: { referenceImages: images } });
-      const job = await createScriptJob(id, project.sourceContent, images);
-      setScriptJobs((jobs) => ({ ...jobs, [job.id]: job }));
-      dispatch({ type: "patch", id, patch: { scriptJobId: job.id, tokenUsage: job.tokenUsage || {} } });
-    } catch (error) {
-      const message = errorText(error);
-      setScriptErrors((errors) => ({ ...errors, [id]: message }));
-      if (stateRef.current.activeId === id) notify(message, true);
-    } finally {
-      startingRef.current.delete(id);
-      setStartingScripts((ids) => ids.filter((item) => item !== id));
-    }
-  }
   async function importDraft(file?: File) {
     if (!file) return;
     try {
@@ -199,7 +98,7 @@ export default function App() {
         },
       });
       setProjectsOpen(false);
-      notify("Đã nhập bản nháp. Tạo animation để xem và xuất video.");
+      notify("Đã nhập bản nháp. Chọn phong cách và bấm Tạo để có video.");
     } catch (e) {
       notify(errorText(e), true);
     } finally {
@@ -220,9 +119,9 @@ export default function App() {
         </a>
         <nav className={s.nav} aria-label="Các bước tạo video">
           {[
-            ["noi-dung", "Nội dung & kịch bản"],
+            ["noi-dung", "Nội dung"],
             ["phong-cach", "Phong cách"],
-            ["xem-truoc", "Xem trước & xuất"],
+            ["xem-truoc", "Video thành phẩm"],
           ].map(([id, label], i) => (
             <a href={`#${id}`} key={id}>
               <span>{i + 1}</span>
@@ -262,7 +161,7 @@ export default function App() {
               từ ý tưởng đến video.
             </strong>
             <span>
-              3 bước đơn giản để bắt đầu <ArrowRight size={15} />
+              Một nút tạo video hoàn chỉnh <ArrowRight size={15} />
             </span>
           </div>
         </div>
@@ -291,18 +190,13 @@ export default function App() {
           project={project}
           patch={patch}
           notify={notify}
-          busy={scriptBusy || previewBusy}
-          status={scriptStatus}
-          statusError={!!scriptErrors[project.id]}
-          onGenerate={() =>
-            project.scenes.length
-              ? setRegenerateOpen(true)
-              : void createScript()
-          }
+          busy={video.busy}
+          onReadingChange={(reading) => setReadingFiles((values) => ({ ...values, [project.id]: reading }))}
         >
           <StageUsage label="Tạo kịch bản" usage={project.tokenUsage?.script} />
           {project.scenes.length > 0 && (
             <ScenePanel
+              key={`${project.id}-${project.videoJobId}`}
               project={project}
               selectedId={selectedId}
               onSelect={setSelectedId}
@@ -310,7 +204,7 @@ export default function App() {
           )}
         </InputPanel>
         <StylePicker
-          key={`style-${project.id}`}
+          key={`style-${project.id}-${project.videoJobId}`}
           categoryId={project.categoryId}
           onCategoryChange={(categoryId) =>
             patch({
@@ -321,23 +215,22 @@ export default function App() {
           }
           value={project.styleId}
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
-          busy={previewBusy}
-          canGenerate={!!project.scriptId && !scriptBusy}
+          busy={video.busy}
+          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id]}
           hasScript={!!project.scriptId}
-          status={graphics.status}
-          statusError={graphics.error}
+          status={video.status}
+          statusError={video.error}
           scenes={project.scenes}
-          graphicsJob={graphics.reviewJob}
+          graphicsJob={video.graphics}
           referenceImages={project.referenceImages}
-          readyToConfirm={graphics.ready}
           usage={project.tokenUsage?.images ?? project.tokenUsage?.graphics}
-          onGenerate={() => void graphics.create()}
+          onGenerate={() => void video.create()}
         />
         <PreviewPanel
           project={project}
-          exporting={exporting}
-          previewBusy={previewBusy}
-          status={graphics.status}
+          exporting={project.videoJobId ? video.exporting : legacyExporting}
+          previewBusy={video.busy}
+          status={video.status}
         />
         <footer className={s.pageFooter}>
           <span>
@@ -363,28 +256,6 @@ export default function App() {
             <X size={16} />
           </button>
         </div>
-      )}
-      {regenerateOpen && (
-        <Modal
-          title="Tạo lại kịch bản?"
-          onClose={() => setRegenerateOpen(false)}
-        >
-          <p className={s.confirmCopy}>
-            Bảng hiện tại chỉ được thay khi AI tạo thành công kịch bản mới.
-            File JSON chi tiết của mỗi lần tạo được lưu riêng trên máy chủ.
-          </p>
-          <div className={s.modalFooter}>
-            <button
-              className={s.secondary}
-              onClick={() => setRegenerateOpen(false)}
-            >
-              Giữ bản hiện tại
-            </button>
-            <button className={s.primary} onClick={() => void createScript()}>
-              Tạo lại
-            </button>
-          </div>
-        </Modal>
       )}
       {projectsOpen && (
         <Modal

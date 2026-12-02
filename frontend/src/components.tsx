@@ -102,7 +102,7 @@ export function Modal({
 function PhaseStillPreviews({ scenes, job, busy, referenceImages }: {
   scenes: Scene[]; job?: GraphicsJob; busy: boolean; referenceImages: ReferenceImage[];
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   const [openedId, setOpenedId] = useState<string>();
   const previews = job?.previews ?? [];
@@ -122,7 +122,7 @@ function PhaseStillPreviews({ scenes, job, busy, referenceImages }: {
     <div className={s.phaseStillsHeading}>
       <div>
         <h3>Ảnh PNG theo phase</h3>
-        <p>Background, nhân vật, đồ vật và ảnh chú giải tải lên được hiển thị theo phase. Bấm vào ảnh để xem lớn, sau đó xác nhận để dựng animation.</p>
+        <p>Background, nhân vật, đồ vật và ảnh chú giải tải lên được hiển thị theo phase. Mở rộng để xem hoặc phóng to ảnh trong khi video được tạo tự động.</p>
       </div>
       <div className={s.phaseStillsActions}>
         <span role="status">{completed}/{scenes.length} phase đủ ảnh</span>
@@ -187,7 +187,6 @@ export function StylePicker({
   scenes,
   graphicsJob,
   referenceImages = [],
-  readyToConfirm,
   usage,
 }: {
   categoryId: CategoryId;
@@ -203,7 +202,6 @@ export function StylePicker({
   scenes: Scene[];
   graphicsJob?: GraphicsJob;
   referenceImages?: ReferenceImage[];
-  readyToConfirm: boolean;
   usage?: TokenUsage;
 }) {
   const category = categories.find((p) => p.id === categoryId);
@@ -213,7 +211,7 @@ export function StylePicker({
       <SectionHeading
         number={2}
         title="Nhóm chủ đề & phong cách đồ họa"
-        subtitle="Chọn phong cách, duyệt các PNG thành phần theo phase rồi xác nhận để tạo animation."
+        subtitle="Chọn phong cách rồi bấm Tạo. AI tự tạo kịch bản, hình ảnh, animation và video MP4."
       />
       <div className={s.categorySection}>
         <p className={s.fieldLabel} id="category-heading">
@@ -270,7 +268,7 @@ export function StylePicker({
         <div className={s.stylePreview} />
       </div>
       {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
-      {!hasScript && <p className={s.scriptStatus}>Hoàn tất tạo kịch bản ở mục 1 để tạo đồ họa.</p>}
+      {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
       <StageUsage label="Ảnh PNG thành phần" usage={usage} />
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
@@ -278,10 +276,10 @@ export function StylePicker({
           className={s.primary}
           disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value)}
           onClick={onGenerate}
+          aria-busy={busy}
         >
           <Sparkles size={17} className={busy ? s.spin : ""} />
-          {busy ? (graphicsJob?.confirmed ? "Đang tạo hoàn chỉnh…" : "Đang tạo đồ họa…") :
-            readyToConfirm ? "Xác nhận và tạo hoàn chỉnh" : "Tạo đồ họa"}
+          {busy ? "Đang tạo video…" : "Tạo"}
         </button>
       </div>
     </section>

@@ -6,7 +6,8 @@ xuất video từ preview HTML có sẵn. Bố cục giao diện vẫn giữ ngu
 Frontend đọc nhóm chủ đề và phong cách từ `config/style_config.json`, mặc định
 chọn **Giáo dục & giải trí → Character Cartoon**. Luồng nhập văn
 bản → tạo kịch bản đã được chuyển từ `main`, dùng chung logic cho web và CLI.
-Luồng tạo ảnh preview → duyệt ảnh → tạo audio và HTML animation đã được khôi phục.
+Studio dùng một nút **Tạo** để chạy liền mạch: kịch bản → ảnh AI → audio và HTML animation → MP4.
+Video hoàn chỉnh hiển thị trực tiếp cùng nút tải về; kịch bản và ảnh mặc định thu gọn, người dùng có thể tự mở xem.
 Frontend lưu bản nháp,
 nhập tài liệu/ảnh, xem preview đã lưu và theo dõi/tải MP4. Metadata phong cách của
 bản nháp cũ được giữ để không làm mất liên kết với preview; các ID không có trong
@@ -33,13 +34,14 @@ Vite chuyển `/api` tới backend ở cổng 8001. `VIDEO_STORAGE_DIR` đổi n
 
 ## Từ văn bản đến kịch bản
 
-Trong Studio, nhập văn bản hoặc nạp `.txt`/`.docx`, rồi bấm **Tạo kịch bản**.
+Trong Studio, nhập văn bản hoặc nạp `.txt`/`.docx`, chọn phong cách đồ họa ở mục 2
+rồi bấm **Tạo**. Không cần xác nhận ảnh hoặc bấm xuất video.
 Backend phân loại nội dung (`general_script`, `topic`, `detailed_script`,
 `legacy`), sinh các cảnh, kiểm tra và sửa JSON khi cần, sau đó lưu
 `storage/scripts/<id>/input.txt`, `kich_ban.json`, `job.json` và
 `token_usage.json`. Giao diện theo dõi tiến độ và hiển thị các cảnh, lời đọc,
 chú giải, cảnh báo và nguồn do model trả về. Nguồn này chưa được hệ thống xác
-minh độc lập. Việc tạo kịch bản hoạt động độc lập với lựa chọn phong cách.
+minh độc lập. Bước tạo kịch bản vẫn dùng chung logic độc lập với phong cách; pipeline dùng phong cách đã chọn cho các bước đồ họa sau đó.
 
 Cấu hình dịch vụ văn bản trong `.env` hoặc biến môi trường:
 
@@ -58,8 +60,13 @@ python3 plant_kurzge.py --input noi_dung.txt --output storage/kich_ban.json
 Web gọi `POST /api/scripts` với `{projectId, content}` để tạo tác vụ và
 `GET /api/scripts/<id>` để đọc trạng thái/kết quả. API key chỉ dùng ở backend.
 Tác vụ chưa hoàn thành khi backend dừng sẽ được đánh dấu lỗi để tạo lại;
-kịch bản đã lưu vẫn được giữ. Luồng này kết thúc ở kịch bản JSON, chưa tự động
-chọn hoặc ghép nhân vật theo từng cảnh.
+kịch bản đã lưu vẫn được giữ. API `/api/scripts` riêng vẫn kết thúc ở kịch bản JSON. Studio dùng `POST /api/videos`
+với `{projectId, content, images, categoryId, styleId}` và theo dõi `GET /api/videos/<id>`
+để chạy toàn bộ pipeline trên máy chủ. Metadata được lưu trong `storage/videos/<id>/`;
+response gồm trạng thái pipeline và các tác vụ con `script`, `graphics`, `export`.
+Tải lại trang hoặc chuyển dự án không làm gián đoạn pipeline. Bấm **Tạo** sau lỗi
+sẽ tiếp tục những bước còn thiếu khi nội dung, ảnh và phong cách không đổi; lỗi ở
+bước xuất MP4 không làm gọi lại AI tạo kịch bản hoặc ảnh.
 
 Kiểm thử với dịch vụ AI giả lập (không tốn token):
 
@@ -93,7 +100,7 @@ Cache mặc định là `storage/audio_cache` (hoặc dưới `VIDEO_STORAGE_DIR
 đổi bằng `--cache`. Cùng lời đọc, giọng và phiên bản VieNeu sẽ dùng lại WAV;
 cache lỗi sẽ được tạo lại. Module có thể gọi trực tiếp qua
 `prepare_narration(script, output, cache, on_progress)` khi nối lại luồng đồ họa.
-Studio tự tạo audio ở bước dựng animation sau khi bạn xác nhận ảnh preview.
+Studio tự tạo audio ở bước dựng animation sau khi hệ thống kiểm tra đủ PNG hợp lệ.
 CLI trên vẫn dùng được để tạo audio riêng.
 
 Kiểm thử audio dùng model giả và WAV cục bộ, không tải model:
@@ -125,22 +132,21 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 
 ## Từ kịch bản đến PNG thành phần và HTML animation
 
-1. Hoàn tất **Tạo kịch bản** để có JSON đầy đủ trong `storage/scripts/<id>/`.
-2. Bấm **Tạo đồ họa**. Backend sinh các PNG riêng lẻ cho background, nhân vật,
-   từng tư thế/biểu cảm và đồ vật. Giao diện nhóm ảnh theo phase, hiển thị dần
-   để xem/phóng to; bước này chưa tạo audio hoặc animation và không sinh ảnh ghép preview.
-3. Duyệt đủ ảnh rồi xác nhận dựng animation. Backend dùng VieNeu tạo WAV từ
-   `voiceover`, đo thời lượng và đồng bộ lại timeline, dùng chính bộ PNG đã duyệt để dựng
-   SVG/CSS animation, kiểm tra từng cảnh bằng Chrome và tạo playlist HTML.
-4. Phase nào dựng và kiểm tra xong sẽ hiện ngay để xem/tua trong Studio, trong khi
-   các phase còn lại tiếp tục chạy. Xuất MP4 bằng luồng HyperFrames khi toàn bộ phase hoàn tất.
+1. Nhập nội dung, chọn phong cách rồi bấm **Tạo**. Backend sinh và lưu kịch bản JSON.
+2. Backend tự sinh các PNG riêng lẻ cho background, nhân vật, từng tư thế/biểu cảm
+   và đồ vật. Ảnh được cập nhật dần trong mục mặc định thu gọn; có thể mở rộng hoặc phóng to.
+3. Khi đủ PNG hợp lệ, pipeline tự chuyển sang tạo WAV bằng VieNeu, đồng bộ timeline
+   và dựng HTML animation từ đúng bộ ảnh vừa sinh. Chrome kiểm tra từng phase trước khi công bố.
+4. Khi toàn bộ phase hoàn tất, pipeline tự xuất MP4 bằng HyperFrames ở 30 FPS,
+   chất lượng `delivery`. Video MP4 hiển thị trong Studio cùng nút **Tải MP4**;
+   HTML animation theo từng cảnh vẫn xem được trong mục thu gọn riêng.
 
 Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại trong
 `config/style_config.json` (mặc định `education_entertainment` / `character-cartoon`).
 JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio nằm trong
 `storage/previews/<graphics_id>/kich_ban.json`. PNG dùng chung giữa nhiều phase chỉ sinh
 một lần trong tác vụ. Danh sách `asset_previews.json` ghi nhận file và hash của từng PNG;
-khi xác nhận, backend kiểm tra đủ ảnh và giữ nguyên các pixel đã duyệt khi dựng animation,
+khi chuyển sang animation, backend kiểm tra đủ ảnh và giữ nguyên các pixel đã duyệt khi dựng animation,
 không gọi API để sinh lại chúng. Token sinh ảnh được ghi vào giai đoạn `images`.
 
 Khi sửa preview thủ công, cập nhật cả `phase_N.svg` và `phase_N.candidate.svg`;
@@ -173,7 +179,8 @@ khi việc resize tại client tạo ra bản khác với response. PNG đã th�
 được tái sử dụng qua hash recipe cũ, dù prompt mới ngắn hơn. Backend không tự xóa nền. Sprite phải có alpha
 trong suốt thật; ảnh không hợp lệ làm tác vụ báo lỗi để kiểm tra lại.
 
-Các API chính:
+Các API thành phần bên dưới vẫn hỗ trợ luồng duyệt ảnh thủ công cho các client riêng.
+Studio gọi `/api/videos` và tự điều phối chúng, không cần người dùng thao tác từng bước:
 
 - `POST /api/graphics` với `{projectId, scriptId, categoryId, styleId, previewOnly: true}`.
   `POST /api/previews` là alias, nhận cùng payload từ kịch bản đã lưu.
@@ -213,7 +220,7 @@ giữa khoảng morph; nếu đối tượng phụ đã biến mất trước m�
 pose cũ đến hết khoảng hiện. Bộ kiểm tra Chrome vẫn kiểm tra visibility và hình học
 sau bước căn mốc, không bỏ qua lỗi vật chứa ẩn hoặc lệch điểm tiếp xúc.
 
-CLI dùng chung phần dựng HTML và VieNeu, bỏ qua bước duyệt ảnh của Studio:
+CLI dùng chung phần dựng HTML và VieNeu, không chạy bước xem ảnh hoặc tự xuất MP4:
 
 ```bash
 python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/demo --style character-cartoon
@@ -303,6 +310,8 @@ npm run build
 npm run test:exports
 ```
 
-Test trình duyệt dùng fixture preview và giả lập job render; cần backend đang chạy tại `http://127.0.0.1:8001`, hoặc đặt
-`STUDIO_URL`. Ứng dụng tự tìm Chrome hoặc Edge trên Windows, macOS và Linux; có thể đặt
-`CHROME_PATH` để chỉ định đường dẫn trình duyệt.
+Các lệnh `test:analysis`, `test:graphics`, `test:exports` dùng chung bộ kiểm thử luồng
+một nút với API fixture cục bộ, không cần backend đang chạy hoặc gọi dịch vụ AI.
+Test tạo MP4 mẫu bằng FFmpeg và kiểm tra phát trong trình duyệt, thu gọn/mở rộng,
+tải lại trang, chuyển dự án và thử lại sau lỗi xuất. Ứng dụng tự tìm Chrome hoặc
+Edge trên Windows, macOS và Linux; có thể đặt `CHROME_PATH` để chỉ định trình duyệt.

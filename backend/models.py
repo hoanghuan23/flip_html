@@ -108,3 +108,14 @@ class ScriptRequest(BaseModel):
         if not value.strip():
             raise ValueError('Nội dung đầu vào trống.')
         return value
+
+
+class VideoRequest(ScriptRequest):
+    categoryId: str
+    styleId: str
+
+    @model_validator(mode='after')
+    def valid_style(self):
+        GraphicsRequest(projectId=self.projectId, scriptId='0' * 32,
+                        categoryId=self.categoryId, styleId=self.styleId)
+        return self
