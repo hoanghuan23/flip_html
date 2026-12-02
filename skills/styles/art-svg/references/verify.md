@@ -1,68 +1,51 @@
-# Verifying
+# Review what is visible
 
-Check what the person will check — motion frame by frame and detail at zoom — before
-showing them anything.
+## Three separate checks
 
-## 1. Types and build
+1. **Data:** valid scene JSON, safe SVG, valid IDs, complete anatomy references,
+   finite timeline values and script action endpoints.
+2. **Geometry/motion:** actors enter the canvas, mapped parts have visible geometry,
+   head/torso are connected, articulation changes during travel, and seeking back to
+   the same time reproduces the same frame.
+3. **Visual quality:** readable silhouettes, coherent scale/contacts, economical
+   detail, paper/ink balance and a clear focal action. This requires looking at
+   rendered frames. A browser check or anatomy map does not establish beauty.
 
-```sh
-npm run typecheck     # tsc, strict for lib/ and small examples
-npm run build         # vite build
-```
+Do not claim any check that was not performed. The application's current text-only
+scene provider cannot see screenshots merely because a prompt tells it to review.
+When rendered images can be supplied to a vision-capable reviewer, include them;
+otherwise perform a code/data self-check and mark visual review as still needed.
+Never invent a passing visual-review result.
 
-## 2. Step time exactly
+## Inspect representative frames
 
-Load the page with `?debug`. `run()` then skips rAF and exposes `window.__step(s)`,
-which advances in exact 1/60 s steps. Background tabs, embedded preview panes and
-headless browsers throttle rAF to a frame or two per second, which makes everything
-crawl and can make a working scene look broken — always check in debug mode.
+Use `window.renderAt(t)` for exact seeks. Inspect 0, 25%, 50%, 75% and just before
+the phase end, plus limb/contact extremes and the moments when props are picked
+up or subjects overlap. Check both a full frame at normal preview size and crops
+of focal people, wheels/hands and structural detail. Use a short contact sheet to
+see continuity rather than choosing one flattering still.
 
-`?t=1.25` freezes a normal page at one moment.
+For this repository, `frontend/scripts/check-art-svg.cjs` can run the actual runtime
+on supplied scene/page data and optionally save a `screenshot`. It checks geometry
+and seeking. It does not make aesthetic judgements. The HTML shell and MP4 export
+are owned by `art_svg_motion.py` and `render_hyperframes.py`.
 
-## 3. Look at frames, not screenshots of the whole card
+## Reject and repair in order
 
-Pane screenshots are too downscaled to judge a 1-unit pen. Either temporarily widen
-the SVG container 4–11× and pan it over the area, or capture headless and crop:
+| Defect | Repair before proceeding |
+| --- | --- |
+| Missing head/body/limb | Reconstruct the complete person; do not add decoration |
+| Floating coat, prop or foot | Reconnect the supporting joints/contact points |
+| Oversized people in a wide shot | Re-establish scale using doors/ground and pen widths |
+| Tangled rider/bicycle | Rebuild wheel/frame/pelvis/hand/pedal landmarks |
+| Walls/roofs are heavy colour blocks | Restore paper surfaces and fine structural strokes |
+| Background cuts through a person | Fix painter order and opaque paper silhouettes |
+| Floating roof ticks or window lines | Attach detail to the supporting surface and trim to its boundary |
+| Huge empty wall dominates two small people | Revise framing/opening masses and add credible structural detail |
+| Rigid sliding person | Add leg/contact poses or joint articulation |
+| Illegible busy thumbnail | Reduce secondary marks, separate overlapping silhouettes |
 
-```sh
-node scripts/capture.ts "http://localhost:5173/examples/walker/?debug" /tmp/w 8 8 1920 1080
-ffmpeg -i /tmp/w/f%04d.png -vf "crop=560:500:330:330,scale=280:-1,tile=8x1" -frames:v 1 -update 1 strip.png
-```
-
-To follow a moving figure, pass setup and per-frame JS to `capture.ts` that pick the
-figure and re-centre a zoomed container on it, so one stride reads in place:
-
-```sh
-SETUP='window.K = __village.people[0]; true'
-FRAME='(() => { const v = document.querySelector("#village"), z = 11;
-  v.style.cssText = `width:${960*z}px;height:${480*z}px;position:fixed;left:${-(K.x-22)*z}px;top:${-(K.y-58)*z}px`;
-  return true })()'
-node scripts/capture.ts "http://localhost:5173/examples/village/?debug&tau=0.5" /tmp/g 9 8 480 640 "$SETUP" "$FRAME"
-```
-
-Expose whatever handles you need on `window` in the example (the village exposes
-`__village` with its people, cat, boat and spawn function).
-
-What to look for in a strip:
-
-- feet stay still while planted; no skating, no popping between frames
-- the body rises over the planted foot and dips at double support (walk)
-- clothing opens and closes with the stride; sleeves and bags lag, then settle
-- the leading leg is drawn on top
-- nothing is ruler-straight; limbs are open at the ends
-- props sit where hands are; a held bag hangs at the thigh
-
-## 4. Trigger every interaction
-
-Dispatch `pointerdown` on each hit area (`<title>` names them) and step through the
-reaction, taking frames at the start, middle and end. Check it returns to idle.
-
-## 5. Sweep the day
-
-Render at τ = 0.3, 0.5, 0.72, 0.75, 0.8, 0.95, 0.24: day, golden hour, sunset, the ink
-flip, night, late night (lights going out), dawn. Contrast must hold everywhere except
-the brief flip.
-
-## 6. Real frame rate
-
-In a foreground tab, count rAF callbacks for 3 s; expect ~60.
+On retry, send the latest rejected response, exact failing IDs/times and a bounded
+error excerpt. Ask for a complete corrected scene. Fix structural failures before
+increasing detail. The application caps scene generation at three attempts; stop
+with diagnostics if those fail, keeping completed phases intact.

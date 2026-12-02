@@ -31,6 +31,30 @@ def cloud_scene(duration=7.25):
 
 
 class SceneValidationTests(unittest.TestCase):
+    def test_custom_people_are_allowed_with_complete_anatomy_for_any_outfit(self):
+        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        for name in ('Bác sĩ', 'Người công nhân', 'Nhân vật ngoài hành tinh'):
+            assets = copy.deepcopy(fixture['script']['assets'])
+            assets[0]['name'] = name
+            art.validate_scene(fixture['scenes'][0], fixture['script']['phases'][0], assets)
+
+    def test_missing_duplicate_or_foreign_body_parts_are_rejected(self):
+        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        for change in (lambda a: a.pop('head'), lambda a: a.update(head='not-present'),
+                       lambda a: a.update(head=a['torso']), lambda a: a.update(hidden=['head'])):
+            scene = copy.deepcopy(fixture['scenes'][0])
+            change(scene['actors'][0]['anatomy'])
+            with self.subTest(scene=scene), self.assertRaises(ValueError):
+                art.validate_scene(scene, fixture['script']['phases'][0], fixture['script']['assets'])
+
+    def test_internal_rotation_requires_a_valid_local_pivot(self):
+        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        for pivot in (None, [0], ['wrong', 0], [float('inf'), 0]):
+            scene = copy.deepcopy(fixture['scenes'][0])
+            scene['tracks'][0]['pivot'] = pivot
+            with self.subTest(pivot=pivot), self.assertRaises(ValueError):
+                art.validate_scene(scene, fixture['script']['phases'][0], fixture['script']['assets'])
+
     def test_accepts_fenced_json_and_trailing_commas_without_changing_svg_text(self):
         scene = cloud_scene()
         scene['svg'] = scene['svg'].replace('</svg>', '<text>Giữ nguyên ,} ,] và "dấu nháy"</text></svg>')
@@ -91,6 +115,39 @@ class SceneValidationTests(unittest.TestCase):
 
 
 class BrowserAndExportTests(unittest.TestCase):
+    def test_custom_person_and_joint_rotation_support_repeatable_day_night_seeks(self):
+        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        scene = fixture['scenes'][0]
+        scene['dayNight'] = {'from': .5, 'to': .85}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'preview'
+            build_preview(fixture['script'], output, lambda _: json.dumps(scene),
+                          style_context=load_render_context('art-svg'))
+            report = json.loads((output / 'phase_1.check.json').read_text())
+            self.assertTrue(report['passed'], report)
+            self.assertEqual(report['actors'], 1)
+            self.assertEqual(report['jointRotations'], 1)
+            self.assertEqual(report['visualReview'], 'requires_frame_inspection')
+            project = Path(directory) / 'export'
+            manifest = prepare_project(collect_scenes([output]), project, 30)
+            self.assertEqual(manifest['duration'], 4)
+
+    def test_empty_head_geometry_cannot_pass_by_declaring_an_anatomy_id(self):
+        import xml.etree.ElementTree as ET
+        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        scene = fixture['scenes'][0]
+        root = ET.fromstring(scene['actors'][0]['svg'])
+        head = next(n for n in root.iter() if n.get('id') == scene['actors'][0]['anatomy']['head'])
+        head.clear()
+        head.set('id', scene['actors'][0]['anatomy']['head'])
+        scene['actors'][0]['svg'] = ET.tostring(root, encoding='unicode')
+        request = Mock(return_value=json.dumps(scene))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'Human part has no visible geometry'):
+                build_preview(fixture['script'], Path(directory), request,
+                              style_context=load_render_context('art-svg'))
+            self.assertEqual(request.call_count, 3)
+
     def test_json_retry_receives_rejected_response_and_saves_each_attempt(self):
         good = json.dumps(cloud_scene(), ensure_ascii=False)
         bad = good.replace('"x": 200', '"x": 200 + 1', 1)
@@ -146,7 +203,7 @@ class BrowserAndExportTests(unittest.TestCase):
         request = Mock(side_effect=[json.dumps(s) for s in scenes])
         with tempfile.TemporaryDirectory() as directory, patch.object(art, 'check_page'):
             build_preview(script, Path(directory), request, style_context=load_render_context('art-svg'))
-        previous = json.loads(request.call_args_list[2].args[0].split('PREVIOUS SCENE (reuse designs where relevant):\n')[1])
+        previous, _ = json.JSONDecoder().raw_decode(request.call_args_list[2].args[0].split('PREVIOUS SCENE (reuse established identities/scale where relevant):\n')[1])
         self.assertIn('#788899', previous['actors'][0]['svg'])
         self.assertNotIn('#996655', previous['actors'][0]['svg'])
 
@@ -191,7 +248,7 @@ class BrowserAndExportTests(unittest.TestCase):
             build_preview(screenplay(), Path(directory), request, style_context=load_render_context('art-svg'))
             self.assertEqual(request.call_count, 1)
 
-    def test_all_builtin_rigs_and_day_night_support_arbitrary_frame_order(self):
+    def test_custom_shapes_and_day_night_support_arbitrary_frame_order(self):
         fixture = json.loads((art.STYLE_ROOT / 'examples/river-street.json').read_text())
         fixture['scenes'][0]['dayNight'] = {'from': .5, 'to': .85}
         with tempfile.TemporaryDirectory() as directory:
@@ -231,6 +288,35 @@ class BrowserAndExportTests(unittest.TestCase):
 
 
 class OneClickArtSVGTests(unittest.TestCase):
+    def test_cli_uses_art_svg_sizes_when_generating_from_text(self):
+        import generate_kurzge as cli
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'input.txt'
+            source.write_text('Một người đi bộ.', encoding='utf-8')
+            with patch('sys.argv', ['generate_kurzge.py', '--input', str(source), '--output', str(Path(directory) / 'preview'), '--style', 'art-svg']), \
+                    patch.object(cli, 'generate_script', return_value=screenplay()) as generate, \
+                    patch.object(cli, 'build_preview'), patch('builtins.print'):
+                cli.main()
+            self.assertEqual(generate.call_args.kwargs['prompt_suffix'], art.SCRIPT_RULES)
+
+    def test_selected_style_reaches_script_worker_before_sizes_are_planned(self):
+        import plant_kurzge as planner
+        from backend.models import ScriptRequest
+        from backend.script_worker import run_script
+        with tempfile.TemporaryDirectory() as directory:
+            manager = ScriptJobManager(Path(directory))
+            try:
+                with patch.object(manager.executor, 'submit'):
+                    job = manager.create(ScriptRequest(projectId='art-planning', content='Một người đi bộ.', styleId='art-svg'))
+                with patch.multiple(planner, API_URL='fixture', API_KEY='fixture', MODEL='fixture'), \
+                        patch.object(planner, 'generate_script', return_value=screenplay()) as generate, \
+                        patch('backend.script_worker.emit'):
+                    run_script(manager.root / job['id'])
+                self.assertEqual(generate.call_args.kwargs['prompt_suffix'], art.SCRIPT_RULES)
+                self.assertTrue((manager.root / job['id'] / 'kich_ban.json').is_file())
+            finally:
+                manager.close()
+
     def test_real_graphics_worker_skips_png_confirmation_then_exports(self):
         requests = []
         class Provider(BaseHTTPRequestHandler):

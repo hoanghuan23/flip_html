@@ -318,10 +318,18 @@ def main(argv=None):
     source = script_path if args.resume else (args.input or args.script)
     if not source.is_file():
         parser.error(f"Không tìm thấy file: {source}.")
+    from render_style import load_render_context
+    config_path = output / 'render_config.json'
+    style_context = (load_render_context(args.style) if args.style else
+                     json.loads(config_path.read_text(encoding='utf-8')) if config_path.is_file() else load_render_context('character-cartoon'))
     content = source.read_text(encoding="utf-8")
     if args.input:
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)
-        script = generate_script(content)
+        if style_context.get('id') == 'art-svg':
+            from art_svg_motion import SCRIPT_RULES
+            script = generate_script(content, prompt_suffix=SCRIPT_RULES)
+        else:
+            script = generate_script(content)
     else:
         script = json.loads(content)
     errors = validate(script)
@@ -334,10 +342,6 @@ def main(argv=None):
     script_path.write_text(json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{script.get('title', '')}: {len(phases)} phase, {sum(p['duration'] for p in phases):g} giây.", flush=True)
 
-    from render_style import load_render_style, load_render_context
-    config_path = output / 'render_config.json'
-    style_context = (load_render_context(args.style) if args.style else
-                     json.loads(config_path.read_text(encoding='utf-8')) if config_path.is_file() else load_render_context('character-cartoon'))
     build_preview(script, output, request_text, style_context=style_context,
                   resume=args.resume, redo=args.redo, phase_number=args.phase,
                   plan_only=args.plan_only, renderer=args.renderer)

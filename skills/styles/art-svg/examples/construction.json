@@ -1,0 +1,115 @@
+{
+  "script": {
+    "title": "Ví dụ cấu trúc SVG tự vẽ",
+    "render_profile": "flat",
+    "total_duration": 4,
+    "style": {
+      "palette": {
+        "sky": "#ffffff"
+      },
+      "font": "Arial",
+      "notes": "Giữ màu nhất quán."
+    },
+    "assets": [
+      {
+        "id": "EXAMPLE_PERSON",
+        "name": "Bác sĩ minh họa",
+        "category": "character",
+        "description": "Nhân vật tự vẽ, áo có cổ và thẻ tên, đứng chào bằng tay."
+      }
+    ],
+    "phases": [
+      {
+        "id": 1,
+        "name": "Nhân vật tùy chỉnh",
+        "duration": 4,
+        "branch_from": null,
+        "narration": "",
+        "caption": "",
+        "description": "Một nhân vật đầy đủ bộ phận, khớp vai có pivot rõ ràng.",
+        "added": true,
+        "camera": {
+          "view": "side",
+          "motion": "static",
+          "detail": "Góc ngang."
+        },
+        "initial_state": "Đứng yên.",
+        "final_state": "Trở lại tư thế ban đầu.",
+        "actions": [
+          {
+            "target": "EXAMPLE_PERSON",
+            "type": "morph",
+            "from": {},
+            "to": {},
+            "start": 0,
+            "end": 4,
+            "easing": "linear",
+            "note": "Đứng và giơ tay."
+          }
+        ],
+        "sound": ""
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1920 1080\"><path d=\"M400 782H1520\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"0.7\"/></svg>",
+      "actors": [
+        {
+          "id": "example-person",
+          "asset": "EXAMPLE_PERSON",
+          "rig": "custom",
+          "subject": "human",
+          "x": 960,
+          "y": 780,
+          "scale": 1.2,
+          "start": 0,
+          "end": 4,
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-35 -112 70 116\">\n<g id=\"example-arm-f\"><path d=\"M-9 -81 Q-16 -76 -15 -66 L-13 -51 Q-10 -48 -8 -51 L-9 -66 L-5 -76\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-linejoin=\"round\"/></g>\n<g id=\"example-leg-f\"><path d=\"M-7 -47 Q-9 -26 -8 -2 L-12 0 L-3 0 L-2 -25 L1 -47Z\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.1\"/></g>\n<g id=\"example-leg-n\"><path d=\"M1 -47 L1 -24 L3 -2 L1 0 L10 0 L7 -3 L7 -26 L8 -47Z\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.1\"/></g>\n<g id=\"example-torso\"><path d=\"M-9 -82 Q-3 -85 2 -83 L10 -80 L10 -53 L12 -31 Q2 -28 -12 -31 L-10 -56Z\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><path d=\"M-4 -83 L0 -70 L5 -82 M0 -70V-32 M-8 -53H-2V-47H-8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"0.65\"/><rect x=\"3\" y=\"-72\" width=\"4\" height=\"6\" rx=\"0.6\" fill=\"#7b9892\"/><path d=\"M-2 -88V-83M3 -88V-83\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"0.8\"/></g>\n<g id=\"example-head\"><ellipse cx=\"0\" cy=\"-94\" rx=\"4.6\" ry=\"6\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.1\"/><path d=\"M-4.5 -95 Q-6 -102 0 -102 Q5 -102 5 -95 Q1 -99 -2 -97Z\" fill=\"currentColor\"/></g>\n<g id=\"example-arm-n\"><path d=\"M8 -80 Q14 -78 14 -70 L13 -61 L18 -53 Q17 -50 15 -51 L8 -60 L9 -71 L5 -77\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M15 -52Q17 -48 19 -50L20 -53Q18 -55 17 -54\" fill=\"#fdfcf8\" stroke=\"currentColor\" stroke-width=\"0.8\"/></g></svg>",
+          "anatomy": {
+            "view": "full",
+            "head": "example-head",
+            "torso": "example-torso",
+            "near_arm": "example-arm-n",
+            "far_arm": "example-arm-f",
+            "near_leg": "example-leg-n",
+            "far_leg": "example-leg-f"
+          }
+        }
+      ],
+      "tracks": [
+        {
+          "target": "example-arm-n",
+          "property": "rotation",
+          "pivot": [
+            8,
+            -80
+          ],
+          "keyframes": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              -22
+            ],
+            [
+              2,
+              -22
+            ],
+            [
+              3,
+              0
+            ],
+            [
+              4,
+              0
+            ]
+          ],
+          "easing": "smooth"
+        }
+      ]
+    }
+  ]
+}

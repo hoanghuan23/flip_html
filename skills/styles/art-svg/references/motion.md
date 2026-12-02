@@ -1,84 +1,59 @@
-# Motion
+# Animate the drawing you constructed
 
-Animation here is mechanics first: solve where the body has to be, then draw around
-it. Free-running sines look procedural immediately; every rejected version of a walk
-had one.
+All movement comes from explicit time tracks. New actors are custom SVG; the
+renderer does not infer a walk, bicycle mechanism or clothing motion from a name.
+Do not call `gait()`, `spring()`, DOM APIs or JavaScript in model output. Express the
+poses as JSON keyframes supported by the contract.
 
-## Walking and running — `gait()`
+## Separate movement from articulation
 
-```ts
-import { gait } from '../lib/gait.ts';
-const walk = gait({ kind: 'walk' });           // or 'shuffle' (kimono, geta), 'run'
-let phase = 0;
-// per frame:
-phase += (dt / walk.period) * go;              // go ∈ [0,1] slows to a stop
-x += dir * walk.speed * SCALE * dt * go;       // exactly this speed, or feet slide
-const p = walk.pose(phase, go);                // hip, feet[0..1] {ankle, knee, pitch, stance}, front, bob
-```
+Actor `x/y` tracks move the whole subject. Named child groups rotate around joint
+pivots, and compatible `d` tracks change clothing/limb contours. Use those together
+when a person walks, a rider pedals or a tool is operated. A rigid SVG moving left
+to right depicts sliding, not walking. Static subjects may remain static when the
+source asks them to stand, observe or converse.
 
-What it does, so you can extend it rather than replace it:
+For each articulated movement, decide the load-bearing contacts first: a planted
+foot, hand on handlebar, foot on pedal, seat under pelvis, tool in hand. Then fit
+the limbs and clothing to those constraints. Background translation is not a reason
+to swing a stationary person's legs.
 
-- **Planted foot** slides back under the hip at `stride / (duty × period)` — the travel
-  speed. Move by anything else and feet skate.
-- **Swing** follows a minimum-jerk curve with a low lift (walk 3.4, geta 2.4); runs add
-  a heel kick and a high, early lift.
-- **Heel-off**: in the last 14 % of stance the foot pivots on its toe (`pitch`).
-- **Hip height** is solved, not animated: for a walk, the lowest the planted legs can
-  reach (high at passing, dipped at double support); for a run, compressed over the
-  planted foot and highest in flight.
+## A readable walk
 
-Natural numbers to sanity-check against: adults ≈ 2 steps/s; kimono or geta steps
-are shorter and lower; children run at ≈ 4 steps/s with a forward lean.
+Design contact, down, passing and up poses for both halves of the stride. A planted
+foot stays at a stable ground position while the torso moves over it. Lift the
+swinging foot only enough to clear the ground. Knees bend between hip and ankle;
+they must not detach or reverse accidentally. Arms normally counter the legs,
+except a hand that is holding a prop. A long garment follows the knees and partly
+occludes legs; its hem must not expose disconnected sticks.
 
-Draw from the pose: legs with `limb().draw([hip, knee, ankle])`, the leading leg on
-top (`p.front`), shoes at `ankle` with `pitch`. Hidden legs (under a kimono or coat)
-are still solved; the garment is drawn from `p.feet[p.front].knee` and both ankles:
+Use enough repeated keys for the requested interval, not just a left/right pose
+morphed once over six seconds. A walking adult often makes roughly 1.5-2 steps/s;
+adapt to age, outfit and pace. Do not accelerate the stride to cross an entire
+frame during a short phase; use less travel, a closer framing or an appropriate cut.
+If the allowed track budget is tight, simplify secondary motion before the main
+contacts. Do not delete a requested person/action to save output length.
 
-- front edge: from the waist, out over the forward knee, down to just past the front ankle
-- hem: from the front ankle to the rear ankle, so it opens into an A when the legs part
-- back edge: pushed back only when the rear leg extends behind
-- a fold line from the rear knee, an overlap line toward the front foot
+## Cycles and joint rotations
 
-The upper body rides on `p.bob` (with a degree or two of lean), arms swing opposite
-the legs through springs, sleeves and bags hang on springs/pendulums.
+Internal `rotation` tracks need an explicit local `pivot: [x,y]`. Put an entire
+hand/tool under the arm group if it should rotate with that arm. A lower limb can
+be nested under its upper limb with a knee/elbow pivot. Keep static transforms and
+local origins consistent. Reset cycles to the same pose at their boundaries.
+For `d` morphs, every key uses identical SVG command letters and number counts;
+change coordinates, not topology. Use a few intelligible control points rather
+than hundreds of unrelated numbers. Never morph one person into another pose with
+a different number of body parts.
 
-## Things that roll or push
+For a bicycle, turn wheels by travel/radius and keep feet attached to opposite
+pedals. The knees and hips follow those pedal positions. For a boat, keep the
+occupant planted on deck while the pole/arm move through a supported push.
+For hanging fabric or a held bag, small follow-through should lag the main movement
+and settle. It should not wobble continuously without a cause.
 
-- **Wheels** roll without slipping: angle = distance / radius. Cranks turn at a
-  gear ratio of the wheel angle; feet sit on the pedals; legs are IK to the pedals.
-- **Poling a boat**: plant the pole tip at a fixed world point, let the boat surge
-  while the tip stays put (the pole leans back), lift it out, swing it forward. The
-  boat's speed follows the push, not a constant.
+## Sample and simplify
 
-## Things that hang or trail — springs and pendulums
-
-```ts
-const sleeve = spring(40, 6);                 // stiffness, damping
-sleeve.step(-1.4 + Math.sin(stepPhase) * 0.9, dt);   // target moves, the sleeve lags
-const lantern = pendulum(10, 1.1);
-lantern.step(wind.value * 0.5 + carrierAccel, dt);   // force this frame
-```
-
-Use them for sleeves, scarves, bags, parasol tilt, lanterns on hooks or sticks,
-curtains (one pendulum per panel), wind chimes (bell + clapper + paper strip, three
-coupled pendulums), willow strands, laundry. Drive them with wind, the carrier's
-acceleration, and clicks (`kick()`).
-
-## Idle life
-
-Things should never be perfectly still: breathing (±0.35 units), a tail-tip flick
-every few seconds, an ear twitch, birds that hop, turn, preen at random intervals
-(1–4 s), smoke puffs, water strokes drifting, stars twinkling. Randomise intervals,
-not shapes.
-
-## Gestures and reactions — keyed poses
-
-For interactions, key a few poses and blend between them over time
-(`sequence([['sit', 0.7], ['yawn', 0.9], ['stretch', 1.5], …])`, `curve()` for single
-channels). Ease each transition. Stop walking before gesturing (blend `go` to 0 over
-~0.4 s), then resume. Typical durations: bow 2.6 s, hat tip 1.6 s, cat wake-up 8 s.
-
-## Time compression
-
-If a scene runs a day in 30 s, people still walk at natural speed. Compress what can
-be compressed without looking fake — how often people arrive, the sky, the lights.
+Inspect contact poses, half-strides and the beginning/end of each action. Do not
+assume a correct first frame implies correct motion. Prefer smooth, legible action
+over decorative pulses, excessive sway or dozens of tiny moving details. Background
+wind and smoke are secondary and should stay quieter than the focal subject.

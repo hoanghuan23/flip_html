@@ -143,8 +143,10 @@ thanh tua hoặc tương tác chuột. Giọng thuyết minh được ghép vào
 
 Renderer đọc skill, preset và các hướng dẫn nét vẽ/chuyển động/bố cục trong
 `skills/styles/art-svg/`. AI trả hình học SVG và JSON actor/timeline; chỉ runtime
-của chương trình thực thi. Có rig người đi bộ, xe đạp, thuyền, chim, mèo và SVG
-tùy chỉnh, gồm keyframe hình học cho những hành động/biểu cảm riêng của kịch bản.
+của chương trình thực thi. AI tự vẽ mọi chủ thể bằng SVG tùy chỉnh, gồm keyframe
+hình học và rotation có pivot cho những hành động/biểu cảm riêng của kịch bản.
+Không dùng danh mục nhân vật cố định. Người cần khai báo anatomy với ID đầu,
+thân và các chi để kiểm tra hình học; điều này không thay cho đánh giá thẩm mỹ.
 Cảnh không bị cố định vào phố Nhật của mẫu. Ảnh minh họa/nền người dùng tải lên
 vẫn được giữ nguyên theo chỉ dẫn trong kịch bản.
 
@@ -158,7 +160,11 @@ khi công bố; `renderAt(t)` nội bộ cho kết quả lặp lại được v�
 Tác vụ lưu `phase_N.scene.json`, `phase_N.html`, báo cáo `phase_N.check.json`
 và prompt. Khi thử lại, cảnh hợp lệ được dùng tiếp; lỗi xuất MP4 không sinh lại
 kịch bản hoặc đồ họa. Mẫu offline không gọi AI nằm ở
-`skills/styles/art-svg/examples/river-street.json`. Giấy phép nguồn MIT được giữ
+`skills/styles/art-svg/examples/construction.json` (dựng người và khớp vai), cùng
+`examples/river-street.json` (fixture tương thích cho kiểm thử trình duyệt).
+Skill hướng dẫn bố cục, tỷ lệ, hình thể, nét/màu, chuyển động và xem lại khung hình;
+pipeline kiểm tra kỹ thuật chưa tự đánh giá thẩm mỹ bằng mô hình thị giác.
+Giấy phép tiện ích nguồn MIT được giữ
 trong `skills/styles/art-svg/LICENSE`.
 
 Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.

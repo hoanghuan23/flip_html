@@ -1,69 +1,70 @@
-# Style
+# Line, material and visual hierarchy
 
-The look in one sentence: one thin, slightly wobbly ink line on warm paper; open,
-economical figures without faces; flat muted colour used sparingly; buildings drawn
-straight-on like an elevation. Most of the effort goes into the line, not the colour.
+## Choose a small visual vocabulary
 
-## Pen and paper
+Use warm paper (`#fdfcf8` is a useful default), readable dark ink (`#292824` or
+`currentColor`) and one or two muted accent families. The exact palette follows
+the script. Paper is a visible material in walls, clothes, ground and sky, not just
+an empty margin. For a daylight line drawing, a useful starting point is roughly
+70-85% paper/light surfaces; this is an editorial guide, not a pixel quota.
+Do not tint every wall beige, every roof grey and the whole sky orange by default.
 
-| | value | why |
-|---|---|---|
-| pen | `1.35` figure units (≈1.4 % of a 95-unit figure) | thinner reads as vector, thicker as cartoon |
-| scene pen | pen × figure scale (0.5 scale → ~0.7–0.8) | architecture and figures must share one pen |
-| detail pen | 0.4–0.6 × pen | tile lines, slats, hatching, ribs |
-| ink (day) | `#1c1c1c` | not pure black |
-| paper (day) | `#fdfcf8` / `#fdfdfc` | warm, never pure white |
-| caps/joins | round | |
-| wobble | `inkDefs()` filter: turbulence 0.6, displacement 0.45, blur 0.12 | ink, not vector — keep it subtle |
+## Establish three line weights
 
-Fills are paper (`shape`) so things occlude each other like a drawing, solid ink
-(`blot`) for small dark parts, or one flat colour (`paint`) for clothes and props.
-No gradients on objects; gradients only for sky and light.
+Choose weights after choosing screen-space subject size. On a 1920x1080 wide shot
+with an adult about 100-140 px tall, start around:
 
-## Figures
+| Role | Screen-space width | Purpose |
+| --- | --- | --- |
+| Main silhouette | 1.1-1.7 px | Read the person or object |
+| Structural interior | 0.65-1.0 px | Collar, door frame, roof ridge, bicycle frame |
+| Repeated/far detail | 0.35-0.65 px | Tile channels, lattice, seams, distant branches |
 
-Work in figure space: ~95 units tall, feet on y = 120, facing +x, standing at x = 40.
+Close shots can use a heavier pen. Derive local SVG stroke widths from the actor
+scale: a local stroke of 1.2 at scale 3 becomes 3.6 px. Do not enlarge a rough
+100-unit sketch to 350 px and keep calling it a fine-line illustration.
+Use rounded line ends and joins for organic subjects. Straight structural beams
+are appropriate; do not bend every architectural edge to imitate handwriting.
+Subtle line variation can help after geometry is correct. Excessive noise makes
+small figures muddy and does not add craftsmanship.
 
-- **Head**: small oval, about 7 × 9 units, faceless. Character comes from hair and
-  hats (bun, cap, bowler, straw hat, kasa), not faces.
-- **Neck**: short open double stroke.
-- **Body**: a simple garment silhouette — boxy coat with a straight front, kimono
-  column, striped shirt (`inkDefs().stripes`), solid trousers via `solid()`.
-- **Limbs**: `limb()` — two open strokes, rounded joints. Legs ~4.2 wide, arms ~3.6.
-  Arm length ≈ 0.44 × height: a hand holding a bag hangs at the thigh, not the waist.
-- **Feet**: `shoe()` wedges, or drawn geta/tabi; they peel off at the heel.
-- **Proportions**: head ≈ 1/9.5 of height for adults; children have bigger heads
-  (≈1/6), shorter limbs, and a straw hat or cap helps read age instantly.
+## Build recognizable shapes
 
-## Animals
+Use a closed, paper-filled silhouette to hide background lines behind a body,
+garment, wall or solid prop. Interior lines explain a form; they must not contradict
+its outer contour. Avoid transparent torsos with window grids running through them.
 
-Open strokes only: a back line and a separate belly line, single-stroke legs ending
-in fat ink-dot feet, a small head with an ear. A cat sitting is a closed paper shape
-with a few patches; birds are a body oval, a cap blot, a tail line.
+For architecture, build a roof silhouette, ridge, eave and wall before tile channels
+or lattice. Repeated details follow the roof/wall boundaries and share a rhythm.
+A few credible structural repetitions are better than a large rectangle with a
+random grid. Keep a clear doorway or opening that establishes human scale.
+For other subjects, choose their equivalent structural cues; do not turn every
+scene into Japanese architecture.
 
-## Architecture
+Paper-filled does not mean structurally unfinished. A large near wall needs a
+credible base, opening frames/reveals and an eave/roof junction. Tile channels
+belong inside the roof silhouette and terminate at its ridge/eave; isolated diagonal
+ticks floating above a roof are not roof detail. A window's subdividing lines attach
+to its frame. A door threshold meets the ground or a visibly supported step.
+Spend detail on these attachments before adding grass, clouds or stray hatching.
 
-Draw buildings as street elevations (no perspective), with enough detail that the eye
-can wander — this is where richness comes from:
+For a machine, draw its load-bearing structure and attachments before bolts.
+For a plant or animal, separate the main mass, supporting limbs/stem and secondary
+silhouette. Recognition comes from proportion and attachments, not path count.
 
-- tiled roofs: tile channels converging to the ridge, round tile ends along the eave,
-  rafter ends under the fascia, a stacked ridge with end tiles, a slight upward sweep
-- façades: lattice slats with a rhythm (every fourth slat full height), plaster
-  windows with fat bars, shoji grids, low curved fences, blinds, signboards with real
-  lettering in the right script
-- props that tell you who lives there: barrels, pots, a bench, buckets, a bicycle
+## Colour and focus
 
-Keep large areas of plain paper. Density belongs on the buildings, not the sky.
+Keep strong contrast near the action. Distant forms can use lighter strokes or
+lower opacity. Use colour on small meaningful elements: a garment panel, tool,
+sign, flower or boat trim. Large coloured shapes require a reason in the brief.
+Keep light paper areas between adjacent accents so subjects do not merge.
 
-## Colour
+Avoid gradients on solid objects and decorative drop shadows. A restrained sky
+or light gradient is allowed when the scene asks for it. Day/night treatment is
+optional; do not add it to a static daylight brief. Night must retain readable
+silhouettes and enough contrast for small hands, feet and props.
 
-Pick one or two accents and use them in small areas (a red parasol and lanterns, an
-indigo kimono, yellow pails). At night every flat colour is pushed toward the night
-palette with `nightTint()`, and ink becomes pale — see `scenes.md`.
-
-## Day and night
-
-Day: dark ink on warm paper, soft gradient sky. Night: the drawing inverts — pale ink
-on indigo paper — and light comes from the windows, lanterns, a street lamp, a bike
-lamp, fireflies, each with a warm radial glow on a `mix-blend-mode: screen` layer. The
-moon is a pale crescent, stars twinkle. This inversion is why ink is `currentColor`.
+At thumbnail size the viewer should first read the action, then the setting.
+At a closer crop, details should support the same forms rather than reveal errors.
+If the result is a giant empty box with tiny figures, revise the framing, building
+masses/openings and structural detail. Do not solve that by filling the box with colour.

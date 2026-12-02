@@ -127,6 +127,8 @@ class ScriptJobManager:
             job = {'id': job_id, 'projectId': request.projectId, 'status': 'queued',
                    'stage': 'queued', 'createdAt': now(), 'updatedAt': now(),
                    'error': None, 'result': None}
+            if request.styleId:
+                job['styleId'] = request.styleId
             self.write(job_id, job)
             self.executor.submit(self.run, job_id)
             return job

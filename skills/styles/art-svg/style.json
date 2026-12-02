@@ -1,8 +1,8 @@
 {
   "id": "art-svg",
   "name": "Art SVG",
-  "version": "1.0.0",
-  "description": "Thin hand-drawn ink lines on warm paper with sparse muted accents.",
+  "version": "2.0.0",
+  "description": "AI-authored SVG illustrations with readable silhouettes, fine structural lines, coherent scale and restrained colour on warm paper.",
   "background": "#fdfcf8",
   "visual": {
     "dimension": "2D",
@@ -13,27 +13,38 @@
       "quality": "slightly wobbly curves with round caps and joins"
     },
     "coloring": {
-      "mode": "flat",
+      "mode": "paper-filled surfaces with small muted accents",
       "saturation": "muted",
       "accents": "one or two colors used sparingly",
       "shading": "none on objects"
     },
-    "figures": "small oval faceless heads, adult heads about one tenth of figure height, limbs formed by two open curved strokes",
+    "figures": "Complete connected silhouettes for the requested people, outfits, animals and objects; adult head usually 1/8-1/9 of body height, child proportions adapted to age.",
     "background": "warm paper with generous empty space; buildings drawn as front elevations"
   },
   "palette": [
-    { "name": "ink", "hex": "#1c1c1c" },
-    { "name": "paper", "hex": "#fdfcf8" }
+    {
+      "name": "ink",
+      "hex": "#1c1c1c"
+    },
+    {
+      "name": "paper",
+      "hex": "#fdfcf8"
+    }
   ],
   "composition": {
     "readability": "high",
     "negative_space": "generous",
     "avoid_clutter": true,
-    "avoid_unwanted_cropping": true
+    "avoid_unwanted_cropping": true,
+    "focal_action": "clear at preview size",
+    "scale": "chosen from shot framing and physical relationships",
+    "detail": "silhouette, structure, then fine repetition"
   },
   "character_policy": {
     "preserve_identity": true,
-    "use_template_references": false
+    "use_template_references": false,
+    "author_svg_for_each_subject": true,
+    "fixed_character_catalogue": false
   },
   "prompt": {
     "positive": [
@@ -41,7 +52,10 @@
       "subtle hand-drawn line variation",
       "rounded open strokes and gently curved limbs",
       "sparse flat muted color accents",
-      "character expressed through hair, clothing, pose and props"
+      "character expressed through hair, clothing, pose and props",
+      "complete heads, torsos and connected limbs",
+      "supported hands, feet and props",
+      "fine structural repetition after a clear silhouette"
     ],
     "negative": [
       "thick cartoon outlines",
@@ -53,7 +67,12 @@
       "heavy shadows",
       "cluttered composition",
       "unrequested text",
-      "watermark"
+      "watermark",
+      "headless people",
+      "floating clothes or disconnected limbs",
+      "rigid sliding people",
+      "tangled mechanical contacts",
+      "large arbitrary colour blocks"
     ]
   }
 }

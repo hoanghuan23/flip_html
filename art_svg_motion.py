@@ -11,10 +11,10 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 STYLE_ROOT = ROOT / 'skills/styles/art-svg'
-VERSION = 'art-svg-motion-v1'
+VERSION = 'art-svg-motion-v2'
 NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', NS)
-RIGS = {'custom', 'walker', 'cyclist', 'boat', 'bird', 'cat'}
+HUMAN_NAME = re.compile(r'\b(?:người|phụ nữ|đàn ông|trẻ|bác sĩ|công nhân|kimono|cyclist|walker|pedestrian|human|person|people|child|adult|doctor|worker)\b', re.I)
 ID = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,95}$')
 TAGS = {'svg', 'g', 'defs', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline',
         'polygon', 'text', 'tspan', 'use', 'clipPath', 'linearGradient', 'radialGradient',
@@ -26,8 +26,9 @@ ATTRS = set(('id class viewBox d x y x1 y1 x2 y2 cx cy r rx ry width height poin
              'gradientTransform patternUnits patternTransform text-anchor font-size '
              'font-family preserveAspectRatio').split())
 PROPERTIES = {'x', 'y', 'rotation', 'scale', 'opacity'}
-ATTR_TRACKS = {'d', 'x', 'y', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'stroke-dashoffset', 'opacity'}
+ATTR_TRACKS = {'rotation', 'd', 'x', 'y', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'stroke-dashoffset', 'opacity'}
 NUMBER = re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?')
+SCRIPT_RULES = (STYLE_ROOT / 'references/planning.md').read_text(encoding='utf-8')
 
 
 class BrowserCheckError(RuntimeError):
@@ -160,9 +161,11 @@ def _validate_scene(raw, phase, assets):
     if not isinstance(actors, list) or len(actors) > 80 or not isinstance(tracks, list) or len(tracks) > 500:
         raise ValueError('Tối đa 80 actor và 500 track mỗi cảnh.')
     known = {a['id'] for a in assets}
+    human_assets = {a['id'] for a in assets if a.get('category') == 'character'
+                    and HUMAN_NAME.search(a.get('name', ''))}
     used, actor_ids, normalized = set(), set(), []
     for actor in actors:
-        if not isinstance(actor, dict) or set(actor) - {'id', 'asset', 'rig', 'svg', 'x', 'y', 'scale', 'direction', 'color', 'gait', 'start', 'end'}:
+        if not isinstance(actor, dict) or set(actor) - {'id', 'asset', 'rig', 'svg', 'x', 'y', 'scale', 'direction', 'color', 'subject', 'anatomy', 'start', 'end'}:
             raise ValueError('Actor có thuộc tính không hỗ trợ.')
         aid = actor.get('id', '')
         if not isinstance(aid, str) or not ID.fullmatch(aid) or aid in ids or aid.startswith('art-runtime-'):
@@ -173,8 +176,8 @@ def _validate_scene(raw, phase, assets):
             raise ValueError('Actor phải tham chiếu asset trong kịch bản.')
         used.add(actor['asset'])
         rig = actor.get('rig', 'custom')
-        if rig not in RIGS:
-            raise ValueError('Rig không được hỗ trợ.')
+        if rig != 'custom':
+            raise ValueError('AI cần tự vẽ SVG cho actor với rig="custom"; không dùng mẫu nhân vật có sẵn.')
         result = {**actor, 'rig': rig}
         for key, default, lo, hi in [('x', 0, -10000, 10000), ('y', 0, -10000, 10000),
                                      ('scale', 1, .01, 50), ('start', 0, 0, duration), ('end', duration, 0, duration)]:
@@ -183,8 +186,8 @@ def _validate_scene(raw, phase, assets):
             raise ValueError('Actor cần end > start.')
         if actor.get('direction', 1) not in (-1, 1) or isinstance(actor.get('direction'), bool):
             raise ValueError('direction phải là 1 hoặc -1.')
-        if actor.get('gait', 'walk') not in {'walk', 'shuffle', 'run'}:
-            raise ValueError('gait phải là walk, shuffle hoặc run.')
+        if actor.get('subject', 'other') not in {'human', 'other'}:
+            raise ValueError('subject phải là human hoặc other.')
         if not re.fullmatch(r'#[0-9a-fA-F]{6}', actor.get('color', '#6e8071')):
             raise ValueError('Màu actor cần dạng #rrggbb.')
         if rig == 'custom':
@@ -192,8 +195,8 @@ def _validate_scene(raw, phase, assets):
             if ids & child_ids:
                 raise ValueError('ID hình actor bị trùng.')
             ids.update(child_ids)
-        elif actor.get('svg'):
-            raise ValueError('Chỉ rig custom nhận hình SVG tùy chỉnh.')
+            if actor.get('subject') == 'human' or actor['asset'] in human_assets or 'anatomy' in actor:
+                validate_anatomy(actor.get('anatomy'), child_ids)
         normalized.append(result)
     required = {a['target'] for a in phase['actions']}
     # Uploaded backgrounds are inserted by the program, never redrawn by the model.
@@ -203,7 +206,7 @@ def _validate_scene(raw, phase, assets):
         raise ValueError('Cảnh thiếu asset: ' + ', '.join(sorted(required - used)))
     seen_tracks = set()
     for track in tracks:
-        if not isinstance(track, dict) or set(track) - {'target', 'property', 'keyframes', 'easing'}:
+        if not isinstance(track, dict) or set(track) - {'target', 'property', 'keyframes', 'easing', 'pivot'}:
             raise ValueError('Track có thuộc tính không hỗ trợ.')
         target, prop = track.get('target'), track.get('property')
         if target not in ids or prop not in (PROPERTIES if target in actor_ids else ATTR_TRACKS):
@@ -213,6 +216,14 @@ def _validate_scene(raw, phase, assets):
         seen_tracks.add((target, prop))
         if track.get('easing', 'linear') not in {'linear', 'smooth', 'step'}:
             raise ValueError('Easing không được hỗ trợ.')
+        if prop == 'rotation' and target not in actor_ids:
+            pivot = track.get('pivot')
+            if not isinstance(pivot, list) or len(pivot) != 2:
+                raise ValueError('Rotation của bộ phận SVG cần pivot [x,y] ở tọa độ local.')
+            for value in pivot:
+                number(value)
+        elif 'pivot' in track:
+            raise ValueError('pivot chỉ dùng cho rotation của bộ phận SVG.')
         keys = track.get('keyframes')
         if not isinstance(keys, list) or not 2 <= len(keys) <= 128:
             raise ValueError('Track cần 2 đến 128 keyframe [giây, giá trị].')
@@ -276,6 +287,26 @@ def validate_scene(raw, phase, assets):
         raise ValueError('JSON cảnh có giá trị hoặc cấu trúc không hợp lệ.') from error
 
 
+def validate_anatomy(anatomy, child_ids):
+    """Check declared parts without imposing a particular character or costume."""
+    parts = {'head', 'torso', 'near_arm', 'far_arm', 'near_leg', 'far_leg'}
+    if not isinstance(anatomy, dict) or set(anatomy) - parts - {'view', 'hidden'}:
+        raise ValueError('Nhân vật người cần anatomy với ID các bộ phận trong SVG tự vẽ.')
+    view = anatomy.get('view', 'full')
+    if view not in {'full', 'portrait'}:
+        raise ValueError('anatomy.view phải là full hoặc portrait.')
+    hidden = anatomy.get('hidden', [])
+    if (not isinstance(hidden, list) or any(not isinstance(p, str) or p not in parts - {'head', 'torso'} for p in hidden)
+            or len(hidden) != len(set(hidden))):
+        raise ValueError('anatomy.hidden chỉ được khai báo tay/chân thực sự bị che.')
+    required = parts if view == 'full' else parts - {'near_leg', 'far_leg'}
+    if required - set(anatomy) - set(hidden):
+        raise ValueError('Nhân vật thiếu bộ phận trong anatomy: ' + ', '.join(sorted(required - set(anatomy) - set(hidden))))
+    mapped = [anatomy[p] for p in parts if p in anatomy]
+    if any(not isinstance(value, str) or value not in child_ids for value in mapped) or len(mapped) != len(set(mapped)):
+        raise ValueError('Mỗi bộ phận anatomy cần ID riêng tồn tại bên trong SVG của chính actor.')
+
+
 def sample_number(track, time):
     keys = track['keyframes']
     if time <= keys[0][0]:
@@ -315,40 +346,25 @@ def runtime_bundle(output):
 
 def scene_prompt(script, index, context, previous=None):
     phase = script['phases'][index - 1]
-    sources = '\n'.join(context['references'].values())
-    example = {'svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><path d="M0 850 H1920" fill="none" stroke="currentColor"/></svg>',
-               'actors': [{'id': 'cloud', 'asset': 'CLOUD', 'rig': 'custom', 'x': 200, 'y': 300,
-                           'svg': '<svg xmlns="http://www.w3.org/2000/svg"><path d="M-60 0 Q-90 -35 -40 -40 Q-30 -90 25 -55 Q90 -50 65 0Z" fill="#fdfcf8" stroke="currentColor" stroke-width="2"/></svg>'}],
-               'tracks': [{'target': 'cloud', 'property': 'x', 'keyframes': [[0, 200], [phase['duration'], 1200]], 'easing': 'linear'}]}
-    return ('Create ONE detailed hand-drawn SVG animation scene as a JSON object. No Markdown, JavaScript, CSS, HTML or interaction handlers.\n'
-            'Return complete, strictly valid JSON: no comments, arithmetic expressions or trailing commas; '
-            'escape quotes and newlines inside SVG strings.\n'
-            + context['skill'] + '\n' + sources + '\nPRESET:\n' + json.dumps(context['preset'], ensure_ascii=False)
-            + '\nOUTPUT FORMAT EXAMPLE (invent the actual scene for the screenplay):\n' + json.dumps(example)
-            + '\nRules for this video runtime override interactive/example workflows in the documents above:\n'
-              '1920x1080 canvas, warm paper and thin rounded currentColor ink. Draw a rich, coherent scene, with carefully detailed architecture or subject-specific props, not generic geometric placeholders. '
-              'No clock, player controls, buttons, cards around the canvas, narration text or unsolicited labels. No mouse interactions. '
-              'svg is a complete SVG background with viewBox="0 0 1920 1080". All action targets must appear as actors whose asset is an exact screenplay asset ID. '
-              'Use stable IDs and preserve character design across phases. Static scenery goes in svg; moving details are actors or SVG elements with unique IDs. '
-              'Actors: {id,asset,rig,x,y,scale,direction,color,gait,start,end,svg?}. Defaults scale=1,direction=1,start=0,end=duration. '
-              'Supported rigs: custom (provide svg in local coordinates), walker, cyclist, boat, bird, cat. '
-              'Runtime draws the built-in rigs itself: walker/cyclist/cat are grounded at (x,y); boat waterline at (x,y); bird center at (x,y). '
-              'Walker is about 95 units tall, bike+rider 90 tall/100 wide, boat 160 wide/95 tall, bird 20 wide, cat 30 wide/25 tall. Choose scale to match surroundings. '
-              'Walker gait=walk|shuffle|run uses planted feet and dynamically drawn clothes. Natural walk speed is 38.7*scale units/sec, shuffle 33.3*scale, run 88.9*scale. '
-              'Use custom SVG with separately identified parts when a requested pose, costume, expression or action needs detail the built-in rig cannot express. '
-              'Set direction=-1 for leftward movement. Do not draw a second static copy of any moving subject in the background. '
-              'Tracks: {target,property,keyframes:[[seconds,value],...],easing:linear|smooth|step}. '
-              'Actor properties: x,y,rotation,scale,opacity. Element attributes: d,x,y,cx,cy,r,rx,ry,width,height,opacity,stroke-dashoffset. '
-              'd keyframes must keep identical path commands and number count. One track per target/property; keys strictly increase inside [0,duration]. '
-              'No animation runs unless explicitly described by tracks except built-in idle/gait/flapping. Model action times and exact endpoints from screenplay. '
-              'Use layers in painter order: sky/distant scenery, architecture, ground, subjects, foreground, atmospheric details. '
-              'Only if screenplay requests day/night: dayNight:{from:0.5,to:1.0}; values describe day fraction. '
-              'No SVG style, script, image, external URLs, event attributes or filter tags. Gradients, patterns, clipPath and local use are allowed. '
-              'Uploaded backgrounds and illustration overlays are inserted by the program. Do not redraw uploaded background assets. '
-              'Do not insert any template character unless the screenplay requests them. '
+    guides = '\n\n'.join('GUIDE: ' + name + '\n' + source for name, source in context['references'].items())
+    return ('Create ONE readable SVG illustration/animation scene as strictly valid JSON. '
+            'Author SVG for the requested subjects; use rig="custom" for every actor. '
+            'No stock people, imported drawing code, Markdown, JavaScript or interaction handlers.\n'
+            + context['skill'] + '\n' + guides
+            + '\nSTYLE PRESET:\n' + json.dumps(context['preset'], ensure_ascii=False)
+            + '\nCONSTRUCTION EXAMPLE (learn structure/pivots; do not copy this person into the scene):\n'
+            + json.dumps(context.get('construction_example', {}), ensure_ascii=False)
             + '\nSCREENPLAY ASSETS:\n' + json.dumps(script['assets'], ensure_ascii=False)
             + '\nCURRENT PHASE:\n' + json.dumps(phase, ensure_ascii=False)
-            + ('\nPREVIOUS SCENE (reuse designs where relevant):\n' + json.dumps(previous, ensure_ascii=False) if previous else ''))
+            + ('\nPREVIOUS SCENE (reuse established identities/scale where relevant):\n'
+               + json.dumps(previous, ensure_ascii=False) if previous else '')
+            + '\nBefore returning, inspect the data for complete silhouettes, connected body parts, '
+              'supported contacts, consistent scale/pen widths and paper/colour hierarchy. '
+              'Every human needs an anatomy map. Preserve explicit action anchors/times. '
+              'Do not claim to have inspected screenshots or passed a visual review. '
+              'All movement must be explicit tracks; there is no automatic gait. '
+              'Uploaded backgrounds, overlays and voiceover are handled by the application. '
+              'Return the complete scene JSON only.\n')
 
 
 def scene_page(scene, phase, index, fingerprint, runtime, background, references=None):

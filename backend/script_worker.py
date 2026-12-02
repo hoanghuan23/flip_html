@@ -27,9 +27,15 @@ def run_script(directory):
         if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
             raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
         content = (directory / 'input.txt').read_text(encoding='utf-8')
+        metadata_path = directory / 'job.json'
+        metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
+        prompt_suffix = ''
+        if metadata.get('styleId') == 'art-svg':
+            from art_svg_motion import SCRIPT_RULES
+            prompt_suffix = SCRIPT_RULES
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
-            extra_validate=validate_for_ui,
+            extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []

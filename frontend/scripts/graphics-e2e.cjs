@@ -196,7 +196,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(input.styleId, 'art-svg');
     assert.equal(createRequests, 3);
     const artSignature = JSON.stringify({ projectId: input.projectId, scriptId, categoryId: input.categoryId, styleId: input.styleId });
-    snapshot = {...snapshot, renderer: 'art-svg-motion-v1', sourceSignature: artSignature};
+    snapshot = {...snapshot, renderer: 'art-svg-motion-v2', sourceSignature: artSignature};
     videoJob = {...videoJob, stage: 'graphics', script: {id: scriptId, status: 'succeeded', result: {title: 'Phố nét mực', scenes}},
       graphics: {id: graphicsId, status: 'running', stage: 'phases', completed: 1, total: 2, result: snapshot, sourceSignature: artSignature}};
     await page.waitForSelector('#xem-truoc iframe');
@@ -206,9 +206,9 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.$('[aria-label="Phát preview"]'), null);
     assert.equal(await page.$('[aria-label="Ảnh PNG thành phần theo phase"]'), null);
     const artFrame = page.frames().find(f => f.url().endsWith('phase_1.html'));
-    await artFrame.waitForFunction(() => window.ArtSVG && document.querySelector('[data-rig="walker"]'));
-    const firstTransform = await artFrame.$eval('[data-rig="walker"]', n => n.getAttribute('transform'));
-    await artFrame.waitForFunction(value => document.querySelector('[data-rig="walker"]').getAttribute('transform') !== value, {}, firstTransform);
+    await artFrame.waitForFunction(() => window.ArtSVG && document.querySelector('[data-rig="custom"] #example-arm-n'));
+    const firstTransform = await artFrame.$eval('#example-arm-n', n => n.getAttribute('transform'));
+    await artFrame.waitForFunction(value => document.querySelector('#example-arm-n').getAttribute('transform') !== value, {}, firstTransform);
     videoJob = {...videoJob, status: 'succeeded', stage: 'completed', graphics: {...videoJob.graphics, status: 'succeeded'},
       export: {id: exportId, snapshotId: graphicsId, status: 'succeeded', stage: 'complete', progress: 100,
         config: {filename: 'Art SVG.mp4', fps: 30, quality: 'delivery'}, duration: 2, width: 1920, height: 1080,

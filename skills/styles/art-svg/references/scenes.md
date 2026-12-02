@@ -1,76 +1,60 @@
-# Scenes
+# Compose a shot that is readable
 
-`examples/village` is the reference implementation of everything here.
+## Framing comes first
 
-## The component
+The application canvas is 1920x1080. Build inside it; do not introduce a card,
+clock, website background or a different aspect ratio. Follow explicit camera
+and coordinate instructions. When the source leaves scale open, choose it from
+the relationship of people, doorways, furniture and landscape, not a stock pixel
+size in a generic asset description.
 
-- A card (rounded corners, soft shadow, `overflow: hidden`) on a fixed neutral page
-  background (`#ebe8e2`). The page never changes with the scene's time of day.
-- Any readout (a clock) or hint lives inside the card, coloured with the scene ink.
-- 2:1 is a good default aspect; size with `width: min(94vw, calc((100vh - 48px) * 2))`.
-- `touch-action: none` on the card if you use drag interactions.
+For a wide inhabited street, a useful adult body height is about 8-13% of the
+frame height. A doorway might be 1.2-1.5 times the adult height. A close character
+shot can be much larger. These proportions describe the shot; they are not
+universal limits for all subjects or scenes. Do not force a close-up into a wide
+layout or fill a quiet landscape with giant people.
 
-## Coordinates and layers
+Before detail, locate the ground/support line, horizon/background masses, focal
+action and clear space around it. Keep moving subjects' entire action envelopes
+inside the useful canvas unless an entrance/exit is intended. Do not let a foot,
+a bicycle wheel or a roof become tangent to the frame by accident.
 
-Pick a scene viewBox (the village uses 960 × 480) and a figure scale (0.5 → figures
-≈ 48 tall; a doorway ≈ 60–66; a two-storey house ≈ 140–180). Set the scene pen to
-pen × figure scale so everything shares one line weight.
+## Layer the actual scene
 
-Layer order, back to front:
+Painter order normally follows: distant shapes, scenery/architecture, supporting
+ground, subjects/props, foreground occluders, then small atmospheric accents.
+A later SVG element covers an earlier one. Actors are drawn after `svg`, in array
+order. To place scenery in front of an actor, make that foreground scenery a
+separate custom actor later in the array. Do not place all foreground shapes in
+`svg` and expect them to cover actors.
 
-1. sky (gradient rect, stars, sun/moon, clouds, far hills in diluted ink at ~40 % opacity)
-2. behind-buildings (trees whose canopies rise above roofs, chimneys, wires, birds on wires)
-3. buildings
-4. street (paper fill), street furniture, a cat on a bench
-5. walkers — re-sorted every frame by their ground y
-6. foreground (water, a boat, a willow on the near bank)
-7. airborne particles (petals) with `pointer-events: none`
-8. glow layer: `mix-blend-mode: screen; pointer-events: none` — all light lives here
-9. hit areas for small targets
+Use paper fills to separate solid silhouettes from what is behind them. Keep
+heads and held props clear of dense window/branch/roof intersections. Where two
+people overlap, choose which one is in front instead of exposing both skeletons.
+A crowd should have intentional spacing and distinct figures, not a pile of lines.
 
-Put `inkDefs().filter` on the scene group, not the sky or glow.
+Use a shared scale check before returning: compare head/body, body/door and the
+door's threshold/ground. In a normal entrance, a standing adult should plausibly
+pass through it without either looking toy-sized or touching its top. A higher
+threshold needs a step/platform that also explains the person's support level.
+Keep the focal people close enough to read as one interaction; do not separate two
+quiet conversational subjects with half a building just to occupy the frame.
 
-## Day and night
+## Distribute detail
 
-`palette(τ)` from `lib/daynight.ts`; call `applyPalette(svg, P)` each frame and keep
-`.pp { fill: var(--paper) }` in CSS. Things that follow time:
+Choose a focal action and give it the strongest readable silhouette. Scenery can
+carry fine, repeated structure, but it must not drown the people. Distant hills,
+wires and clouds use fewer/lighter strokes. Water needs a few coherent horizontal
+marks and a clear bank; it need not become a solid blue block. Support the actual
+subject rather than importing buildings, lanterns or a river into unrelated scripts.
 
-- **Windows**: a pane drawn before its lattice, filled `mix(paper, warm, lit)`, plus a
-  radial glow. Give each its own on-threshold on `P.lamp` and some an off-time late at
-  night, so lights come on and go out one by one.
-- **Lanterns, street lamp, bike lamp, boat lantern**: same, with a light cone or flicker.
-- **Reflections**: horizontal warm strokes in the water under each lit source, jittered.
-- **Shops** take in their curtains after hours; laundry or stalls follow the day.
-- **Creatures**: birds roost at dusk, fireflies and moths at night, a cat's eyes glow.
-- Flat colours go through `nightTint(colour, P)`.
+For a busy scene, finish a small area coherently before repeating its structural
+rhythm. Do not maximize the number of paths. Use clear hierarchy at full view and
+credible connections at a crop.
 
-Start the live component in the afternoon (τ ≈ 0.66) so a visitor sees dusk within a
-minute. Let the user drag the sun or moon along its arc to scrub time.
+## Continuity
 
-## People and traffic
-
-Spawn walkers on per-type timers that depend on the hour (children by day, a lantern
-instead of a parasol after dark, fewer people deep at night). Start with two or three
-already on screen so the scene is never empty. Remove them when off-screen.
-
-## Wind
-
-`pointerWind(svg)` gives a smoothed value from pointer speed plus a slow breeze. Feed
-it to everything that hangs or floats — curtains, lanterns, chimes, petals, smoke,
-willow strands, water strokes, clouds.
-
-## Interactions
-
-Every clickable thing reacts in character, takes 1–8 s, and returns to idle by itself:
-a person bows or tips a hat; a cyclist rings the bell (and the birds scatter); a kid
-hops; a boatman sings; a cat wakes, yawns, stretches, grooms, curls up; birds flush and
-resettle; a lantern swings; a chime rings; a window slides open and someone waves;
-a tree drops petals; the water ripples and a fish jumps; the night sky gets a shooting
-star. Give small targets a transparent hit path with a `<title>`. Moving characters
-take `pointerdown` on their own group.
-
-## Performance
-
-Create every node once and only update attributes. Keep per-frame work to path strings
-(`f()` rounds to 2 dp). The village runs ~40 animated objects at 60 fps with the ink
-filter on.
+Reuse a person's body proportions, clothing and part IDs across phases. Reuse the
+established ground line and object sizes in continuous shots. Keep the ending
+position of one phase consistent with the next, unless a cut changes framing.
+Do not draw a second static copy of a moving subject in the background.

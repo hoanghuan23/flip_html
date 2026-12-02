@@ -101,6 +101,7 @@ class ScriptRequest(BaseModel):
     projectId: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,100}$')
     content: str = Field(min_length=1, max_length=5 * 1024 * 1024)
     images: list[ImageBinding] = Field(default_factory=list, max_length=100)
+    styleId: str | None = Field(default=None, pattern=r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 
     @field_validator('content')
     @classmethod
