@@ -5,6 +5,22 @@ description: Build animated line-art components in SVG and TypeScript — thin i
 
 # Line-art animation
 
+## Integration in this application
+
+`art-svg` uses a dedicated declarative SVG renderer, not the PNG asset renderer.
+The application loads `style.json` and `references/style.md`, `motion.md` and
+`scenes.md`. The four TypeScript modules in `lib/` are bundled with `runtime.ts`.
+The installed paths are relative to this directory. `examples/river-street.json`
+is an offline scene fixture; the original walker/village examples remain in the
+source project and are not required at runtime.
+
+For video generation, follow the application's JSON scene/actor/track contract.
+Draw the subjects requested by the screenplay. All events run automatically on
+the timeline; do not add mouse interactions, clocks, playback buttons or seek
+sliders. The application runs the entire process with one Create action, without
+intermediate approval. `window.renderAt(seconds)` is an internal export interface.
+Use the interactive workflows below only outside this application's video pipeline.
+
 Animated illustration components: everything is drawn with one thin pen on paper,
 built live in SVG from TypeScript, so it stays crisp at any size, responds to the
 pointer, and can be stepped frame by frame for checking or video export.

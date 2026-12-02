@@ -26,7 +26,14 @@ def load_render_style(style_id):
         raise ValueError(f'Không đọc được cấu hình phong cách {style_id}.') from error
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
-    return {'id': style_id, 'skill': skill, 'preset': preset}
+    context = {'id': style_id, 'skill': skill, 'preset': preset}
+    if style_id == 'art-svg':
+        from art_svg_motion import runtime_fingerprint
+        context['runtime_revision'] = runtime_fingerprint()
+        context['references'] = {
+            name: (STYLES_ROOT / 'art-svg' / 'references' / name).read_text(encoding='utf-8')
+            for name in ('style.md', 'motion.md', 'scenes.md')}
+    return context
 
 
 def load_render_context(style_id, category_id=None):

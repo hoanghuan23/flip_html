@@ -26,12 +26,27 @@ let input, videoJob, snapshot, video, createRequests = 0;
 const forbiddenPosts = [], errors = [];
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (pathname === '/art-svg-runtime.js') {
+    res.setHeader('Content-Type', 'text/javascript');
+    return res.end(fs.readFileSync(path.resolve(__dirname, '../.art-svg/art-svg-runtime.js')));
+  }
   if (pathname.endsWith('.png')) { res.setHeader('Content-Type', 'image/png'); return res.end(image); }
   if (pathname === `/api/exports/${exportId}/video` || pathname === `/api/exports/${exportId}/download`) {
     res.setHeader('Content-Type', 'video/mp4'); return res.end(video);
   }
   if (pathname.startsWith('/api/previews/') && pathname.endsWith('.html')) {
     res.setHeader('Content-Type', 'text/html');
+    if (input?.styleId === 'art-svg') {
+      const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../skills/styles/art-svg/examples/river-street.json')));
+      const scene = fixture.scenes[0];
+      scene.actors = scene.actors.map(a => ({...a, start: 0, end: 4}));
+      const data = JSON.stringify({scene, phase: fixture.script.phases[0]}).replaceAll('<', '\\u003c');
+      return res.end('<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'">'
+        + '<style>html,body{margin:0;height:100%}svg{width:100%;height:100%}.pp{fill:var(--paper)}</style></head><body>'
+        + scene.svg.replace('<svg ', '<svg id="art-runtime-stage" ')
+        + '<script type="application/json" id="scene-data">' + data + '</script>'
+        + '<script src="/art-svg-runtime.js"></script><script>window.renderAt=t=>ArtSVG.renderAt(t);window.previewReady=ArtSVG.start();</script></body></html>');
+    }
     return res.end('<html><body>Animation preview<script>addEventListener("message",()=>{});</script></body></html>');
   }
   if (pathname.startsWith('/api/')) {
@@ -173,6 +188,32 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.$eval('a[download]', (a) => a.getAttribute('href')), `/api/exports/${exportId}/download`);
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForSelector('video[aria-label="Video MP4 đã xuất"]');
+    // Art SVG follows the same single-button pipeline, with passive HTML playback.
+    await page.evaluate(() => [...document.querySelectorAll('#phong-cach button')]
+      .find(b => b.querySelector('span')?.textContent.trim() === 'Art SVG').click());
+    await click('Tạo');
+    await page.waitForFunction(() => document.body.textContent.includes('nghiên cứu chủ đề'));
+    assert.equal(input.styleId, 'art-svg');
+    assert.equal(createRequests, 3);
+    const artSignature = JSON.stringify({ projectId: input.projectId, scriptId, categoryId: input.categoryId, styleId: input.styleId });
+    snapshot = {...snapshot, renderer: 'art-svg-motion-v1', sourceSignature: artSignature};
+    videoJob = {...videoJob, stage: 'graphics', script: {id: scriptId, status: 'succeeded', result: {title: 'Phố nét mực', scenes}},
+      graphics: {id: graphicsId, status: 'running', stage: 'phases', completed: 1, total: 2, result: snapshot, sourceSignature: artSignature}};
+    await page.waitForSelector('#xem-truoc iframe');
+    const detailsOpen = await page.$eval('#xem-truoc details', d => d.open);
+    if (!detailsOpen) await page.click('#xem-truoc details summary');
+    assert.equal(await page.$('[aria-label="Tua preview"]'), null);
+    assert.equal(await page.$('[aria-label="Phát preview"]'), null);
+    assert.equal(await page.$('[aria-label="Ảnh PNG thành phần theo phase"]'), null);
+    const artFrame = page.frames().find(f => f.url().endsWith('phase_1.html'));
+    await artFrame.waitForFunction(() => window.ArtSVG && document.querySelector('[data-rig="walker"]'));
+    const firstTransform = await artFrame.$eval('[data-rig="walker"]', n => n.getAttribute('transform'));
+    await artFrame.waitForFunction(value => document.querySelector('[data-rig="walker"]').getAttribute('transform') !== value, {}, firstTransform);
+    videoJob = {...videoJob, status: 'succeeded', stage: 'completed', graphics: {...videoJob.graphics, status: 'succeeded'},
+      export: {id: exportId, snapshotId: graphicsId, status: 'succeeded', stage: 'complete', progress: 100,
+        config: {filename: 'Art SVG.mp4', fps: 30, quality: 'delivery'}, duration: 2, width: 1920, height: 1080,
+        result: {videoUrl: `/api/exports/${exportId}/video`, downloadUrl: `/api/exports/${exportId}/download`, bytes: video.length}}};
+    await page.waitForSelector('video[aria-label="Video MP4 đã xuất"]');
     for (const width of [375, 768, 1440]) {
       await page.setViewport({ width, height: 1050 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Overflow at ${width}`);
@@ -180,7 +221,7 @@ const server = http.createServer(async (req, res) => {
     if (process.env.QA_SCREENSHOT) await page.screenshot({ path: process.env.QA_SCREENSHOT, fullPage: true });
     assert.deepEqual(forbiddenPosts, []);
     assert.deepEqual(errors, []);
-    console.log('Passed: one-click creation, uploaded images, collapsed script/gallery, expand/zoom, HTML preview, background projects, reload, export retry, playable MP4, download, mobile layout.');
+    console.log('Passed: one-click creation, uploaded images, script/gallery, HTML preview, background projects, reload, export retry, playable MP4, Art SVG autoplay without controls or PNG gallery, download, mobile layout.');
   } finally {
     if (browser) await browser.close();
     if (server.listening) await new Promise((resolve) => server.close(resolve));

@@ -208,6 +208,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     errors = validate(script)
     if errors:
         raise ValueError("Kịch bản không hợp lệ: " + "; ".join(errors))
+    if style_context and style_context.get('id') == 'art-svg':
+        from art_svg_motion import build_preview as build_art_svg
+        return build_art_svg(script, output, request, style_context=style_context,
+                             on_progress=on_progress, resume=resume, redo=redo,
+                             phase_number=phase_number, plan_only=plan_only)
     output.mkdir(parents=True, exist_ok=True)
     if not plan_only and any(p.get('voiceover') for p in script['phases']):
         from backend.narration import prepare_narration

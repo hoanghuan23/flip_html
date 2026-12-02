@@ -33,7 +33,11 @@ class VideoJobManager(ScriptJobManager):
 
     def create(self, request: VideoRequest):
         payload = request.model_dump()
-        key = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        identity = payload
+        if request.styleId == 'art-svg':
+            from render_style import load_render_context
+            identity = {'request': payload, 'style': load_render_context(request.styleId, request.categoryId)}
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         with self.lock:
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
@@ -91,7 +95,8 @@ class VideoJobManager(ScriptJobManager):
             if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
                 graphics = self.graphics.create(GraphicsRequest(
                     projectId=request.projectId, scriptId=script['id'],
-                    categoryId=request.categoryId, styleId=request.styleId, previewOnly=True))
+                    categoryId=request.categoryId, styleId=request.styleId,
+                    previewOnly=request.styleId != 'art-svg'))
             self.update(job_id, graphicsJobId=graphics['id'])
             graphics = self.wait_for(self.graphics, graphics['id'])
             if graphics['status'] == 'awaiting_confirmation':

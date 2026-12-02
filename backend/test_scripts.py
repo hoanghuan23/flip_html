@@ -44,7 +44,11 @@ class PlannerTests(unittest.TestCase):
     def test_missing_expression_description_is_reported_without_retry(self):
         config = planner.load_character_presets()
         # The ID alone must not make the emotion available.
-        config['presets'] = {'front_angry': config['presets']['front_happy']}
+        # Keep this fixture independent of edits to the real happy-pose description.
+        config['presets'] = {'front_angry': {
+            **config['presets']['front_happy'],
+            'description': 'Vui vẻ, mỉm cười nhẹ; trạng thái mặc định',
+        }}
         config['default_preset'] = 'front_angry'
         source = ('Phase 1: Cơn giận\n'
                   'Hoạt ảnh: Xeko tức giận, nhíu mày và nắm tay phải.\n'

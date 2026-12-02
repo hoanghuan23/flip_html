@@ -132,6 +132,37 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 
 ## Từ kịch bản đến PNG thành phần và HTML animation
 
+### Art SVG: SVG animation và MP4 với một lần bấm
+
+Chọn **Art SVG** rồi bấm **Tạo**. Pipeline `/api/videos` tự tạo kịch bản, dựng
+các cảnh bằng SVG, đồng bộ thuyết minh và xuất MP4; không sinh PNG bằng AI và
+không dừng để duyệt ảnh. HTML tự chạy hình ảnh, không có nút phát/tạm dừng,
+thanh tua hoặc tương tác chuột. Giọng thuyết minh được ghép vào MP4 cuối cùng.
+
+Renderer đọc skill, preset và các hướng dẫn nét vẽ/chuyển động/bố cục trong
+`skills/styles/art-svg/`. AI trả hình học SVG và JSON actor/timeline; chỉ runtime
+của chương trình thực thi. Có rig người đi bộ, xe đạp, thuyền, chim, mèo và SVG
+tùy chỉnh, gồm keyframe hình học cho những hành động/biểu cảm riêng của kịch bản.
+Cảnh không bị cố định vào phố Nhật của mẫu. Ảnh minh họa/nền người dùng tải lên
+vẫn được giữ nguyên theo chỉ dẫn trong kịch bản.
+
+`npm run build` biên dịch cả runtime TypeScript; `npm run build:art-svg` chỉ biên
+dịch runtime vào `frontend/.art-svg/`. Backend cũng tự biên dịch khi cache thiếu
+hoặc mã nguồn thay đổi, nên máy chủ cần Node.js và các dependency trong frontend.
+Mỗi job giữ một bản JavaScript có hash trong thư mục `assets/`, dùng chung cho
+xem HTML và xuất MP4, không tải thư viện từ CDN. Kiểm tra cảnh bằng Chrome trước
+khi công bố; `renderAt(t)` nội bộ cho kết quả lặp lại được với cùng thời điểm.
+
+Tác vụ lưu `phase_N.scene.json`, `phase_N.html`, báo cáo `phase_N.check.json`
+và prompt. Khi thử lại, cảnh hợp lệ được dùng tiếp; lỗi xuất MP4 không sinh lại
+kịch bản hoặc đồ họa. Mẫu offline không gọi AI nằm ở
+`skills/styles/art-svg/examples/river-street.json`. Giấy phép nguồn MIT được giữ
+trong `skills/styles/art-svg/LICENSE`.
+
+Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.
+
+### Character Cartoon: PNG thành phần và animation
+
 1. Nhập nội dung, chọn phong cách rồi bấm **Tạo**. Backend sinh và lưu kịch bản JSON.
 2. Backend tự sinh các PNG riêng lẻ cho background, nhân vật, từng tư thế/biểu cảm
    và đồ vật. Ảnh được cập nhật dần trong mục mặc định thu gọn; có thể mở rộng hoặc phóng to.

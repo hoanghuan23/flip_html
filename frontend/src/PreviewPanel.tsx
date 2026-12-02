@@ -25,7 +25,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   const stale = !!snapshot && snapshot.sourceSignature !== signature(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
   const threePreview = snapshot?.renderer?.startsWith("three-motion-");
-  const aiPreview = snapshot?.renderer?.startsWith("image-motion-") || threePreview;
+  const artPreview = snapshot?.renderer?.startsWith("art-svg-motion-");
+  const aiPreview = snapshot?.renderer?.startsWith("image-motion-") || threePreview || artPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
 
   useEffect(() => {
@@ -33,8 +34,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   }, [snapshot?.id, project.id]);
   useEffect(() => {
     setFrameLoaded(false); setFrameError(""); setAudioReady(false); setPlaying(false); setTime(0);
-    const timer = threePreview ? window.setTimeout(() => {
-      setFrameError("Cảnh 3D tải quá lâu. Hãy kiểm tra WebGL và tạo lại đồ họa."); setPlaying(false);
+    const timer = threePreview || artPreview ? window.setTimeout(() => {
+      setFrameError("Cảnh tải quá lâu. Hãy tạo lại đồ họa."); setPlaying(false);
     }, 30000) : undefined;
     const receive = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return;
@@ -45,7 +46,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
     };
     window.addEventListener("message", receive);
     return () => { window.clearTimeout(timer); window.removeEventListener("message", receive); };
-  }, [phase?.url, threePreview]);
+  }, [phase?.url, threePreview, artPreview]);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -73,8 +74,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
     if (phase && time >= phase.duration) setPlaying(false);
   }, [time, phase]);
   useEffect(() => {
-    if (frameLoaded) frameRef.current?.contentWindow?.postMessage({ t: time }, "*");
-  }, [time, frameLoaded]);
+    if (frameLoaded && !artPreview) frameRef.current?.contentWindow?.postMessage({ t: time }, "*");
+  }, [time, frameLoaded, artPreview]);
 
   function choosePhase(index: number) {
     audioRef.current?.pause();
@@ -96,7 +97,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
       />
       <ExportControls key={project.id} project={project} exporting={exporting} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Phase nào hoàn tất sẽ hiển thị ngay tại đây.</p>}
-      <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />
+      {!artPreview && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo” ở mục 2 để cập nhật.</span>
@@ -122,18 +123,18 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
             <div className={s.playerStage}>
               {phase && <iframe key={phase.url} ref={frameRef} src={phase.url} sandbox="allow-scripts"
                 title={`Xem trước ${phase.name}`} onLoad={() => {
-                  if (threePreview) frameRef.current?.contentWindow?.postMessage({type:"preview-probe"}, "*");
+                  if (threePreview || artPreview) frameRef.current?.contentWindow?.postMessage({type:"preview-probe"}, "*");
                   else setFrameLoaded(true);
                 }}
                 onError={() => setFrameError("Không tải được animation. Hãy tạo lại đồ họa ở mục 2.")} />}
               {frameError && <div className={s.playerError}>{frameError}</div>}
-              <span className={s.playerBadge}>{threePreview ? "3D MOTION" : aiPreview ? "ANIMATION AI" : "PREVIEW ĐÃ LƯU"}</span>
+              <span className={s.playerBadge}>{artPreview ? "ART SVG" : threePreview ? "3D MOTION" : aiPreview ? "ANIMATION AI" : "PREVIEW ĐÃ LƯU"}</span>
             </div>
-            {phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
+            {!artPreview && phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
               onCanPlay={() => setAudioReady(true)} onError={() => {
                 setPlaying(false); setAudioReady(false); setFrameError("Không tải được audio thuyết minh. Hãy tạo lại đồ họa.");
               }} />}
-            <div className={s.transport}>
+            {!artPreview && <div className={s.transport}>
               <button className={s.playButton} aria-label={playing ? "Tạm dừng preview" : "Phát preview"}
                 disabled={!frameLoaded || (!!phase?.audio && !audioReady)} onClick={() => {
                   setFrameError("");
@@ -143,18 +144,19 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
               <input type="range" min="0" max={phase?.duration || 1} step="0.01" value={time}
                 disabled={!frameLoaded || (!!phase?.audio && !audioReady)} aria-label="Tua preview" onChange={(event) => seek(Number(event.target.value))} />
               <output>{timeLabel(time)} <span>/ {timeLabel(phase?.duration || 0)}</span></output>
-            </div>
-            <div className={s.playerActions}>
+            </div>}
+            {!artPreview && <div className={s.playerActions}>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Pencil size={14} /> Sửa phase này</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Trash2 size={14} /> Xóa phase này</button>
               <button className={s.secondarySmall} disabled title="Bấm Tạo ở mục 2."><RotateCcw size={14} /> Tạo lại animation</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><MessageSquare size={14} /> Chat với AI</button>
-            </div>
+            </div>}
           </div>
         </div>
         <div className={s.previewDisclaimer}><Film size={14} />
           {aiPreview ? "Hình ảnh và animation được AI tạo từ kịch bản và phong cách đã chọn. " : "Preview từ phiên bản trước. "}
-          HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}
+          {artPreview ? "HTML tự chạy hình ảnh theo từng cảnh; giọng thuyết minh nằm trong video MP4." :
+            <>HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}</>}
         </div>
       </details>}
       {snapshot && phase ? <PhaseUsage phaseId={phase.id} label={`Phase ${phaseIndex + 1} — ${phase.name}`}

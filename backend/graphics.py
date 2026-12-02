@@ -28,7 +28,6 @@ def signature(config):
 def completed_snapshot(storage, job, fingerprint, *, completed=None):
     """Publish validated phases for viewing; reserve snapshot.json for export."""
     from generate_kurzge import clean_svg
-    from image_motion_ai import Renderer, VERSION
     from plant_kurzge import validate
     output = storage / 'previews' / job['id']
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
@@ -37,9 +36,15 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
         raise ValueError('; '.join(errors))
     project_script(script)
     context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-    verifier = Renderer(script, output, None, clean_svg, style_context=context)
-    verifier.library = (output / 'assets.svg').read_text(encoding='utf-8')
-    verifier.fingerprint = fingerprint
+    is_art_svg = context.get('id') == 'art-svg'
+    if is_art_svg:
+        from art_svg_motion import VERSION, validate_published
+        validate_published(output, script, fingerprint, context, completed)
+    else:
+        from image_motion_ai import Renderer, VERSION
+        verifier = Renderer(script, output, None, clean_svg, style_context=context)
+        verifier.library = (output / 'assets.svg').read_text(encoding='utf-8')
+        verifier.fingerprint = fingerprint
     partial = completed is not None
     if partial and not 1 <= completed <= len(script['phases']):
         raise ValueError('Số phase hoàn tất không hợp lệ.')
@@ -54,14 +59,15 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     rows = []
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
-        svg = (output / f'phase_{index}.svg').read_text(encoding='utf-8')
-        root = ET.fromstring(svg)
-        if root.get('data-fingerprint') != fingerprint or root.get('data-renderer') != VERSION:
-            raise ValueError(f'Phase {index} không khớp lần dựng hiện tại.')
-        verifier.clean_phase(svg, index)
         page = (output / filename).read_text(encoding='utf-8')
-        if svg not in page or 'window.renderAt' not in page:
-            raise ValueError(f'Phase {index} thiếu HTML animation hợp lệ.')
+        if not is_art_svg:
+            svg = (output / f'phase_{index}.svg').read_text(encoding='utf-8')
+            root = ET.fromstring(svg)
+            if root.get('data-fingerprint') != fingerprint or root.get('data-renderer') != VERSION:
+                raise ValueError(f'Phase {index} không khớp lần dựng hiện tại.')
+            verifier.clean_phase(svg, index)
+            if svg not in page or 'window.renderAt' not in page:
+                raise ValueError(f'Phase {index} thiếu HTML animation hợp lệ.')
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
                      'url': f"/api/previews/{job['id']}/{filename}"})
     from .narration import probe_audio
@@ -116,7 +122,12 @@ class GraphicsJobManager(ScriptJobManager):
         except (OSError, json.JSONDecodeError, KeyError) as error:
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = load_render_context(request.styleId, request.categoryId)
-        from image_motion_ai import VERSION
+        is_art_svg = request.styleId == 'art-svg'
+        if is_art_svg:
+            from art_svg_motion import VERSION
+            request = request.model_copy(update={'previewOnly': False})
+        else:
+            from image_motion_ai import VERSION
         identity = {'config': config, 'script': hashlib.sha256(raw).hexdigest(),
                     'style': context, 'renderer': VERSION}
         if request.previewOnly:
@@ -145,7 +156,10 @@ class GraphicsJobManager(ScriptJobManager):
                 # output before replacing the narrated script or calling AI again.
                 output = self.storage / 'previews' / retry['id']
                 try:
-                    fingerprint = ET.fromstring((output / 'phase_1.svg').read_text(encoding='utf-8')).get('data-fingerprint')
+                    if is_art_svg:
+                        fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
+                    else:
+                        fingerprint = ET.fromstring((output / 'phase_1.svg').read_text(encoding='utf-8')).get('data-fingerprint')
                     if not isinstance(fingerprint, str) or not re.fullmatch(r'[a-f0-9]{64}', fingerprint):
                         raise ValueError('Thiếu fingerprint của lần dựng.')
                     snapshot = completed_snapshot(self.storage, retry, fingerprint)

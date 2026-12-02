@@ -211,7 +211,9 @@ export function StylePicker({
       <SectionHeading
         number={2}
         title="Nhóm chủ đề & phong cách đồ họa"
-        subtitle="Chọn phong cách rồi bấm Tạo. AI tự tạo kịch bản, hình ảnh, animation và video MP4."
+        subtitle={value === "art-svg"
+          ? "Chọn Art SVG rồi bấm Tạo. AI tự tạo kịch bản, SVG animation và video MP4."
+          : "Chọn phong cách rồi bấm Tạo. AI tự tạo kịch bản, hình ảnh, animation và video MP4."}
       />
       <div className={s.categorySection}>
         <p className={s.fieldLabel} id="category-heading">
@@ -265,12 +267,11 @@ export function StylePicker({
             ))}
           </div>
         </div>
-        <div className={s.stylePreview} />
       </div>
-      {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
+      {value !== "art-svg" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
-      <StageUsage label="Ảnh PNG thành phần" usage={usage} />
+      {value !== "art-svg" && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}

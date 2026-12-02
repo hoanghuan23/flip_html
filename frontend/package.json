@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/build-art-svg.mjs",
+    "build:art-svg": "node scripts/build-art-svg.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:analysis": "node scripts/analysis-e2e.cjs",
@@ -23,6 +24,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "0.25.12",
     "puppeteer-core": "^24.43.1",
     "typescript": "~5.7.3",
     "vite": "^6.1.0",
