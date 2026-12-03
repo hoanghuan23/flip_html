@@ -31,6 +31,45 @@ def cloud_scene(duration=7.25):
 
 
 class SceneValidationTests(unittest.TestCase):
+    def test_whole_svg_wrapper_fade_matches_script_opacity_anchors(self):
+        script = screenplay()
+        phase = script['phases'][0]
+        phase['actions'].append({'target': 'CLOUD', 'type': 'fade',
+                                 'from': {'opacity': 0}, 'to': {'opacity': 1},
+                                 'start': .3, 'end': 2})
+        scene = cloud_scene()
+        scene['actors'][0]['svg'] = scene['actors'][0]['svg'].replace(
+            '<path id="outline"', '<g id="whole-cloud" opacity="0"><path id="outline"').replace('</svg>', '</g></svg>')
+        scene['tracks'].append({'target': 'whole-cloud', 'property': 'opacity',
+                                'keyframes': [[0, 0], [.3, 0], [2, 1], [7.25, 1]]})
+        validated = art.validate_scene(scene, phase, script['assets'])
+        actor = validated['actors'][0]
+        for t, expected in ((.3, 0), (1.15, .5), (2, 1)):
+            self.assertAlmostEqual(art.sample_actor_property(actor, validated['tracks'], 'opacity', t), expected)
+
+        # A separate painted sibling makes the same track a partial fade.
+        partial = copy.deepcopy(scene)
+        partial['actors'][0]['svg'] = partial['actors'][0]['svg'].replace(
+            '</svg>', '<circle cx="0" cy="0" r="4" fill="gold"/></svg>')
+        with self.assertRaisesRegex(ValueError, r'cloud\.opacity.*t=0\.3s.*cần 0, thực tế 1'):
+            art.validate_scene(partial, phase, script['assets'])
+
+    def test_opacity_sampling_multiplies_ancestors_and_does_not_apply_outer_svg_attributes(self):
+        actor = {'id': 'sample', 'svg': '<svg xmlns="http://www.w3.org/2000/svg" opacity="0">'
+                 '<defs><circle id="unused" r="2"/></defs><g opacity="25%"><g id="all">'
+                 '<circle r="5"/><path d="M0 0H10"/></g></g></svg>'}
+        tracks = [{'target': 'sample', 'property': 'opacity', 'keyframes': [[0, .8], [2, .8]]},
+                  {'target': 'all', 'property': 'opacity', 'keyframes': [[0, 0], [2, 1]]}]
+        self.assertAlmostEqual(art.sample_actor_property(actor, tracks, 'opacity', 1), .1)
+        self.assertAlmostEqual(art.sample_actor_property(actor, tracks, 'opacity', 2), .2)
+
+    def test_action_mismatch_identifies_actor_property_time_and_values(self):
+        script = screenplay()
+        scene = cloud_scene()
+        scene['tracks'][0]['keyframes'][-1][1] = 900
+        with self.assertRaisesRegex(ValueError, r'cloud\.x tại t=7\.25s.*cần 1200, thực tế 900'):
+            art.validate_scene(scene, script['phases'][0], script['assets'])
+
     def test_custom_people_are_allowed_with_complete_anatomy_for_any_outfit(self):
         fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
         for name in ('Bác sĩ', 'Người công nhân', 'Nhân vật ngoài hành tinh'):
@@ -115,6 +154,43 @@ class SceneValidationTests(unittest.TestCase):
 
 
 class BrowserAndExportTests(unittest.TestCase):
+    def test_unused_continuity_actor_can_remain_explicitly_hidden(self):
+        script = screenplay()
+        script['assets'].append({'id': 'NET', 'name': 'Net', 'category': 'object'})
+        scene = cloud_scene()
+        scene['actors'].append({'id': 'net', 'asset': 'NET', 'rig': 'custom',
+                                'x': -5000, 'y': 0,
+                                'svg': '<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>'})
+        scene['tracks'].append({'target': 'net', 'property': 'opacity',
+                                'keyframes': [[0, 0], [7.25, 0]]})
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            build_preview(script, output, lambda _: json.dumps(scene),
+                          style_context=load_render_context('art-svg'))
+            self.assertTrue(json.loads((output / 'phase_1.check.json').read_text())['passed'])
+
+        # A scripted subject cannot disappear behind the continuity exception.
+        script['phases'][0]['actions'].append({'target': 'NET', 'type': 'move',
+                                              'from': {'x': -5000}, 'to': {'x': -5000},
+                                              'start': 0, 'end': 7.25})
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'Actor never visible in canvas: net'):
+                build_preview(script, Path(directory), lambda _: json.dumps(scene),
+                              style_context=load_render_context('art-svg'))
+
+        # Visible/unspecified optional actors outside the canvas remain errors.
+        script['phases'][0]['actions'].pop()
+        for keys in (None, [[0, 0], [7.25, 1]]):
+            candidate = copy.deepcopy(scene)
+            if keys is None:
+                candidate['tracks'].pop()
+            else:
+                candidate['tracks'][-1]['keyframes'] = keys
+            with self.subTest(keys=keys), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(ValueError, 'Actor never visible in canvas: net'):
+                    build_preview(script, Path(directory), lambda _: json.dumps(candidate),
+                                  style_context=load_render_context('art-svg'))
+
     def test_custom_person_and_joint_rotation_support_repeatable_day_night_seeks(self):
         fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
         scene = fixture['scenes'][0]

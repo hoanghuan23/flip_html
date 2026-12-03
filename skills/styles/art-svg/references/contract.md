@@ -51,6 +51,13 @@ URLs or foreignObject. Uploads are inserted by the application.
 
 Actor properties: `x,y,rotation,scale,opacity`. SVG child properties:
 `rotation,d,x,y,cx,cy,r,rx,ry,width,height,opacity,stroke-dashoffset`.
+These are track properties: initial actor fields do not accept `opacity` or
+`rotation`; use a track whose first key sets the initial state. Whole-subject moves,
+rotations and scales target the actor's `id`, not its script asset ID or a child.
+For a screenplay fade, prefer an `opacity` track on that same actor ID. A track on
+a single group wrapping all its artwork is also a whole-subject fade; fading only
+one child while visible siblings remain does not satisfy a whole-subject fade.
+Ancestor opacities multiply: a hidden wrapper can still hide an actor at opacity 1.
 An internal rotation must supply a two-number local pivot. It rotates the target
 and all descendants; put attached hands/props under that group. For translation
 of a whole subassembly, make it an actor or use compatible `d` poses rather than

@@ -39,7 +39,8 @@ const server = http.createServer(async (req, res) => {
     if (input?.styleId === 'art-svg') {
       const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../skills/styles/art-svg/examples/river-street.json')));
       const scene = fixture.scenes[0];
-      scene.actors = scene.actors.map(a => ({...a, start: 0, end: 4}));
+      // Production validates/normalizes these defaults before serializing the page.
+      scene.actors = scene.actors.map(a => ({scale: 1, direction: 1, ...a, start: 0, end: 4}));
       const data = JSON.stringify({scene, phase: fixture.script.phases[0]}).replaceAll('<', '\\u003c');
       return res.end('<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'">'
         + '<style>html,body{margin:0;height:100%}svg{width:100%;height:100%}.pp{fill:var(--paper)}</style></head><body>'
@@ -206,6 +207,8 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.$('[aria-label="Phát preview"]'), null);
     assert.equal(await page.$('[aria-label="Ảnh PNG thành phần theo phase"]'), null);
     const artFrame = page.frames().find(f => f.url().endsWith('phase_1.html'));
+    await artFrame.waitForFunction(() => window.previewReady);
+    await artFrame.evaluate(() => window.previewReady);
     await artFrame.waitForFunction(() => window.ArtSVG && document.querySelector('[data-rig="custom"] #example-arm-n'));
     const firstTransform = await artFrame.$eval('#example-arm-n', n => n.getAttribute('transform'));
     await artFrame.waitForFunction(value => document.querySelector('#example-arm-n').getAttribute('transform') !== value, {}, firstTransform);

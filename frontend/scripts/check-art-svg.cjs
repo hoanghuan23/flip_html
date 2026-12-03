@@ -69,7 +69,15 @@ async function main() {
           }
         }
       }
-      for (const actor of scene.actors) if (!seen.has(actor.id)) errors.push('Actor never visible in canvas: ' + actor.id);
+      for (const actor of scene.actors) {
+        // Continuity props may be carried from another scene while deliberately
+        // hidden. Only exempt an unused actor with an explicit, all-zero fade;
+        // active subjects and off-canvas/empty artwork must still be checked.
+        const opacity = scene.tracks.find(t => t.target === actor.id && t.property === 'opacity');
+        const intentionallyHidden = !(phase.actions || []).some(a => a.target === actor.asset) &&
+          opacity?.keyframes.every(([, value]) => value === 0);
+        if (!seen.has(actor.id) && !intentionallyHidden) errors.push('Actor never visible in canvas: ' + actor.id);
+      }
       // A moving human must articulate internally, rather than slide a rigid SVG.
       for (const actor of scene.actors.filter(a => a.anatomy)) {
         const asksForGait = (phase.actions || []).some(a => a.target === actor.asset &&

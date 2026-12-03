@@ -48,6 +48,21 @@ ticks floating above a roof are not roof detail. A window's subdividing lines at
 to its frame. A door threshold meets the ground or a visibly supported step.
 Spend detail on these attachments before adding grass, clouds or stray hatching.
 
+For repeated surface detail, draw one credible unit, establish its spacing and
+bound the repetition to the surface. A local SVG `pattern` or `use` can express
+tiles, panels or mesh economically; use a `clipPath` sharing the surface outline
+when marks would cross it. Clip the detail group, then draw the clean outer contour
+above it. Clipping keeps marks inside a shape; their direction must still follow
+the plane. A tiny increase in path count is less useful than the right rhythm.
+Do not scatter short diagonal strokes near a roof and assume they depict tiles.
+
+Develop the setting at three scales: the main masses, the joints/openings that
+explain construction, then fine repetition on selected surfaces. Broad paper
+areas should be balanced by these structured areas. If a facade occupies most of
+the shot, two rectangles for windows do not finish it: choose believable frame
+depth, supports and material divisions appropriate to that building. Leave the
+focal people's silhouettes clear instead of covering every surface with texture.
+
 For a machine, draw its load-bearing structure and attachments before bolts.
 For a plant or animal, separate the main mass, supporting limbs/stem and secondary
 silhouette. Recognition comes from proportion and attachments, not path count.

@@ -9,8 +9,8 @@
     "rendering": "hand-drawn line art",
     "outline": {
       "color": "#1c1c1c",
-      "weight": "thin, about 1.4 percent of figure height",
-      "quality": "slightly wobbly curves with round caps and joins"
+      "weight": "at 1920x1080 with a 100-140 px adult: silhouette 1.1-1.7 px, structure 0.65-1.0 px, fine detail 0.35-0.65 px; derive local stroke widths from actor scale and adapt to framing",
+      "quality": "controlled contours, round caps and joins for organic forms; subtle variation after correct geometry"
     },
     "coloring": {
       "mode": "paper-filled surfaces with small muted accents",
@@ -19,7 +19,7 @@
       "shading": "none on objects"
     },
     "figures": "Complete connected silhouettes for the requested people, outfits, animals and objects; adult head usually 1/8-1/9 of body height, child proportions adapted to age.",
-    "background": "warm paper with generous empty space; buildings drawn as front elevations"
+    "background": "warm paper and light surfaces, supported structural detail at the intended scale; camera and setting follow the screenplay"
   },
   "palette": [
     {
@@ -33,7 +33,7 @@
   ],
   "composition": {
     "readability": "high",
-    "negative_space": "generous",
+    "negative_space": "organized around the focal action; balance open paper with coherent structural areas instead of unfinished large walls",
     "avoid_clutter": true,
     "avoid_unwanted_cropping": true,
     "focal_action": "clear at preview size",

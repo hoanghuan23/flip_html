@@ -17,6 +17,17 @@ When rendered images can be supplied to a vision-capable reviewer, include them;
 otherwise perform a code/data self-check and mark visual review as still needed.
 Never invent a passing visual-review result.
 
+Before returning scene data, also check scale from the coordinates actually drawn.
+A nominal actor viewBox or a description saying "135 px tall" does not establish
+its height: use the topmost head/hair/hat contour and lowest foot contour, multiplied
+by actor scale. Compare the head's actual height to that body, and a doorway's
+threshold-to-lintel distance to a nearby adult on the same ground plane. For an
+ordinary adult wide shot, revisit a head approaching one fifth of body height or
+an ordinary single door twice adult height; use the intended proportions in the
+figure/composition guides. Deliberate stylization, unusual architecture or children
+can differ. Check garment hems against pelvis/knee landmarks too: a helmet alone
+does not turn a long coat into the requested short work jacket.
+
 ## Inspect representative frames
 
 Use `window.renderAt(t)` for exact seeks. Inspect 0, 25%, 50%, 75% and just before
@@ -42,6 +53,7 @@ are owned by `art_svg_motion.py` and `render_hyperframes.py`.
 | Background cuts through a person | Fix painter order and opaque paper silhouettes |
 | Floating roof ticks or window lines | Attach detail to the supporting surface and trim to its boundary |
 | Huge empty wall dominates two small people | Revise framing/opening masses and add credible structural detail |
+| Different outfits share an identical coat silhouette | Rebuild garment length, waist and sleeve volume from each description |
 | Rigid sliding person | Add leg/contact poses or joint articulation |
 | Illegible busy thumbnail | Reduce secondary marks, separate overlapping silhouettes |
 

@@ -57,8 +57,9 @@ loading and export. Do not output JavaScript, a Vite project, pointer handlers,
 clocks, playback controls, a card frame, or a simulated interactive website.
 No separate approval step is required inside the normal generation pipeline.
 
-`examples/construction.json` is a small scene-data example for anatomy, grouping
-and joint pivots. Its figure is a teaching example, not a preset to reuse verbatim.
+`examples/construction.json` is an offline technical fixture for anatomy, grouping
+and joint pivots. It is not injected into generation prompts: a finished example
+person can bias unrelated bodies and clothing toward the same silhouette.
 `examples/river-street.json` is an offline compatibility fixture, not the quality
 reference and not a source of stock subjects. Supporting `lib/` modules are generic
 runtime utilities, not instructions to copy somebody else's characters.

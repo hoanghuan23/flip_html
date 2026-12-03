@@ -33,8 +33,6 @@ def load_render_style(style_id):
         context['references'] = {
             name: (STYLES_ROOT / 'art-svg' / 'references' / name).read_text(encoding='utf-8')
             for name in ('style.md', 'figures.md', 'scenes.md', 'motion.md', 'contract.md', 'verify.md')}
-        context['construction_example'] = json.loads(
-            (STYLES_ROOT / 'art-svg' / 'examples/construction.json').read_text(encoding='utf-8'))['scenes'][0]
         context['planning_rules'] = (STYLES_ROOT / 'art-svg' / 'references/planning.md').read_text(encoding='utf-8')
     return context
 

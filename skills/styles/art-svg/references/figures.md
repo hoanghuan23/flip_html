@@ -51,6 +51,15 @@ and has a supported stance. Small recognition details should remain subordinate
 to a sound silhouette. Use hair, headwear, posture and restrained accents to keep
 individuals distinguishable. Preserve these choices across phases and poses.
 
+Different outfits need different outer contours, not just different hats or badges.
+Establish each garment's shoulder width, waist, sleeve volume and hem before seams.
+A short work jacket ends near the hips with a visible trouser waist; a lab coat
+extends over the thighs; loose overalls join differently at the waist. These are
+examples of construction differences, not required costumes. Check adjacent
+characters without their accents: their posture, garment length and body masses
+should still match their individual descriptions. Keep intentional uniformed
+groups consistent when the screenplay calls for them.
+
 ## Bicycle, chair and carried props
 
 For a bicycle, locate both wheel centres, equal radii, ground contact, frame,

@@ -164,9 +164,13 @@ def _validate_scene(raw, phase, assets):
     human_assets = {a['id'] for a in assets if a.get('category') == 'character'
                     and HUMAN_NAME.search(a.get('name', ''))}
     used, actor_ids, normalized = set(), set(), []
+    actor_fields = {'id', 'asset', 'rig', 'svg', 'x', 'y', 'scale', 'direction', 'color',
+                    'subject', 'anatomy', 'start', 'end'}
     for actor in actors:
-        if not isinstance(actor, dict) or set(actor) - {'id', 'asset', 'rig', 'svg', 'x', 'y', 'scale', 'direction', 'color', 'subject', 'anatomy', 'start', 'end'}:
-            raise ValueError('Actor có thuộc tính không hỗ trợ.')
+        if not isinstance(actor, dict) or set(actor) - actor_fields:
+            extra = ', '.join(sorted(set(actor) - actor_fields)) if isinstance(actor, dict) else ''
+            raise ValueError('Actor có thuộc tính không hỗ trợ' + (': ' + extra if extra else '')
+                             + '. Trạng thái opacity/rotation của actor được đặt bằng tracks.')
         aid = actor.get('id', '')
         if not isinstance(aid, str) or not ID.fullmatch(aid) or aid in ids or aid.startswith('art-runtime-'):
             raise ValueError('Actor cần ID riêng, không trùng với SVG.')
@@ -262,16 +266,24 @@ def _validate_scene(raw, phase, assets):
         if not expected:
             continue
         candidates = [actor for actor in normalized if actor['asset'] == action['target']]
+        mismatches = []
         def matches(actor):
+            matched = True
             for prop, endpoint, value in expected:
                 time = action['start'] if endpoint == 'from' else action['end']
-                track = next((t for t in tracks if t['target'] == actor['id'] and t['property'] == prop), None)
-                actual = sample_number(track, time) if track else actor.get(prop, 1 if prop in {'scale', 'opacity'} else 0)
-                if abs(actual - value) > .5:
-                    return False
-            return True
+                actual = sample_actor_property(actor, tracks, prop, time)
+                if actual is None or abs(actual - value) > .5:
+                    matched = False
+                    if len(mismatches) < 6:
+                        measured = 'không xác định' if actual is None else f'{actual:.9g}'
+                        mismatches.append(f'{actor["id"]}.{prop} tại t={time:.9g}s ({endpoint}): '
+                                          f'cần {value:.9g}, thực tế {measured}')
+            return matched
         if candidates and not any(matches(actor) for actor in candidates):
-            raise ValueError('Actor không khớp tọa độ/trạng thái tại mốc action của ' + action['target'])
+            raise ValueError('Actor không khớp tọa độ/trạng thái tại mốc action của ' + action['target']
+                             + '. ' + '; '.join(mismatches)
+                             + '. Đặt track chuyển động lên actor.id; fade toàn đối tượng lên actor.id '
+                               'hoặc nhóm bao toàn bộ hình, không chỉ một phần SVG.')
     if day is not None:
         if not isinstance(day, dict) or set(day) != {'from', 'to'}:
             raise ValueError('dayNight cần from và to.')
@@ -322,6 +334,39 @@ def sample_number(track, time):
     return keys[-1][1]
 
 
+def sample_actor_property(actor, tracks, prop, time):
+    """Read the rendered actor state, including opacity of full-artwork wrappers."""
+    def track_value(target, name, default):
+        track = next((t for t in tracks if t['target'] == target and t['property'] == name), None)
+        return sample_number(track, time) if track else default
+
+    value = track_value(actor['id'], prop, actor.get(prop, 1 if prop in {'scale', 'opacity'} else 0))
+    if prop != 'opacity':
+        return value
+    # The runtime imports the outer SVG's children, not its wrapper attributes.
+    # Only follow single-child containers: a partial child fade must not count
+    # as fading the whole asset. Defs and metadata do not paint visible content.
+    container = ET.fromstring(actor['svg'])
+    ignored = {'defs', 'title', 'desc'}
+    while True:
+        children = [node for node in container if node.tag.rsplit('}', 1)[-1] not in ignored]
+        if len(children) != 1:
+            return value
+        node = children[0]
+        source = node.get('opacity', '1').strip()
+        try:
+            opacity = float(source[:-1]) / 100 if source.endswith('%') else float(source)
+        except ValueError:
+            opacity = None
+        opacity = track_value(node.get('id'), 'opacity', opacity)
+        if opacity is None or not math.isfinite(opacity):
+            return None
+        value *= max(0, min(1, opacity))
+        if node.tag.rsplit('}', 1)[-1] not in {'g', 'svg'}:
+            return value
+        container = node
+
+
 def runtime_fingerprint():
     files = [STYLE_ROOT / 'runtime.ts', *sorted((STYLE_ROOT / 'lib').glob('*.ts')),
              STYLE_ROOT / 'LICENSE', Path(__file__), ROOT / 'frontend/scripts/check-art-svg.cjs',
@@ -352,8 +397,6 @@ def scene_prompt(script, index, context, previous=None):
             'No stock people, imported drawing code, Markdown, JavaScript or interaction handlers.\n'
             + context['skill'] + '\n' + guides
             + '\nSTYLE PRESET:\n' + json.dumps(context['preset'], ensure_ascii=False)
-            + '\nCONSTRUCTION EXAMPLE (learn structure/pivots; do not copy this person into the scene):\n'
-            + json.dumps(context.get('construction_example', {}), ensure_ascii=False)
             + '\nSCREENPLAY ASSETS:\n' + json.dumps(script['assets'], ensure_ascii=False)
             + '\nCURRENT PHASE:\n' + json.dumps(phase, ensure_ascii=False)
             + ('\nPREVIOUS SCENE (reuse established identities/scale where relevant):\n'
