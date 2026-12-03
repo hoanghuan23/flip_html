@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "vite.config.ts", "../skills/styles/art-svg/runtime.ts"]
+  "include": ["src", "vite.config.ts", "../skills/render-engine/svg/runtime.ts"]
 }

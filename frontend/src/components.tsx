@@ -281,14 +281,15 @@ export function StylePicker({
       </div>
       {studioOpen && <StyleStudio initialStyle={demoStyle} onClose={() => setStudioOpen(false)}
         onSave={(style) => { setDemoStyle(style); setStudioOpen(false); }} />}
-      {value !== "art-svg" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
+      {value === "motion-canvas" && !!referenceImages?.length && <p className={s.scriptStatus} role="alert">Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm ở mục 1 trước khi tạo.</p>}
+      {value !== "art-svg" && value !== "motion-canvas" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
-      {value !== "art-svg" && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
+      {value !== "art-svg" && value !== "motion-canvas" && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}
-          disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value)}
+          disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value) || (value === "motion-canvas" && !!referenceImages?.length)}
           onClick={onGenerate}
           aria-busy={busy}
         >

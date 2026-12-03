@@ -34,7 +34,7 @@ class VideoJobManager(ScriptJobManager):
     def create(self, request: VideoRequest):
         payload = request.model_dump()
         identity = payload
-        if request.styleId == 'art-svg':
+        if request.styleId in ('art-svg', 'motion-canvas'):
             from render_style import load_render_context
             identity = {'request': payload, 'style': load_render_context(request.styleId, request.categoryId)}
         key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -96,7 +96,7 @@ class VideoJobManager(ScriptJobManager):
                 graphics = self.graphics.create(GraphicsRequest(
                     projectId=request.projectId, scriptId=script['id'],
                     categoryId=request.categoryId, styleId=request.styleId,
-                    previewOnly=request.styleId != 'art-svg'))
+                    previewOnly=request.styleId not in ('art-svg', 'motion-canvas')))
             self.update(job_id, graphicsJobId=graphics['id'])
             graphics = self.wait_for(self.graphics, graphics['id'])
             if graphics['status'] == 'awaiting_confirmation':

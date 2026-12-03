@@ -7,7 +7,11 @@ export default defineConfig({
   server: {
     proxy: { "/api": "http://127.0.0.1:8001" },
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../skills/styles", import.meta.url))],
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        fileURLToPath(new URL("../skills/styles", import.meta.url)),
+        fileURLToPath(new URL("../skills/render-engine", import.meta.url)),
+      ],
     },
   },
 });

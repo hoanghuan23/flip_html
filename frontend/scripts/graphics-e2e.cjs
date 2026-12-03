@@ -22,7 +22,7 @@ const assets = [{ id: 'DESERT', name: 'Background sa mạc', category: 'backgrou
   { id: 'XEKO', name: 'Xeko', category: 'character', pose: 'Cười, hai tay co nhẹ', transparent: true }]
   .map((asset) => ({ ...asset, assetId: asset.id, width: 32, height: 32,
     sha256: 'e'.repeat(64), url: `/api/graphics/${graphicsId}/previews/${asset.id}.png` }));
-let input, videoJob, snapshot, video, createRequests = 0;
+let input, videoJob, snapshot, video, createRequests = 0, videoReads = 0;
 const forbiddenPosts = [], errors = [];
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -37,7 +37,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname.startsWith('/api/previews/') && pathname.endsWith('.html')) {
     res.setHeader('Content-Type', 'text/html');
     if (input?.styleId === 'art-svg') {
-      const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../skills/styles/art-svg/examples/river-street.json')));
+      const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../skills/render-engine/svg/examples/river-street.json')));
       const scene = fixture.scenes[0];
       // Production validates/normalizes these defaults before serializing the page.
       scene.actors = scene.actors.map(a => ({scale: 1, direction: 1, ...a, start: 0, end: 4}));
@@ -63,7 +63,10 @@ const server = http.createServer(async (req, res) => {
         res.statusCode = 202;
       } else forbiddenPosts.push(pathname);
     }
-    if (pathname === '/api/videos' || pathname === `/api/videos/${id}`) return res.end(JSON.stringify(videoJob));
+    if (pathname === '/api/videos' || pathname === `/api/videos/${id}`) {
+      if (req.method === 'GET') videoReads++;
+      return res.end(JSON.stringify(videoJob));
+    }
     if (pathname === `/api/previews/${graphicsId}`) return res.end(JSON.stringify(snapshot));
     res.statusCode = 404; return res.end(JSON.stringify({ detail: 'Missing fixture' }));
   }
@@ -168,6 +171,11 @@ const server = http.createServer(async (req, res) => {
     videoJob = { ...videoJob, status: 'failed', error: 'Render cần thử lại.',
       export: { ...videoJob.export, status: 'failed', error: 'Render cần thử lại.' } };
     await page.waitForFunction(() => document.body.textContent.includes('Render cần thử lại.'));
+    const readsBeforeFocus = videoReads;
+    const refreshedJob = page.waitForResponse(response => response.url().endsWith(`/api/videos/${id}`));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await refreshedJob;
+    assert.ok(videoReads > readsBeforeFocus, 'Returning to a failed project refreshes its server status');
     await click('Tạo');
     await page.waitForFunction(() => document.body.textContent.includes('nghiên cứu chủ đề'));
     assert.equal(createRequests, 2);
@@ -212,11 +220,15 @@ const server = http.createServer(async (req, res) => {
     await artFrame.waitForFunction(() => window.ArtSVG && document.querySelector('[data-rig="custom"] #example-arm-n'));
     const firstTransform = await artFrame.$eval('#example-arm-n', n => n.getAttribute('transform'));
     await artFrame.waitForFunction(value => document.querySelector('#example-arm-n').getAttribute('transform') !== value, {}, firstTransform);
+    videoJob = {...videoJob, status: 'failed', error: 'Cảnh đã dừng trước khi phục hồi.'};
+    await page.waitForFunction(() => document.body.textContent.includes('Cảnh đã dừng trước khi phục hồi.'));
     videoJob = {...videoJob, status: 'succeeded', stage: 'completed', graphics: {...videoJob.graphics, status: 'succeeded'},
       export: {id: exportId, snapshotId: graphicsId, status: 'succeeded', stage: 'complete', progress: 100,
         config: {filename: 'Art SVG.mp4', fps: 30, quality: 'delivery'}, duration: 2, width: 1920, height: 1080,
         result: {videoUrl: `/api/exports/${exportId}/video`, downloadUrl: `/api/exports/${exportId}/download`, bytes: video.length}}};
     await page.waitForSelector('video[aria-label="Video MP4 đã xuất"]');
+    assert.equal(createRequests, 3, 'Recovered video appears without generating again or reloading the page');
+    assert.equal(await page.$eval('video', video => video.checkVisibility()), true);
     for (const width of [375, 768, 1440]) {
       await page.setViewport({ width, height: 1050 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Overflow at ${width}`);

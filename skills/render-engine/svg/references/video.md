@@ -1,6 +1,6 @@
 # Preview and video integration
 
-Art SVG outputs scene data, not a standalone video project. The application owns
+The SVG engine outputs scene data, not a standalone video project. The application owns
 the HTML shell, local runtime bundle, audio and HyperFrames export. `window.renderAt(t)`
 is the deterministic entry point used for frame inspection/export.
 

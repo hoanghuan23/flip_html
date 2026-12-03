@@ -128,7 +128,8 @@ def read_scene(path: Path, entry=None) -> Scene:
     meta = MetadataParser(source)
     data = meta.data("scene-data")
     has_metadata = isinstance(data, dict) and isinstance(data.get("phase"), dict)
-    kind = ('three' if has_metadata and data.get('renderer', '').startswith('three-motion-')
+    kind = ('motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
+            else 'three' if has_metadata and data.get('renderer', '').startswith('three-motion-')
             else 'svg' if has_metadata and data.get('renderer', '').startswith(('image-motion-', 'map-motion-', 'art-svg-motion-'))
             else 'png' if has_metadata else 'svg')
     is_png = kind == 'png'
@@ -218,9 +219,31 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
     (() => {{
       const iframe = document.getElementById("{scene_id}-preview");
       const duration = {number(scene.duration)};
+      const motionCanvas = {str(scene.kind == 'motion-canvas').lower()};
+      let requestId = 0;
+      const requests = new Map();
+      if (motionCanvas) window.addEventListener("message", event => {{
+        if (event.source !== iframe.contentWindow || event.data?.type !== "motion-rendered") return;
+        const request = requests.get(event.data.id);
+        if (!request) return;
+        requests.delete(event.data.id);
+        event.data.error ? request.reject(new Error(event.data.error)) : request.resolve();
+      }});
+      function renderMotion(time) {{
+        return new Promise((resolve, reject) => {{
+          const id = ++requestId;
+          const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
+          const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
+          const timer = setTimer(() => {{requests.delete(id); reject(new Error("Motion Canvas frame timeout"));}}, 60000);
+          requests.set(id, {{resolve: () => {{clearTimer(timer); resolve();}}, reject: error => {{clearTimer(timer); reject(error);}}}});
+          iframe.contentWindow.postMessage({{type:"motion-render", id, t:time, fps:{fps}}}, "*");
+        }});
+      }}
       async function renderFrame(time) {{
+        if (motionCanvas) return renderMotion(time);
         const win = iframe.contentWindow;
-        win.renderAt(time);
+        const frameResult = win.renderAt(time);
+        if (frameResult && typeof frameResult.then === "function") await frameResult;
         // MapLibre paints asynchronously and fetches tiles after camera changes.
         // Serialize seeks until idle so the next seek cannot cancel those loads.
         const map = win.mapInstance;
@@ -250,8 +273,19 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
       }}
       const ready = new Promise((resolve, reject) => {{
         iframe.addEventListener("error", () => reject(new Error("Không tải được preview")), {{once:true}});
+        if (motionCanvas) {{
+          iframe.setAttribute("sandbox", "allow-scripts");
+          window.addEventListener("message", async event => {{
+            if (event.source !== iframe.contentWindow) return;
+            if (event.data?.type === "preview-error") reject(new Error(event.data.message));
+            if (event.data?.type === "preview-ready") {{
+              try {{await renderFrame(0); resolve();}} catch (error) {{reject(error);}}
+            }}
+          }});
+        }}
         iframe.addEventListener("load", async () => {{
           try {{
+            if (motionCanvas) return;
             const win = iframe.contentWindow;
             if (typeof win.renderAt !== "function") throw new Error("Preview thiếu renderAt(time)");
             if (win.previewReady && await win.previewReady === false) throw new Error("Preview không tải được asset PNG");
@@ -284,6 +318,12 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
 def export_source(source: str) -> str:
     """Chỉ thay bố cục bản sao xuất video, giữ runtime và preview gốc."""
     metadata = MetadataParser(source)
+    data = metadata.data('scene-data')
+    if isinstance(data, dict) and data.get('renderer', '').startswith('motion-canvas-'):
+        # Motion Canvas measures shapes/text in an off-screen DOM tree outside #stage.
+        # Hiding those nodes collapses every filled shape and text to zero size.
+        # Its trusted page is already a full-frame canvas without playback UI.
+        return source
     stage = metadata.stage_selector
     css = "audio{display:none!important}\n"
     if stage:

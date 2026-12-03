@@ -79,7 +79,7 @@ var phases=JSON.parse(document.getElementById("data").textContent);
 var total=phases.reduce(function(s,p){return s+p.duration},0);
 var stage=document.getElementById("stage"),btn=document.getElementById("play"),seek=document.getElementById("seek"),
 clock=document.getElementById("clock");
-var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
+var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox",p.renderer==="motion-canvas-v1"?"allow-scripts":"allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
 var t=0,playing=!phases.some(function(p){return p.audio}),last=performance.now(),shown=-1,shownStart=0,visible=-1;
 var audios=phases.map(function(p){if(!p.audio)return null;var a=new Audio(p.audio.src);a.preload="auto";return a});
 btn.textContent=playing?"Tạm dừng":"Phát";
@@ -188,7 +188,8 @@ def write_index(script, output, fingerprint=None):
                 continue
             entries.append({"src": f"phase_{index}.html", "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
-                            **({'waitForReady': True} if 'data-renderer="map-motion-v1"' in page_source else {}),
+                            **({'renderer': 'motion-canvas-v1'} if 'data-renderer="motion-canvas-v1"' in page_source else {}),
+                            **({'waitForReady': True} if any(f'data-renderer="{kind}"' in page_source for kind in ('map-motion-v1', 'motion-canvas-v1')) else {}),
                             **({'audio': phase['audio']} if phase.get('audio') else {})})
     if not entries:
         return None
@@ -208,6 +209,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     errors = validate(script)
     if errors:
         raise ValueError("Kịch bản không hợp lệ: " + "; ".join(errors))
+    if style_context and style_context.get('id') == 'motion-canvas':
+        from motion_canvas_motion import build_preview as build_motion_canvas
+        return build_motion_canvas(script, output, request, style_context=style_context,
+                                   on_progress=on_progress, resume=resume, redo=redo,
+                                   phase_number=phase_number, plan_only=plan_only)
     if style_context and style_context.get('id') == 'art-svg':
         from art_svg_motion import build_preview as build_art_svg
         return build_art_svg(script, output, request, style_context=style_context,
@@ -294,7 +300,7 @@ def main(argv=None):
                          help="File nội dung: gọi AI sinh kịch bản và tự chọn thời lượng, sau đó dựng preview.")
     parser.add_argument("--renderer", choices=("auto", "ai"), default="auto",
                         help="auto/ai: sinh PNG qua generate_image và diễn hoạt toàn bộ phase.")
-    parser.add_argument("--style", help="ID phong cách trong skills/styles/; bỏ qua để giữ cách chạy hiện có.")
+    parser.add_argument("--style", help="ID lựa chọn trong config/style_config.json; bỏ qua để giữ cách chạy hiện có.")
     parser.add_argument("--plan-only", action="store_true", help="Chỉ lưu prompt ảnh và dàn cảnh, chưa gọi API.")
     sources.add_argument("--resume", action="store_true", help="Tiếp tục: dùng kịch bản và các phase đã vẽ trong output.")
     parser.add_argument("--redo", action="store_true", help="Vẽ lại cả phase đã có (dùng với --phase).")
@@ -327,6 +333,9 @@ def main(argv=None):
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)
         if style_context.get('id') == 'art-svg':
             from art_svg_motion import SCRIPT_RULES
+            script = generate_script(content, prompt_suffix=SCRIPT_RULES)
+        elif style_context.get('id') == 'motion-canvas':
+            from motion_canvas_motion import SCRIPT_RULES
             script = generate_script(content, prompt_suffix=SCRIPT_RULES)
         else:
             script = generate_script(content)

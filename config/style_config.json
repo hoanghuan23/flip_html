@@ -26,7 +26,7 @@
     {
       "id": "art-svg",
       "name": "Art SVG",
-      "description": "Đồ họa vector nghệ thuật",
+      "description": "Line art nét mảnh trên nền giấy, dựng bằng SVG",
       "preview_path": "skills/styles/art-svg/preview_svg.png",
       "skill_path": "skills/styles/art-svg/SKILL.md",
       "style_path": "skills/styles/art-svg/style.json"
@@ -34,10 +34,10 @@
     {
       "id": "motion-canvas",
       "name": "Motion Canvas",
-      "description": "Đồ họa chuyển động công nghệ, HUD và dữ liệu trên nền tối",
-      "preview_path": "skills/styles/motion-canvas/motion_canvas.png",
-      "skill_path": "skills/styles/motion-canvas/SKILL.md",
-      "style_path": "skills/styles/motion-canvas/style.json"
+      "description": "Đồ họa và animation dựng hoàn toàn bằng code",
+      "preview_path": "skills/render-engine/motion-canvas/motion_canvas.png",
+      "skill_path": "skills/render-engine/motion-canvas/SKILL.md",
+      "style_path": "skills/render-engine/motion-canvas/style.json"
     }
   ]
 }

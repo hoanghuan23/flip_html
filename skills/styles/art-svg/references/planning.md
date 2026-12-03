@@ -9,7 +9,7 @@ Do not inherit arbitrary large pixel dimensions from a generic asset description
 Construct the actual setting with fine structural detail, mostly paper-filled
 surfaces and small muted accents. A roof/window is relevant only when requested.
 Keep openings and thresholds supported by walls/ground; avoid giant empty boxes.
-AI authors the SVG for every subject; there is no stock character catalogue.
+Design every subject for the brief; there is no stock character catalogue.
 People may have any requested profession, outfit, body type or age. Plan each
 visible person as a complete individual with clear head/body/limb connections,
 support/contact points and readable clothing. Do not combine a crowd into one

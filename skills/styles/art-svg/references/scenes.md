@@ -23,10 +23,6 @@ a bicycle wheel or a roof become tangent to the frame by accident.
 
 Painter order normally follows: distant shapes, scenery/architecture, supporting
 ground, subjects/props, foreground occluders, then small atmospheric accents.
-A later SVG element covers an earlier one. Actors are drawn after `svg`, in array
-order. To place scenery in front of an actor, make that foreground scenery a
-separate custom actor later in the array. Do not place all foreground shapes in
-`svg` and expect them to cover actors.
 
 Use paper fills to separate solid silhouettes from what is behind them. Keep
 heads and held props clear of dense window/branch/roof intersections. Where two
@@ -54,7 +50,7 @@ credible connections at a crop.
 
 ## Continuity
 
-Reuse a person's body proportions, clothing and part IDs across phases. Reuse the
+Reuse a person's body proportions and clothing across phases. Reuse the
 established ground line and object sizes in continuous shots. Keep the ending
 position of one phase consistent with the next, unless a cut changes framing.
 Do not draw a second static copy of a moving subject in the background.

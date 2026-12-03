@@ -1,0 +1,78 @@
+/** Exercise the exact published bundle inside an opaque-origin, code-only iframe. No paid AI. */
+const fs = require('node:fs');
+const path = require('node:path');
+const puppeteer = require('puppeteer-core');
+const {chromePath} = require('./chrome-path.cjs');
+async function main() {
+  const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const root = path.resolve(input.root);
+  const source = input.html.replace(/<script src="(assets\/motion-canvas-[a-f0-9]{24}\.js)"><\/script>/g, (_, name) => {
+    const file = path.resolve(root, name);
+    if (!file.startsWith(root + path.sep)) throw Error('Invalid bundle path');
+    return '<script>' + fs.readFileSync(file, 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>';
+  });
+  const browser = await puppeteer.launch({executablePath: chromePath(), headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage']});
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(45000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 1});
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      if (request.url().startsWith('data:') || request.url() === 'about:blank') request.continue();
+      else {errors.push('Unexpected resource request: ' + request.url()); request.abort();}
+    });
+    async function mount() {
+      await page.setContent('<html><body style="margin:0"><iframe sandbox="allow-scripts" style="border:0;width:1920px;height:1080px"></iframe></body></html>');
+      await page.evaluate(source => {
+        let id = 0;
+        const pending = new Map();
+        const frame = document.querySelector('iframe');
+        window.motionReady = new Promise((resolve, reject) => {
+          window.addEventListener('message', event => {
+            if (event.source !== frame.contentWindow) return;
+            const data = event.data;
+            if (data?.type === 'preview-ready') resolve();
+            if (data?.type === 'preview-error') reject(Error(data.message));
+            if (data?.type === 'motion-rendered') {
+              const callback = pending.get(data.id);
+              if (callback) {pending.delete(data.id); data.error ? callback.reject(Error(data.error)) : callback.resolve(data);}
+            }
+          });
+        });
+        window.motionFrame = (t, fps) => new Promise((resolve, reject) => {
+          const requestId = ++id;
+          pending.set(requestId, {resolve, reject});
+          frame.contentWindow.postMessage({type: 'motion-render', id: requestId, t, fps, inspect: true}, '*');
+        });
+        frame.srcdoc = source;
+      }, source);
+      await page.evaluate(() => Promise.race([window.motionReady, new Promise((_, reject) => setTimeout(() => reject(Error('Scene ready timeout')), 40000))]));
+    }
+    await mount();
+    const samples = [];
+    for (const fps of input.fpses ?? [30]) {
+      for (const t of [0, Math.min(.2, input.duration / 4), input.duration / 2, input.duration * .83, input.duration]) {
+        const sample = await page.evaluate(({t, fps}) => window.motionFrame(t, fps), {t, fps});
+        samples.push({t, fps, hash: sample.hash, different: sample.different});
+      }
+      const t = input.duration * .43;
+      const first = await page.evaluate(t => window.motionFrame(t), t);
+      await page.evaluate(async duration => {await window.motionFrame(duration); await window.motionFrame(0);}, input.duration);
+      const second = await page.evaluate(t => window.motionFrame(t), t);
+      if (first.hash !== second.hash) errors.push('Backward seeking changes the same frame');
+    }
+    const at = input.duration * .43;
+    const before = await page.evaluate(at => window.motionFrame(at, 30), at);
+    await mount();
+    const after = await page.evaluate(at => window.motionFrame(at, 30), at);
+    if (before.hash !== after.hash) errors.push('Reload changes the same frame');
+    if (!samples.some(sample => sample.different > 100)) errors.push('Scene contains no visible geometry or text');
+    if (input.screenshot) await page.screenshot({path: input.screenshot});
+    process.stdout.write(JSON.stringify({passed: !errors.length, errors: [...new Set(errors)],
+      sampledFrames: samples.length, samples, visualReview: 'requires_frame_inspection'}));
+  } finally {await browser.close();}
+}
+main().catch(error => {process.stderr.write(String(error.stack ?? error)); process.exitCode = 1;});

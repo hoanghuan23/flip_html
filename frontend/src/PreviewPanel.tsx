@@ -19,6 +19,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   const [playing, setPlaying] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameError, setFrameError] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
@@ -26,7 +27,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
   const threePreview = snapshot?.renderer?.startsWith("three-motion-");
   const artPreview = snapshot?.renderer?.startsWith("art-svg-motion-");
-  const aiPreview = snapshot?.renderer?.startsWith("image-motion-") || threePreview || artPreview;
+  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
+  const codeOnly = !!motionPreview || (!snapshot && project.styleId === "motion-canvas");
+  const aiPreview = snapshot?.renderer?.startsWith("image-motion-") || threePreview || artPreview || motionPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
 
   useEffect(() => {
@@ -34,7 +37,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   }, [snapshot?.id, project.id]);
   useEffect(() => {
     setFrameLoaded(false); setFrameError(""); setAudioReady(false); setPlaying(false); setTime(0);
-    const timer = threePreview || artPreview ? window.setTimeout(() => {
+    if (motionPreview && !previewOpen) return;
+    const timer = threePreview || artPreview || motionPreview ? window.setTimeout(() => {
       setFrameError("Cảnh tải quá lâu. Hãy tạo lại đồ họa."); setPlaying(false);
     }, 30000) : undefined;
     const receive = (event: MessageEvent) => {
@@ -46,7 +50,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
     };
     window.addEventListener("message", receive);
     return () => { window.clearTimeout(timer); window.removeEventListener("message", receive); };
-  }, [phase?.url, threePreview, artPreview]);
+  }, [phase?.url, threePreview, artPreview, motionPreview, motionPreview && previewOpen]);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -97,7 +101,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
       />
       <ExportControls key={project.id} project={project} exporting={exporting} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"} Phase nào hoàn tất sẽ hiển thị ngay tại đây.</p>}
-      {!artPreview && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
+      {!artPreview && !codeOnly && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo” ở mục 2 để cập nhật.</span>
@@ -107,7 +111,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
         <h3>Sân khấu đang chờ câu chuyện của bạn</h3>
         <p>Nhập nội dung, chọn phong cách rồi bấm “Tạo” ở mục 2.</p>
         <span className={s.outlineBadge}>HTML PREVIEW · 1920 × 1080</span>
-      </div> : <details className={s.animationDetails}>
+      </div> : <details className={s.animationDetails} onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary>Xem HTML animation theo cảnh</summary>
         <div className={s.playerLayout}>
           <div className={s.phaseList} aria-label="Danh sách phase">
@@ -121,14 +125,14 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
           </div>
           <div className={s.playerColumn}>
             <div className={s.playerStage}>
-              {phase && <iframe key={phase.url} ref={frameRef} src={phase.url} sandbox="allow-scripts"
+              {phase && (!motionPreview || previewOpen) && <iframe key={phase.url} ref={frameRef} src={phase.url} sandbox="allow-scripts"
                 title={`Xem trước ${phase.name}`} onLoad={() => {
-                  if (threePreview || artPreview) frameRef.current?.contentWindow?.postMessage({type:"preview-probe"}, "*");
+                  if (threePreview || artPreview || motionPreview) frameRef.current?.contentWindow?.postMessage({type:"preview-probe"}, "*");
                   else setFrameLoaded(true);
                 }}
                 onError={() => setFrameError("Không tải được animation. Hãy tạo lại đồ họa ở mục 2.")} />}
               {frameError && <div className={s.playerError}>{frameError}</div>}
-              <span className={s.playerBadge}>{artPreview ? "ART SVG" : threePreview ? "3D MOTION" : aiPreview ? "ANIMATION AI" : "PREVIEW ĐÃ LƯU"}</span>
+              <span className={s.playerBadge}>{motionPreview ? "MOTION CANVAS" : artPreview ? "ART SVG" : threePreview ? "3D MOTION" : aiPreview ? "ANIMATION AI" : "PREVIEW ĐÃ LƯU"}</span>
             </div>
             {!artPreview && phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
               onCanPlay={() => setAudioReady(true)} onError={() => {
@@ -160,9 +164,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
         </div>
       </details>}
       {snapshot && phase ? <PhaseUsage phaseId={phase.id} label={`Phase ${phaseIndex + 1} — ${phase.name}`}
-        usage={snapshot.tokenUsage || (!stale ? project.tokenUsage : undefined)} /> :
-        <StageUsage label="Preview HTML animation" usage={project.tokenUsage?.animation} />}
-      <TokenSummary usage={project.tokenUsage} />
+        codeOnly={codeOnly} usage={snapshot.tokenUsage || (!stale ? project.tokenUsage : undefined)} /> :
+        <StageUsage label="Preview HTML animation" usage={project.tokenUsage?.animation} codeOnly={codeOnly} />}
+      <TokenSummary usage={project.tokenUsage} codeOnly={codeOnly} />
     </section>
   );
 }

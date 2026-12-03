@@ -20,8 +20,8 @@ with an adult about 100-140 px tall, start around:
 | Structural interior | 0.65-1.0 px | Collar, door frame, roof ridge, bicycle frame |
 | Repeated/far detail | 0.35-0.65 px | Tile channels, lattice, seams, distant branches |
 
-Close shots can use a heavier pen. Derive local SVG stroke widths from the actor
-scale: a local stroke of 1.2 at scale 3 becomes 3.6 px. Do not enlarge a rough
+Close shots can use a heavier pen. Judge line weights at the final subject size.
+Do not enlarge a rough
 100-unit sketch to 350 px and keep calling it a fine-line illustration.
 Use rounded line ends and joins for organic subjects. Straight structural beams
 are appropriate; do not bend every architectural edge to imitate handwriting.
@@ -49,11 +49,9 @@ to its frame. A door threshold meets the ground or a visibly supported step.
 Spend detail on these attachments before adding grass, clouds or stray hatching.
 
 For repeated surface detail, draw one credible unit, establish its spacing and
-bound the repetition to the surface. A local SVG `pattern` or `use` can express
-tiles, panels or mesh economically; use a `clipPath` sharing the surface outline
-when marks would cross it. Clip the detail group, then draw the clean outer contour
-above it. Clipping keeps marks inside a shape; their direction must still follow
-the plane. A tiny increase in path count is less useful than the right rhythm.
+bound the repetition to the surface. Tiles, panels or mesh should share coherent
+spacing and direction, remain within the surface and leave a clean outer contour.
+Their direction must follow the plane. More marks are less useful than the right rhythm.
 Do not scatter short diagonal strokes near a roof and assume they depict tiles.
 
 Develop the setting at three scales: the main masses, the joints/openings that

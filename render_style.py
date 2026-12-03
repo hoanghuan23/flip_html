@@ -1,9 +1,10 @@
-"""Immutable style inputs shared by CLI, image generation and phase prompts."""
+"""Style and render-engine inputs shared by CLI and generation prompts."""
 import json
 from pathlib import Path
 import re
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
+ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
 TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
@@ -16,8 +17,8 @@ def load_render_style(style_id):
     root = STYLES_ROOT.parent.parent.resolve()
     def read_source(field):
         path = (root / entry[field]).resolve()
-        if not path.is_relative_to(STYLES_ROOT.resolve()):
-            raise ValueError('Đường dẫn phong cách nằm ngoài skills/styles.')
+        if not any(path.is_relative_to(folder.resolve()) for folder in (STYLES_ROOT, ENGINES_ROOT)):
+            raise ValueError('Đường dẫn nằm ngoài skills/styles và skills/render-engine.')
         return path.read_text(encoding='utf-8')
     try:
         skill = read_source('skill_path')
@@ -27,12 +28,20 @@ def load_render_style(style_id):
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
     context = {'id': style_id, 'skill': skill, 'preset': preset}
+    if style_id == 'motion-canvas':
+        from motion_canvas_motion import runtime_fingerprint
+        context['runtime_revision'] = runtime_fingerprint()
+        context['references'] = {'contract.md': (ENGINES_ROOT / style_id / 'references/contract.md').read_text(encoding='utf-8')}
     if style_id == 'art-svg':
         from art_svg_motion import runtime_fingerprint
         context['runtime_revision'] = runtime_fingerprint()
+        context['engine_skill'] = (ENGINES_ROOT / 'svg/SKILL.md').read_text(encoding='utf-8')
         context['references'] = {
             name: (STYLES_ROOT / 'art-svg' / 'references' / name).read_text(encoding='utf-8')
-            for name in ('style.md', 'figures.md', 'scenes.md', 'motion.md', 'contract.md', 'verify.md')}
+            for name in ('style.md', 'figures.md', 'scenes.md', 'verify.md')}
+        context['references'].update({
+            'svg/' + name: (ENGINES_ROOT / 'svg' / 'references' / name).read_text(encoding='utf-8')
+            for name in ('artwork.md', 'motion.md', 'contract.md', 'verify.md')})
         context['planning_rules'] = (STYLES_ROOT / 'art-svg' / 'references/planning.md').read_text(encoding='utf-8')
     return context
 

@@ -103,6 +103,12 @@ class ScriptRequest(BaseModel):
     images: list[ImageBinding] = Field(default_factory=list, max_length=100)
     styleId: str | None = Field(default=None, pattern=r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 
+    @model_validator(mode='after')
+    def code_only_images(self):
+        if self.styleId == 'motion-canvas' and self.images:
+            raise ValueError('Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.')
+        return self
+
     @field_validator('content')
     @classmethod
     def nonblank_content(cls, value):

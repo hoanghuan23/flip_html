@@ -2,7 +2,7 @@
   "id": "art-svg",
   "name": "Art SVG",
   "version": "2.0.0",
-  "description": "AI-authored SVG illustrations with readable silhouettes, fine structural lines, coherent scale and restrained colour on warm paper.",
+  "description": "Line-art illustrations with readable silhouettes, fine ink lines, coherent scale and restrained colour on warm paper.",
   "background": "#fdfcf8",
   "visual": {
     "dimension": "2D",
@@ -43,7 +43,6 @@
   "character_policy": {
     "preserve_identity": true,
     "use_template_references": false,
-    "author_svg_for_each_subject": true,
     "fixed_character_catalogue": false
   },
   "prompt": {

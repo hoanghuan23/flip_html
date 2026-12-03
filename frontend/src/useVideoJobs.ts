@@ -9,6 +9,7 @@ const graphicsStages: Record<string, string> = {
   awaiting_confirmation: "Đang chuyển sang dựng animation…",
   narration: "Đang tạo thuyết minh…", synchronizing: "Đang đồng bộ lời đọc…",
   phases: "AI đang dựng HTML animation…", checking: "Đang kiểm tra animation…",
+  compiling: "Đang biên dịch đồ họa Motion Canvas…",
 };
 
 export function useVideoJobs(notify: (message: string, error?: boolean) => void) {
@@ -19,22 +20,29 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
   const starting = useRef(new Set<string>());
   const [startingIds, setStartingIds] = useState<string[]>([]);
   const [jobs, setJobs] = useState<Record<string, VideoJob>>({});
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const pendingKey = JSON.stringify(state.projects
-    .filter((p) => p.videoJobId && !["succeeded", "failed"].includes(jobs[p.videoJobId]?.status))
+    .filter((p) => p.videoJobId && jobs[p.videoJobId]?.status !== "succeeded" &&
+      (jobs[p.videoJobId]?.status !== "failed" || p.id === state.activeId))
     .map((p) => ({ projectId: p.id, jobId: p.videoJobId! })));
 
   useEffect(() => {
     const pending: { projectId: string; jobId: string }[] = JSON.parse(pendingKey);
     if (!pending.length) return;
     let cancelled = false;
+    let polling = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      await Promise.all(pending.map(async ({ projectId, jobId }) => {
+      if (cancelled || polling) return;
+      polling = true;
+      const statuses = await Promise.all(pending.map(async ({ projectId, jobId }) => {
         try {
           const job = await getVideoJob(jobId);
           const project = stateRef.current.projects.find((p) => p.id === projectId);
           if (cancelled || project?.videoJobId !== jobId) return;
+          const previousStatus = jobsRef.current[jobId]?.status;
           setJobs((values) => ({ ...values, [jobId]: job }));
           setErrors((values) => ({ ...values, [projectId]: "" }));
           const patch: Partial<ProjectDraft> = {};
@@ -52,13 +60,14 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           if (job.graphics?.result) patch.snapshot = job.graphics.result;
           if (job.export) patch.jobId = job.export.id;
           dispatch({ type: "patch", id: projectId, patch });
-          if (stateRef.current.activeId === projectId) {
+          if (stateRef.current.activeId === projectId && previousStatus !== job.status) {
             if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo để thử lại.", true);
             if (job.status === "succeeded") {
               notify("Video MP4 đã sẵn sàng.");
               document.getElementById("xem-truoc")?.scrollIntoView({ behavior: "smooth", block: "start" });
             }
           }
+          return job.status;
         } catch (error) {
           if (cancelled || stateRef.current.projects.find((p) => p.id === projectId)?.videoJobId !== jobId) return;
           if (error instanceof ApiError && error.status === 404) {
@@ -68,10 +77,24 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
             ? error.message : "Tạm mất kết nối. Đang tự kết nối lại để theo dõi video…" }));
         }
       }));
-      if (!cancelled) timer = setTimeout(() => void poll(), 1500);
+      polling = false;
+      // A failed job may be resumed by the backend or a separate worker.
+      // Recheck the open project quietly so a recovered MP4 appears in place.
+      if (!cancelled) timer = setTimeout(() => void poll(), statuses.every(status => status === "failed") ? 10000 : 1500);
     }
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      void poll();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     void poll();
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => {
+      cancelled = true; clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [pendingKey, dispatch, notify]);
 
   const job = current.videoJobId ? jobs[current.videoJobId] : undefined;
@@ -92,6 +115,8 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
     try {
+      if (project.styleId === "motion-canvas" && project.referenceImages?.length)
+        throw new Error("Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.");
       const images = await Promise.all((project.referenceImages || []).map(async (image) =>
         image.serverId ? image : { ...image, serverId: (await uploadImage(project.id, image, image.dataUrl)).id }));
       dispatch({ type: "patch", id: project.id, patch: { referenceImages: images } });

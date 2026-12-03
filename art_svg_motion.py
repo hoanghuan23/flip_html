@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 STYLE_ROOT = ROOT / 'skills/styles/art-svg'
+ENGINE_ROOT = ROOT / 'skills/render-engine/svg'
 VERSION = 'art-svg-motion-v2'
 NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', NS)
@@ -368,8 +369,8 @@ def sample_actor_property(actor, tracks, prop, time):
 
 
 def runtime_fingerprint():
-    files = [STYLE_ROOT / 'runtime.ts', *sorted((STYLE_ROOT / 'lib').glob('*.ts')),
-             STYLE_ROOT / 'LICENSE', Path(__file__), ROOT / 'frontend/scripts/check-art-svg.cjs',
+    files = [ENGINE_ROOT / 'runtime.ts', *sorted((ENGINE_ROOT / 'lib').glob('*.ts')),
+             ENGINE_ROOT / 'LICENSE', Path(__file__), ROOT / 'frontend/scripts/check-art-svg.cjs',
              ROOT / 'frontend/scripts/build-art-svg.mjs']
     return hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest()
 
@@ -395,7 +396,7 @@ def scene_prompt(script, index, context, previous=None):
     return ('Create ONE readable SVG illustration/animation scene as strictly valid JSON. '
             'Author SVG for the requested subjects; use rig="custom" for every actor. '
             'No stock people, imported drawing code, Markdown, JavaScript or interaction handlers.\n'
-            + context['skill'] + '\n' + guides
+            + context['skill'] + '\nRENDER ENGINE:\n' + context['engine_skill'] + '\n' + guides
             + '\nSTYLE PRESET:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY ASSETS:\n' + json.dumps(script['assets'], ensure_ascii=False)
             + '\nCURRENT PHASE:\n' + json.dumps(phase, ensure_ascii=False)
@@ -559,7 +560,8 @@ def validate_published(output, script, fingerprint, context, completed=None):
             raise ValueError('Art SVG scene không khớp fingerprint.')
         scene = validate_scene(cached['scene'], phase, script['assets'])
         page = (output / f'phase_{index}.html').read_text(encoding='utf-8')
-        if f'data-fingerprint="{fingerprint}"' not in page or 'window.renderAt=' not in page:
+        if (f'data-fingerprint="{fingerprint}"' not in page
+                or not re.search(r'\bwindow\s*\.\s*renderAt\s*=', page)):
             raise ValueError('Art SVG thiếu HTML animation hợp lệ.')
         check_page(page, scene, phase, output, index, fingerprint)
 

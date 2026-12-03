@@ -1,6 +1,6 @@
 import { styles, type StyleId } from "./styleConfig";
 
-const previews = import.meta.glob<string>("../../skills/styles/*/*.png", {
+const previews = import.meta.glob<string>(["../../skills/styles/*/*.png", "../../skills/render-engine/*/*.png"], {
   eager: true,
   query: "?url",
   import: "default",

@@ -14,6 +14,45 @@ bản nháp cũ được giữ để không làm mất liên kết với preview
 config không xuất hiện trong lựa chọn mới. Trong `skills/templates/` chỉ còn nguyên bộ asset `character_rig`.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
+## Motion Canvas: dựng đồ họa bằng code
+
+Chọn **Motion Canvas** để AI viết scene TypeScript/TSX bằng thư viện Motion Canvas
+3.17.2 chính thức. Hình học, chữ, biểu đồ, nhân vật và chuyển động được dựng từ
+code theo kịch bản. Ảnh đại diện trong config chỉ dùng cho thẻ chọn phong cách;
+style này không sinh PNG và không nhận ảnh đính kèm.
+
+Cài toolchain riêng một lần (Vite 5, không thay đổi Vite của frontend):
+
+```bash
+npm ci --prefix skills/render-engine/motion-canvas/toolchain
+```
+
+Sau đó dùng nút **Tạo** như các style khác: kịch bản → thuyết minh → sinh/biên dịch
+code → kiểm tra trình duyệt → preview và MP4. Preview hỗ trợ phát/tua và xuất
+24/30/60 FPS. Khi code lỗi, hệ thống sửa tối đa ba lần mỗi phase; phase đã kiểm
+tra được giữ để tiếp tục sau lỗi. Mọi bundle và font đều nằm cục bộ, không cần
+chạy Vite server khi xem hoặc xuất video.
+
+Dùng qua CLI với kịch bản JSON hiện có:
+
+```bash
+python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/motion_demo --style motion-canvas
+```
+
+Mã scene, phản hồi AI, kết quả biên dịch và báo cáo trình duyệt nằm trong thư mục
+preview (`phase_N.tsx`, `phase_N.response_M.txt`, `phase_N.compile.json`,
+`phase_N.check.json`); lỗi sửa code nằm trong `prompts/`. Runtime sử dụng iframe
+cách ly và CSP, code AI chỉ được biên dịch ở Node rồi chạy trong trình duyệt.
+Bản đầu hỗ trợ đồ họa vector 2D và giả lập chiều sâu, chưa có Three.js hoặc
+trình sửa code trên giao diện.
+
+Kiểm thử không gọi dịch vụ AI trả phí (cần toolchain, frontend dependencies và Chrome):
+
+```bash
+python3 -m unittest backend.test_motion_canvas
+npm --prefix frontend test -- src/motionCanvas.test.tsx
+```
+
 ## Chạy ứng dụng
 
 Cần Python 3.10+, Node.js 22+, Chrome, FFmpeg/ffprobe để render.
@@ -141,8 +180,11 @@ các cảnh bằng SVG, đồng bộ thuyết minh và xuất MP4; không sinh P
 không dừng để duyệt ảnh. HTML tự chạy hình ảnh, không có nút phát/tạm dừng,
 thanh tua hoặc tương tác chuột. Giọng thuyết minh được ghép vào MP4 cuối cùng.
 
-Renderer đọc skill, preset và các hướng dẫn nét vẽ/chuyển động/bố cục trong
-`skills/styles/art-svg/`. AI trả hình học SVG và JSON actor/timeline; chỉ runtime
+Hướng dẫn phong cách line art (nét, màu, tỷ lệ, bố cục và đánh giá hình ảnh) nằm trong
+`skills/styles/art-svg/`; tên Art SVG được giữ để nhận diện phong cách dùng SVG.
+Hướng dẫn viết SVG, hợp đồng JSON, animation và runtime nằm riêng trong
+`skills/render-engine/svg/`. Renderer nạp cả phong cách lẫn engine.
+AI trả hình học SVG và JSON actor/timeline; chỉ runtime
 của chương trình thực thi. AI tự vẽ mọi chủ thể bằng SVG tùy chỉnh, gồm keyframe
 hình học và rotation có pivot cho những hành động/biểu cảm riêng của kịch bản.
 Không dùng danh mục nhân vật cố định. Người cần khai báo anatomy với ID đầu,
@@ -160,12 +202,16 @@ khi công bố; `renderAt(t)` nội bộ cho kết quả lặp lại được v�
 Tác vụ lưu `phase_N.scene.json`, `phase_N.html`, báo cáo `phase_N.check.json`
 và prompt. Khi thử lại, cảnh hợp lệ được dùng tiếp; lỗi xuất MP4 không sinh lại
 kịch bản hoặc đồ họa. Mẫu offline không gọi AI nằm ở
-`skills/styles/art-svg/examples/construction.json` (dựng người và khớp vai), cùng
+`skills/render-engine/svg/examples/construction.json` (dựng người và khớp vai), cùng
 `examples/river-street.json` (fixture tương thích cho kiểm thử trình duyệt).
-Skill hướng dẫn bố cục, tỷ lệ, hình thể, nét/màu, chuyển động và xem lại khung hình;
+Skill phong cách hướng dẫn bố cục, tỷ lệ, hình thể và nét/màu; skill engine hướng dẫn
+code, chuyển động và kiểm tra kỹ thuật. Toàn bộ Motion Canvas (skill, runtime,
+toolchain và ví dụ) nằm trong `skills/render-engine/motion-canvas/`, vì đây là công
+nghệ dựng hình chưa có phong cách đồ họa riêng. Các ID lựa chọn hiện có trong
+`config/style_config.json` được giữ để tương thích với dự án đã lưu;
 pipeline kiểm tra kỹ thuật chưa tự đánh giá thẩm mỹ bằng mô hình thị giác.
 Giấy phép tiện ích nguồn MIT được giữ
-trong `skills/styles/art-svg/LICENSE`.
+trong `skills/render-engine/svg/LICENSE`.
 
 Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.
 

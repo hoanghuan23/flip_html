@@ -1,0 +1,95 @@
+// Trusted browser adapter. The application owns the clock; Motion Canvas owns the drawing.
+import {Player, Stage, Vector2, PlaybackState, waitFor} from '@motion-canvas/core';
+const phaseDuration = __PHASE_DURATION__;
+const config = {size: new Vector2(1920, 1080), fps: 30, range: [0, phaseDuration], audioOffset: 0, resolutionScale: 1};
+const description = project.scenes[0];
+const original = description.config;
+description.config = function* (view) {
+  yield* original(view);
+  yield* waitFor(phaseDuration + 1);
+};
+const player = new Player(project, config, {paused: true, muted: true, loop: false});
+// Cancel Player's RAF before its first tick. Drive PlaybackManager directly, including in frozen export clocks.
+player.deactivate();
+const stage = new Stage();
+stage.configure({...config, colorSpace: 'srgb', background: '#f8fafc'});
+stage.finalBuffer.id = 'motion-canvas-stage';
+stage.finalBuffer.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain';
+document.getElementById('stage').append(stage.finalBuffer);
+let fatal = null;
+project.logger.onLogged.subscribe(entry => {
+  if (entry.level === 'error') fatal = new Error(String(entry.message));
+});
+async function draw(seconds) {
+  if (!Number.isFinite(seconds)) throw new Error('Invalid frame time');
+  const time = Math.max(0, Math.min(phaseDuration, seconds));
+  const frame = Math.min(Math.floor(time * config.fps + 1e-7), Math.ceil(phaseDuration * config.fps) - 1);
+  player.playback.state = PlaybackState.Paused;
+  await player.playback.seek(Math.max(0, frame));
+  await stage.render(player.playback.currentScene, player.playback.previousScene);
+  if (fatal) throw fatal;
+}
+let chain = Promise.all([document.fonts.load('64px Inter', 'Đồ họa Việt Nam'), document.fonts.load('64px Inter', 'ABC')]).then(async () => {
+  player.playback.fps = config.fps;
+  await player.playback.recalculate();
+  await draw(0);
+});
+function enqueue(task) {
+  const result = chain.then(task);
+  chain = result.catch(() => {});
+  return result;
+}
+window.previewReady = chain;
+window.renderAt = seconds => enqueue(() => draw(seconds));
+window.configureRender = ({fps}) => enqueue(async () => {
+  if (![24, 30, 60].includes(fps)) throw new Error('Unsupported frame rate');
+  if (fps !== config.fps) {
+    config.fps = fps;
+    player.playback.fps = fps;
+    player.playback.reload();
+    await player.playback.recalculate();
+    await draw(0);
+  }
+});
+function inspect() {
+  const bytes = stage.context.getImageData(0, 0, 1920, 1080).data;
+  let hash = 2166136261, different = 0;
+  const first = bytes.slice(0, 4);
+  for (let i = 0; i < bytes.length; i += 4) {
+    hash = Math.imul(hash ^ bytes[i], 16777619);
+    hash = Math.imul(hash ^ bytes[i+1], 16777619);
+    hash = Math.imul(hash ^ bytes[i+2], 16777619);
+    if (bytes[i] !== first[0] || bytes[i+1] !== first[1] || bytes[i+2] !== first[2]) different++;
+  }
+  return {hash: (hash >>> 0).toString(16), different};
+}
+const sendError = error => parent.postMessage({type: 'preview-error', message: String(error.message ?? error)}, '*');
+window.previewReady.then(() => parent.postMessage({type: 'preview-ready'}, '*')).catch(sendError);
+// One awaited request at a time for export; preview ticks coalesce while a seek is in flight.
+let latest = null, pumping = false;
+async function pump() {
+  pumping = true;
+  try {
+    while (latest !== null) {const t = latest; latest = null; await window.renderAt(t);}
+  } catch (error) {sendError(error);} finally {pumping = false;}
+}
+window.addEventListener('message', async event => {
+  if (event.source !== parent) return;
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  try {
+    await window.previewReady;
+    if (data.type === 'preview-probe') parent.postMessage({type: 'preview-ready'}, '*');
+    else if (data.type === 'motion-render') {
+      if (data.fps !== undefined) await window.configureRender({fps: data.fps});
+      await window.renderAt(data.t);
+      parent.postMessage({type: 'motion-rendered', id: data.id, ...(data.inspect ? inspect() : {})}, '*');
+    } else if (typeof data.t === 'number' && Number.isFinite(data.t)) {
+      latest = data.t;
+      if (!pumping) void pump();
+    }
+  } catch (error) {
+    parent.postMessage({type: 'motion-rendered', id: data.id, error: String(error.message ?? error)}, '*');
+    sendError(error);
+  }
+});

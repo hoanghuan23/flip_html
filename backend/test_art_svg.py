@@ -71,14 +71,14 @@ class SceneValidationTests(unittest.TestCase):
             art.validate_scene(scene, script['phases'][0], script['assets'])
 
     def test_custom_people_are_allowed_with_complete_anatomy_for_any_outfit(self):
-        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/construction.json').read_text())
         for name in ('Bác sĩ', 'Người công nhân', 'Nhân vật ngoài hành tinh'):
             assets = copy.deepcopy(fixture['script']['assets'])
             assets[0]['name'] = name
             art.validate_scene(fixture['scenes'][0], fixture['script']['phases'][0], assets)
 
     def test_missing_duplicate_or_foreign_body_parts_are_rejected(self):
-        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/construction.json').read_text())
         for change in (lambda a: a.pop('head'), lambda a: a.update(head='not-present'),
                        lambda a: a.update(head=a['torso']), lambda a: a.update(hidden=['head'])):
             scene = copy.deepcopy(fixture['scenes'][0])
@@ -87,7 +87,7 @@ class SceneValidationTests(unittest.TestCase):
                 art.validate_scene(scene, fixture['script']['phases'][0], fixture['script']['assets'])
 
     def test_internal_rotation_requires_a_valid_local_pivot(self):
-        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/construction.json').read_text())
         for pivot in (None, [0], ['wrong', 0], [float('inf'), 0]):
             scene = copy.deepcopy(fixture['scenes'][0])
             scene['tracks'][0]['pivot'] = pivot
@@ -154,6 +154,20 @@ class SceneValidationTests(unittest.TestCase):
 
 
 class BrowserAndExportTests(unittest.TestCase):
+    def test_published_html_accepts_formatted_render_at_assignment(self):
+        script = screenplay()
+        context = load_render_context('art-svg')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            fingerprint = build_preview(script, output, lambda _: json.dumps(cloud_scene()),
+                                        style_context=context)
+            path = output / 'phase_1.html'
+            formatted = path.read_text().replace('window.renderAt=', 'window.renderAt =\n')
+            path.write_text(formatted)
+            art.validate_published(output, script, fingerprint, context)
+            self.assertEqual(path.read_text(), formatted)
+            self.assertTrue(json.loads((output / 'phase_1.check.json').read_text())['passed'])
+
     def test_unused_continuity_actor_can_remain_explicitly_hidden(self):
         script = screenplay()
         script['assets'].append({'id': 'NET', 'name': 'Net', 'category': 'object'})
@@ -192,7 +206,7 @@ class BrowserAndExportTests(unittest.TestCase):
                                   style_context=load_render_context('art-svg'))
 
     def test_custom_person_and_joint_rotation_support_repeatable_day_night_seeks(self):
-        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/construction.json').read_text())
         scene = fixture['scenes'][0]
         scene['dayNight'] = {'from': .5, 'to': .85}
         with tempfile.TemporaryDirectory() as directory:
@@ -210,7 +224,7 @@ class BrowserAndExportTests(unittest.TestCase):
 
     def test_empty_head_geometry_cannot_pass_by_declaring_an_anatomy_id(self):
         import xml.etree.ElementTree as ET
-        fixture = json.loads((art.STYLE_ROOT / 'examples/construction.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/construction.json').read_text())
         scene = fixture['scenes'][0]
         root = ET.fromstring(scene['actors'][0]['svg'])
         head = next(n for n in root.iter() if n.get('id') == scene['actors'][0]['anatomy']['head'])
@@ -325,7 +339,7 @@ class BrowserAndExportTests(unittest.TestCase):
             self.assertEqual(request.call_count, 1)
 
     def test_custom_shapes_and_day_night_support_arbitrary_frame_order(self):
-        fixture = json.loads((art.STYLE_ROOT / 'examples/river-street.json').read_text())
+        fixture = json.loads((art.ENGINE_ROOT / 'examples/river-street.json').read_text())
         fixture['scenes'][0]['dayNight'] = {'from': .5, 'to': .85}
         with tempfile.TemporaryDirectory() as directory:
             build_preview(fixture['script'], Path(directory), lambda _: json.dumps(fixture['scenes'][0]),

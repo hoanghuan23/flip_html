@@ -10,6 +10,7 @@ const stages: Record<string, string> = {
   synchronizing: "Đang đồng bộ cảnh theo lời đọc…",
   images: "AI đang sinh hình ảnh",
   phases: "AI đang dựng animation",
+  compiling: "Đang biên dịch đồ họa Motion Canvas…",
   checking: "Đang kiểm tra toàn bộ phase…",
   stills: "AI đang tạo PNG thành phần",
 };
@@ -115,6 +116,8 @@ export function useGraphicsJobs(notify: (message: string, error?: boolean) => vo
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
     try {
+      if (project.styleId === "motion-canvas" && project.referenceImages?.length)
+        throw new Error("Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.");
       const job = ready && reviewJob ? await confirmGraphicsJob(reviewJob.id) : await createGraphicsJob(project);
       setJobs((values) => ({ ...values, [job.id]: job }));
       dispatch({ type: "patch", id: project.id, patch: { graphicsJobId: job.id, graphicsPreviewId: job.id,

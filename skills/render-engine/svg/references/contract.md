@@ -70,5 +70,5 @@ Budget: at most 80 actors, 500 tracks, 4096 total keys, 12000 SVG elements and 1
 scene response. These are ceilings, not complexity targets.
 
 Match explicit script action anchors and timing, including times synchronized to
-voiceover. Do not silently change explicit coordinates. Use the construction guide
-to resolve open-ended asset-size hints without enlarging every figure.
+voiceover. Do not silently change explicit coordinates. Resolve open-ended asset
+sizes using the screenplay's framing and selected style's composition guidance.

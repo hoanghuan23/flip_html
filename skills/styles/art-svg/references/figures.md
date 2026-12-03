@@ -6,17 +6,17 @@ Let the source determine body type, age, clothing, mobility and visible pose.
 
 ## Place a skeleton before clothes
 
-For an ordinary standing adult, a useful local drawing space has the feet near
-`y=0` and the top of the head near `y=-100`. Mark the head centre, neck, shoulders,
+For an ordinary standing adult, measure landmarks relative to total body height.
+Mark the head centre, neck, shoulders,
 elbows, wrists, pelvis, knees and ankles before writing the final contours.
 Starting proportions, to be adapted rather than copied mechanically:
 
-| Landmark | Approximate local y |
+| Landmark | Approximate height above feet |
 | --- | --- |
-| Head top / bottom | -100 / -88 |
-| Neck and shoulder line | -86 / -82 |
-| Elbows / hands at rest | -64 / -49 |
-| Pelvis / knees / feet | -49 / -25 / 0 |
+| Head top / bottom | 100% / 88% |
+| Neck and shoulder line | 86% / 82% |
+| Elbows / hands at rest | 64% / 49% |
+| Pelvis / knees / feet | 49% / 25% / 0% |
 
 An adult head is normally about 1/8-1/9 of body height in this style. Children have
 larger head/body ratios and shorter legs; do not shrink an adult uniformly to
@@ -37,9 +37,7 @@ State a deliberate crop or occlusion instead of accidentally omitting a body par
 - Keep near/far limbs legible with overlap and line weight. Hide a limb only when
   the pose/clothing genuinely occludes it. A side view does not erase every far limb.
 
-Use stable IDs on body-part groups. In this renderer, `anatomy` records which SVG
-IDs represent the head, torso and visible limbs; it is a geometry check, not a
-preset character definition. A portrait can omit legs deliberately. See the contract.
+A portrait can omit legs deliberately when the framing calls for it.
 Split a group of people into separately constructed persons, even when they share
 a screenplay asset ID. Never use a single shirt-plus-four-lines symbol for a crowd.
 

@@ -37,7 +37,13 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     project_script(script)
     context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
     is_art_svg = context.get('id') == 'art-svg'
-    if is_art_svg:
+    metadata_path = output / 'assets.meta.json'
+    metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.is_file() else {}
+    is_motion_canvas = metadata.get('renderer') == 'motion-canvas-v1'
+    if is_motion_canvas:
+        from motion_canvas_motion import VERSION, validate_published
+        validate_published(output, script, fingerprint, context, completed)
+    elif is_art_svg:
         from art_svg_motion import VERSION, validate_published
         validate_published(output, script, fingerprint, context, completed)
     else:
@@ -60,7 +66,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
         page = (output / filename).read_text(encoding='utf-8')
-        if not is_art_svg:
+        if not (is_art_svg or is_motion_canvas):
             svg = (output / f'phase_{index}.svg').read_text(encoding='utf-8')
             root = ET.fromstring(svg)
             if root.get('data-fingerprint') != fingerprint or root.get('data-renderer') != VERSION:
@@ -123,7 +129,15 @@ class GraphicsJobManager(ScriptJobManager):
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = load_render_context(request.styleId, request.categoryId)
         is_art_svg = request.styleId == 'art-svg'
-        if is_art_svg:
+        is_motion_canvas = request.styleId == 'motion-canvas'
+        if is_motion_canvas:
+            from motion_canvas_motion import VERSION, reject_raster_inputs
+            try:
+                reject_raster_inputs(script, source)
+            except ValueError as error:
+                raise GraphicsInputError(str(error)) from error
+            request = request.model_copy(update={'previewOnly': False})
+        elif is_art_svg:
             from art_svg_motion import VERSION
             request = request.model_copy(update={'previewOnly': False})
         else:
@@ -156,7 +170,7 @@ class GraphicsJobManager(ScriptJobManager):
                 # output before replacing the narrated script or calling AI again.
                 output = self.storage / 'previews' / retry['id']
                 try:
-                    if is_art_svg:
+                    if is_art_svg or is_motion_canvas:
                         fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
                     else:
                         fingerprint = ET.fromstring((output / 'phase_1.svg').read_text(encoding='utf-8')).get('data-fingerprint')
@@ -192,6 +206,7 @@ class GraphicsJobManager(ScriptJobManager):
             (output / 'snapshot.json').unlink(missing_ok=True)
             (output / 'preview.json').unlink(missing_ok=True)
             job = {'id': job_id, 'projectId': request.projectId, 'config': config, 'key': key,
+                   'renderer': VERSION, 'sourceSignature': signature(config),
                    'status': 'queued', 'stage': 'queued', 'completed': 0, 'total': 0,
                    'createdAt': retry['createdAt'] if retry else now(), 'updatedAt': now(),
                    'attempt': retry.get('attempt', 1) + 1 if retry else 1,
@@ -252,7 +267,7 @@ class GraphicsJobManager(ScriptJobManager):
                     event = json.loads(line)
                     if isinstance(event.get('tokenUsage'), dict):
                         self.update(job_id, tokenUsage=event['tokenUsage'])
-                    if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases', 'checking', 'stills'):
+                    if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases', 'compiling', 'checking', 'stills'):
                         result = {}
                         if event['stage'] == 'phases' and event.get('completed', 0) > 0:
                             metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))

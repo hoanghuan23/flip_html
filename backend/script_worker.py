@@ -33,6 +33,9 @@ def run_script(directory):
         if metadata.get('styleId') == 'art-svg':
             from art_svg_motion import SCRIPT_RULES
             prompt_suffix = SCRIPT_RULES
+        elif metadata.get('styleId') == 'motion-canvas':
+            from motion_canvas_motion import SCRIPT_RULES
+            prompt_suffix = SCRIPT_RULES
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,
