@@ -1,0 +1,4 @@
+{
+  "extends": "../../render-engine/motion-canvas/tsconfig.json",
+  "include": ["examples/**/*.tsx"]
+}

@@ -24,7 +24,7 @@ from backend.scripts import ScriptJobManager, project_script
 from backend.test_scripts import screenplay
 from generate_kurzge import build_preview
 from render_hyperframes import collect_scenes, prepare_project
-from render_style import load_render_context
+from render_style import load_render_context, render_engine_for_style, script_planning_rules
 
 CODE = (mc.ENGINE_ROOT / 'examples/adapter.tsx').read_text(encoding='utf-8')
 
@@ -55,7 +55,7 @@ class PipelineTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.output = Path(temporary.name)
-        self.context = load_render_context('motion-canvas')
+        self.context = load_render_context('data-visualization')
         self.compile = patch.object(mc, 'compile_scene', side_effect=fake_compile).start()
         self.check = patch.object(mc, 'check_page', return_value={'passed': True}).start()
         self.addCleanup(patch.stopall)
@@ -123,6 +123,24 @@ class PipelineTests(unittest.TestCase):
         self.check.assert_not_called()
         self.assertTrue((self.output / 'prompts/phase_1.txt').is_file())
 
+    def test_data_visualization_uses_chart_style_and_motion_canvas_engine(self):
+        self.context = load_render_context('data-visualization')
+        self.assertEqual(render_engine_for_style(self.context['id']), 'motion-canvas')
+        self.assertEqual(self.context['preset']['background'], '#141824')
+        rules = script_planning_rules(self.context['id'])
+        self.assertIn(mc.SCRIPT_RULES, rules)
+        self.assertIn(self.context['planning_rules'], rules)
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('No images')):
+            fingerprint = self.build(request)
+        prompt = request.call_args.args[0]
+        self.assertIn(self.context['skill'], prompt)
+        self.assertIn(self.context['engine_skill'], prompt)
+        self.assertIn(self.context['references']['charts.md'], prompt)
+        self.compile.assert_called_once()
+        mc.validate_published(self.output, short_script(), fingerprint, self.context)
+        self.assertEqual(json.loads((self.output / 'assets.meta.json').read_text())['renderer'], mc.VERSION)
+
     def test_upload_manifest_and_script_image_events_are_rejected(self):
         (self.output / 'references.json').write_text('[{"number":1}]')
         with self.assertRaisesRegex(ValueError, 'bỏ ảnh'):
@@ -141,7 +159,7 @@ class PipelineTests(unittest.TestCase):
         (source / 'kich_ban.json').write_text(json.dumps(short_script()))
         manager = GraphicsJobManager(storage)
         try:
-            request = GraphicsRequest(projectId='code-test', scriptId='a' * 32, categoryId='all_styles', styleId='motion-canvas')
+            request = GraphicsRequest(projectId='code-test', scriptId='a' * 32, categoryId='all_styles', styleId='data-visualization')
             with patch.object(manager.executor, 'submit'):
                 job = manager.create(request)
             self.assertEqual(job['renderer'], mc.VERSION)
@@ -156,9 +174,10 @@ class PipelineTests(unittest.TestCase):
 
     def test_api_models_reject_uploads_for_code_style(self):
         images = [{'number': 1, 'kind': 'reference', 'imageId': 'a' * 32}]
-        for cls, extra in [(ScriptRequest, {}), (VideoRequest, {'categoryId': 'all_styles'})]:
-            with self.subTest(cls=cls), self.assertRaisesRegex(ValidationError, 'bỏ ảnh'):
-                cls(projectId='code-test', content='Vẽ một hình tròn', styleId='motion-canvas', images=images, **extra)
+        for style in ('motion-canvas', 'data-visualization'):
+            for cls, extra in [(ScriptRequest, {}), (VideoRequest, {'categoryId': 'all_styles'})]:
+                with self.subTest(style=style, cls=cls), self.assertRaisesRegex(ValidationError, 'bỏ ảnh'):
+                    cls(projectId='code-test', content='Vẽ một hình tròn', styleId=style, images=images, **extra)
 
 
 class CompilerTests(unittest.TestCase):
@@ -201,7 +220,7 @@ class BrowserIntegrationTests(unittest.TestCase):
             storage = Path(directory)
             job_id = 'b' * 32
             output = storage / 'previews' / job_id
-            context = load_render_context('motion-canvas')
+            context = load_render_context('data-visualization')
             with patch('backend.narration.prepare_narration', side_effect=narration), \
                     patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('No images')):
                 fingerprint = build_preview(script, output, lambda _: json.dumps({'code': CODE}), style_context=context)
@@ -212,7 +231,7 @@ class BrowserIntegrationTests(unittest.TestCase):
             result = mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                                  payload={'html': page, 'root': str(output), 'duration': 1.25, 'fpses': [24, 30, 60]})
             self.assertTrue(result['passed'], result)
-            snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'motion-canvas'}}, fingerprint)
+            snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}}, fingerprint)
             self.assertEqual(snapshot['renderer'], mc.VERSION)
             self.assertIn('audio', snapshot['phases'][0])
             for fps in (24, 30, 60):
@@ -268,7 +287,7 @@ class BrowserIntegrationTests(unittest.TestCase):
                 patch.object(GraphicsJobManager, 'confirm', side_effect=AssertionError('No PNG review')), \
                 TestClient(create_app(Path(directory))) as client:
             response = client.post('/api/videos', json={'projectId': 'motion-one-click', 'content': 'Vẽ biểu đồ.',
-                'categoryId': 'all_styles', 'styleId': 'motion-canvas'})
+                'categoryId': 'all_styles', 'styleId': 'data-visualization'})
             self.assertEqual(response.status_code, 202, response.text)
             deadline = time.monotonic() + 100
             result = response.json()

@@ -52,6 +52,20 @@ Video kết thúc bằng hình ảnh cư dân tập trung an toàn bên ngoài c
 Chủ động phòng cháy, bình tĩnh xử lý, thoát hiểm đúng cách.
 '''
 
+DATA_STORY = '''Chỉ trong vòng 5 năm, một doanh nghiệp nhỏ đã tăng trưởng doanh thu gấp 8 lần. Hãy cùng nhìn lại hành trình tăng trưởng ấn tượng này.
+
+Năm 2021, doanh thu của doanh nghiệp chỉ đạt 10 tỷ đồng. Năm 2022, con số này tăng lên 18 tỷ đồng. Đến năm 2023, doanh thu tiếp tục tăng mạnh, đạt 32 tỷ đồng.
+
+Bước sang năm 2024, doanh nghiệp ghi nhận doanh thu 50 tỷ đồng. Và đến năm 2025, con số này chính thức chạm mốc 80 tỷ đồng, tương đương mức tăng trưởng 700% so với năm 2021.
+
+Động lực tăng trưởng đến từ ba nguồn doanh thu chính. Kinh doanh trực tuyến chiếm 55%, hệ thống cửa hàng chiếm 30%, và các dịch vụ khác đóng góp 15%.
+
+Không chỉ doanh thu tăng trưởng, tỷ suất lợi nhuận cũng được cải thiện đáng kể, từ 8% năm 2021 lên 24% năm 2025.
+
+Nếu duy trì tốc độ tăng trưởng 30% mỗi năm, doanh thu dự kiến sẽ đạt 104 tỷ đồng vào năm 2026 và hơn 135 tỷ đồng vào năm 2027.
+
+Từ 10 tỷ đến hơn 135 tỷ đồng, hành trình này cho thấy sức mạnh của tăng trưởng tích lũy và chiến lược kinh doanh dài hạn.'''
+
 
 def classification(kind='topic', **extra):
     return json.dumps({'valid': True, 'reason': '', 'topic': 'Vệ tinh', 'input_type': kind,
@@ -213,6 +227,32 @@ class DetailedTests(unittest.TestCase):
 
 
 class GeneralScriptTests(unittest.TestCase):
+    def test_anonymous_revenue_story_preserves_data_without_requiring_research(self):
+        from render_style import script_planning_rules
+        raw = screenplay()
+        raw['title'] = 'Hành trình tăng trưởng doanh thu'
+        raw['assets'] = [{'id': 'CHART', 'category': 'ui', 'name': 'Biểu đồ doanh thu',
+                          'description': 'Biểu đồ dựng bằng code từ dữ liệu người dùng.'}]
+        base = raw['phases'][0]
+        raw['phases'] = []
+        for index, paragraph in enumerate(DATA_STORY.split('\n\n'), 1):
+            phase = copy.deepcopy(base)
+            phase.update(id=index, name=f'Dữ liệu {index}', voiceover=paragraph,
+                         narration='Trình bày số liệu của doanh nghiệp không nêu tên.',
+                         description='Biểu đồ thể hiện số liệu và đơn vị trong lời đọc.',
+                         annotations=[], duration_status='estimated')
+            phase['actions'][0]['target'] = 'CHART'
+            raw['phases'].append(phase)
+        raw['total_duration'] = sum(phase['duration'] for phase in raw['phases'])
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('general_script', topic='Tăng trưởng doanh thu'), json.dumps(raw)]), \
+                patch.object(planner, 'research_topic', side_effect=AssertionError('Use supplied data')):
+            result = planner.generate_script(DATA_STORY, prompt_suffix=script_planning_rules('data-visualization'))
+        self.assertEqual(result['input_type'], 'general_script')
+        self.assertEqual(result['research'], {'status': 'not_required', 'sources': []})
+        self.assertEqual('\n\n'.join(phase['voiceover'] for phase in result['phases']), DATA_STORY)
+        self.assertEqual(planner.validate_generated(result), [])
+
     def test_general_script_writes_speech_without_research_or_locked_phases(self):
         self.assertEqual(parse_detailed(GENERAL), [])
         stages = []

@@ -209,7 +209,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     errors = validate(script)
     if errors:
         raise ValueError("Kịch bản không hợp lệ: " + "; ".join(errors))
-    if style_context and style_context.get('id') == 'motion-canvas':
+    if style_context and style_context.get('render_engine', style_context.get('id')) == 'motion-canvas':
         from motion_canvas_motion import build_preview as build_motion_canvas
         return build_motion_canvas(script, output, request, style_context=style_context,
                                    on_progress=on_progress, resume=resume, redo=redo,
@@ -331,12 +331,10 @@ def main(argv=None):
     content = source.read_text(encoding="utf-8")
     if args.input:
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)
-        if style_context.get('id') == 'art-svg':
-            from art_svg_motion import SCRIPT_RULES
-            script = generate_script(content, prompt_suffix=SCRIPT_RULES)
-        elif style_context.get('id') == 'motion-canvas':
-            from motion_canvas_motion import SCRIPT_RULES
-            script = generate_script(content, prompt_suffix=SCRIPT_RULES)
+        from render_style import script_planning_rules
+        rules = script_planning_rules(style_context.get('id'))
+        if rules:
+            script = generate_script(content, prompt_suffix=rules)
         else:
             script = generate_script(content)
     else:

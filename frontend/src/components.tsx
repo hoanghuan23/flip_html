@@ -10,7 +10,7 @@ import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./t
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
-import { categories } from "./styleConfig";
+import { categories, renderEngineForStyle } from "./styleConfig";
 import type { ReferenceImage } from "./referenceImages";
 import { phaseGalleryImages } from "./phaseImages";
 import StyleStudio, { type DemoStyle } from "./StyleStudio";
@@ -208,6 +208,7 @@ export function StylePicker({
   const [studioOpen, setStudioOpen] = useState(false);
   const [demoStyle, setDemoStyle] = useState<DemoStyle>();
   const category = categories.find((p) => p.id === categoryId);
+  const engine = renderEngineForStyle(value);
   const availableStyles = [...new Set(category?.allowedStyles ?? [])].map(getStyle);
   return (
     <section className={s.card} id="phong-cach">
@@ -281,15 +282,15 @@ export function StylePicker({
       </div>
       {studioOpen && <StyleStudio initialStyle={demoStyle} onClose={() => setStudioOpen(false)}
         onSave={(style) => { setDemoStyle(style); setStudioOpen(false); }} />}
-      {value === "motion-canvas" && !!referenceImages?.length && <p className={s.scriptStatus} role="alert">Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm ở mục 1 trước khi tạo.</p>}
-      {value !== "art-svg" && value !== "motion-canvas" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
+      {engine === "motion-canvas" && !!referenceImages?.length && <p className={s.scriptStatus} role="alert">Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm ở mục 1 trước khi tạo.</p>}
+      {value !== "art-svg" && engine !== "motion-canvas" && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
-      {value !== "art-svg" && value !== "motion-canvas" && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
+      {value !== "art-svg" && engine !== "motion-canvas" && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}
-          disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value) || (value === "motion-canvas" && !!referenceImages?.length)}
+          disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value) || (engine === "motion-canvas" && !!referenceImages?.length)}
           onClick={onGenerate}
           aria-busy={busy}
         >

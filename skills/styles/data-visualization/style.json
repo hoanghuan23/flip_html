@@ -1,0 +1,51 @@
+{
+  "id": "data-visualization",
+  "name": "Premium Animated Data Visualization",
+  "version": "1.0.0",
+  "description": "Biểu đồ dữ liệu cao cấp trên nền navy, chuyển động theo lời đọc bằng Motion Canvas TypeScript/TSX.",
+  "render_engine": "motion-canvas",
+  "background": "#141824",
+  "visual": {
+    "dimension": "2D vector",
+    "rendering": "official Motion Canvas nodes, geometry, paths and text only",
+    "typography": {"font_family": "Inter", "title_px": [56, 68], "value_px": [48, 60], "label_px": [34, 42], "note_px": [28, 32], "headline_px": [180, 240]},
+    "marks": "flat blue columns with subtle rounded corners; teal focal values; thin dashed grid; clean lines and precise donut arcs",
+    "tone": "premium, modern, professional financial and economic explainer"
+  },
+  "palette": [
+    {"name": "background", "hex": "#141824"},
+    {"name": "primary_series", "hex": "#2860E8"},
+    {"name": "highlight", "hex": "#2ACDB5"},
+    {"name": "third_category", "hex": "#A78BFA"},
+    {"name": "primary_text", "hex": "#F8FAFC"},
+    {"name": "secondary_text", "hex": "#94A3B8"},
+    {"name": "grid", "hex": "#334155"}
+  ],
+  "composition": {
+    "width": 1920, "height": 1080, "fps": 30, "safe_margin_px": 96,
+    "primary_focus": "one narrated quantitative message per scene",
+    "layout": "title upper left, large chart centre, compact units and supplied source below; donut left and legend right",
+    "readability": "high", "avoid_clutter": true, "avoid_unwanted_cropping": true
+  },
+  "character_policy": {"use_template_references": false},
+  "data_rules": {
+    "source": "use supplied data and explicitly supported calculations only",
+    "scale": "shared fixed axis domain during reveals; columns start at zero; all marks and labels share the same mapping",
+    "missing": "never invent intermediate observations",
+    "forecast": "label projections and distinguish them with dashed strokes",
+    "accuracy": "preserve units, rounding and category totals; distinguish relative percent change from percentage points"
+  },
+  "animation": {
+    "timing": "sequential narration-led reveals using measured voice timings within the supplied phase duration",
+    "columns": "grow from baseline with value labels driven by the same signal",
+    "lines": "progressive path draw with timed markers",
+    "donut": "cumulative proportional arcs and matching legend reveals",
+    "headline": "count to the exact value, subtle emphasis, readable final hold",
+    "camera": "restrained zoom or layout transition only when it supports the narrated point",
+    "seekable": true
+  },
+  "prompt": {
+    "positive": ["deep navy canvas", "precise proportional charts", "blue and teal data marks", "clear Vietnamese typography", "consistent colour meanings", "progressive data storytelling"],
+    "negative": ["AI-generated images", "PNG chart screenshots", "external video", "invented statistics", "misleading axes", "unlabelled forecasts", "decorative HUD", "3D charts", "heavy gradients or shadows", "chat or playback controls inside the video", "all data revealed at the start"]
+  }
+}

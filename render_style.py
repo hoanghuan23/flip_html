@@ -8,6 +8,24 @@ ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
 TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
+def render_engine_for_style(style_id):
+    if not style_id:
+        return style_id
+    from backend.models import load_style_config
+    entry = next((row for row in load_style_config()['styles'] if row['id'] == style_id), {})
+    return entry.get('render_engine', style_id)
+
+
+def script_planning_rules(style_id):
+    if style_id == 'art-svg':
+        from art_svg_motion import SCRIPT_RULES
+        return SCRIPT_RULES
+    if render_engine_for_style(style_id) == 'motion-canvas':
+        from motion_canvas_motion import SCRIPT_RULES
+        return SCRIPT_RULES + load_render_style(style_id).get('planning_rules', '')
+    return ''
+
+
 def load_render_style(style_id):
     from backend.models import load_style_config
     config = load_style_config()
@@ -28,10 +46,15 @@ def load_render_style(style_id):
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
     context = {'id': style_id, 'skill': skill, 'preset': preset}
-    if style_id == 'motion-canvas':
+    if entry.get('render_engine', style_id) == 'motion-canvas':
         from motion_canvas_motion import runtime_fingerprint
+        context['render_engine'] = 'motion-canvas'
         context['runtime_revision'] = runtime_fingerprint()
-        context['references'] = {'contract.md': (ENGINES_ROOT / style_id / 'references/contract.md').read_text(encoding='utf-8')}
+        context['engine_skill'] = (ENGINES_ROOT / 'motion-canvas/SKILL.md').read_text(encoding='utf-8')
+        context['references'] = {'contract.md': (ENGINES_ROOT / 'motion-canvas/references/contract.md').read_text(encoding='utf-8')}
+    if style_id == 'data-visualization':
+        context['references']['charts.md'] = (STYLES_ROOT / style_id / 'references/charts.md').read_text(encoding='utf-8')
+        context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')
     if style_id == 'art-svg':
         from art_svg_motion import runtime_fingerprint
         context['runtime_revision'] = runtime_fingerprint()

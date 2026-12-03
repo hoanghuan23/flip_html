@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, createVideoJob, getVideoJob, scriptStages, uploadImage } from "./services";
 import { useStudio } from "./store";
 import type { ProjectDraft, VideoJob } from "./types";
+import { renderEngineForStyle } from "./styleConfig";
 
 const graphicsStages: Record<string, string> = {
   queued: "Đang chờ tạo đồ họa…", preparing: "Đang chuẩn bị đồ họa…",
@@ -115,7 +116,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
     try {
-      if (project.styleId === "motion-canvas" && project.referenceImages?.length)
+      if (renderEngineForStyle(project.styleId) === "motion-canvas" && project.referenceImages?.length)
         throw new Error("Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.");
       const images = await Promise.all((project.referenceImages || []).map(async (image) =>
         image.serverId ? image : { ...image, serverId: (await uploadImage(project.id, image, image.dataUrl)).id }));

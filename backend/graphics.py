@@ -129,7 +129,7 @@ class GraphicsJobManager(ScriptJobManager):
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = load_render_context(request.styleId, request.categoryId)
         is_art_svg = request.styleId == 'art-svg'
-        is_motion_canvas = request.styleId == 'motion-canvas'
+        is_motion_canvas = context.get('render_engine', context['id']) == 'motion-canvas'
         if is_motion_canvas:
             from motion_canvas_motion import VERSION, reject_raster_inputs
             try:

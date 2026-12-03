@@ -16,10 +16,11 @@ Dữ liệu preview và video đã sinh trong các thư mục local không bị 
 
 ## Motion Canvas: dựng đồ họa bằng code
 
-Chọn **Motion Canvas** để AI viết scene TypeScript/TSX bằng thư viện Motion Canvas
-3.17.2 chính thức. Hình học, chữ, biểu đồ, nhân vật và chuyển động được dựng từ
-code theo kịch bản. Ảnh đại diện trong config chỉ dùng cho thẻ chọn phong cách;
-style này không sinh PNG và không nhận ảnh đính kèm.
+Motion Canvas là công nghệ dựng hình, không xuất hiện trong danh sách phong cách.
+Chọn một style dùng engine này, chẳng hạn **Data Visualization**, để AI viết scene
+TypeScript/TSX bằng thư viện Motion Canvas 3.17.2 chính thức. Hình học, chữ,
+biểu đồ và chuyển động được dựng từ code theo kịch bản và style đã chọn.
+Các style dùng engine này không sinh PNG và không nhận ảnh đính kèm.
 
 Cài toolchain riêng một lần (Vite 5, không thay đổi Vite của frontend):
 
@@ -36,7 +37,7 @@ chạy Vite server khi xem hoặc xuất video.
 Dùng qua CLI với kịch bản JSON hiện có:
 
 ```bash
-python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/motion_demo --style motion-canvas
+python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/motion_demo --style data-visualization
 ```
 
 Mã scene, phản hồi AI, kết quả biên dịch và báo cáo trình duyệt nằm trong thư mục
@@ -155,6 +156,7 @@ phong cách đồ họa**:
 
 - `categories`: ID, nhãn hiển thị và `allowed_styles` của từng nhóm chủ đề.
 - `styles`: ID, tên, mô tả và đường dẫn tới `SKILL.md` / `style.json` của phong cách.
+  `render_engine: "motion-canvas"` cho phép một style riêng dùng engine Motion Canvas.
   `preview_path` trỏ tới ảnh `preview_*.png` trong thư mục phong cách để hiển thị trên thẻ.
   Các đường dẫn tính từ thư mục gốc repository; `character-cartoon` trỏ tới
   `skills/styles/character-cartoon/`.
@@ -207,13 +209,26 @@ kịch bản hoặc đồ họa. Mẫu offline không gọi AI nằm ở
 Skill phong cách hướng dẫn bố cục, tỷ lệ, hình thể và nét/màu; skill engine hướng dẫn
 code, chuyển động và kiểm tra kỹ thuật. Toàn bộ Motion Canvas (skill, runtime,
 toolchain và ví dụ) nằm trong `skills/render-engine/motion-canvas/`, vì đây là công
-nghệ dựng hình chưa có phong cách đồ họa riêng. Các ID lựa chọn hiện có trong
-`config/style_config.json` được giữ để tương thích với dự án đã lưu;
+nghệ dựng hình. `config/style_config.json` chỉ đăng ký các phong cách đồ họa;
+metadata và preview của dự án cũ vẫn được giữ để xem và xuất video;
 pipeline kiểm tra kỹ thuật chưa tự đánh giá thẩm mỹ bằng mô hình thị giác.
 Giấy phép tiện ích nguồn MIT được giữ
 trong `skills/render-engine/svg/LICENSE`.
 
 Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.
+
+### Data Visualization: biểu đồ động bằng Motion Canvas
+
+Chọn **Data Visualization** để dựng biểu đồ cột, đường, donut, so sánh và số đếm
+trên nền navy với xanh dương/ngọc. Style nằm trong `skills/styles/data-visualization/`;
+engine và scene contract dùng chung tại `skills/render-engine/motion-canvas/`.
+Pipeline tạo toàn bộ hình bằng TSX, đồng bộ lời đọc và xuất MP4, bỏ qua bước PNG.
+Không đính kèm ảnh vào tác vụ này; ảnh mẫu chỉ định hướng thiết kế style.
+
+`SKILL.md` và `style.json` định nghĩa hình ảnh; `references/charts.md` quy định
+tỷ lệ, trục và chuyển động; `references/planning.md` hướng dẫn kể chuyện dữ liệu.
+Ví dụ offline `examples/revenue-bars.tsx` minh họa 8 giây với dữ liệu tham khảo.
+Để dựng kịch bản có sẵn: `python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/data_demo --style data-visualization`.
 
 ### Character Cartoon: PNG thành phần và animation
 

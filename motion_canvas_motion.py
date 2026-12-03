@@ -60,7 +60,8 @@ def compile_scene(code, duration, output):
 def scene_prompt(script, index, context, previous):
     phase = script['phases'][index - 1]
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
-            + context['skill'] + '\n' + context['references']['contract.md']
+            + context['skill'] + '\n' + context.get('engine_skill', '')
+            + '\n'.join(context['references'].values())
             + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
@@ -136,12 +137,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     from plant_kurzge import validate, extract_json
     from token_usage import phase_usage
     from generate_kurzge import write_index
-    from render_style import load_render_context
     output = Path(output)
     errors = validate(script)
     if errors:
         raise ValueError('Kịch bản không hợp lệ: ' + '; '.join(errors))
-    context = style_context or load_render_context('motion-canvas')
+    if not style_context:
+        raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
+    context = style_context
     output.mkdir(parents=True, exist_ok=True)
     reject_raster_inputs(script, output)
     if not plan_only and not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():

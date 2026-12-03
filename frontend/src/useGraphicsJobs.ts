@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, confirmGraphicsJob, createGraphicsJob, getGraphicsJob } from "./services";
 import { useStudio } from "./store";
 import { signature, type GraphicsJob } from "./types";
+import { renderEngineForStyle } from "./styleConfig";
 
 const stages: Record<string, string> = {
   queued: "Đang chờ tạo đồ họa…",
@@ -116,7 +117,7 @@ export function useGraphicsJobs(notify: (message: string, error?: boolean) => vo
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
     try {
-      if (project.styleId === "motion-canvas" && project.referenceImages?.length)
+      if (renderEngineForStyle(project.styleId) === "motion-canvas" && project.referenceImages?.length)
         throw new Error("Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.");
       const job = ready && reviewJob ? await confirmGraphicsJob(reviewJob.id) : await createGraphicsJob(project);
       setJobs((values) => ({ ...values, [job.id]: job }));

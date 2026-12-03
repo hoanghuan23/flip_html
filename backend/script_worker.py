@@ -29,13 +29,8 @@ def run_script(directory):
         content = (directory / 'input.txt').read_text(encoding='utf-8')
         metadata_path = directory / 'job.json'
         metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
-        prompt_suffix = ''
-        if metadata.get('styleId') == 'art-svg':
-            from art_svg_motion import SCRIPT_RULES
-            prompt_suffix = SCRIPT_RULES
-        elif metadata.get('styleId') == 'motion-canvas':
-            from motion_canvas_motion import SCRIPT_RULES
-            prompt_suffix = SCRIPT_RULES
+        from render_style import script_planning_rules
+        prompt_suffix = script_planning_rules(metadata.get('styleId'))
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,

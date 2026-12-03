@@ -105,7 +105,8 @@ class ScriptRequest(BaseModel):
 
     @model_validator(mode='after')
     def code_only_images(self):
-        if self.styleId == 'motion-canvas' and self.images:
+        from render_style import render_engine_for_style
+        if render_engine_for_style(self.styleId) == 'motion-canvas' and self.images:
             raise ValueError('Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.')
         return self
 

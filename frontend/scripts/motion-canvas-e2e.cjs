@@ -38,7 +38,7 @@ const server = http.createServer((req, res) => {
     await page.evaluate(snapshot => {
       const state = JSON.parse(localStorage.getItem('ai-video-studio:v1'));
       const project = state.projects[0];
-      project.styleId = 'motion-canvas'; project.categoryId = 'all_styles'; project.scriptId = snapshot.scriptId;
+      project.styleId = 'data-visualization'; project.categoryId = 'all_styles'; project.scriptId = snapshot.scriptId;
       project.sourceContent = 'Vẽ biểu đồ bằng code';
       project.snapshot = {...snapshot, projectId: project.id};
       project.snapshot.sourceSignature = JSON.stringify({projectId: project.id, scriptId: project.scriptId,
@@ -67,7 +67,8 @@ const server = http.createServer((req, res) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(seek, '.2'); seek.dispatchEvent(new Event('input', {bubbles: true})); seek.dispatchEvent(new Event('change', {bubbles: true}));
     });
-    assert.equal(await page.$eval('[aria-label="Motion Canvas"]', node => node.getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.$eval('[aria-label="Data Visualization"]', node => node.getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.$('[aria-label="Motion Canvas"]'), null);
     const text = await page.$eval('#xem-truoc', node => node.innerText);
     assert.ok(text.includes('MOTION CANVAS'));
     assert.ok(!text.includes('Sinh ảnh (PNG)'));

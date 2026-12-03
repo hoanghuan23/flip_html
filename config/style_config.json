@@ -6,12 +6,12 @@
     {
       "id": "all_styles",
       "label": "Tất cả",
-      "allowed_styles": ["character-cartoon", "art-svg", "motion-canvas"]
+      "allowed_styles": ["character-cartoon", "art-svg", "data-visualization"]
     },
     {
       "id": "education_entertainment",
       "label": "Giáo dục & giải trí",
-      "allowed_styles": ["character-cartoon", "art-svg", "motion-canvas"]
+      "allowed_styles": ["character-cartoon", "art-svg", "data-visualization"]
     }
   ],
   "styles": [
@@ -25,19 +25,20 @@
     },
     {
       "id": "art-svg",
-      "name": "Art SVG",
+      "name": "Art Line - SVG",
       "description": "Line art nét mảnh trên nền giấy, dựng bằng SVG",
       "preview_path": "skills/styles/art-svg/preview_svg.png",
       "skill_path": "skills/styles/art-svg/SKILL.md",
       "style_path": "skills/styles/art-svg/style.json"
     },
     {
-      "id": "motion-canvas",
-      "name": "Motion Canvas",
-      "description": "Đồ họa và animation dựng hoàn toàn bằng code",
-      "preview_path": "skills/render-engine/motion-canvas/motion_canvas.png",
-      "skill_path": "skills/render-engine/motion-canvas/SKILL.md",
-      "style_path": "skills/render-engine/motion-canvas/style.json"
+      "id": "data-visualization",
+      "name": "Data Visualization - motion canvas",
+      "description": "Biểu đồ động cao cấp, nền navy, xanh dương và xanh ngọc",
+      "render_engine": "motion-canvas",
+      "preview_path": "skills/styles/data-visualization/preview_data.png",
+      "skill_path": "skills/styles/data-visualization/SKILL.md",
+      "style_path": "skills/styles/data-visualization/style.json"
     }
   ]
 }

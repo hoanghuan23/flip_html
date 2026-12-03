@@ -6,6 +6,7 @@ import { signature, type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
+import { renderEngineForStyle } from "./styleConfig";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting }: {
   project: ProjectDraft;
@@ -28,7 +29,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting }
   const threePreview = snapshot?.renderer?.startsWith("three-motion-");
   const artPreview = snapshot?.renderer?.startsWith("art-svg-motion-");
   const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
-  const codeOnly = !!motionPreview || (!snapshot && project.styleId === "motion-canvas");
+  const codeOnly = !!motionPreview || (!snapshot && renderEngineForStyle(project.styleId) === "motion-canvas");
   const aiPreview = snapshot?.renderer?.startsWith("image-motion-") || threePreview || artPreview || motionPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
 
