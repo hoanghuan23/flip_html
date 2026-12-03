@@ -6,7 +6,7 @@ from image_asset_generator import atomic_write
 
 
 def load_stills(output, *, complete=False):
-    from image_motion_ai import image_specs
+    from png_assets import image_specs
     from .local_preview_edits import phase_edits
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
     images = load_review_images(output, script, complete=complete)
@@ -40,7 +40,9 @@ def load_stills(output, *, complete=False):
 
 
 def build_stills(script, output, context, on_progress):
-    from image_motion_ai import Renderer, image_specs
+    from png_assets import PNGAssetLibrary, image_specs, normalize_assets
+    script = normalize_assets(script, context)
+    (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False), encoding='utf-8')
     rows = []
 
     def asset_ready(metadata):
@@ -52,4 +54,4 @@ def build_stills(script, output, context, on_progress):
     total = sum(1 + len(asset['poses']) for asset in image_specs(script))
     # Prepare the same library used after confirmation, without HTML, animation or TTS.
     on_progress('stills', 0, total)
-    Renderer(script, output, None, None, style_context=context).prepare(on_asset=asset_ready)
+    PNGAssetLibrary(script, output, style_context=context).prepare(on_asset=asset_ready)

@@ -2,15 +2,18 @@
 
 DATA VISUALIZATION PLANNING RULES (this selected style only):
 Plan a premium animated data story on deep navy with blue, teal, white and muted
-grey labels. Use official Motion Canvas geometry and text, no generated images,
-PNG assets, external video or UI screenshots. Default framing is 1920×1080,
+grey labels. Use official Motion Canvas geometry and text for all charts, marks and labels.
+Every asset, including detailed supporting illustrations, must use render_mode code.
+No generated or embedded images, PNGs, raster textures, sprites or image overlays.
+Uploaded images are drawing references only. Do not use SVG, external video or UI screenshots. Default framing is 1920×1080,
 16:9, 30 FPS, with a 96 px safe margin. Preserve source speech, explicit phase
 boundaries and timings. Synchronize reveals to measured voiceover timing.
 
 Extract the actual values, units, periods, category shares and forecasts from
 the user's content. Describe chart geometry, axis domain, units, colour meaning,
 data labels, reveal cues and the final comparison in phase descriptions/actions.
-Asset definitions describe code-authored charts/marks/text, not image requests.
+Asset definitions describe code-authored charts/marks/text and supporting
+illustrations, with render_reason explaining their native node/path construction.
 Show only the information already introduced by narration, then keep it visible
 for comparison. Prefer one readable chart or one conclusion per scene over a
 dashboard of many small charts. Do not add fictional data to fill a chart.

@@ -8,19 +8,21 @@ import {build} from 'vite';
 import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
-const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d']);
+const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
   'Worker','SharedWorker','ServiceWorker','importScripts','eval','Function','Reflect','Proxy','constructor',
   '__proto__','prototype','require','process','Buffer','Deno','Bun','Date','performance','crypto',
   'setTimeout','setInterval','requestAnimationFrame','queueMicrotask','setImmediate','Audio','Image',
-  'Img','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
+  'SVG','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
   'console','Promise','URL','Blob','File','FileReader']);
-export function validateSource(code) {
+export function validateSource(code, assets = {}, codeOnly = false) {
   if (typeof code !== 'string' || !code.trim() || code.length > 200000) throw Error('Scene code must contain 1–200000 characters');
   const source = ts.createSourceFile('scene.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   if (source.parseDiagnostics.length) throw Error(formatDiagnostics(source.parseDiagnostics));
   let exports = 0;
+  const assetNames = new Set();
+  const usedAssets = new Set();
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
       if (!allowed.has(statement.moduleSpecifier.text) || !statement.importClause?.namedBindings ||
@@ -28,7 +30,15 @@ export function validateSource(code) {
         throw Error('Only named imports from @motion-canvas/core and @motion-canvas/2d are supported');
       }
       for (const spec of statement.importClause.namedBindings.elements) {
+        if (codeOnly && (statement.moduleSpecifier.text === '@flip/assets' ||
+            (spec.propertyName ?? spec.name).text === 'Img')) {
+          throw Error('This style requires native Motion Canvas geometry and text only; images are not allowed');
+        }
         if (banned.has((spec.propertyName ?? spec.name).text)) throw Error('Unsupported import: ' + spec.getText(source));
+        if (statement.moduleSpecifier.text === '@flip/assets') {
+          if ((spec.propertyName ?? spec.name).text !== 'asset') throw Error('Only asset may be imported from @flip/assets');
+          assetNames.add(spec.name.text);
+        }
       }
     } else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
       exports++;
@@ -46,37 +56,77 @@ export function validateSource(code) {
   function visit(node) {
     if (ts.isIdentifier(node) && banned.has(node.text)) throw Error('Unsupported scene API: ' + node.text);
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) throw Error('Dynamic imports are not supported');
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && assetNames.has(node.expression.text)) {
+      const arg = node.arguments[0];
+      if (node.arguments.length !== 1 || !ts.isStringLiteral(arg) || !Object.hasOwn(assets, arg.text)) {
+        throw Error('asset() requires one exact PNG id from the supplied manifest');
+      }
+      usedAssets.add(arg.text);
+    }
+    if ((ts.isPropertyAccessExpression(node) && node.name.text === 'src') ||
+        ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name.getText(source) === 'src')) {
+      throw Error('Set image sources only with <Img src={asset("ID")}/>');
+    }
     if (ts.isPropertyAccessExpression(node) && ['random','constructor','__proto__','prototype'].includes(node.name.text)) throw Error('Use seeded Motion Canvas random helpers, not reflection or Math.random');
     if (ts.isElementAccessExpression(node) && !ts.isNumericLiteral(node.argumentExpression) &&
         !ts.isIdentifier(node.argumentExpression) && !ts.isBinaryExpression(node.argumentExpression)) throw Error('Computed property access must use a numeric index');
-    if (ts.isStringLiteralLike(node) && /(?:https?:|data:|javascript:|<\s*(?:image|foreignObject|script|iframe)\b|\bon\w+\s*=|\b(?:href|src)\s*=|url\s*\()/i.test(node.text.replaceAll('http://www.w3.org/2000/svg', ''))) {
+    if (ts.isStringLiteralLike(node) && /(?:https?:|data:|javascript:|<\s*(?:svg|image|foreignObject|script|iframe)\b|\bon\w+\s*=|\b(?:href|src)\s*=|url\s*\()/i.test(node.text)) {
       throw Error('Scene strings cannot load images, scripts or external resources');
     }
-    if (ts.isJsxAttribute(node) && /^(?:src|href|on[A-Z])/.test(node.name.getText(source))) throw Error('External resources and event handlers are not supported');
+    if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText(source);
+      if (name === 'src') {
+        const value = node.initializer;
+        const expr = value && ts.isJsxExpression(value) && value.expression;
+        if (!expr || !ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression) || !assetNames.has(expr.expression.text)) {
+          throw Error('Image src must be asset("EXACT_ID") from @flip/assets');
+        }
+      } else if (/^(?:href|on[A-Z])/.test(name)) throw Error('External resources and event handlers are not supported');
+    }
     ts.forEachChild(node, visit);
   }
   visit(source);
+  return usedAssets;
 }
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output}) {
-  validateSource(code);
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false}) {
+  if (codeOnly && (Object.keys(assets).length || overlays.length)) throw Error('Images and overlays are not allowed for this style');
+  const used = validateSource(code, assets, codeOnly);
+  const images = Object.fromEntries([...used].map(id => [id, assets[id]]));
+  for (const src of [...Object.values(images), ...overlays.filter(o => o.src).map(o => o.src)]) {
+    if (typeof src !== 'string' || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) throw Error('Invalid trusted image');
+  }
   if (!Number.isFinite(duration) || duration <= 0 || duration > 120) throw Error('Invalid phase duration');
   const work = await fs.mkdtemp(path.join(here, '.work/scene-'));
   try {
     const scenePath = path.join(work, 'scene.tsx');
+    const assetPath = path.join(work, 'assets.ts');
+    const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+    await fs.writeFile(assetPath, 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
+      + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');
     await fs.writeFile(scenePath, code);
     const program = ts.createProgram([scenePath], {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: '@motion-canvas/2d/lib',
-      strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true});
+      strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true,
+      baseUrl: work, paths: {'@flip/assets': [assetPath]}});
     const diagnostics = ts.getPreEmitDiagnostics(program);
     if (diagnostics.length) throw Error(formatDiagnostics(diagnostics));
     await fs.writeFile(path.join(work, 'project.ts'), "import {makeProject} from '@motion-canvas/core';\nimport scene from './scene?scene';\nexport default makeProject({scenes:[scene]});\n");
     const runtime = await fs.readFile(path.join(here, '../runtime/adapter.js'), 'utf8');
-    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\n" + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
+    const media = 'const trustedOverlays = ' + safeJSON(overlays) + ';\n';
+    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages} from './assets';\n"
+      + media + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
-      plugins: [motionCanvas({project: path.join(work, 'project.ts')}), {name: 'flip-html-entry', enforce: 'post',
+      resolve: {alias: {'@flip/assets': assetPath}},
+      plugins: [{name: 'flip-html-opaque-images', enforce: 'pre', transform(source, id) {
+        if (!id.replaceAll('\\', '/').endsWith('/components/Img.js')) return;
+        // srcdoc has an opaque origin. Native Img must not resolve data URIs
+        // against "null", or append an asset-hash query to their base64 bytes.
+        return source.replace('new URL(key, window.location.origin)', "new URL(key, 'https://motion-canvas.invalid')")
+          .replace('if (url.origin === window.location.origin)', "if (url.protocol !== 'data:' && url.origin === window.location.origin)");
+      }}, motionCanvas({project: path.join(work, 'project.ts')}), {name: 'flip-html-entry', enforce: 'post',
         config() {return {build: {rollupOptions: {input: path.join(work, 'entry.js')}}};}}],
       build: {write: false, minify: true, target: 'es2022', lib: {entry: path.join(work, 'entry.js'), name: 'MotionScene', formats: ['iife']},
         rollupOptions: {output: {inlineDynamicImports: true}}}});

@@ -18,7 +18,7 @@ from backend.graphics import GraphicsJobManager
 from backend.graphics_worker import run as run_worker
 from backend.still_previews import build_stills, load_stills
 from backend.test_graphics import graphics_script, png_response, seed_script
-from image_motion_ai import NS, Renderer, image_specs
+from png_assets import PNGAssetLibrary, image_specs
 from render_style import load_render_style
 
 
@@ -79,10 +79,9 @@ class StillGenerationTests(unittest.TestCase):
             script['phases'][0]['duration'] *= 2
             with patch('image_asset_generator.image_config', side_effect=AssertionError('must use approved PNGs')), \
                     patch('image_asset_generator.urlopen', side_effect=AssertionError('must not generate again')):
-                renderer = Renderer(script, output, None, None, style_context=context).prepare()
-            for group in ET.fromstring(renderer.library).find(f'{{{NS}}}defs'):
-                image = group.find(f'{{{NS}}}image')
-                self.assertEqual(base64.b64decode(image.get('href').split(',', 1)[1]), pixels[group.get('id')])
+                renderer = PNGAssetLibrary(script, output, style_context=context).prepare()
+            for row in renderer.metadata:
+                self.assertEqual((output / row['file']).read_bytes(), pixels[row['id']])
 
     def test_phase_membership_includes_static_objects_and_carried_morph_poses(self):
         script = review_script()

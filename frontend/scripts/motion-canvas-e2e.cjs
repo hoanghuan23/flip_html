@@ -71,9 +71,9 @@ const server = http.createServer((req, res) => {
     assert.equal(await page.$('[aria-label="Motion Canvas"]'), null);
     const text = await page.$eval('#xem-truoc', node => node.innerText);
     assert.ok(text.includes('MOTION CANVAS'));
-    assert.ok(!text.includes('Sinh ảnh (PNG)'));
+    assert.ok(text.includes('Sinh ảnh (PNG)'), 'Hybrid renderer must report optional PNG usage');
     assert.deepEqual(posts, []);
     assert.deepEqual(errors, []);
-    console.log('Motion Canvas UI: real bundle loaded, collapsed preview ready, playback/seek enabled, no PNG flow');
+    console.log('Motion Canvas UI: real bundle loaded, collapsed preview ready, playback/seek enabled, no AI requests');
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

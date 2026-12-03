@@ -8,7 +8,6 @@ import uuid
 from .jobs import now
 from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest, VideoRequest
 from .scripts import ACTIVE, ScriptJobManager
-from render_style import render_engine_for_style
 
 
 class VideoJobManager(ScriptJobManager):
@@ -34,10 +33,8 @@ class VideoJobManager(ScriptJobManager):
 
     def create(self, request: VideoRequest):
         payload = request.model_dump()
-        identity = payload
-        if render_engine_for_style(request.styleId) in ('art-svg', 'motion-canvas'):
-            from render_style import load_render_context
-            identity = {'request': payload, 'style': load_render_context(request.styleId, request.categoryId)}
+        from render_style import load_render_context
+        identity = {'request': payload, 'style': load_render_context(request.styleId, request.categoryId)}
         key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         with self.lock:
             if self.stopping:
@@ -97,7 +94,7 @@ class VideoJobManager(ScriptJobManager):
                 graphics = self.graphics.create(GraphicsRequest(
                     projectId=request.projectId, scriptId=script['id'],
                     categoryId=request.categoryId, styleId=request.styleId,
-                    previewOnly=render_engine_for_style(request.styleId) not in ('art-svg', 'motion-canvas')))
+                    previewOnly=False))
             self.update(job_id, graphicsJobId=graphics['id'])
             graphics = self.wait_for(self.graphics, graphics['id'])
             if graphics['status'] == 'awaiting_confirmation':

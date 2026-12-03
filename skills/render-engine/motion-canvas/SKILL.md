@@ -1,6 +1,6 @@
 ---
 name: motion-canvas
-description: Author script-specific 2D vector illustrations and seekable animations as TypeScript/TSX scenes using the official Motion Canvas library. Use for the application's Motion Canvas renderer.
+description: Author script-specific 2D illustrations and seekable animations as TypeScript/TSX scenes using the official Motion Canvas library. Use for the application's Motion Canvas renderer.
 ---
 
 # Motion Canvas render engine
@@ -19,9 +19,18 @@ JSON object with a `code` string containing a complete TSX module. The applicati
 owns project configuration, HTML, playback, fonts, narration and export. Write no
 HTML, player UI, file operations, network calls or separate project/config files.
 
-All scene graphics are code-authored geometry, paths and text. Do not use images,
-video, external SVG files, raster data URLs or AI-generated sprites. Inline SVG
-geometry is allowed only without image, external resource or script references.
+The selected style's asset policy takes priority. Art Line and Data Visualization
+allow native Motion Canvas nodes, paths and text only, including supporting
+illustrations. Do not import Img or @flip/assets for these styles. Do not generate
+or embed images, raster textures, sprites or uploaded image overlays.
+For styles that allow images, compose detailed PNG illustrations with geometry, paths and text.
+Use Img only with src={asset("EXACT_ID")} after importing {asset} from @flip/assets.
+The application provides verified PNG assets, logical sizes and visible alpha bounds.
+Do not output URLs, raster data URLs, SVG markup/files or the SVG component.
+Use Motion Canvas Path for code-authored paths. Text, numbers and charts stay code.
+Separate independently moving parts; switch or crossfade supplied PNG poses while
+preserving visible support anchors and subject scale. Do not slide a rigid person
+and describe it as walking. Match PNG and code line weights at the final screen size.
 Use script-supported data; do not invent statistics. Maintain a stable visual
 identity for recurring subjects while adapting framing and action to each phase.
 

@@ -19,12 +19,13 @@ it('loads the Data Visualization thumbnail', () => {
   expect(getStyle('data-visualization').previewUrl).toBeTruthy();
 });
 
-it('Data Visualization skips PNG review and requests removal of uploads without mutating them', () => {
+it.each(['art-svg', 'data-visualization'])('%s keeps references without offering PNG assets', (style) => {
   const image = {id: 'image-1', name: 'image_1', number: 1, dataUrl: 'data:image/png;base64,YQ=='};
   const images = [image];
-  const html = renderToStaticMarkup(<StylePicker {...props} referenceImages={images}/>);
-  expect(html).toContain('Hãy bỏ ảnh đính kèm');
-  expect(html).toMatch(/disabled=""[^>]*aria-busy="false"/);
+  const html = renderToStaticMarkup(<StylePicker {...props} value={style} referenceImages={images}
+    scenes={[{id: '1', name: 'Cảnh', narration: '', description: '', duration: 2}]}/>);
+  expect(html).not.toContain('Hãy bỏ ảnh đính kèm');
+  expect(html).not.toMatch(/disabled=""[^>]*aria-busy="false"/);
   expect(html).not.toContain('Ảnh PNG thành phần');
   expect(images).toEqual([image]);
   const ready = renderToStaticMarkup(<StylePicker {...props}/>);
@@ -32,7 +33,7 @@ it('Data Visualization skips PNG review and requests removal of uploads without 
   expect(ready).not.toContain('Hãy bỏ ảnh đính kèm');
 });
 
-it.each(['motion-canvas', 'data-visualization'])('%s offers playback and seeking for Motion Canvas snapshots without PNG usage', (style) => {
+it.each(['character-cartoon', 'art-svg', 'data-visualization'])('%s offers playback and seeking with its asset policy', (style) => {
   const project = newProject();
   project.styleId = style;
   project.snapshot = {id: 'a'.repeat(32), projectId: project.id, revision: 'b'.repeat(64), sourceSignature: '', duration: 2,
@@ -43,5 +44,6 @@ it.each(['motion-canvas', 'data-visualization'])('%s offers playback and seeking
   expect(html).toContain('Phát preview');
   expect(html).toContain('Tua preview');
   expect(html).not.toContain('<iframe'); // Initialize only after the folded player is visible.
-  expect(html).not.toContain('Sinh ảnh PNG');
+  if (style === 'character-cartoon') expect(html).toContain('Sinh ảnh PNG');
+  else expect(html).not.toContain('Sinh ảnh PNG');
 });

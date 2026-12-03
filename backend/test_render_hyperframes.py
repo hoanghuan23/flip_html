@@ -16,14 +16,14 @@ class RenderHyperframesTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def svg_preview(self):
-        root = self.root / "preview svg"
+    def html_preview(self):
+        root = self.root / "preview html"
         root.mkdir()
         entries = []
         for i, duration in enumerate((1.25, 2.5), 1):
             src = f"phase_{i}.html"
             (root / src).write_text(
-                '<html><head></head><body><svg viewBox="0 0 1920 1080"></svg>'
+                '<html><head></head><body><canvas width="1920" height="1080"></canvas>'
                 f'<script>var D={duration};window.renderAt=function(t){{}};</script></body></html>',
                 encoding="utf-8")
             entries.append({"src": src, "duration": duration, "title": f"Cảnh {i}"})
@@ -51,20 +51,20 @@ class RenderHyperframesTests(unittest.TestCase):
         return root
 
     def test_playlist_and_selected_phases_keep_requested_order(self):
-        root = self.svg_preview()
+        root = self.html_preview()
         all_scenes = render.collect_scenes([root / "index.html"])
         self.assertEqual([s.duration for s in all_scenes], [1.25, 2.5])
         selected = render.collect_scenes([root / "phase_2.html", root / "phase_1.html"])
         self.assertEqual([s.duration for s in selected], [2.5, 1.25])
 
     def test_missing_phase_fails_instead_of_silently_shortening_video(self):
-        root = self.svg_preview()
+        root = self.html_preview()
         (root / "phase_2.html").unlink()
         with self.assertRaisesRegex(render.PreviewError, "Thiếu phase"):
             render.collect_scenes([root])
 
     def test_rejects_playlist_path_traversal(self):
-        root = self.svg_preview()
+        root = self.html_preview()
         (root / "index.html").write_text(
             '<script type="application/json" id="data">'
             '[{"src":"../outside.html","duration":1}]</script>', encoding="utf-8")
@@ -72,7 +72,7 @@ class RenderHyperframesTests(unittest.TestCase):
             render.collect_scenes([root])
 
     def test_mixed_project_copies_assets_and_hides_png_controls_without_changing_source(self):
-        svg = self.svg_preview()
+        svg = self.html_preview()
         png = self.png_preview()
         original = (png / "phase_1/index.html").read_bytes()
         scenes = render.collect_scenes([svg, png])
@@ -95,7 +95,7 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertEqual((project / "review.md").read_text(), "keep")
 
     def test_refuses_writing_project_into_input_or_unrelated_directory(self):
-        root = self.svg_preview()
+        root = self.html_preview()
         scenes = render.collect_scenes([root])
         with self.assertRaises(render.PreviewError):
             render.prepare_project(scenes, root / "movie", 30)
@@ -132,7 +132,7 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertEqual((project / 'assets/previews/source-001/voice.wav').read_bytes(), b'fixture audio')
         self.assertEqual((root / "phase_1.html").read_text(), original)
 
-    def test_svg_without_stage_only_hides_audio_ui(self):
+    def test_html_without_stage_only_hides_audio_ui(self):
         original = ('<html><head></head><body><svg viewBox="0 0 1920 1080">'
                     '<g class="artwork"></g></svg><audio controls></audio></body></html>')
         exported = render.export_source(original)
@@ -179,7 +179,7 @@ vm.runInNewContext(script, {window:{}}); // Normal browser needs no adapter.
             render.collect_scenes([])
 
     def test_prepare_only_cli_needs_no_external_tools(self):
-        root = self.svg_preview()
+        root = self.html_preview()
         with contextlib.redirect_stdout(io.StringIO()):
             result = render.main(["--input", str(root), "--output", str(self.root / "out.mp4"),
                                   "--prepare-only"])
@@ -189,7 +189,7 @@ vm.runInNewContext(script, {window:{}}); // Normal browser needs no adapter.
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise the frame bridge")
     def test_frame_bridge_waits_for_map_and_checks_images_after_each_seek(self):
-        scene = render.collect_scenes([self.svg_preview()])[0]
+        scene = render.collect_scenes([self.html_preview()])[0]
         html = render.scene_html(scene, "scene-001", "phase_1.html", 30)
         script = html.split("<script>", 1)[1].split("</script>", 1)[0]
         harness = r'''

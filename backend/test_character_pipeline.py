@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
 from character_assets import CharacterAssets, PARTS
-from image_motion_ai import NS, Renderer, image_specs
+from png_assets import PNGAssetLibrary, image_specs
 from render_style import load_render_style
 from token_usage import collect_usage
 
@@ -106,7 +106,6 @@ class CharacterPipelineTests(unittest.TestCase):
             generator.generate('prompt', transparent=True, requested_size=[32, 32])
 
     def test_animation_resumes_character_within_job_without_writing_shared_sprite(self):
-        from image_motion_ai import Renderer
         output = self.root / 'animation'
         output.mkdir()
         requests = []
@@ -117,7 +116,7 @@ class CharacterPipelineTests(unittest.TestCase):
 
         with patch('image_asset_generator.urlopen', side_effect=respond):
             for _ in range(2):
-                Renderer(self.script, output, lambda _: None, lambda _: None,
+                PNGAssetLibrary(self.script, output,
                          style_context=self.context).prepare()
         character_requests = [row for row in requests
                               if 'Generate exactly ONE PNG illustration asset' in row['prompt']]
@@ -280,26 +279,25 @@ class CharacterPipelineTests(unittest.TestCase):
         output.mkdir()
         progress = []
         with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
-            renderer = Renderer(self.script, output, None, None, style_context=self.context,
+            renderer = PNGAssetLibrary(self.script, output, style_context=self.context,
                                 on_progress=lambda *args: progress.append(args)).prepare()
-            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+            PNGAssetLibrary(self.script, output, style_context=self.context).prepare()
         # The base pose and both descriptions of front_happy share one image;
         # the descriptions of front_wave_right share another, also after resuming.
         self.assertEqual(request.call_count, 2)
         self.assertEqual(progress[-1], ('images', 2, 2))
         self.assertEqual(self.script, original)
-        metadata = json.loads((output / 'assets.meta.json').read_text())['assets']
+        metadata = json.loads((output / 'png_assets.json').read_text())['assets']
         by_id = {row['id']: row for row in metadata}
         spec = image_specs(self.script)[0]
         self.assertEqual(set(by_id), {'CLOUD', *(p['id'] for p in spec['poses'])})
         self.assertEqual(len(list((output / 'assets/characters/poses').glob('*.png'))), 2)
-        root = ET.fromstring(renderer.library)
         by_preset = {}
         for pose in [{'id': 'CLOUD', 'preset_id': 'front_happy'}, *spec['poses']]:
             row = by_id[pose['id']]
             expected = by_preset.setdefault(pose['preset_id'], row['file'])
             self.assertEqual(row['file'], expected)
-            self.assertIsNotNone(root.find(f".//{{{NS}}}g[@id='{pose['id']}']/{{{NS}}}image"))
+            self.assertTrue((output / row['file']).is_file())
         self.assertNotEqual(by_preset['front_happy'], by_preset['front_wave_right'])
 
     def test_character_references_reuse_a_preset_described_differently_in_later_phases(self):
@@ -334,7 +332,7 @@ class CharacterPipelineTests(unittest.TestCase):
         output = self.root / 'legacy-poses'
         output.mkdir()
         with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
-            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+            PNGAssetLibrary(self.script, output, style_context=self.context).prepare()
         self.assertEqual(request.call_count, 5)  # Base plus four unspecified poses.
 
     def test_legacy_description_uses_catalog_default_without_keyword_guessing(self):
@@ -352,7 +350,7 @@ class CharacterPipelineTests(unittest.TestCase):
         output = self.root / 'legacy-default'
         output.mkdir()
         with patch('image_asset_generator.urlopen', side_effect=respond):
-            Renderer(self.script, output, None, None, style_context=self.context).prepare()
+            PNGAssetLibrary(self.script, output, style_context=self.context).prepare()
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(calls[0]['reference_images']), 5)
         self.assertIn('Use preset calm: Vui vẻ', calls[0]['prompt'])

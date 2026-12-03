@@ -1,7 +1,6 @@
 """Style-independent illustration cues and exact uploaded image overlays."""
 import base64
 import hashlib
-import html
 import json
 from pathlib import Path
 import re
@@ -220,38 +219,3 @@ def still_with_illustration(data, phase, output, manifest):
         target = io.BytesIO()
         base.save(target, format='PNG')
         return target.getvalue()
-
-
-def overlay_fragment(phase, references):
-    """Pure time-seek overlay shared by SVG, 3D and map phase HTML."""
-    events = phase.get('illustration_events', [])
-    if not events:
-        return ''
-    used = {e['number'] for e in events if e['operation'] != 'hide'}
-    images = {str(number): references[number] for number in used}
-    payload = json.dumps({'events': events, 'images': images}, ensure_ascii=False).replace('<', '\\u003c')
-    return ('<style id="illustration-style">#illustration-card{position:absolute;right:3%;top:7%;width:26%;'
-            'padding:12px;background:#fff;border:3px solid #d71920;border-radius:20px;box-shadow:0 12px 25px #0004;'
-            'z-index:40;display:none;font:700 clamp(14px,2vw,28px) system-ui;color:#202020}'
-            '#illustration-card img{width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:10px;display:block}'
-            '#illustration-card.placed{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}'
-            '#illustration-card.placed img{height:100%;aspect-ratio:auto;border-radius:0}'
-            '#illustration-card.placed:has(span:not(:empty)) img{height:calc(100% - 48px)}'
-            '#illustration-card span{display:block;padding:8px 3px 2px}</style>'
-            '<div id="illustration-card"><img alt=""><span></span></div>'
-            '<script type="application/json" id="illustration-data">' + payload + '</script>'
-            '<script>(function(){const d=JSON.parse(document.getElementById("illustration-data").textContent),'
-            'card=document.getElementById("illustration-card"),photo=card.querySelector("img"),label=card.querySelector("span");'
-            'function draw(t){let current=null;for(const e of d.events){const at=e.time??0;if(at>t)break;'
-            'if(e.operation==="hide")current=null;else current=e}'
-            'card.removeAttribute("style");card.classList.toggle("placed",!!current?.bounds);'
-            'card.style.display=current?"block":"none";if(current){if(current.bounds){const [x,y,w,h]=current.bounds;'
-            'Object.assign(card.style,{left:x/1920*100+"%",top:y/1080*100+"%",width:w/1920*100+"%",height:h/1080*100+"%",right:"auto"})}'
-            'photo.src=d.images[current.number];photo.alt="@image_"+current.number;'
-            'label.textContent=current.caption||""}}'
-            'const old=window.renderAt;window.renderAt=function(t){if(old)old(t);draw(t)};'
-            'addEventListener("preview-seek",e=>draw(e.detail));'
-            'addEventListener("message",e=>{if(e.source===parent&&e.data&&Number.isFinite(e.data.t))draw(e.data.t)});'
-            'const ready=Object.values(d.images).map(src=>{const img=new Image();img.src=src;return img.decode()});'
-            'window.previewReady=Promise.all([window.previewReady,...ready]);'
-            'draw(0)})();</script>')

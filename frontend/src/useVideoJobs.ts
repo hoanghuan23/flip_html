@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, createVideoJob, getVideoJob, scriptStages, uploadImage } from "./services";
 import { useStudio } from "./store";
 import type { ProjectDraft, VideoJob } from "./types";
-import { renderEngineForStyle } from "./styleConfig";
+import { videoUsage } from "./videoUsage";
 
 const graphicsStages: Record<string, string> = {
   queued: "Đang chờ tạo đồ họa…", preparing: "Đang chuẩn bị đồ họa…",
@@ -54,9 +54,8 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
               ...(project.title === "Dự án chưa đặt tên" ? { title: result.title } : {}),
             });
           }
-          if (job.script?.tokenUsage || job.graphics?.tokenUsage) {
-            patch.tokenUsage = { ...job.script?.tokenUsage, ...job.graphics?.tokenUsage };
-          }
+          const usage = videoUsage(project, job);
+          if (usage) patch.tokenUsage = usage;
           if (job.graphics) patch.graphicsPreviewId = job.graphics.id;
           if (job.graphics?.result) patch.snapshot = job.graphics.result;
           if (job.export) patch.jobId = job.export.id;
@@ -99,11 +98,12 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
   }, [pendingKey, dispatch, notify]);
 
   const job = current.videoJobId ? jobs[current.videoJobId] : undefined;
+  const queued = job?.status === "queued";
   const busy = startingIds.includes(current.id) || (!!current.videoJobId && (!job || ["queued", "running"].includes(job.status)));
   const error = errors[current.id] || (job?.status === "failed" ? job.error : "");
   const graphics = job?.graphics;
   const progress = graphics?.total ? ` · ${graphics.completed}/${graphics.total}` : "";
-  const status = error || (busy ? job?.stage === "graphics"
+  const status = error || (queued ? "Video đang xếp hàng, chưa bắt đầu tạo kịch bản…" : busy ? job?.stage === "graphics"
     ? `${graphicsStages[graphics?.stage || "queued"] || "Đang hoàn tất đồ họa…"}${progress}`
     : job?.stage === "export" ? "Đang xuất video MP4…"
     : scriptStages[job?.script?.stage || "queued"] || "Đang tạo kịch bản…"
@@ -116,17 +116,16 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
     try {
-      if (renderEngineForStyle(project.styleId) === "motion-canvas" && project.referenceImages?.length)
-        throw new Error("Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.");
       const images = await Promise.all((project.referenceImages || []).map(async (image) =>
         image.serverId ? image : { ...image, serverId: (await uploadImage(project.id, image, image.dataUrl)).id }));
       dispatch({ type: "patch", id: project.id, patch: { referenceImages: images } });
       const result = await createVideoJob(project, images);
-      setJobs((values) => { const next = { ...values }; delete next[result.id]; return next; });
+      setJobs((values) => ({ ...values, [result.id]: result }));
       dispatch({ type: "patch", id: project.id, patch: {
         videoJobId: result.id, referenceImages: images, scriptId: undefined, scriptJobId: undefined,
         graphicsJobId: undefined, graphicsPreviewId: undefined, jobId: undefined,
-        snapshot: undefined, scenes: [], scriptReview: undefined, tokenUsage: {}, messages: [],
+        snapshot: undefined, scenes: [], scriptReview: undefined,
+        tokenUsage: videoUsage({ ...project, videoJobId: result.id, tokenUsage: undefined, snapshot: undefined }, result) ?? {}, messages: [],
       } });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Không thể bắt đầu tạo video.";
@@ -138,7 +137,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     }
   }
 
-  return { busy, status, error: !!error, create, graphics,
+  return { busy, queued, status, error: !!error, create, graphics, tokenUsage: videoUsage(current, job),
     exporting: { job: job?.export, busy: busy && job?.stage === "export", error: job?.stage === "export" ? error || undefined : undefined },
   };
 }

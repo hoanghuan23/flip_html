@@ -85,13 +85,14 @@ export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseI
   </div>;
 }
 
-export function TokenSummary({ usage, codeOnly = false }: { usage?: PipelineUsage; codeOnly?: boolean }) {
+export function TokenSummary({ usage, codeOnly = false, queued = false }: { usage?: PipelineUsage; codeOnly?: boolean; queued?: boolean }) {
   const visibleStages = stages.filter(([key]) => (key !== "graphics" || usage?.graphics) && (!codeOnly || key !== "images"));
   const rows = visibleStages.flatMap(([key]) => usage?.[key] ? [usage[key]!] : []);
   const total = sumUsage(rows);
   const incomplete = !usage?.script || !usage?.animation || (!codeOnly && !(usage?.graphics || usage?.images)) || !!total?.unknown_requests;
   return <div className={s.tokenSummary}>
     <h3>Thống kê token AI</h3>
+    {queued && !total?.requests && <p role="status">Video đang xếp hàng, chưa phát sinh lượt gọi AI. Token sẽ cập nhật khi tác vụ bắt đầu xử lý.</p>}
     <div className={s.tokenTableScroll}><table>
       <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Bước model</th>{!codeOnly && <th scope="col">Lần sinh ảnh</th>}</tr></thead>
       <tbody>{visibleStages.map(([key, label]) => <tr key={key}>

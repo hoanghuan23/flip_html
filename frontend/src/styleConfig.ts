@@ -13,8 +13,12 @@ export const categories: { id: CategoryId; label: string; allowedStyles: StyleId
 export const defaultCategoryId = config.default_category;
 export const defaultStyleId = config.default_style;
 
+export function isCodeOnlyStyle(styleId: StyleId): boolean {
+  return styles.some((style) => style.id === styleId && style.asset_mode === 'code');
+}
+
 export function renderEngineForStyle(styleId: StyleId): string {
-  return styles.find((style) => style.id === styleId)?.render_engine ?? styleId;
+  return styles.some((style) => style.id === styleId) ? "motion-canvas" : styleId;
 }
 
 export function isCategoryId(value: unknown): value is CategoryId {

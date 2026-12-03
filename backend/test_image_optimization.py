@@ -11,7 +11,7 @@ from PIL import Image
 from backend.test_graphics import graphics_script, png_response
 from character_assets import reference_prompt
 from image_asset_generator import ImageAssetGenerator, normalize_png, validate_png
-from image_motion_ai import asset_prompt, legacy_asset_prompt, image_specs
+from png_assets import asset_prompt, legacy_asset_prompt, image_specs
 from render_style import load_render_style
 from token_usage import collect_usage, track_request
 

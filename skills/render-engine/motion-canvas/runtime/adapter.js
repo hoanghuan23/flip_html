@@ -17,6 +17,14 @@ stage.finalBuffer.id = 'motion-canvas-stage';
 stage.finalBuffer.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain';
 document.getElementById('stage').append(stage.finalBuffer);
 let fatal = null;
+const decoded = new Map();
+const imageReady = Promise.all([...new Set([...Object.values(trustedImages),
+  ...trustedOverlays.filter(row => row.src).map(row => row.src)])].map(async src => {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  decoded.set(src, image);
+}));
 project.logger.onLogged.subscribe(entry => {
   if (entry.level === 'error') fatal = new Error(String(entry.message));
 });
@@ -27,9 +35,35 @@ async function draw(seconds) {
   player.playback.state = PlaybackState.Paused;
   await player.playback.seek(Math.max(0, frame));
   await stage.render(player.playback.currentScene, player.playback.previousScene);
+  // User illustration cues are trusted canvas layers, included in checks and export.
+  let shown = null;
+  for (const row of trustedOverlays) {
+    if (row.time > time) continue;
+    shown = row.operation === 'hide' ? null : row;
+  }
+  if (shown) {
+    const ctx = stage.context;
+    const image = decoded.get(shown.src);
+    const [x, y, width, height] = shown.bounds ?? [1340, 76, 500, 640];
+    const captionHeight = shown.caption ? 48 : 0;
+    const availableHeight = height - captionHeight;
+    const ratio = Math.min(width / image.width, availableHeight / image.height);
+    ctx.save();
+    if (!shown.bounds) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - 12, y - 12, width + 24, height + 24);
+    }
+    ctx.drawImage(image, x + (width - image.width * ratio) / 2,
+      y + (availableHeight - image.height * ratio) / 2, image.width * ratio, image.height * ratio);
+    if (shown.caption) {
+      ctx.fillStyle = '#222222'; ctx.font = '600 28px Inter'; ctx.textBaseline = 'top';
+      ctx.fillText(shown.caption, x, y + availableHeight + 8, width);
+    }
+    ctx.restore();
+  }
   if (fatal) throw fatal;
 }
-let chain = Promise.all([document.fonts.load('64px Inter', 'Đồ họa Việt Nam'), document.fonts.load('64px Inter', 'ABC')]).then(async () => {
+let chain = Promise.all([imageReady, document.fonts.load('64px Inter', 'Đồ họa Việt Nam'), document.fonts.load('64px Inter', 'ABC')]).then(async () => {
   player.playback.fps = config.fps;
   await player.playback.recalculate();
   await draw(0);

@@ -16,6 +16,8 @@ def load_style_config():
     styles = {row['id'] for row in config['styles']}
     if len(styles) != len(config['styles']) or not styles:
         raise ValueError('Danh sách phong cách rỗng hoặc có ID trùng nhau.')
+    if any(row.get('render_engine', 'motion-canvas') != 'motion-canvas' for row in config['styles']):
+        raise ValueError('Chỉ hỗ trợ render_engine motion-canvas.')
     categories = {row['id'] for row in config['categories']}
     if len(categories) != len(config['categories']) or not categories:
         raise ValueError('Danh sách nhóm chủ đề rỗng hoặc có ID trùng nhau.')
@@ -102,13 +104,6 @@ class ScriptRequest(BaseModel):
     content: str = Field(min_length=1, max_length=5 * 1024 * 1024)
     images: list[ImageBinding] = Field(default_factory=list, max_length=100)
     styleId: str | None = Field(default=None, pattern=r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
-
-    @model_validator(mode='after')
-    def code_only_images(self):
-        from render_style import render_engine_for_style
-        if render_engine_for_style(self.styleId) == 'motion-canvas' and self.images:
-            raise ValueError('Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm trước khi tạo.')
-        return self
 
     @field_validator('content')
     @classmethod

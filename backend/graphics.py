@@ -8,7 +8,6 @@ import sys
 import traceback
 import uuid
 import shutil
-import xml.etree.ElementTree as ET
 
 from .jobs import JobManager, ROOT, now
 from .models import GraphicsRequest
@@ -25,9 +24,45 @@ def signature(config):
     return json.dumps(config, ensure_ascii=False, separators=(',', ':'))
 
 
+def restore_motion_canvas_pages(output, script, fingerprint, context, completed=None):
+    """Rebuild edited HTML wrappers only from artifacts already checked together."""
+    from motion_canvas_motion import VERSION, artifact_hash, scene_fingerprint, load_assets, scene_page
+    if fingerprint != scene_fingerprint(script, context, load_assets(output)):
+        return []
+    restored = []
+    for index, phase in enumerate(script['phases'][:completed], 1):
+        page_path = output / f'phase_{index}.html'
+        try:
+            saved = json.loads((output / f'phase_{index}.scene.json').read_text(encoding='utf-8'))
+            report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
+            source = (output / f'phase_{index}.tsx').read_text(encoding='utf-8')
+            original = page_path.read_bytes()
+            bundle = saved['bundle']
+            if not isinstance(bundle, str) or not re.fullmatch(r'assets/motion-canvas-[a-f0-9]{24}\.js', bundle):
+                continue
+            canonical = scene_page(phase, bundle, fingerprint)
+            if original == canonical.encode('utf-8'):
+                continue
+            if (not report.get('passed') or saved['fingerprint'] != fingerprint
+                    or report.get('fingerprint') != fingerprint or saved.get('phase') != phase
+                    or saved['code'] != source
+                    or report.get('artifact') != artifact_hash(output, canonical, source, bundle)):
+                continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        # Generated wrappers are disposable; preserve editor changes before restoring.
+        backup = page_path.with_name(page_path.name + '.edited-' + hashlib.sha256(original).hexdigest()[:12] + '.bak')
+        if not backup.exists():
+            backup.write_bytes(original)
+        temporary = page_path.with_suffix('.restore.tmp')
+        temporary.write_text(canonical, encoding='utf-8')
+        temporary.replace(page_path)
+        restored.append(index)
+    return restored
+
+
 def completed_snapshot(storage, job, fingerprint, *, completed=None):
     """Publish validated phases for viewing; reserve snapshot.json for export."""
-    from generate_kurzge import clean_svg
     from plant_kurzge import validate
     output = storage / 'previews' / job['id']
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
@@ -36,44 +71,45 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
         raise ValueError('; '.join(errors))
     project_script(script)
     context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-    is_art_svg = context.get('id') == 'art-svg'
-    metadata_path = output / 'assets.meta.json'
-    metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.is_file() else {}
-    is_motion_canvas = metadata.get('renderer') == 'motion-canvas-v1'
-    if is_motion_canvas:
-        from motion_canvas_motion import VERSION, validate_published
-        validate_published(output, script, fingerprint, context, completed)
-    elif is_art_svg:
-        from art_svg_motion import VERSION, validate_published
-        validate_published(output, script, fingerprint, context, completed)
-    else:
-        from image_motion_ai import Renderer, VERSION
-        verifier = Renderer(script, output, None, clean_svg, style_context=context)
-        verifier.library = (output / 'assets.svg').read_text(encoding='utf-8')
-        verifier.fingerprint = fingerprint
+    from motion_canvas_motion import VERSION, validate_published
+    metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))
+    if metadata.get('renderer') != VERSION:
+        raise ValueError('Preview cũ cần được tạo lại bằng Motion Canvas.')
+    restore_motion_canvas_pages(output, script, fingerprint, context, completed)
+    validate_published(output, script, fingerprint, context, completed)
     partial = completed is not None
     if partial and not 1 <= completed <= len(script['phases']):
         raise ValueError('Số phase hoàn tất không hợp lệ.')
     if not partial:
-        playlist_page = (output / 'index.html').read_text(encoding='utf-8')
-        match = re.search(r'<script type="application/json" id="data">(.*?)</script>', playlist_page, re.S)
-        entries = json.loads(match[1]) if match else []
         expected = [(f'phase_{i}.html', p['name'], p['duration']) for i, p in enumerate(script['phases'], 1)]
-        if [(p.get('src'), p.get('title'), p.get('duration')) for p in entries] != expected:
+        playlist_path = output / 'index.html'
+
+        def playlist_matches():
+            try:
+                playlist_page = playlist_path.read_text(encoding='utf-8')
+                match = re.search(r'<script type="application/json" id="data">(.*?)</script>', playlist_page, re.S)
+                entries = json.loads(match[1]) if match else []
+                return [(p.get('src'), p.get('title'), p.get('duration')) for p in entries] == expected
+            except (OSError, ValueError, TypeError, AttributeError):
+                return False
+
+        if not playlist_matches():
+            # The worker may have indexed a short prefix just before edited HTML
+            # was restored. All scenes passed validation above; rebuild the index.
+            from generate_kurzge import write_index
+            if playlist_path.is_file():
+                original = playlist_path.read_bytes()
+                backup = playlist_path.with_name('index.html.before-recovery-' + hashlib.sha256(original).hexdigest()[:12] + '.bak')
+                if not backup.exists():
+                    backup.write_bytes(original)
+            write_index(script, output, fingerprint)
+        if not playlist_matches():
             raise ValueError('Playlist không khớp đầy đủ các phase của kịch bản.')
     phases = script['phases'][:completed] if partial else script['phases']
     rows = []
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
         page = (output / filename).read_text(encoding='utf-8')
-        if not (is_art_svg or is_motion_canvas):
-            svg = (output / f'phase_{index}.svg').read_text(encoding='utf-8')
-            root = ET.fromstring(svg)
-            if root.get('data-fingerprint') != fingerprint or root.get('data-renderer') != VERSION:
-                raise ValueError(f'Phase {index} không khớp lần dựng hiện tại.')
-            verifier.clean_phase(svg, index)
-            if svg not in page or 'window.renderAt' not in page:
-                raise ValueError(f'Phase {index} thiếu HTML animation hợp lệ.')
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
                      'url': f"/api/previews/{job['id']}/{filename}"})
     from .narration import probe_audio
@@ -128,20 +164,10 @@ class GraphicsJobManager(ScriptJobManager):
         except (OSError, json.JSONDecodeError, KeyError) as error:
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = load_render_context(request.styleId, request.categoryId)
-        is_art_svg = request.styleId == 'art-svg'
-        is_motion_canvas = context.get('render_engine', context['id']) == 'motion-canvas'
-        if is_motion_canvas:
-            from motion_canvas_motion import VERSION, reject_raster_inputs
-            try:
-                reject_raster_inputs(script, source)
-            except ValueError as error:
-                raise GraphicsInputError(str(error)) from error
+        from motion_canvas_motion import VERSION
+        from png_assets import normalize_assets, image_specs
+        if not image_specs(normalize_assets(script, context)):
             request = request.model_copy(update={'previewOnly': False})
-        elif is_art_svg:
-            from art_svg_motion import VERSION
-            request = request.model_copy(update={'previewOnly': False})
-        else:
-            from image_motion_ai import VERSION
         identity = {'config': config, 'script': hashlib.sha256(raw).hexdigest(),
                     'style': context, 'renderer': VERSION}
         if request.previewOnly:
@@ -170,14 +196,11 @@ class GraphicsJobManager(ScriptJobManager):
                 # output before replacing the narrated script or calling AI again.
                 output = self.storage / 'previews' / retry['id']
                 try:
-                    if is_art_svg or is_motion_canvas:
-                        fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
-                    else:
-                        fingerprint = ET.fromstring((output / 'phase_1.svg').read_text(encoding='utf-8')).get('data-fingerprint')
+                    fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
                     if not isinstance(fingerprint, str) or not re.fullmatch(r'[a-f0-9]{64}', fingerprint):
                         raise ValueError('Thiếu fingerprint của lần dựng.')
                     snapshot = completed_snapshot(self.storage, retry, fingerprint)
-                except (OSError, ValueError, KeyError, TypeError, ET.ParseError):
+                except (OSError, ValueError, KeyError, TypeError):
                     pass
                 else:
                     return self.update(retry['id'], status='succeeded', stage='completed',
@@ -195,9 +218,15 @@ class GraphicsJobManager(ScriptJobManager):
                 manifest = json.loads(references.read_text(encoding='utf-8'))
                 (output / 'references.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
                 for item in manifest:
-                    target = output / item['src']
+                    relative = Path(item['src'])
+                    original = (source / relative).resolve()
+                    target = (output / relative).resolve()
+                    if (relative.is_absolute() or not original.is_relative_to((source / 'assets').resolve())
+                            or not target.is_relative_to((output / 'assets').resolve())
+                            or hashlib.sha256(original.read_bytes()).hexdigest() != item['sha256']):
+                        raise GraphicsInputError('Ảnh đính kèm không hợp lệ hoặc đã thay đổi.')
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(source / item['src'], target)
+                    shutil.copy2(original, target)
             (output / 'render_config.json').write_text(
                 json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
             from character_assets import CharacterAssets
@@ -274,10 +303,11 @@ class GraphicsJobManager(ScriptJobManager):
                             result['result'] = completed_snapshot(
                                 self.storage, self.read(job_id), metadata['fingerprint'],
                                 completed=event['completed'])
-                        self.update(job_id, stage=event['stage'], completed=event.get('completed', 0),
-                                    total=event.get('total', 0),
+                        current = self.read(job_id)
+                        self.update(job_id, stage=event['stage'], completed=event.get('completed', current.get('completed', 0)),
+                                    total=event.get('total', current.get('total', 0)),
                                     **result,
-                                    **({'previews': load_stills(output)} if event['stage'] == 'stills' else {}))
+                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases') else {}))
                     if event.get('status') in ('succeeded', 'failed'):
                         outcome = event
                 code = process.wait()
@@ -292,8 +322,9 @@ class GraphicsJobManager(ScriptJobManager):
             else:
                 job = self.read(job_id)
                 snapshot = completed_snapshot(self.storage, job, outcome['fingerprint'])
-                self.update(job_id, status='succeeded', stage='completed', result=snapshot, error=None)
-        except Exception:
+                self.update(job_id, status='succeeded', stage='completed', result=snapshot, error=None,
+                            completed=len(snapshot['phases']), total=snapshot['totalPhases'])
+        except Exception as error:
             diagnostic = traceback.format_exc()
             try:
                 with (self.root / job_id / 'worker.log').open('a', encoding='utf-8') as log:
@@ -301,7 +332,8 @@ class GraphicsJobManager(ScriptJobManager):
             except OSError:
                 sys.stderr.write(diagnostic)
             self.update(job_id, status='failed', stage='failed',
-                        error='Không thể hoàn tất hoặc lưu đồ họa. Hãy thử lại ở mục 2.')
+                        error=str(error) if isinstance(error, ValueError) else
+                        'Không thể hoàn tất hoặc lưu đồ họa. Hãy thử lại ở mục 2.')
         finally:
             if process is not None:
                 JobManager.kill_process(process)

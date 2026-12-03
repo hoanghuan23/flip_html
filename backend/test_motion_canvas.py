@@ -1,4 +1,5 @@
 """Motion Canvas contract, retry/cache behaviour and real browser integration. No paid AI."""
+import contextlib
 import copy
 import hashlib
 import json
@@ -17,7 +18,7 @@ from pydantic import ValidationError
 
 import motion_canvas_motion as mc
 from backend.app import create_app
-from backend.graphics import completed_snapshot, GraphicsJobManager, GraphicsInputError
+from backend.graphics import completed_snapshot, GraphicsJobManager, GraphicsInputError, restore_motion_canvas_pages
 from backend.jobs import JobManager
 from backend.models import GraphicsRequest, ScriptRequest, VideoRequest
 from backend.scripts import ScriptJobManager, project_script
@@ -42,7 +43,7 @@ def short_script(two=False):
     return script
 
 
-def fake_compile(code, duration, output):
+def fake_compile(code, duration, output, **kwargs):
     filename = 'motion-canvas-' + hashlib.sha256(code.encode()).hexdigest()[:24] + '.js'
     path = output / 'assets' / filename
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,6 +116,87 @@ class PipelineTests(unittest.TestCase):
         self.build(request, script)
         self.assertEqual(request.call_count, 2)
 
+    def test_publication_restores_edited_wrappers_and_resume_reuses_validated_scenes(self):
+        storage = self.output
+        job_id = 'c' * 32
+        self.output = storage / 'previews' / job_id
+        script = short_script(two=True)
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        fingerprint = self.build(request, script)
+        canonical = (self.output / 'phase_1.html').read_text()
+        formatted = canonical.replace('<html', '\n<html').replace('<script>', '\n<script>')
+        (self.output / 'phase_1.html').write_text(formatted)
+        with self.assertRaisesRegex(ValueError, 'không khớp'):
+            mc.validate_published(self.output, script, fingerprint, self.context)
+        snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}},
+                                      fingerprint, completed=2)
+        self.assertEqual(len(snapshot['phases']), 2)
+        self.assertEqual((self.output / 'phase_1.html').read_text(), canonical)
+        backups = list(self.output.glob('phase_1.html.edited-*.bak'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(), formatted)
+        mc.validate_published(self.output, script, fingerprint, self.context)
+        self.build(request, script)
+        self.assertEqual(request.call_count, 2, 'Both cached phases must survive HTML formatting')
+
+    def test_wrapper_recovery_rejects_changed_source_bundle_or_runtime(self):
+        script = short_script()
+        for changed in ('source', 'bundle', 'runtime'):
+            with self.subTest(changed=changed):
+                fingerprint = self.build(Mock(return_value=json.dumps({'code': CODE})), script, redo=True)
+                saved = json.loads((self.output / 'phase_1.scene.json').read_text())
+                page = self.output / 'phase_1.html'
+                formatted = page.read_text().replace('<head>', '<head>\n')
+                page.write_text(formatted)
+                if changed == 'source':
+                    (self.output / 'phase_1.tsx').write_text('changed code')
+                elif changed == 'bundle':
+                    (self.output / saved['bundle']).write_text('changed bundle')
+                with patch.object(mc, 'runtime_fingerprint', return_value='different') if changed == 'runtime' else contextlib.nullcontext():
+                    restored = restore_motion_canvas_pages(self.output, script, fingerprint, self.context)
+                self.assertEqual(restored, [])
+                self.assertEqual(page.read_text(), formatted)
+
+    def test_full_publication_rebuilds_short_missing_or_malformed_playlist_without_ai(self):
+        from generate_kurzge import write_index
+        storage = self.output
+        job_id = 'd' * 32
+        self.output = storage / 'previews' / job_id
+        script = short_script(two=True)
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        fingerprint = self.build(request, script)
+        playlist = self.output / 'index.html'
+        for state in ('short', 'missing', 'malformed'):
+            with self.subTest(state=state):
+                if state == 'short':
+                    write_index({**script, 'phases': script['phases'][:1]}, self.output, fingerprint)
+                elif state == 'missing':
+                    playlist.unlink()
+                else:
+                    playlist.write_text('<script type="application/json" id="data">invalid</script>')
+                snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}}, fingerprint)
+                self.assertTrue(snapshot['complete'])
+                self.assertEqual(len(snapshot['phases']), 2)
+                self.assertIn('phase_2.html', playlist.read_text())
+                self.assertTrue((self.output / 'snapshot.json').is_file())
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(self.compile.call_count, 2)
+
+    def test_playlist_recovery_requires_all_scenes_to_pass_validation(self):
+        storage = self.output
+        job_id = 'e' * 32
+        self.output = storage / 'previews' / job_id
+        script = short_script(two=True)
+        fingerprint = self.build(Mock(return_value=json.dumps({'code': CODE})), script)
+        saved = json.loads((self.output / 'phase_2.scene.json').read_text())
+        (self.output / saved['bundle']).write_text('changed bundle')
+        playlist = self.output / 'index.html'
+        playlist.write_text('invalid playlist')
+        with self.assertRaisesRegex(ValueError, 'không khớp'):
+            completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}}, fingerprint)
+        self.assertEqual(playlist.read_text(), 'invalid playlist')
+        self.assertFalse((self.output / 'snapshot.json').exists())
+
     def test_plan_only_never_calls_ai_compile_browser_or_image_generation(self):
         request = Mock(side_effect=AssertionError('Must not call AI'))
         self.build(request, plan_only=True)
@@ -128,7 +210,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(render_engine_for_style(self.context['id']), 'motion-canvas')
         self.assertEqual(self.context['preset']['background'], '#141824')
         rules = script_planning_rules(self.context['id'])
-        self.assertIn(mc.SCRIPT_RULES, rules)
+        self.assertIn(mc.CODE_ONLY_SCRIPT_RULES, rules)
         self.assertIn(self.context['planning_rules'], rules)
         request = Mock(return_value=json.dumps({'code': CODE}))
         with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('No images')):
@@ -141,15 +223,6 @@ class PipelineTests(unittest.TestCase):
         mc.validate_published(self.output, short_script(), fingerprint, self.context)
         self.assertEqual(json.loads((self.output / 'assets.meta.json').read_text())['renderer'], mc.VERSION)
 
-    def test_upload_manifest_and_script_image_events_are_rejected(self):
-        (self.output / 'references.json').write_text('[{"number":1}]')
-        with self.assertRaisesRegex(ValueError, 'bỏ ảnh'):
-            self.build(Mock())
-        (self.output / 'references.json').unlink()
-        script = short_script()
-        script['phases'][0]['background_image'] = 1
-        with self.assertRaisesRegex(ValueError, 'bỏ ảnh'):
-            self.build(Mock(), script)
 
     def test_direct_graphics_request_skips_stills_and_rejects_saved_uploads(self):
         storage = self.output / 'storage'
@@ -166,28 +239,53 @@ class PipelineTests(unittest.TestCase):
             self.assertNotIn('workflow', job)
             self.assertNotIn('previews', job)
             manager.update(job['id'], status='failed')
-            (source / 'references.json').write_text('[{"number":1}]')
-            with self.assertRaisesRegex(GraphicsInputError, 'bỏ ảnh'):
-                manager.create(request)
         finally:
             manager.close()
 
-    def test_api_models_reject_uploads_for_code_style(self):
+    def test_native_styles_override_old_png_and_overlay_choices_before_compile(self):
+        script = short_script()
+        script['assets'][0].update(render_mode='png', illustration_number=1)
+        script['phases'][0]['illustration_events'] = [{'operation': 'show', 'number': 1, 'time': 0}]
+        for style in ('art-svg', 'data-visualization'):
+            with self.subTest(style=style), patch.object(mc, 'illustration_overlays', side_effect=AssertionError('No image overlays')):
+                self.context = load_render_context(style)
+                self.compile.reset_mock()
+                request = Mock(return_value=json.dumps({'code': CODE}))
+                fingerprint = self.build(request, script, redo=True)
+                self.assertEqual(self.compile.call_args.kwargs, {'code_only': True})
+                prompt = request.call_args.args[0]
+                self.assertIn('MOTION CANVAS ONLY', prompt)
+                self.assertNotIn('AVAILABLE PNG ASSETS', prompt)
+                self.assertNotIn('"render_mode": "png"', prompt)
+                self.assertNotIn('"illustration_events"', prompt)
+                mc.validate_published(self.output, script, fingerprint, self.context)
+
+    def test_api_models_accept_uploads_for_all_registered_styles(self):
         images = [{'number': 1, 'kind': 'reference', 'imageId': 'a' * 32}]
-        for style in ('motion-canvas', 'data-visualization'):
+        for style in ('art-svg', 'character-cartoon', 'data-visualization'):
             for cls, extra in [(ScriptRequest, {}), (VideoRequest, {'categoryId': 'all_styles'})]:
-                with self.subTest(style=style, cls=cls), self.assertRaisesRegex(ValidationError, 'bỏ ảnh'):
-                    cls(projectId='code-test', content='Vẽ một hình tròn', styleId=style, images=images, **extra)
+                with self.subTest(style=style, cls=cls):
+                    request = cls(projectId='code-test', content='Vẽ một hình tròn', styleId=style, images=images, **extra)
+                    self.assertEqual(len(request.images), 1)
 
 
 class CompilerTests(unittest.TestCase):
+    def test_code_only_policy_rejects_image_imports_including_aliases(self):
+        cases = [CODE.replace('Circle,', 'Img as Raster, Circle,'),
+                 "import {asset as picture} from '@flip/assets';\n" + CODE]
+        script = "import {validateSource} from './skills/render-engine/motion-canvas/toolchain/build.mjs';\n" + \
+            "for(const code of JSON.parse(process.argv[1])) {let rejected=false;try{validateSource(code,{},true)}catch{rejected=true}if(!rejected)throw Error('Accepted image import')};validateSource(" + json.dumps(CODE) + ',{},true);'
+        result = subprocess.run(['node', '--input-type=module', '-e', script, json.dumps(cases)], cwd=mc.ROOT,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_ast_rejects_unsupported_imports_globals_resources_and_module_state(self):
         cases = [
             "import x from 'node:fs'; export default x;",
             CODE.replace('view.fill', 'window.alert'),
             CODE.replace('view.fill', 'Math.random'),
             CODE.replace("'#0f172a'", "'https://example.com/image.png'"),
-            CODE.replace('Circle,', 'Img,'),
+            CODE.replace('Circle,', 'SVG,'),
             'const state = [];\n' + CODE,
             CODE.replace("const dot =", "const leak = import('node:fs'); const dot ="),
         ]
@@ -301,7 +399,9 @@ class BrowserIntegrationTests(unittest.TestCase):
                 self.fail(str(result) + '\n' + '\n'.join(logs))
             self.assertEqual(result['graphics']['result']['renderer'], mc.VERSION)
             self.assertEqual(len(result['graphics']['result']['phases']), 2)
+            self.assertEqual(result['graphics']['completed'], 2)
+            self.assertEqual(result['graphics']['total'], 2)
             self.assertEqual(requests, ['/generate', '/generate'])
-            self.assertNotIn('previews', result['graphics'])
+            self.assertTrue(all(not row['assets'] for row in result['graphics'].get('previews', [])))
             self.assertEqual(client.get(result['graphics']['result']['phases'][0]['url']).status_code, 200)
             self.assertEqual(client.get(result['export']['result']['videoUrl']).status_code, 200)

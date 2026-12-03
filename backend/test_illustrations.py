@@ -20,9 +20,9 @@ from backend.illustrations import (attach_events, background_id, uploaded_backgr
 from backend.script_worker import run_script
 from backend.scripts import project_script
 from backend.still_previews import build_stills, load_stills
-from backend.test_graphics import graphics_script, phase_svg, png_response
-from generate_kurzge import clean_svg, write_phase
-from image_motion_ai import NS, Renderer, image_specs, phase_prompt, prompt_library
+from backend.test_graphics import graphics_script, png_response
+from png_assets import image_specs
+from motion_canvas_motion import scene_prompt
 from render_style import load_render_style
 
 
@@ -50,8 +50,8 @@ class IllustrationCueTests(unittest.TestCase):
         self.assertTrue(all(e['bounds'] == [130, 160, 780, 620] for e in events))
         self.assertEqual([e['caption'] for e in events], ['', 'Aristotle', 'Celsus'])
         self.assertEqual(script['phases'][1]['illustration_events'], [])
-        prompt = phase_prompt(script, 1, prompt_library(script, index=1))
-        self.assertIn('Không lấy asset/pose từ phase trước', prompt)
+        prompt = scene_prompt(script, 1, load_render_style('character-cartoon'), None)
+        self.assertIn('Illustration events are composed by the trusted runtime', prompt)
         self.assertIn('"number": 3', prompt)
 
     def test_quoted_read_until_and_from_cues_and_missing_cue(self):
@@ -68,77 +68,7 @@ class IllustrationCueTests(unittest.TestCase):
             attach_events(graphics_script(), [{'animation': 'Khi đọc “Không có”, ảnh @image_2 xuất hiện.'}],
                           [{'number': 2, 'kind': 'illustration'}])
 
-    def test_prior_phase_artwork_cannot_substitute_for_an_uploaded_illustration(self):
-        script = graphics_script()
-        script['assets'].append({'id': 'OLD_TIMELINE', 'name': 'Old timeline', 'category': 'object',
-                                 'description': 'Only belongs to the previous phase.'})
-        script['phases'][0]['description'] = 'OLD_TIMELINE is visible.'
-        script['phases'][1]['illustration_events'] = [
-            {'operation': 'show', 'number': 3, 'cue': 'Mây', 'bounds': [130, 160, 780, 620]}]
-        tree = ET.fromstring(phase_svg(script['phases'][1]))
-        description = tree.find(f'{{{NS}}}desc')
-        contract = json.loads(description.text)
-        contract['instances'].append({'id': 'wrong-image3', 'asset': 'OLD_TIMELINE',
-                                      'space': 'annotation-space', 'mode': 'overlay',
-                                      'reason': 'Placeholder for @image_3.'})
-        description.text = json.dumps(contract)
-        tree.find(f'{{{NS}}}g[@id="artwork"]').append(
-            ET.Element(f'{{{NS}}}use', {'id': 'wrong-image3', 'href': '#OLD_TIMELINE'}))
-        with tempfile.TemporaryDirectory() as directory:
-            renderer = Renderer(script, Path(directory), None, clean_svg)
-            renderer.library = (f'<svg xmlns="{NS}"><defs>'
-                                '<g id="CLOUD"/><g id="OLD_TIMELINE"/></defs></svg>')
-            with self.assertRaisesRegex(ValueError, 'Không dùng đồ họa phase trước thay ảnh chú giải'):
-                renderer.clean_phase(ET.tostring(tree, encoding='unicode'), 2)
 
-    def test_upload_overlays_seek_backward_and_keep_original_aspect_ratio(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            references = {}
-            for number, color in ((3, 'red'), (4, 'green'), (5, 'blue')):
-                stream = io.BytesIO()
-                Image.new('RGB', (100, 200), color).save(stream, format='PNG')
-                references[number] = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
-            phase = {'name': 'Ghi chép cổ xưa', 'duration': 12, 'illustration_events': [
-                {'operation': 'show' if n == 3 else 'replace', 'number': n, 'time': t,
-                 'caption': '', 'bounds': [130, 160, 780, 620]}
-                for n, t in ((3, 0), (4, 4), (5, 8))]}
-            write_phase(output, 1, phase, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', {},
-                        background='#ffffff', references=references)
-            browser_script = r'''
-const puppeteer = require('puppeteer-core');
-const {chromePath} = require('./scripts/chrome-path.cjs');
-(async () => {
-  const browser = await puppeteer.launch({executablePath: chromePath(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage']});
-  try {
-    const page = await browser.newPage();
-    await page.setViewport({width: 1920, height: 1080});
-    await page.goto(require('node:url').pathToFileURL(require('node:fs').readFileSync(0, 'utf8')).href);
-    await page.evaluate(() => window.previewReady);
-    const results = [];
-    for (const t of [1, 5, 9, 5, 1]) {
-      await page.evaluate(t => window.renderAt(t), t);
-      await page.evaluate(() => document.querySelector('#illustration-card img').decode());
-      results.push((await page.screenshot()).toString('base64'));
-    }
-    // The parent's seek path also updates images, without calling renderAt.
-    await page.evaluate(() => { window.renderAt(9); window.postMessage({t: 1}, '*'); });
-    await page.waitForFunction(() => document.querySelector('#illustration-card img').alt === '@image_3');
-    process.stdout.write(JSON.stringify(results));
-  } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exit(1); });
-'''
-            result = subprocess.run(['node', '-e', browser_script], input=str(output / 'phase_1.html'),
-                                    capture_output=True, text=True, timeout=30,
-                                    cwd=Path(__file__).resolve().parent.parent / 'frontend')
-            self.assertEqual(result.returncode, 0, result.stderr)
-            for frame, color in zip(json.loads(result.stdout), [(255, 0, 0), (0, 128, 0), (0, 0, 255),
-                                                                (0, 128, 0), (255, 0, 0)]):
-                with Image.open(io.BytesIO(base64.b64decode(frame))) as screenshot:
-                    self.assertEqual(screenshot.getpixel((520, 400))[:3], color)
-                    # Portrait upload fits inside the box, with white side margins.
-                    self.assertEqual(screenshot.getpixel((150, 400))[:3], (255, 255, 255))
 
 
 class BackgroundTests(unittest.TestCase):
@@ -178,10 +108,6 @@ class BackgroundTests(unittest.TestCase):
         rows = phase_images(self.script, image_specs(self.script))
         self.assertIn(background_id(1), {a['id'] for a in rows[0]['assets']})
         self.assertNotIn(background_id(1), {a['id'] for a in rows[1]['assets']})
-        first = json.loads(prompt_library(self.script, index=1))
-        second = json.loads(prompt_library(self.script, index=2))
-        self.assertIn(background_id(1), {a['id'] for a in first['assets']})
-        self.assertNotIn(background_id(1), {a['id'] for a in second['assets']})
 
     def test_ui_preserves_phase_uploads_from_source_events_and_background_without_duplicates(self):
         first, second = self.script['phases']
@@ -216,15 +142,6 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual([p['background_image'] for p in self.script['phases']], [1, 1])
         self.assertEqual(len([a for a in self.script['assets'] if 'illustration_number' in a]), 1)
 
-    def test_previous_phase_keeps_foreground_but_drops_replaced_background(self):
-        self.attach('Ảnh @image_1 dùng làm nền.', 'Ảnh @image_2 dùng làm nền.')
-        previous = ('<svg xmlns="http://www.w3.org/2000/svg"><g id="artwork">'
-                    f'<use id="old-background" href="#{background_id(1)}"/>'
-                    '<use id="cloud" href="#CLOUD"/></g></svg>')
-        prompt = phase_prompt(self.script, 2, prompt_library(self.script, index=2, previous=previous), previous)
-        self.assertNotIn(background_id(1), prompt)
-        self.assertIn(background_id(2), prompt)
-        self.assertIn('id="cloud"', prompt)
 
     def test_missing_upload_wrong_kind_and_ambiguous_background_are_rejected(self):
         for references in ([], [{'number': 1, 'kind': 'reference'}]):
@@ -271,84 +188,6 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(saved['phases'][0]['background_image'], 1)
         self.assertNotIn('background_image', saved['phases'][1])
 
-    def test_review_and_animation_use_upload_without_generating_background(self):
-        original = self.seed_upload()
-        self.attach('Ảnh @image_1 dùng làm nền.', 'Ảnh @image_1 dùng làm nền.')
-        (self.output / 'kich_ban.json').write_text(json.dumps(self.script))
-        context = load_render_style('character-cartoon')
-        with patch('image_asset_generator.urlopen', return_value=io.BytesIO(png_response())) as api, \
-                contextlib.redirect_stdout(io.StringIO()):
-            build_stills(self.script, self.output, context, lambda *args: None)
-        self.assertEqual(api.call_count, 1)  # CLOUD only, never the uploaded background.
-        rows = load_stills(self.output, complete=True)
-        self.assertTrue(all(row['complete'] for row in rows))
-        self.assertTrue(all(any(a['id'] == background_id(1) for a in row['assets']) for row in rows))
-        self.assertTrue(all(next(a for a in row['assets'] if a['id'] == background_id(1))
-                            ['illustrationNumber'] == 1 for row in rows))
-        with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('no new images')), \
-                contextlib.redirect_stdout(io.StringIO()):
-            renderer = Renderer(self.script, self.output, None, clean_svg, style_context=context).prepare()
-        library = ET.fromstring(renderer.library)
-        image = library.find(f'.//{{{NS}}}g[@id="{background_id(1)}"]/{{{NS}}}image')
-        data = base64.b64decode(image.get('href').split(',', 1)[1])
-        with Image.open(original) as source, Image.open(io.BytesIO(data)) as png:
-            self.assertEqual(source.convert('RGBA').tobytes(), png.tobytes())
-        self.assertEqual(image.get('preserveAspectRatio'), 'xMidYMid meet')
-
-        raw = phase_svg(self.script['phases'][0])
-        parsed = ET.fromstring(raw)
-        contract = parsed.find(f'{{{NS}}}desc')
-        details = json.loads(contract.text)
-        details['instances'].insert(0, {'id': 'uploaded-background', 'asset': background_id(1),
-                                      'space': 'slides', 'mode': 'environment', 'reason': 'Uploaded slide.'})
-        contract.text = json.dumps(details)
-        artwork = parsed.find(f'{{{NS}}}g[@id="artwork"]')
-        artwork.insert(0, ET.Element(f'{{{NS}}}use', {'id': 'uploaded-background', 'href': '#' + background_id(1)}))
-        svg = renderer.clean_phase(ET.tostring(parsed, encoding='unicode'), 1)
-        write_phase(self.output, 1, self.script['phases'][0], svg, self.script)
-        self.assertIn('data:image/png;base64,', (self.output / 'phase_1.html').read_text())
-        self.assertTrue(json.loads((self.output / 'phase_1.logic.json').read_text())['passed'])
-        # Verify the actual player after seeking forward and backward, including
-        # the white margins and the foreground PNG painted in front of the slide.
-        browser_script = r'''
-const fs = require('node:fs');
-const puppeteer = require('puppeteer-core');
-const {chromePath} = require('./scripts/chrome-path.cjs');
-(async () => {
-  const browser = await puppeteer.launch({executablePath: chromePath(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage']});
-  try {
-    const page = await browser.newPage();
-    await page.setViewport({width: 1920, height: 1080});
-    await page.goto(require('node:url').pathToFileURL(fs.readFileSync(0, 'utf8')).href);
-    await page.evaluate(() => window.previewReady);
-    const frames = [];
-    for (const t of [0, 1.5, 0.75, 0]) {
-      await page.evaluate(t => window.renderAt(t), t);
-      frames.push((await page.screenshot()).toString('base64'));
-    }
-    process.stdout.write(JSON.stringify(frames));
-  } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exit(1); });
-'''
-        result = subprocess.run(['node', '-e', browser_script],
-                                input=str(self.output / 'phase_1.html'), capture_output=True,
-                                text=True, timeout=30, cwd=Path(__file__).resolve().parent.parent / 'frontend')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for time, frame in zip((0, 1.5, .75, 0), json.loads(result.stdout)):
-            with Image.open(io.BytesIO(base64.b64decode(frame))) as screenshot:
-                self.assertEqual(screenshot.getpixel((20, 800))[:3], (255, 255, 255))
-                self.assertEqual(screenshot.getpixel((200, 800))[:3], (0, 85, 255))
-                self.assertEqual(screenshot.getpixel((1700, 800))[:3], (255, 204, 0))
-                self.assertEqual(screenshot.getpixel((400 + int(time / 1.5 * 500), 320))[:3], (147, 215, 213))
-        # Cached SVG must still validate and retain the exact selected background.
-        self.assertIn(background_id(1), renderer.clean_phase(svg, 1))
-        prompt = phase_prompt(self.script, 1, prompt_library(self.script, index=1))
-        self.assertIn('ẢNH NỀN TẢI LÊN', prompt)
-        self.assertNotIn('data:image', prompt)
-        artwork[0].set('transform', 'scale(2)')
-        with self.assertRaisesRegex(ValueError, 'Ảnh nền tải lên phải'):
-            renderer.clean_phase(ET.tostring(parsed, encoding='unicode'), 1)
 
 
 if __name__ == '__main__':

@@ -29,7 +29,7 @@ def run_script(directory):
         content = (directory / 'input.txt').read_text(encoding='utf-8')
         metadata_path = directory / 'job.json'
         metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
-        from render_style import script_planning_rules
+        from render_style import script_planning_rules, code_only_style
         prompt_suffix = script_planning_rules(metadata.get('styleId'))
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
@@ -37,8 +37,12 @@ def run_script(directory):
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
-        attach_events(script, parse_detailed(content), references, content=content)
-        validate_events(script, references)
+        if code_only_style(metadata.get('styleId')):
+            from png_assets import normalize_assets
+            script = normalize_assets(script, {'id': metadata['styleId']})
+        else:
+            attach_events(script, parse_detailed(content), references, content=content)
+            validate_events(script, references)
         project_script(script)
         emit(stage='saving')
         temporary = directory / 'kich_ban.tmp'

@@ -1,6 +1,6 @@
 """Dựng video preview HTML từ kịch bản JSON của plant_kurzge.py.
 
-API generate_image vẽ thư viện PNG chung; AI dàn cảnh và diễn hoạt mọi phase.
+API generate_image vẽ các asset PNG; Motion Canvas dựng hình học, chữ và animation.
 Trình phát ghép các phase theo timeline, có Play/Pause và tua, không có phụ đề.
 
 python generate_kurzge.py --script kich_ban.json --output preview
@@ -15,41 +15,10 @@ import json
 from pathlib import Path
 import re
 from urllib.error import HTTPError, URLError
-import xml.etree.ElementTree as ET
-from backend.illustrations import overlay_fragment, reference_data
-
 from plant_kurzge import ROOT, generate_script, request_text, validate
-import image_motion_ai as general
 
 WIDTH, HEIGHT = 1920, 1080
-BACKGROUND = "#153e8c"
-MAX_SVG_BYTES = 250_000
-MAX_ATTEMPTS = 3
-ET.register_namespace("", "http://www.w3.org/2000/svg")
-
-# SVG do AI trả về là dữ liệu không tin cậy: không script, không tài nguyên ngoài.
-FORBIDDEN = re.compile(
-    r"<\s*(?:script|foreignObject|iframe|object|embed|link|image|animate\w*|set)\b"
-    r"|\son[a-z]+\s*=|javascript:|@import"
-    r"|url\(\s*[\"']?(?!#)|href\s*=\s*[\"'](?!#)",
-    re.I,
-)
-
-PHASE_HTML = """<!doctype html>
-<html lang="vi"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title><<TITLE>></title>
-<style>html,body{margin:0;height:100%;background:<<BACKGROUND>>;overflow:hidden}body{position:relative}svg{width:100%;height:100%;display:block}svg text{font-family:"Be Vietnam Pro",system-ui,sans-serif}</style>
-</head><body><<SVG>>
-<script>
-var D=<<DURATION>>,manual=false,requestedTime=0;
-function seek(t){t=Number.isFinite(t)?Math.max(0,Math.min(D,t)):0;requestedTime=t;document.getAnimations().forEach(function(a){a.pause();a.currentTime=t*1000})}
-window.renderAt=function(t){manual=true;seek(t)};
-window.previewReady=Promise.all([document.fonts.ready].concat(Array.from(document.querySelectorAll('svg image')).map(function(node){return new Promise(function(resolve,reject){var img=new Image();img.onload=resolve;img.onerror=function(){reject(new Error('Không tải được asset PNG'))};img.src=node.getAttribute('href')})}))).then(function(){seek(requestedTime);return true});
-addEventListener("message",function(e){if(e.source===parent&&e.data&&Number.isFinite(e.data.t))seek(e.data.t)});
-if(parent===window){var s=performance.now();(function f(n){if(!manual)seek(((n-s)/1000)%D);requestAnimationFrame(f)})(s)}else{seek(0)}
-</script></body></html>
-"""
+BACKGROUND = "#fdfcf8"
 
 INDEX_HTML = """<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -122,62 +91,6 @@ requestAnimationFrame(tick);
 """
 
 
-def clean_svg(raw, *, require_animation=True):
-    """Trích và kiểm tra SVG; ném ValueError kèm lý do để yêu cầu AI sửa."""
-    raw = re.sub(r"^```(?:svg|xml|html)?\s*|\s*```$", "", raw.strip())
-    match = re.search(r"<svg\b.*</svg>", raw, re.S | re.I)
-    if not match:
-        raise ValueError("Không tìm thấy thẻ <svg>.")
-    svg = match.group(0)
-    if len(svg.encode("utf-8")) > MAX_SVG_BYTES:
-        raise ValueError(f"SVG quá lớn (tối đa {MAX_SVG_BYTES} byte); đơn giản hóa hình.")
-    bad = FORBIDDEN.search(svg)
-    if bad:
-        raise ValueError(f"SVG chứa phần tử/thuộc tính không được phép: {bad.group(0).strip()}")
-    if require_animation and "@keyframes" not in svg:
-        raise ValueError("SVG chưa có animation CSS (@keyframes).")
-    head = re.match(r"<svg\b[^>]*>", svg).group(0)
-    fixed = head
-    if "xmlns=" not in fixed:
-        fixed = fixed.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
-    if "viewBox" not in fixed:
-        fixed = fixed.replace("<svg", f'<svg viewBox="0 0 {WIDTH} {HEIGHT}"', 1)
-    svg = fixed + svg[len(head):]
-    try:
-        root = ET.fromstring(svg)
-    except ET.ParseError as error:
-        raise ValueError(f"SVG không phải XML hợp lệ: {error}") from error
-    if root.tag != "{http://www.w3.org/2000/svg}svg":
-        raise ValueError("Gốc phải là SVG namespace chuẩn.")
-    return ET.tostring(root, encoding="unicode")
-
-
-def select_renderer(script, requested="auto"):
-    if requested not in {"auto", "ai"}:
-        raise ValueError("Chỉ hỗ trợ renderer auto hoặc ai (cùng dùng generate_image).")
-    return "image"
-
-
-def write_phase(output, index, phase, svg, script, *, background=BACKGROUND, references=None):
-    from backend.local_preview_edits import illustration_fragment
-    (output / f"phase_{index}.svg").write_text(svg + "\n", encoding="utf-8")
-    title = html.escape(f"Phase {index} - {phase.get('name', '')}")
-    page = (PHASE_HTML.replace("<<TITLE>>", title).replace("<<SVG>>", svg)
-            .replace("<<BACKGROUND>>", background)
-            .replace("<<DURATION>>", f"{phase['duration']:g}"))
-    if phase.get('audio'):
-        data = json.dumps({'phase': phase, 'renderer': general.VERSION}, ensure_ascii=False).replace('<', '\\u003c')
-        page = page.replace('</head>', '<script type="application/json" id="scene-data">' + data + '</script></head>')
-    if references and phase.get('illustration_events'):
-        page = page.replace('</body>', overlay_fragment(phase, references) + '</body>')
-    fragment = illustration_fragment(output, index, svg, references or {}, phase['duration'])
-    if fragment:
-        page = page.replace('</body>', fragment + '</body>')
-    if fragment or (references and phase.get('illustration_events')):
-        page = page.replace('requestedTime=t;', 'requestedTime=t;dispatchEvent(new CustomEvent("preview-seek",{detail:t}));')
-    (output / f"phase_{index}.html").write_text(page, encoding="utf-8")
-
-
 def write_index(script, output, fingerprint=None):
     entries = []
     for index, phase in enumerate(script["phases"], 1):
@@ -205,91 +118,15 @@ def write_index(script, output, fingerprint=None):
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, renderer="auto"):
-    """Shared CLI/web pipeline. Never generates a new screenplay."""
-    errors = validate(script)
-    if errors:
-        raise ValueError("Kịch bản không hợp lệ: " + "; ".join(errors))
-    if style_context and style_context.get('render_engine', style_context.get('id')) == 'motion-canvas':
-        from motion_canvas_motion import build_preview as build_motion_canvas
-        return build_motion_canvas(script, output, request, style_context=style_context,
-                                   on_progress=on_progress, resume=resume, redo=redo,
-                                   phase_number=phase_number, plan_only=plan_only)
-    if style_context and style_context.get('id') == 'art-svg':
-        from art_svg_motion import build_preview as build_art_svg
-        return build_art_svg(script, output, request, style_context=style_context,
-                             on_progress=on_progress, resume=resume, redo=redo,
-                             phase_number=phase_number, plan_only=plan_only)
-    output.mkdir(parents=True, exist_ok=True)
-    if not plan_only and any(p.get('voiceover') for p in script['phases']):
-        from backend.narration import prepare_narration
-        cache_root = output.parent.parent if output.parent.name == 'previews' else output.parent
-        prepare_narration(script, output, cache_root / 'audio_cache', on_progress)
-        if on_progress:
-            on_progress('synchronizing', len(script['phases']), len(script['phases']))
-        (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
-    phases = script['phases']
-    manifest_path = output / 'references.json'
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else []
-    illustrations = reference_data(output, manifest)
-    background = BACKGROUND
-    if style_context is not None:
-        from render_style import caption_colors
-        background = caption_colors(style_context)[0]
-        (output / 'render_config.json').write_text(
-            json.dumps(style_context, ensure_ascii=False, indent=2) + "\n", encoding='utf-8')
-    selected = [phase_number] if phase_number else range(1, len(phases) + 1)
-    renderer = select_renderer(script, renderer)
-    print(f"  Renderer: {renderer}.", flush=True)
-    ai = general.Renderer(script, output, request, clean_svg, style_context=style_context, on_progress=on_progress).prepare() if not plan_only else None
-    if plan_only:
-        general.write_asset_prompts(script, output, style_context)
-    if on_progress:
-        on_progress('phases', 0, len(selected))
-    for done, index in enumerate(selected, 1):
-        phase = phases[index - 1]
-        svg_path = output / f"phase_{index}.svg"
-        reference_index = phase.get("branch_from") or index - 1
-        previous = output / f"phase_{reference_index}.svg"
-        previous_svg = previous.read_text(encoding="utf-8") if index > 1 and previous.is_file() else None
-        if plan_only:
-            prompts = output / "prompts"
-            prompts.mkdir(exist_ok=True)
-            prompt = general.phase_prompt(script, index,
-                                          general.prompt_library(script, index=index, previous=previous_svg),
-                                          previous_svg, style_context=style_context)
-            (prompts / f"phase_{index}.txt").write_text(prompt, encoding="utf-8")
-            print(f"  Phase {index}: đã lưu prompt.", flush=True)
-            continue
-        if resume and not redo and svg_path.is_file():
-            try:
-                cached = svg_path.read_text(encoding="utf-8")
-                if f'data-fingerprint="{ai.fingerprint}"' not in cached:
-                    raise ValueError("Cache khác kịch bản/thư viện/phiên bản đồ họa.")
-                svg = ai.clean_phase(cached, index)
-                write_phase(output, index, phase, svg, script, background=background, references=illustrations)
-                print(f"  Phase {index}: dùng bản đã vẽ.", flush=True)
-                if on_progress:
-                    on_progress('phases', done, len(selected))
-                continue
-            except (ValueError, ET.ParseError):
-                print(f"  Phase {index}: bản cũ không hợp lệ, vẽ lại.", flush=True)
-        print(f"  Phase {index}: {phase.get('name', '')} ({phase['duration']:g}s) - đang vẽ…", flush=True)
-        if previous_svg and f'data-fingerprint="{ai.fingerprint}"' not in previous_svg:
-            previous_svg = None
-        from token_usage import phase_usage
-        with phase_usage(phase['id']):
-            svg = ai.render(index, previous_svg)
-        write_phase(output, index, phase, svg, script, background=background, references=illustrations)
-        if on_progress:
-            on_progress('phases', done, len(selected))
-
-    if plan_only:
-        print(f"Đã lưu kịch bản và prompt tại {output}.")
-        return
-    index_path = write_index(script, output, ai.fingerprint if ai else None)
-    print(f"Mở {index_path} để Play/Pause và tua." if index_path else "Chưa có phase nào được dựng.")
-
-    return ai.fingerprint if ai else None
+    """Every visual style is composed and animated by Motion Canvas."""
+    from motion_canvas_motion import build_preview as build_motion_canvas
+    from render_style import load_render_context
+    if renderer not in ('auto', 'ai', 'motion-canvas'):
+        raise ValueError('Chỉ hỗ trợ renderer Motion Canvas.')
+    context = style_context or load_render_context('character-cartoon')
+    return build_motion_canvas(script, Path(output), request, style_context=context,
+                              on_progress=on_progress, resume=resume, redo=redo,
+                              phase_number=phase_number, plan_only=plan_only)
 
 
 def main(argv=None):
@@ -298,8 +135,8 @@ def main(argv=None):
     sources.add_argument("--script", type=Path, help="File kịch bản JSON đã lưu từ plant_kurzge.py.")
     sources.add_argument("--input", type=Path,
                          help="File nội dung: gọi AI sinh kịch bản và tự chọn thời lượng, sau đó dựng preview.")
-    parser.add_argument("--renderer", choices=("auto", "ai"), default="auto",
-                        help="auto/ai: sinh PNG qua generate_image và diễn hoạt toàn bộ phase.")
+    parser.add_argument("--renderer", choices=("auto", "ai", "motion-canvas"), default="auto",
+                        help="PNG + Motion Canvas: sinh ảnh và diễn hoạt bằng TypeScript.")
     parser.add_argument("--style", help="ID lựa chọn trong config/style_config.json; bỏ qua để giữ cách chạy hiện có.")
     parser.add_argument("--plan-only", action="store_true", help="Chỉ lưu prompt ảnh và dàn cảnh, chưa gọi API.")
     sources.add_argument("--resume", action="store_true", help="Tiếp tục: dùng kịch bản và các phase đã vẽ trong output.")
@@ -312,7 +149,7 @@ def main(argv=None):
         parser.error("--phase phải từ 1 trở lên.")
     script_path = output / "kich_ban.json"
     if output.exists() and any(output.iterdir()) and not args.resume:
-        # Repeating the same command can migrate an SVG preview and reuse image cache.
+        # Repeating the same command can reuse a matching local image cache.
         try:
             same_script = args.script is not None and json.loads(args.script.read_text(encoding="utf-8")) == json.loads(script_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -327,7 +164,7 @@ def main(argv=None):
     from render_style import load_render_context
     config_path = output / 'render_config.json'
     style_context = (load_render_context(args.style) if args.style else
-                     json.loads(config_path.read_text(encoding='utf-8')) if config_path.is_file() else load_render_context('character-cartoon'))
+                     load_render_context(json.loads(config_path.read_text(encoding='utf-8'))['id']) if config_path.is_file() else load_render_context('character-cartoon'))
     content = source.read_text(encoding="utf-8")
     if args.input:
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)

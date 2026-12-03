@@ -116,7 +116,7 @@ class CharacterAssets:
     def prepare(self, script, generator, on_progress, *, preview_only=False):
         if not self.enabled:
             return
-        from image_motion_ai import image_specs, asset_prompt, legacy_asset_prompt
+        from png_assets import image_specs, asset_prompt, legacy_asset_prompt
         specs = [a for a in image_specs(script) if a['category'] == 'character']
         total = sum(1 if preview_only else len({self.image_key(a, pose)
                     for pose in [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
@@ -147,7 +147,7 @@ class CharacterAssets:
                 self.generated[(asset['id'], pose)] = generated[key]
 
     def phase_references(self, script, phase, *, fallback_to_base=False):
-        from image_motion_ai import image_specs
+        from png_assets import image_specs
         ids = {a['id'] for a in phase_assets(script, phase)}
         refs = []
         for asset in image_specs(script):

@@ -8,21 +8,25 @@ ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
 TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
+def code_only_style(style_id):
+    from backend.models import load_style_config
+    return any(row['id'] == style_id and row.get('asset_mode') == 'code'
+               for row in load_style_config()['styles'])
+
+
 def render_engine_for_style(style_id):
     if not style_id:
         return style_id
     from backend.models import load_style_config
     entry = next((row for row in load_style_config()['styles'] if row['id'] == style_id), {})
-    return entry.get('render_engine', style_id)
+    return entry.get('render_engine', 'motion-canvas') if entry else style_id
 
 
 def script_planning_rules(style_id):
-    if style_id == 'art-svg':
-        from art_svg_motion import SCRIPT_RULES
-        return SCRIPT_RULES
     if render_engine_for_style(style_id) == 'motion-canvas':
-        from motion_canvas_motion import SCRIPT_RULES
-        return SCRIPT_RULES + load_render_style(style_id).get('planning_rules', '')
+        from motion_canvas_motion import SCRIPT_RULES, CODE_ONLY_SCRIPT_RULES
+        rules = CODE_ONLY_SCRIPT_RULES if code_only_style(style_id) else SCRIPT_RULES
+        return rules + load_render_style(style_id).get('planning_rules', '')
     return ''
 
 
@@ -45,8 +49,9 @@ def load_render_style(style_id):
         raise ValueError(f'Không đọc được cấu hình phong cách {style_id}.') from error
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
-    context = {'id': style_id, 'skill': skill, 'preset': preset}
-    if entry.get('render_engine', style_id) == 'motion-canvas':
+    context = {'id': style_id, 'skill': skill, 'preset': preset,
+               'asset_mode': entry.get('asset_mode', 'mixed')}
+    if entry.get('render_engine', 'motion-canvas') == 'motion-canvas':
         from motion_canvas_motion import runtime_fingerprint
         context['render_engine'] = 'motion-canvas'
         context['runtime_revision'] = runtime_fingerprint()
@@ -56,16 +61,10 @@ def load_render_style(style_id):
         context['references']['charts.md'] = (STYLES_ROOT / style_id / 'references/charts.md').read_text(encoding='utf-8')
         context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')
     if style_id == 'art-svg':
-        from art_svg_motion import runtime_fingerprint
-        context['runtime_revision'] = runtime_fingerprint()
-        context['engine_skill'] = (ENGINES_ROOT / 'svg/SKILL.md').read_text(encoding='utf-8')
-        context['references'] = {
-            name: (STYLES_ROOT / 'art-svg' / 'references' / name).read_text(encoding='utf-8')
-            for name in ('style.md', 'figures.md', 'scenes.md', 'verify.md')}
         context['references'].update({
-            'svg/' + name: (ENGINES_ROOT / 'svg' / 'references' / name).read_text(encoding='utf-8')
-            for name in ('artwork.md', 'motion.md', 'contract.md', 'verify.md')})
-        context['planning_rules'] = (STYLES_ROOT / 'art-svg' / 'references/planning.md').read_text(encoding='utf-8')
+            name: (STYLES_ROOT / style_id / 'references' / name).read_text(encoding='utf-8')
+            for name in ('matching.md', 'style.md', 'figures.md', 'scenes.md', 'verify.md')})
+        context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')
     return context
 
 
@@ -113,7 +112,7 @@ def animation_style_prompt(context=None):
     fields = ('visual', 'palette', 'composition', 'character_policy', 'prompt')
     settings = {key: preset[key] for key in fields if key in preset}
     name = preset.get('name', context['id'])
-    adaptation = re.search(r'(?ms)^## HTML animation adaptation\s*\n(.*?)(?=^## |\Z)',
+    adaptation = re.search(r'(?ms)^## (?:HTML|Motion Canvas) animation adaptation\s*\n(.*?)(?=^## |\Z)',
                            context.get('skill', ''))
     return (f'SELECTED ILLUSTRATION STYLE: {name} Style ({context["id"]})\n'
             + (json.dumps(settings, ensure_ascii=False, separators=(',', ':'))

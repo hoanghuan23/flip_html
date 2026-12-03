@@ -14,45 +14,18 @@ bản nháp cũ được giữ để không làm mất liên kết với preview
 config không xuất hiện trong lựa chọn mới. Trong `skills/templates/` chỉ còn nguyên bộ asset `character_rig`.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
-## Motion Canvas: dựng đồ họa bằng code
+## Motion Canvas + PNG
 
-Motion Canvas là công nghệ dựng hình, không xuất hiện trong danh sách phong cách.
-Chọn một style dùng engine này, chẳng hạn **Data Visualization**, để AI viết scene
-TypeScript/TSX bằng thư viện Motion Canvas 3.17.2 chính thức. Hình học, chữ,
-biểu đồ và chuyển động được dựng từ code theo kịch bản và style đã chọn.
-Các style dùng engine này không sinh PNG và không nhận ảnh đính kèm.
+Mọi style dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
+Art Line và Data Visualization chỉ dùng node, path và text TypeScript/TSX của
+Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh hoặc nhúng ảnh.
+Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
+luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
 
-Cài toolchain riêng một lần (Vite 5, không thay đổi Vite của frontend):
-
-```bash
-npm ci --prefix skills/render-engine/motion-canvas/toolchain
-```
-
-Sau đó dùng nút **Tạo** như các style khác: kịch bản → thuyết minh → sinh/biên dịch
-code → kiểm tra trình duyệt → preview và MP4. Preview hỗ trợ phát/tua và xuất
-24/30/60 FPS. Khi code lỗi, hệ thống sửa tối đa ba lần mỗi phase; phase đã kiểm
-tra được giữ để tiếp tục sau lỗi. Mọi bundle và font đều nằm cục bộ, không cần
-chạy Vite server khi xem hoặc xuất video.
-
-Dùng qua CLI với kịch bản JSON hiện có:
-
-```bash
-python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/motion_demo --style data-visualization
-```
-
-Mã scene, phản hồi AI, kết quả biên dịch và báo cáo trình duyệt nằm trong thư mục
-preview (`phase_N.tsx`, `phase_N.response_M.txt`, `phase_N.compile.json`,
-`phase_N.check.json`); lỗi sửa code nằm trong `prompts/`. Runtime sử dụng iframe
-cách ly và CSP, code AI chỉ được biên dịch ở Node rồi chạy trong trình duyệt.
-Bản đầu hỗ trợ đồ họa vector 2D và giả lập chiều sâu, chưa có Three.js hoặc
-trình sửa code trên giao diện.
-
-Kiểm thử không gọi dịch vụ AI trả phí (cần toolchain, frontend dependencies và Chrome):
-
-```bash
-python3 -m unittest backend.test_motion_canvas
-npm --prefix frontend test -- src/motionCanvas.test.tsx
-```
+Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
+Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
+font tiếng Việt, narration, preview và export. Ví dụ code-only nằm tại
+`skills/render-engine/motion-canvas/examples/adapter.tsx`.
 
 ## Chạy ứng dụng
 
@@ -175,88 +148,41 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 
 ## Từ kịch bản đến PNG thành phần và HTML animation
 
-### Art SVG: SVG animation và MP4 với một lần bấm
+### Quy trình chung cho mọi style
 
-Chọn **Art SVG** rồi bấm **Tạo**. Pipeline `/api/videos` tự tạo kịch bản, dựng
-các cảnh bằng SVG, đồng bộ thuyết minh và xuất MP4; không sinh PNG bằng AI và
-không dừng để duyệt ảnh. HTML tự chạy hình ảnh, không có nút phát/tạm dừng,
-thanh tua hoặc tương tác chuột. Giọng thuyết minh được ghép vào MP4 cuối cùng.
+Kịch bản → phân loại asset → sinh PNG cần thiết → ghép cảnh Motion Canvas →
+kiểm tra Chrome → đồng bộ preview và xuất MP4. Luồng một lần bấm không dừng duyệt
+ảnh; API đồ họa vẫn hỗ trợ duyệt PNG riêng khi yêu cầu `previewOnly`.
 
-Hướng dẫn phong cách line art (nét, màu, tỷ lệ, bố cục và đánh giá hình ảnh) nằm trong
-`skills/styles/art-svg/`; tên Art SVG được giữ để nhận diện phong cách dùng SVG.
-Hướng dẫn viết SVG, hợp đồng JSON, animation và runtime nằm riêng trong
-`skills/render-engine/svg/`. Renderer nạp cả phong cách lẫn engine.
-AI trả hình học SVG và JSON actor/timeline; chỉ runtime
-của chương trình thực thi. AI tự vẽ mọi chủ thể bằng SVG tùy chỉnh, gồm keyframe
-hình học và rotation có pivot cho những hành động/biểu cảm riêng của kịch bản.
-Không dùng danh mục nhân vật cố định. Người cần khai báo anatomy với ID đầu,
-thân và các chi để kiểm tra hình học; điều này không thay cho đánh giá thẩm mỹ.
-Cảnh không bị cố định vào phố Nhật của mẫu. Ảnh minh họa/nền người dùng tải lên
-vẫn được giữ nguyên theo chỉ dẫn trong kịch bản.
+Mỗi asset khai báo `render_mode: "png" | "code"` và `render_reason`.
+`image_size: [width,height]` tùy chọn cho ảnh, đủ độ phân giải khi zoom.
+Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bảng màu, độ mảnh nét,
+tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
+Art Line và Data Visualization luôn ép render_mode code, kể cả kịch bản cũ
+đã chọn PNG. Bỏ qua bước duyệt PNG và các lớp ảnh tải lên; ảnh đính kèm chỉ làm
+tham khảo để vẽ lại bằng code. Character Cartoon mặc định PNG cho nền, nhân vật,
+đồ vật và code cho UI/hiệu ứng.
 
-`npm run build` biên dịch cả runtime TypeScript; `npm run build:art-svg` chỉ biên
-dịch runtime vào `frontend/.art-svg/`. Backend cũng tự biên dịch khi cache thiếu
-hoặc mã nguồn thay đổi, nên máy chủ cần Node.js và các dependency trong frontend.
-Mỗi job giữ một bản JavaScript có hash trong thư mục `assets/`, dùng chung cho
-xem HTML và xuất MP4, không tải thư viện từ CDN. Kiểm tra cảnh bằng Chrome trước
-khi công bố; `renderAt(t)` nội bộ cho kết quả lặp lại được với cùng thời điểm.
+- **Art Line** giữ nét mực mảnh, nền giấy sáng và điểm màu nhẹ. Toàn bộ
+  kiến trúc, cây cối, nhân vật, đồ vật và chữ được dựng bằng Motion Canvas.
+  ID `art-svg` được giữ để tương thích lựa chọn đã lưu, không chọn engine SVG.
+- **Character Cartoon** tiếp tục dùng kit nhân vật và preset theo biểu cảm.
+  PNG của cùng một preset dùng chung qua các phase; code dựng hiệu ứng và nhãn.
+- **Data Visualization** dựng chart, nhãn, số và mọi minh họa phụ bằng Motion
+  Canvas. Không gọi dịch vụ sinh ảnh.
 
-Tác vụ lưu `phase_N.scene.json`, `phase_N.html`, báo cáo `phase_N.check.json`
-và prompt. Khi thử lại, cảnh hợp lệ được dùng tiếp; lỗi xuất MP4 không sinh lại
-kịch bản hoặc đồ họa. Mẫu offline không gọi AI nằm ở
-`skills/render-engine/svg/examples/construction.json` (dựng người và khớp vai), cùng
-`examples/river-street.json` (fixture tương thích cho kiểm thử trình duyệt).
-Skill phong cách hướng dẫn bố cục, tỷ lệ, hình thể và nét/màu; skill engine hướng dẫn
-code, chuyển động và kiểm tra kỹ thuật. Toàn bộ Motion Canvas (skill, runtime,
-toolchain và ví dụ) nằm trong `skills/render-engine/motion-canvas/`, vì đây là công
-nghệ dựng hình. `config/style_config.json` chỉ đăng ký các phong cách đồ họa;
-metadata và preview của dự án cũ vẫn được giữ để xem và xuất video;
-pipeline kiểm tra kỹ thuật chưa tự đánh giá thẩm mỹ bằng mô hình thị giác.
-Giấy phép tiện ích nguồn MIT được giữ
-trong `skills/render-engine/svg/LICENSE`.
+`png_assets.json` lưu đường dẫn, SHA-256, kích thước, alpha bounds của ảnh.
+`asset_previews.json` phục vụ danh sách ảnh theo phase. Scene chỉ nhận ảnh qua
+`import {asset} from '@flip/assets'` và `<Img src={asset("ID")}/>`. Compiler nhúng
+PNG đã kiểm tra vào bundle tự chứa; không cho scene nạp URL hoặc viết SVG.
+Runtime chờ ảnh và font sẵn sàng trước `previewReady`; seek/replay dùng cùng
+bundle như khi xuất video. Ảnh minh họa theo lời đọc được vẽ vào canvas đúng cue.
 
-Kiểm thử riêng: `python3 -m unittest backend.test_art_svg -v`.
-
-### Data Visualization: biểu đồ động bằng Motion Canvas
-
-Chọn **Data Visualization** để dựng biểu đồ cột, đường, donut, so sánh và số đếm
-trên nền navy với xanh dương/ngọc. Style nằm trong `skills/styles/data-visualization/`;
-engine và scene contract dùng chung tại `skills/render-engine/motion-canvas/`.
-Pipeline tạo toàn bộ hình bằng TSX, đồng bộ lời đọc và xuất MP4, bỏ qua bước PNG.
-Không đính kèm ảnh vào tác vụ này; ảnh mẫu chỉ định hướng thiết kế style.
-
-`SKILL.md` và `style.json` định nghĩa hình ảnh; `references/charts.md` quy định
-tỷ lệ, trục và chuyển động; `references/planning.md` hướng dẫn kể chuyện dữ liệu.
-Ví dụ offline `examples/revenue-bars.tsx` minh họa 8 giây với dữ liệu tham khảo.
-Để dựng kịch bản có sẵn: `python3 generate_kurzge.py --script storage/kich_ban.json --output storage/previews/data_demo --style data-visualization`.
-
-### Character Cartoon: PNG thành phần và animation
-
-1. Nhập nội dung, chọn phong cách rồi bấm **Tạo**. Backend sinh và lưu kịch bản JSON.
-2. Backend tự sinh các PNG riêng lẻ cho background, nhân vật, từng tư thế/biểu cảm
-   và đồ vật. Ảnh được cập nhật dần trong mục mặc định thu gọn; có thể mở rộng hoặc phóng to.
-3. Khi đủ PNG hợp lệ, pipeline tự chuyển sang tạo WAV bằng VieNeu, đồng bộ timeline
-   và dựng HTML animation từ đúng bộ ảnh vừa sinh. Chrome kiểm tra từng phase trước khi công bố.
-4. Khi toàn bộ phase hoàn tất, pipeline tự xuất MP4 bằng HyperFrames ở 30 FPS,
-   chất lượng `delivery`. Video MP4 hiển thị trong Studio cùng nút **Tải MP4**;
-   HTML animation theo từng cảnh vẫn xem được trong mục thu gọn riêng.
-
-Luồng giữ đúng các phase đã chốt, dùng lựa chọn hiện tại trong
-`config/style_config.json` (mặc định `all_styles` / `character-cartoon`).
-JSON kịch bản nguồn được giữ nguyên; bản đã đồng bộ audio nằm trong
-`storage/previews/<graphics_id>/kich_ban.json`. PNG dùng chung giữa nhiều phase chỉ sinh
-một lần trong tác vụ. Danh sách `asset_previews.json` ghi nhận file và hash của từng PNG;
-khi chuyển sang animation, backend kiểm tra đủ ảnh và giữ nguyên các pixel đã duyệt khi dựng animation,
-không gọi API để sinh lại chúng. Token sinh ảnh được ghi vào giai đoạn `images`.
-
-Khi sửa preview thủ công, cập nhật cả `phase_N.svg` và `phase_N.candidate.svg`;
-HTML được xuất lại từ SVG mỗi lần tiếp tục dựng. Ảnh minh họa chèn thêm và các PNG
-cần loại khỏi danh sách một phase được lưu trong `preview_edits.json` của tác vụ
-(`version: 1`, `revision` khớp fingerprint, `phases` theo số thứ tự phase).
-Mỗi phase có thể khai báo `excludedAssets` (ID asset hoặc ID pose cụ thể) và `illustrations`, trong đó ảnh có
-`number`, `start`, `end`, `bounds: [x, y, width, height]` theo canvas 1920×1080
-và `fade` tính bằng giây. Các chỉnh sửa này được áp dụng lại khi xuất HTML hoặc
-nạp danh sách PNG; không đưa ảnh tải lên trực tiếp vào SVG do AI tạo.
+Mỗi phase lưu `.tsx`, `.scene.json`, `.check.json`, `.html` và bundle có hash.
+Thử lại dùng PNG/cảnh hợp lệ trong tác vụ; thay source, ảnh hoặc bundle làm cache
+mất hiệu lực. Wrapper HTML bị sửa được sao lưu trước khi phục hồi từ dữ liệu đã
+kiểm tra. Preview SVG cũ không được dựng lại; tạo đồ họa mới để chuyển renderer.
+Các chỉnh sửa danh sách ảnh trong `preview_edits.json` vẫn được giữ theo revision.
 
 Cấu hình ảnh dùng chung `.env` với dịch vụ văn bản:
 
@@ -312,13 +238,11 @@ không cộng thêm vào tổng lần nữa. Snapshot usage tích lũy thay th�
 không cộng các snapshot. Số liệu lịch sử giữ nguyên mục đã ghi nhận vì thiếu event
 để phân loại lại an toàn.
 
-Prompt dựng HTML animation chỉ gửi một danh sách asset/pose cần cho phase và SVG
-tham chiếu, kèm bounds đo từ alpha PNG. Source block, metadata audio và contract
-của cảnh trước được bỏ khỏi input; CSS/wrapper của cảnh trước vẫn giữ để nối đúng
-bố cục. Khi vật chứa/điểm tựa crossfade giữa hai pose, quan hệ liên tiếp chuyển ở
-giữa khoảng morph; nếu đối tượng phụ đã biến mất trước mốc đó thì giữ quan hệ với
-pose cũ đến hết khoảng hiện. Bộ kiểm tra Chrome vẫn kiểm tra visibility và hình học
-sau bước căn mốc, không bỏ qua lỗi vật chứa ẩn hoặc lệch điểm tiếp xúc.
+Prompt dựng animation gửi định nghĩa asset, metadata PNG có bounds alpha,
+code TSX đã kiểm tra của cảnh tham chiếu và timeline đã đồng bộ lời đọc. Compiler
+kiểm tra kiểu TypeScript; Chrome kiểm tra nội dung hiển thị và tính xác định khi
+tua ngược/reload. Việc kiểm tra thẩm mỹ và tiếp xúc cơ thể vẫn cần xem frame thật;
+không xem một lần kiểm tra kỹ thuật là chứng nhận chất lượng hình ảnh.
 
 CLI dùng chung phần dựng HTML và VieNeu, không chạy bước xem ảnh hoặc tự xuất MP4:
 
@@ -339,7 +263,7 @@ python3 render_hyperframes.py --input preview/phase_2.html preview/phase_1.html 
 ```
 
 Đầu vào là thư mục preview, playlist `index.html` hoặc từng phase HTML có
-`window.renderAt(time)`. Script hỗ trợ SVG, PNG/sprite, Three.js và bản đồ đã dựng.
+`window.renderAt(time)`. Script hỗ trợ Motion Canvas, PNG/sprite và HTML đã dựng.
 Project HyperFrames mặc định nằm cạnh MP4 với hậu tố `_hyperframes`; project và
 MP4 phải nằm ngoài thư mục nguồn. Preview gốc được giữ nguyên.
 
@@ -371,7 +295,7 @@ thẻ ở góc phải và có thể dùng đồng thời với nền.
 
 `config/character_presets.json` chọn ảnh đầu, thân, hai tay và chân cho từng tư thế.
 Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
-sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép SVG.
+sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép hình.
 
 Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
 thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong

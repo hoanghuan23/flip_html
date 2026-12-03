@@ -193,7 +193,7 @@ export default function App() {
           busy={video.busy}
           onReadingChange={(reading) => setReadingFiles((values) => ({ ...values, [project.id]: reading }))}
         >
-          <StageUsage label="Tạo kịch bản" usage={project.tokenUsage?.script} />
+          <StageUsage label="Tạo kịch bản" usage={video.tokenUsage?.script} />
           {project.scenes.length > 0 && (
             <ScenePanel
               key={`${project.id}-${project.videoJobId}`}
@@ -216,6 +216,7 @@ export default function App() {
           value={project.styleId}
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
+          queued={video.queued}
           canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id]}
           hasScript={!!project.scriptId}
           status={video.status}
@@ -223,13 +224,14 @@ export default function App() {
           scenes={project.scenes}
           graphicsJob={video.graphics}
           referenceImages={project.referenceImages}
-          usage={project.tokenUsage?.images ?? project.tokenUsage?.graphics}
+          usage={video.tokenUsage?.images ?? video.tokenUsage?.graphics}
           onGenerate={() => void video.create()}
         />
         <PreviewPanel
-          project={project}
+          project={{ ...project, tokenUsage: video.tokenUsage }}
           exporting={project.videoJobId ? video.exporting : legacyExporting}
           previewBusy={video.busy}
+          queued={video.queued}
           status={video.status}
         />
         <footer className={s.pageFooter}>

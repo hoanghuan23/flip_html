@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ghép preview SVG/PNG hiện có thành một project HyperFrames và video MP4.
+"""Ghép preview Motion Canvas/PNG hiện có thành một project HyperFrames và video MP4.
 
 python3 render_hyperframes.py --input preview_samset --output videos/samset.mp4
 python3 render_hyperframes.py --input preview_samset/phase_2.html \
@@ -54,13 +54,6 @@ class MetadataParser(HTMLParser):
         if tag == "script" and attrs.get("type") == "application/json":
             self.block = attrs.get("id", "")
             self.blocks[self.block] = ""
-        if tag == "svg" and self.size is None:
-            values = attrs.get("viewbox", "").replace(",", " ").split()
-            if len(values) == 4:
-                try:
-                    self.size = (int(float(values[2])), int(float(values[3])))
-                except (ValueError, OverflowError):
-                    pass
 
     def handle_data(self, data):
         if self.block is not None:
@@ -121,7 +114,7 @@ def read_scene(path: Path, entry=None) -> Scene:
         raise PreviewError(f"Thiếu phase: {path}. Hãy sinh preview phase này trước.")
     source = path.read_text(encoding="utf-8")
     if not re.search(r"window\.renderAt\s*=", source):
-        # PNG giữ renderAt trong script.js, SVG giữ inline trong HTML.
+        # Legacy PNG previews keep renderAt in script.js; scene wrappers expose it inline.
         script = path.parent / "script.js"
         if not script.is_file() or "window.renderAt" not in script.read_text(encoding="utf-8"):
             raise PreviewError(f"{path} không có window.renderAt(time).")
@@ -130,8 +123,8 @@ def read_scene(path: Path, entry=None) -> Scene:
     has_metadata = isinstance(data, dict) and isinstance(data.get("phase"), dict)
     kind = ('motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
             else 'three' if has_metadata and data.get('renderer', '').startswith('three-motion-')
-            else 'svg' if has_metadata and data.get('renderer', '').startswith(('image-motion-', 'map-motion-', 'art-svg-motion-'))
-            else 'png' if has_metadata else 'svg')
+            else 'html' if has_metadata and data.get('renderer', '')
+            else 'png' if has_metadata else 'html')
     is_png = kind == 'png'
     root = path.parent.parent if is_png else path.parent
     phase = data["phase"] if has_metadata else entry

@@ -30,6 +30,10 @@ size. Detail should reinforce those forms when viewed closely.
 | Oversized people in a wide shot | Re-establish scale using doors, ground and pen weights |
 | Tangled rider/bicycle | Rebuild wheel/frame/pelvis/hand/pedal landmarks |
 | Heavy colour blocks on walls/roofs | Restore paper surfaces and fine structural strokes |
+| Dome-shaped roof replaces a tiled roof | Restore the roof plane/ridge/eave; curve the individual tile units |
+| Mature tree drawn as circles on a thick pole | Rebuild tapered branches/twigs, attached leaves and gaps through the canopy |
+| Detailed setting reduced to icons/boxes | Add its material joints, openings and bounded repetition at the chosen scale |
+| Empty foreground shrinks a panorama | Reframe the ground and subject masses; preserve requested action space |
 | Background crosses a person | Restore clear overlap and opaque paper silhouettes |
 | Floating roof ticks or window lines | Attach detail to the surface and bound its edges |
 | Huge empty wall dominates people | Revise framing, openings and structural detail |
@@ -37,5 +41,11 @@ size. Detail should reinforce those forms when viewed closely.
 | Rigid sliding person | Plan readable leg/contact poses |
 | Illegible busy thumbnail | Reduce secondary marks and separate silhouettes |
 
-Use the [SVG engine](../../../render-engine/svg/SKILL.md) for technical validation,
+Use the [Motion Canvas engine](../../../render-engine/motion-canvas/SKILL.md) for technical validation,
 exact frame seeking and screenshot capture.
+
+Compare these checkpoints with [matching.md](matching.md). When rendered frames
+are available, evaluate composition, paper/colour balance, line hierarchy, material
+detail and subject/contact construction separately. Repair a failed checkpoint
+before declaring the style matched. If only technical checks ran, report that
+visual matching remains unverified; there is no automatic similarity percentage.

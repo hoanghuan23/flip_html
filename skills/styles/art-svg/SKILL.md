@@ -1,9 +1,9 @@
 ---
 name: art-svg
-description: Guide the Art SVG line-art style with thin ink contours, warm paper, coherent proportions and restrained colour. Use for visual composition and drawing quality; SVG authoring and runtime contracts belong to the separate SVG render-engine skill.
+description: Guide Art Line using native Motion Canvas nodes and paths only, with thin ink contours, warm paper, coherent proportions and restrained colour. TypeScript and runtime contracts belong to the separate Motion Canvas render-engine skill.
 ---
 
-# Art SVG — line art
+# Art Line — line art
 
 Draw the subjects in the user's screenplay using fine ink lines on paper. People,
 clothing, animals, machines, architecture and environments follow the brief. There is no fixed
@@ -12,16 +12,20 @@ The reference images describe visual qualities, not a list of objects to copy.
 
 ## Visual target
 
-A readable illustration should work at preview size before anyone zooms in:
-clear silhouettes, complete subjects, consistent scale, fine structural lines,
-small areas of muted colour and enough paper around the focal action.
+The default is a detailed editorial ink illustration on warm paper: fine dark
+contours, mostly paper-coloured surfaces, carefully observed construction and
+small muted colour accents. Large subjects have readable internal structure;
+small people and props are complete and share a coherent scale. At preview size
+the composition is clear; a closer crop reveals crafted detail rather than a
+collection of placeholder shapes.
 
-Use a reference comparison this way: keep the fine roof/lattice rhythm, small
-coherent people and paper-filled architecture of the detailed reference. Avoid
-the coarse result's oversized people, missing heads, floating clothes, bare stick
-limbs, tangled bicycle, thick outlines and wall-sized blocks of colour. These
-are construction problems; adding extra paths or a wobble filter will not fix them.
-A quiet scene can remain quiet; do not manufacture motion or decoration to fill time.
+Use [matching.md](references/matching.md) as the visual benchmark for every scene,
+even when the subject is not a street. A colour mentioned in the script identifies
+a material; in this style it is usually expressed with a pale wash or a small accent,
+not a saturated fill over the entire object. Explicit user colour requirements
+still take priority. Keep the actual roof, plant, garment and machine geometry;
+do not replace them with generic domes, bubble foliage, icons or empty rectangles.
+Quiet subjects can remain quiet; finish the drawing before adding camera effects.
 
 ## Build in this order
 
@@ -47,7 +51,13 @@ For visual references, use [matching.md](references/matching.md).
 
 ## Render engine
 
-This skill defines the visual style. For SVG code, scene JSON, timeline tracks,
-runtime and export, use the separate [SVG engine](../../render-engine/svg/SKILL.md).
-The Art SVG name is retained to identify the line-art style used with SVG; SVG
-itself does not prescribe a palette, pen weight or subject.
+Use the [Motion Canvas engine](../../render-engine/motion-canvas/SKILL.md).
+Draw every subject entirely with native Motion Canvas nodes, geometry, Path and Txt,
+including detailed architecture, vegetation, people and props. Use render_mode code
+for every asset. Do not generate, embed or compose PNGs, raster textures, sprites
+or uploaded image overlays. Uploaded images are visual references for code drawings only.
+Keep one warm paper background. Preserve fine ink contours, natural proportions,
+material detail and sparse muted accents in code. Separate independently moving
+parts and animate their geometry for articulated movement and pose changes.
+The legacy style id art-svg is retained for saved selections only; no SVG renderer
+or SVG scene code is used.

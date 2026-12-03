@@ -65,12 +65,25 @@ For a machine, draw its load-bearing structure and attachments before bolts.
 For a plant or animal, separate the main mass, supporting limbs/stem and secondary
 silhouette. Recognition comes from proportion and attachments, not path count.
 
+For a detailed tree, taper the trunk through branch junctions into finer twigs.
+Build an open canopy from attached leaves or small leaf clusters, with varied
+directions and paper gaps. Reserve circular foliage blobs for a brief explicitly
+asking for a diagram or simplified icon. Bark lines follow the trunk; they do not
+substitute for branches. Use the same structural care for shrubs, vines and flowers.
+
 ## Colour and focus
 
 Keep strong contrast near the action. Distant forms can use lighter strokes or
 lower opacity. Use colour on small meaningful elements: a garment panel, tool,
 sign, flower or boat trim. Large coloured shapes require a reason in the brief.
 Keep light paper areas between adjacent accents so subjects do not merge.
+
+Translate broad material colours into the line-art treatment: an aged yellow wall
+can remain close to ivory with a faint yellow wash, and a terracotta roof can have
+paper-filled tiles with a few muted warm accents. Do not automatically paint every
+wall yellow, every roof brown, every trunk tan and the entire road beige. When a
+specific colour is essential, retain its identity with restrained coverage and
+value; never silently override an explicit user requirement for a fully coloured form.
 
 Avoid gradients on solid objects and decorative drop shadows. A restrained sky
 or light gradient is allowed when the scene asks for it. Day/night treatment is

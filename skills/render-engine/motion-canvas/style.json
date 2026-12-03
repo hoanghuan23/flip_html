@@ -2,16 +2,38 @@
   "id": "motion-canvas",
   "name": "Motion Canvas",
   "version": "2.0.0",
-  "description": "Script-specific vector illustrations and animations authored entirely in Motion Canvas TypeScript/TSX.",
+  "description": "PNG illustrations and code-authored geometry, text and deterministic animation in Motion Canvas.",
   "background": "#f8fafc",
   "visual": {
     "dimension": "2D vector with optional geometric depth cues",
-    "rendering": "code-authored Motion Canvas geometry, paths and text",
+    "rendering": "PNG illustrations composed with Motion Canvas geometry, paths and text",
     "palette": "choose a coherent palette to fit the screenplay; no mandatory HUD theme",
     "typography": "readable Vietnamese text in local Inter fonts"
   },
-  "composition": {"readability": "high", "safe_margin_px": 96, "primary_focus": "the scripted action", "avoid_clutter": true},
-  "character_policy": {"preserve_identity": true, "use_template_references": false},
-  "animation": {"timing": "finite deterministic generator threads aligned to narration", "seekable": true},
-  "prompt": {"positive": ["complete recognizable subjects", "script-specific visual storytelling", "clear motion and contact"], "negative": ["raster images", "stock HUD or globe unrelated to the script", "invented statistics", "watermarks"]}
+  "composition": {
+    "readability": "high",
+    "safe_margin_px": 96,
+    "primary_focus": "the scripted action",
+    "avoid_clutter": true
+  },
+  "character_policy": {
+    "preserve_identity": true,
+    "use_template_references": false
+  },
+  "animation": {
+    "timing": "finite deterministic generator threads aligned to narration",
+    "seekable": true
+  },
+  "prompt": {
+    "positive": [
+      "complete recognizable subjects",
+      "script-specific visual storytelling",
+      "clear motion and contact"
+    ],
+    "negative": [
+      "stock HUD or globe unrelated to the script",
+      "invented statistics",
+      "watermarks"
+    ]
+  }
 }

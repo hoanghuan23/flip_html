@@ -1,25 +1,28 @@
 {
   "id": "art-svg",
-  "name": "Art SVG",
-  "version": "2.0.0",
-  "description": "Line-art illustrations with readable silhouettes, fine ink lines, coherent scale and restrained colour on warm paper.",
+  "name": "Art Line",
+  "version": "3.1.0",
+  "description": "Detailed editorial ink illustrations with observed construction, natural proportions and small muted accents on warm paper.",
   "background": "#fdfcf8",
   "visual": {
     "dimension": "2D",
-    "rendering": "hand-drawn line art",
+    "rendering": "detailed editorial ink illustration drawn entirely with native Motion Canvas nodes and paths on warm paper; no images, PNGs, sprites or raster textures",
     "outline": {
       "color": "#1c1c1c",
       "weight": "at 1920x1080 with a 100-140 px adult: silhouette 1.1-1.7 px, structure 0.65-1.0 px, fine detail 0.35-0.65 px; derive local stroke widths from actor scale and adapt to framing",
       "quality": "controlled contours, round caps and joins for organic forms; subtle variation after correct geometry"
     },
     "coloring": {
-      "mode": "paper-filled surfaces with small muted accents",
+      "mode": "mostly paper-filled surfaces; very pale material washes and small muted accents",
       "saturation": "muted",
       "accents": "one or two colors used sparingly",
       "shading": "none on objects"
     },
     "figures": "Complete connected silhouettes for the requested people, outfits, animals and objects; adult head usually 1/8-1/9 of body height, child proportions adapted to age.",
-    "background": "warm paper and light surfaces, supported structural detail at the intended scale; camera and setting follow the screenplay"
+    "background": "warm paper and light surfaces, supported structural detail at the intended scale; camera and setting follow the screenplay",
+    "detail": "main silhouette, supported construction, then fine bounded material repetition; readable at preview size and credible in close crops",
+    "architecture": "actual roof planes with tile rows, framed openings, shutter slats and supported rails when requested; no generic domed roofs or empty facade boxes",
+    "vegetation": "tapering trunk, branches and twigs with attached small leaves or open clusters; keep paper gaps through detailed canopies"
   },
   "palette": [
     {
@@ -54,7 +57,10 @@
       "character expressed through hair, clothing, pose and props",
       "complete heads, torsos and connected limbs",
       "supported hands, feet and props",
-      "fine structural repetition after a clear silhouette"
+      "fine structural repetition after a clear silhouette",
+      "observed material construction rather than infographic placeholders",
+      "open branching foliage with small attached leaves",
+      "stable detailed environment across continuous phases"
     ],
     "negative": [
       "thick cartoon outlines",
@@ -71,7 +77,11 @@
       "floating clothes or disconnected limbs",
       "rigid sliding people",
       "tangled mechanical contacts",
-      "large arbitrary colour blocks"
+      "large arbitrary colour blocks",
+      "generic domes replacing tiled roof planes",
+      "bubble foliage replacing a requested detailed tree",
+      "empty box-shaped facades",
+      "a detailed illustration reduced to flat infographic icons"
     ]
   }
 }

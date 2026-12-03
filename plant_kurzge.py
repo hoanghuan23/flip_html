@@ -164,7 +164,7 @@ Chỉ trả về MỘT đối tượng JSON hợp lệ, không markdown, không 
 
 MỤC TIÊU:
 Kịch bản được dùng để sinh thư viện asset theo skill do renderer chọn,
-dàn cảnh và diễn hoạt bằng SVG + CSS, rồi ghép thành video preview HTML.
+dàn cảnh và diễn hoạt bằng Motion Canvas TypeScript/TSX, rồi ghép thành video preview HTML.
 
 THÔNG SỐ
 - Video không có giọng đọc hoặc âm thanh. AI tự quyết định thời lượng từng phase
@@ -325,14 +325,17 @@ HÀNH ĐỘNG GIẢI THÍCH
   các quá trình đồng thời có thể chồng thời gian nếu vẫn đọc được từng bước.
 
 ASSET
-- Mỗi asset và pose là hình tĩnh dùng chung giữa các phase.
-  Renderer quyết định định dạng ảnh và cách vẽ theo skill; Plan không áp đặt SVG hay PNG.
+- Phân loại từng asset bằng render_mode: "png" hoặc "code", kèm render_reason.
+  PNG dùng cho minh họa khó, nhiều chi tiết; code dùng cho chữ, số, biểu đồ,
+  mũi tên, hình học đơn giản và hình cần biến đổi liên tục. Không tạo chữ/số thành ảnh.
+  Asset PNG và các pose được dùng chung qua các phase; image_size: [width,height]
+  tùy chọn để đủ độ phân giải cho mức zoom lớn nhất. Giữ chung bảng màu, nét và góc nhìn.
 - Phân rõ chi tiết thuộc thân chính, bộ phận cần điều khiển riêng và chú giải trạng
   thái. Nền/thân chính không vẽ sẵn bản sao của bộ phận đã tách asset. Dấu xác nhận,
   nhãn kết quả hoặc biểu tượng trạng thái đặt thành lớp chú giải đúng thời điểm,
   không gắn cố định vào mọi pose hoặc làm đổi nhận diện của chủ thể.
 - "description" nêu vai trò, hình dạng, cấu tạo/bộ phận liên quan đến action,
-  điểm nối/tiếp xúc, kích thước theo viewBox, vai trò nhận diện trong palette và góc nhìn cần thiết.
+  điểm nối/tiếp xúc, kích thước theo canvas, vai trò nhận diện trong palette và góc nhìn cần thiết.
   Với asset tách bộ phận, nêu chúng thuộc đối tượng nào và cách lắp khớp khi đặt tâm.
 - Mỗi asset có ID duy nhất (chữ ASCII, số, gạch dưới), tái sử dụng giữa các phase. Tối đa 10 asset.
 - Các pose giữ nhận diện và tỷ lệ của cùng đối tượng. Tái sử dụng mẫu cho vật cùng
@@ -340,7 +343,7 @@ ASSET
 - Không khai báo caption/narration thành asset hoặc dải chữ: không dựng phụ đề.
   Chỉ dùng nhãn ngắn gắn với đối tượng khi nội dung yêu cầu.
 - Background dùng gốc trên trái (0,0), kích thước 1920x1080. Nhân vật/đồ vật
-  dùng gốc ở tâm (0,0), mô tả kích thước bằng đơn vị viewBox; actions đặt tâm lên khung.
+  dùng gốc ở tâm (0,0), mô tả kích thước bằng đơn vị canvas; actions đặt tâm lên khung.
 - category: background | character | object | effect | ui
 - Chỉ với nhân vật mẫu được khai báo trong character_presets.json, thêm
   assets[].template_id và assets[].preset_id cho tư thế mặc định.
@@ -470,6 +473,13 @@ def validate(script):
     if any(not isinstance(aid, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", aid)
            for aid in asset_ids):
         return ["Asset cần id ASCII hợp lệ và không trùng nhau."]
+    for asset in assets:
+        if asset.get('render_mode', 'png') not in ('png', 'code'):
+            errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
+        if 'image_size' in asset and (not isinstance(asset['image_size'], list)
+                or len(asset['image_size']) != 2
+                or any(type(n) is not int or not 1 <= n <= 8192 for n in asset['image_size'])):
+            errors.append(f"{asset['id']}: image_size cần hai số nguyên từ 1 đến 8192.")
     ids = set(asset_ids)
     if len(ids) != len(asset_ids):
         errors.append("Asset cần id ASCII hợp lệ và không trùng nhau.")

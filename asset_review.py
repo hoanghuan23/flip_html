@@ -66,7 +66,7 @@ def phase_images(script, specs):
 
 def load_review_images(output, script, *, complete=False, digest=None):
     """Return only verified PNG files inside this job's assets directory."""
-    from image_motion_ai import image_specs
+    from png_assets import image_specs
     output = Path(output)
     path = output / MANIFEST
     if not path.exists() and not complete:

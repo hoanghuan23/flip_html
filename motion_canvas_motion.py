@@ -1,4 +1,4 @@
-"""Code-only Motion Canvas scenes, compiled and checked before publication."""
+"""PNG and code-authored Motion Canvas scenes, checked before publication."""
 import base64
 import hashlib
 import html
@@ -10,10 +10,30 @@ import subprocess
 ROOT = Path(__file__).resolve().parent
 ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
-SCRIPT_RULES = '''\nMOTION CANVAS: All visuals will be authored as 2D geometry, paths and text in code.
-Plan concrete subjects and physical actions, not PNG assets or mandatory HUDs.
-Preserve explicit source timings and voiceover. Do not request external pictures,
-uploaded illustrations, stock footage or image generation.\n'''
+CODE_ONLY_SCRIPT_RULES = '''\nMOTION CANVAS ONLY: Every asset must use render_mode: "code" with a render_reason.
+This selected style overrides any generic PNG planning instructions. Draw ALL subjects,
+including detailed architecture, vegetation, people, props and supporting illustrations,
+with native Motion Canvas nodes, paths, geometry and text. Do not generate or embed
+images, PNG, raster textures, sprites, image overlays, SVG or external video.
+Uploaded images may guide the drawing as references only; redraw their subjects in code.
+Do not plan illustration_number, background_image or illustration_events.
+Screenplay x/y use top-left coordinates on the 1920x1080 frame; convert to Motion
+Canvas positions [x-960,y-540]. Separate independently moving subjects and articulate
+their parts. Preserve source timings, voiceover, contacts and phase boundaries.
+Keep a shared palette, line weight, perspective and subject scale across phases.\n'''
+SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
+and render_reason explaining the choice. Screenplay x/y use top-left coordinates
+on the 1920x1080 frame; convert to Motion Canvas positions [x-960,y-540]. Use PNG for detailed illustration, architecture,
+plants and textured objects; use code for all text, numbers, chart marks, arrows and
+simple geometry. Do not generate text or charts as pictures. Choose code also when a
+shape must deform or be drawn progressively. Do not use SVG files, SVG markup or the
+SVG component. Render everything in the Motion Canvas scene with TypeScript nodes.
+Separate subjects and parts that move independently before generating images.
+Keep a shared palette, line weight, camera perspective and subject scale across assets.
+For PNG optionally declare image_size: [width,height], allowing the maximum planned zoom.
+Keep pose anchors and visible bounds consistent; a rigid moving PNG is not walking.
+Preserve source timings, voiceover, contacts and phase boundaries. Images are generated
+once and reused across phases; a phase with only code must not call image generation.\n'''
 
 
 def digest(value):
@@ -23,17 +43,36 @@ def digest(value):
 def runtime_fingerprint():
     sources = [Path(__file__), ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
-               ROOT / 'frontend/scripts/check-motion-canvas.cjs',
+               ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
 
-def reject_raster_inputs(script, output):
-    manifest = output / 'references.json'
-    if ((manifest.is_file() and json.loads(manifest.read_text(encoding='utf-8')))
-            or any(phase.get('background_image') is not None or phase.get('illustration_events')
-                   for phase in script['phases'])):
-        raise ValueError('Motion Canvas dựng toàn bộ bằng code. Hãy bỏ ảnh đính kèm và tham chiếu ảnh trước khi tạo.')
+def scene_fingerprint(script, context, assets=()):
+    from png_assets import normalize_assets
+    script = normalize_assets(script, context)
+    data = {'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION}
+    if assets:
+        data['assets'] = assets
+    return digest(data)
+
+
+def load_assets(output):
+    path = output / 'png_assets.json'
+    return json.loads(path.read_text(encoding='utf-8'))['assets'] if path.is_file() else []
+
+
+def illustration_overlays(output, phase):
+    from backend.illustrations import uploaded_background
+    rows = []
+    for event in phase.get('illustration_events', []):
+        row = dict(event)
+        row['time'] = event.get('time', event.get('fraction', 0) * phase['duration'])
+        if event['operation'] != 'hide':
+            path, _ = uploaded_background(output, event['number'])
+            row['src'] = 'data:image/png;base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
+        rows.append(row)
+    return sorted(rows, key=lambda row: row['time'])
 
 
 def run_tool(command, *, payload=None, timeout=120):
@@ -50,20 +89,35 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
-                    payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets')})
+                    payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
+                             'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only})
 
 
-def scene_prompt(script, index, context, previous):
+def scene_prompt(script, index, context, previous, assets=()):
+    from render_style import code_only_style
     phase = script['phases'][index - 1]
+    image_rules = (CODE_ONLY_SCRIPT_RULES + '\nDo not import Img or @flip/assets.\n'
+                   if code_only_style(context['id']) else
+                   '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
+                   + json.dumps(list(assets), ensure_ascii=False)
+                   + '\nPNG coordinates: size is source pixels; display_size is logical size. '
+                     'visible_bbox is [left,top,right,bottom] of visible alpha in source pixels. '
+                     'Use these bounds for scale, support/contact points and pose transitions. '
+                     'Import {asset} from "@flip/assets"; use <Img src={asset("EXACT_ID")} .../>. '
+                     'The asset helper returns an application-provided image. Do not redraw PNG subjects. '
+                     'Uploaded backgrounds must be displayed full frame with preserved aspect ratio. '
+                     'Illustration events are composed by the trusted runtime; reserve their specified bounds.\n')
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
             + context['skill'] + '\n' + context.get('engine_skill', '')
             + '\n'.join(context['references'].values())
             + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
+            + image_rules
+            + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
             + ('\nPREVIOUS VALIDATED SCENE CODE (preserve recurring subject appearances):\n' + previous if previous else '')
             + '\nDraw the actual subjects and articulate their scripted actions. Return the complete JSON only.\n')
@@ -80,7 +134,7 @@ def scene_page(phase, bundle, fingerprint):
     data = json.dumps({'phase': phase, 'renderer': VERSION, 'fingerprint': fingerprint}, ensure_ascii=False).replace('<', '\\u003c')
     return ('<!doctype html><html lang="vi"><head><meta charset="utf-8">'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; '
-            'style-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; img-src \'none\'; media-src \'none\';">'
+            'style-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; img-src data:; media-src \'none\';">'
             '<title>' + html.escape(phase['name']) + '</title><style>' + ''.join(fonts)
             + 'html,body,#stage{margin:0;width:100%;height:100%;overflow:hidden;background:#f8fafc}</style>'
             '<script type="application/json" id="scene-data">' + data + '</script>'
@@ -125,9 +179,12 @@ def validate_phase(output, index, phase, fingerprint):
 
 
 def validate_published(output, script, fingerprint, context, completed=None):
-    if fingerprint != digest({'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION}):
+    from png_assets import embedded_assets, normalize_assets
+    script = normalize_assets(script, context)
+    assets = load_assets(output)
+    embedded_assets(output, assets)
+    if fingerprint != scene_fingerprint(script, context, assets):
         raise ValueError('Motion Canvas: kịch bản hoặc runtime đã thay đổi.')
-    reject_raster_inputs(script, output)
     for index, phase in enumerate(script['phases'][:completed], 1):
         validate_phase(output, index, phase, fingerprint)
 
@@ -135,8 +192,10 @@ def validate_published(output, script, fingerprint, context, completed=None):
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, **kwargs):
     from plant_kurzge import validate, extract_json
+    from render_style import code_only_style
     from token_usage import phase_usage
     from generate_kurzge import write_index
+    from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
     output = Path(output)
     errors = validate(script)
     if errors:
@@ -144,8 +203,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
+    script = normalize_assets(script, context)
     output.mkdir(parents=True, exist_ok=True)
-    reject_raster_inputs(script, output)
     if not plan_only and not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):
@@ -156,7 +215,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             on_progress('synchronizing', len(script['phases']), len(script['phases']))
     (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
     (output / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
-    fingerprint = digest({'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION})
+    if plan_only:
+        write_asset_prompts(script, output, context)
+        assets = []
+    else:
+        assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
+    images = embedded_assets(output, assets)
+    fingerprint = scene_fingerprint(script, context, assets)
     (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': VERSION}), encoding='utf-8')
     prompts = output / 'prompts'
     prompts.mkdir(exist_ok=True)
@@ -172,7 +237,17 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             previous = None
     for index in selected:
         phase = script['phases'][index - 1]
-        prompt = scene_prompt(script, index, context, previous)
+        reference_index = phase.get('branch_from')
+        if reference_index:
+            try:
+                previous = validate_phase(output, reference_index, script['phases'][reference_index - 1], fingerprint)
+            except (OSError, ValueError, KeyError):
+                previous = None
+        prompt_assets = assets if not plan_only else [
+            {'id': aid, 'pose': pose, 'display_size': [asset['width'], asset['height']]}
+            for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
+                *((p['id'], p['description']) for p in asset['poses'])]]
+        prompt = scene_prompt(script, index, context, previous, prompt_assets)
         (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
         if plan_only:
             continue
@@ -198,7 +273,12 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 code = result['code']
                 if on_progress:
                     on_progress('compiling', index - 1, len(script['phases']))
-                compiled = compile_scene(code, phase['duration'], output)
+                overlays = [] if code_only_style(context['id']) else illustration_overlays(output, phase)
+                if images or overlays:
+                    compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays)
+                else:
+                    compiled = compile_scene(code, phase['duration'], output,
+                                             code_only=code_only_style(context['id']))
                 (output / f'phase_{index}.compile.json').write_text(json.dumps(compiled), encoding='utf-8')
                 bundle = compiled['bundle']
                 page = scene_page(phase, bundle, fingerprint)

@@ -1,13 +1,13 @@
 {
   "id": "data-visualization",
   "name": "Premium Animated Data Visualization",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Biểu đồ dữ liệu cao cấp trên nền navy, chuyển động theo lời đọc bằng Motion Canvas TypeScript/TSX.",
   "render_engine": "motion-canvas",
   "background": "#141824",
   "visual": {
     "dimension": "2D vector",
-    "rendering": "official Motion Canvas nodes, geometry, paths and text only",
+    "rendering": "official Motion Canvas nodes, geometry, paths and text only, including supporting illustrations; no images, PNGs, sprites or raster textures",
     "typography": {"font_family": "Inter", "title_px": [56, 68], "value_px": [48, 60], "label_px": [34, 42], "note_px": [28, 32], "headline_px": [180, 240]},
     "marks": "flat blue columns with subtle rounded corners; teal focal values; thin dashed grid; clean lines and precise donut arcs",
     "tone": "premium, modern, professional financial and economic explainer"

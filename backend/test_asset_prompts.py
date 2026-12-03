@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from backend.test_graphics import graphics_script, png_response
 from image_asset_generator import ImageAssetGenerator
-from image_motion_ai import SCENERY_OWNERSHIP, asset_prompt, image_specs, migrate_asset_image_cache
+from png_assets import SCENERY_OWNERSHIP, asset_prompt, image_specs, migrate_asset_image_cache
 from scene_logic import REAL_WORLD_RULES
 
 
