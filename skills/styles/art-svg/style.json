@@ -1,8 +1,8 @@
 {
   "id": "art-svg",
   "name": "Art Line",
-  "version": "3.1.0",
-  "description": "Detailed editorial ink illustrations with observed construction, natural proportions and small muted accents on warm paper.",
+  "version": "3.3.0",
+  "description": "Observed ink illustrations with recognizable animal anatomy, credible everyday objects, natural proportions and restrained washes on warm paper.",
   "background": "#fdfcf8",
   "visual": {
     "dimension": "2D",
@@ -10,19 +10,23 @@
     "outline": {
       "color": "#1c1c1c",
       "weight": "at 1920x1080 with a 100-140 px adult: silhouette 1.1-1.7 px, structure 0.65-1.0 px, fine detail 0.35-0.65 px; derive local stroke widths from actor scale and adapt to framing",
-      "quality": "controlled contours, round caps and joins for organic forms; subtle variation after correct geometry"
+      "quality": "controlled contours, round caps and joins for organic forms; subtle variation after correct geometry; when a user supplies a subject reference, match its contour weight and rounded joins rather than forcing the default fine pen"
     },
     "coloring": {
-      "mode": "mostly paper-filled surfaces; very pale material washes and small muted accents",
+      "mode": "mostly paper-filled surfaces; very pale material washes and small muted accents; reference-led sheep retain cream fleece, ochre skin, brown hooves and pale warm volume shading",
       "saturation": "muted",
       "accents": "one or two colors used sparingly",
-      "shading": "none on objects"
+      "shading": "sparse form-following hatching or very pale local wash when needed for volume; keep paper light, no heavy cast shadows or decorative gradients"
     },
-    "figures": "Complete connected silhouettes for the requested people, outfits, animals and objects; adult head usually 1/8-1/9 of body height, child proportions adapted to age.",
+    "figures": "Complete connected silhouettes with observed anatomy and diagnostic proportions for each requested species, person and object; adult human head usually 1/8-1/9 of body height, children and animals constructed for their own anatomy.",
     "background": "warm paper and light surfaces, supported structural detail at the intended scale; camera and setting follow the screenplay",
     "detail": "main silhouette, supported construction, then fine bounded material repetition; readable at preview size and credible in close crops",
     "architecture": "actual roof planes with tile rows, framed openings, shutter slats and supported rails when requested; no generic domed roofs or empty facade boxes",
-    "vegetation": "tapering trunk, branches and twigs with attached small leaves or open clusters; keep paper gaps through detailed canopies"
+    "vegetation": "tapering trunk, branches and twigs with attached small leaves or open clusters; keep paper gaps through detailed canopies",
+    "animals": "Species-specific ribcage, pelvis, shoulder/hip, connected neck, skull/muzzle, attached ears, articulated tapered limbs and shaped feet; sheep have deep fleece-covered torsos, compact blunt muzzles, broad lateral ears and short wool-covered necks and cloven hooves, never cloud bodies on stick legs. Preserve breed, age and reference variations.",
+    "objects": "Recognizable functional construction: main volume and perspective, attached parts, thickness, openings and grounded supports; build the actual requested object rather than a pictogram.",
+    "recognition": "Identify 3-5 visible diagnostic cues per focal subject. Silhouette, proportions and essential parts must identify it at preview size without labels or texture; use the subject construction section in style.md for animal and object guidance.",
+    "sheep_reference": "For sheep follow the supplied warm illustrated reference: deep cream fleece body with a broad smooth back, short thick wool-covered neck and layered chest tufts; compact tan three-quarter face with a blunt muzzle, wide horizontal leaf-shaped ears with terracotta interiors, small dark eyes, fleece forelock, four ochre articulated legs and dark cloven hooves. Rounded dark-brown contours about 0.9-1.2% of rendered animal height, slightly lighter interior tufts, restrained warm underside shading. Avoid an elongated horse face, bare triangular neck, fine grey wire legs or a cloud icon. Adapt view and pose; a new explicit reference takes priority."
   },
   "palette": [
     {
@@ -39,7 +43,7 @@
     "negative_space": "organized around the focal action; balance open paper with coherent structural areas instead of unfinished large walls",
     "avoid_clutter": true,
     "avoid_unwanted_cropping": true,
-    "focal_action": "clear at preview size",
+    "focal_action": "subject and action recognizable at preview size; frame focal animals and objects large enough to retain diagnostic cues, respecting explicit wide shots",
     "scale": "chosen from shot framing and physical relationships",
     "detail": "silhouette, structure, then fine repetition"
   },
@@ -60,10 +64,16 @@
       "fine structural repetition after a clear silhouette",
       "observed material construction rather than infographic placeholders",
       "open branching foliage with small attached leaves",
-      "stable detailed environment across continuous phases"
+      "stable detailed environment across continuous phases",
+      "observed species-specific animal silhouettes and connected anatomy",
+      "reference-led sheep with compact tan face, wide lateral ears, short woolly neck, cream fleece, ochre legs and dark cloven hooves",
+      "believable functional construction and perspective for everyday objects",
+      "recognizable focal subjects before surface texture",
+      "shoulder-rooted neck articulation and muzzle-to-grass contact for grazing",
+      "match the supplied subject reference in shape, contour weight, palette and local shading before generic style defaults"
     ],
     "negative": [
-      "thick cartoon outlines",
+      "outlines too heavy for the subject scale or unlike the supplied reference",
       "oversized cartoon heads",
       "bright saturated fills",
       "photorealistic",
@@ -81,7 +91,17 @@
       "generic domes replacing tiled roof planes",
       "bubble foliage replacing a requested detailed tree",
       "empty box-shaped facades",
-      "a detailed illustration reduced to flat infographic icons"
+      "a detailed illustration reduced to flat infographic icons",
+      "cloud-shaped sheep bodies on four stick legs",
+      "round detached animal heads without muzzle or ears",
+      "one generic quadruped reused for every species",
+      "surface scribbles substituting for anatomy",
+      "focal animals too small for recognition",
+      "grazing muzzle floating above grass",
+      "flat object icons with disconnected functional parts",
+      "horse-like elongated sheep face",
+      "long bare triangular sheep neck",
+      "ignoring a supplied subject reference to force monochrome hairline drawing"
     ]
   }
 }

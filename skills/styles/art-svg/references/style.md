@@ -64,6 +64,12 @@ focal people's silhouettes clear instead of covering every surface with texture.
 For a machine, draw its load-bearing structure and attachments before bolts.
 For a plant or animal, separate the main mass, supporting limbs/stem and secondary
 silhouette. Recognition comes from proportion and attachments, not path count.
+For animals and everyday objects apply [subject construction](style.md#recognizable-animals-and-everyday-objects): construct the
+species-specific skull/muzzle, neck, ribcage, articulated limbs and feet, or the
+object's actual planes, thickness and functional attachments. A woolly cloud on
+four lines with a round face is unfinished anatomy, however delicate its pen.
+Use subtle belly/neck hatching or a pale local wash only when it explains volume;
+the paper treatment does not require every form to look flat.
 
 For a detailed tree, taper the trunk through branch junctions into finer twigs.
 Build an open canopy from attached leaves or small leaf clusters, with varied
@@ -94,3 +100,88 @@ At thumbnail size the viewer should first read the action, then the setting.
 At a closer crop, details should support the same forms rather than reveal errors.
 If the result is a giant empty box with tiny figures, revise the framing, building
 masses/openings and structural detail. Do not solve that by filling the box with colour.
+
+## Recognizable animals and everyday objects
+
+Use observed structure even for a familiar, apparently simple subject. A label,
+texture or extra path count cannot repair the wrong silhouette. These examples
+explain construction; draw only subjects requested by the screenplay.
+
+### Construct before decorating
+
+1. Identify the exact species/object, view, age/type and 3-5 visible diagnostic cues.
+   Preserve explicit references and breed variations. Do not use one quadruped
+   helper with only a different tail or colour for every animal.
+2. Block the main volumes and landmarks in local coordinates. Circles and ellipses
+   are useful construction scaffolds; refine the visible contour into the actual
+   forehead, muzzle, shoulder, back, belly, rump or manufactured profile.
+3. Connect the volumes with a neck, joints, sockets, handles or structural supports.
+   Use closed paper-filled shapes and near/far overlaps. An animal's lower limbs
+   have width and change direction at joints; four long single strokes are sticks.
+4. Establish the support plane and functional contacts. Hooves/paws, chair feet,
+   wheel bottoms and vessel bases meet that plane. Check every contact against
+   a sloping hill locally; a shared arbitrary y coordinate may float or bury feet.
+5. Hide texture and captions. Inspect at the actual preview size. Restore missing
+   recognition cues or enlarge/reframe a focal subject before drawing surface marks.
+   Add sparse material lines following the form, leaving light areas between them.
+
+For an animal, map ribcage, pelvis, spine, shoulder/hip, neck root, skull, muzzle,
+ears, visible joints and feet. Near limbs cover far limbs where appropriate; attach
+upper legs inside the body mass, rather than pinning lines to its outside edge.
+Do not draw all four limbs through an opaque torso. Show far limbs through genuine
+gaps or offset silhouettes, using lighter strokes. Simplify hidden parts honestly.
+
+### Sheep: match the supplied warm illustration
+
+The requested reference shows a full-fleeced adult, body mostly side-on and face
+turned three-quarter toward the viewer. Match these qualities for sheep unless a
+new explicit reference, breed, age or palette requests something different:
+
+- **Silhouette:** broad gently curved back, deep cream ribcage, rounded rump and
+  fluffy upper legs. The compact head sits above the chest on a short, thick,
+  fleece-covered neck. Never expose a long bare triangular neck or stretch the
+  skull into a horse profile. The large back is smooth; small fleece lobes belong
+  mainly under the belly, around upper legs and down the chest.
+- **Face:** a warm tan forehead and broad cheek narrowing to a short blunt muzzle,
+  with small dark eyes, two nostrils, a central nose-to-mouth stroke and a curved
+  mouth. A small cream forelock overlaps the forehead. Ears are broad leaf shapes
+  extending to both sides, with a terracotta interior and a curved inner fold.
+  They are not tiny upright triangles. No horns or beard in this reference.
+- **Fleece:** overlapping curved tufts descend along the neck and chest with
+  varying lengths and broken ends. Leave most of the back/flank quiet. Use a
+  pale warm shadow following the underside and overlaps, rather than rows of
+  cloud arcs across the entire torso. Keep the chest a connected woolly mass.
+- **Legs:** four ochre/tan limbs with visible width, slight knee/hock bends and
+  darker near/far overlaps. The fleece wraps the upper legs. Small dark brown
+  cloven hooves finish each foot, with a clear ground contact. Do not replace
+  these forms with single grey strokes or large rectangular boots.
+- **Line and colour:** rounded dark brown contours, about 0.9-1.2% of the rendered
+  animal height (roughly 2.5-3.3 units for this 280-unit-tall example). Interior
+  fleece marks are slightly lighter. Scale the pen with the animal. Preserve
+  cream fleece, ochre skin and brown hooves with local pale beige shading; the
+  reference takes priority over generic hairline/monochrome/no-shading defaults.
+- **Action:** preserve the short woolly neck and compact face across poses. For a
+  nod, move the head only through a small anatomically connected angle. For actual
+  grazing, construct a separate bent neck/chest pose that brings the muzzle to the
+  local grass surface while keeping feet planted. Do not stretch this standing
+  neck into a long ribbon, or describe a small head nod as grazing.
+
+### Transfer the method to other requested subjects
+
+| Subject | Recognition and construction cues | Shortcut to reject |
+| --- | --- | --- |
+| Cat | Small muzzle, triangular ears, flexible back, digitigrade bent legs ending in paws, tail rooted at pelvis | Dog body with pointed ears; stick legs |
+| Dog | Breed-specific muzzle/skull, chest and waist, articulated legs with paws, attached tail and ears | Same sheep body with smooth texture |
+| Cow | Broad long torso, shoulder/hip masses, substantial muzzle, lateral ears, split hooves, long tufted tail; horns/udder only as appropriate | Sheep outline with spots |
+| Horse | Long skull and neck, deep chest, long articulated legs and hooves, mane and tail rooted correctly | Generic oval with four straight posts |
+| Bird | Connected chest/back, small skull with attached beak, folded-wing plane, tail feather direction, feet or flight joints | V glyph for a focal bird; acceptable only for tiny distant flock marks |
+| Fish | Species-appropriate taper, gill behind head, paired/median fins attached to body, narrow tail peduncle and caudal fin | Oval plus a detached triangle |
+| Cup/teapot | Consistent rim ellipse, wall thickness, supported base; handle joins at two points; spout rooted in vessel | Flat rectangle with a circle beside it |
+| Chair/table | Seat/top plane, consistent perspective, thickness and legs rooted under the load-bearing surface | Unconnected rectangle and four lines |
+| Car | Wheelbase, equal wheel radii on ground, wheel arches, body volume, cabin/window planes and bumpers | Box with two circles pasted across its bottom |
+| Bicycle | Two grounded wheels, coherent frame triangles, fork/steering axis, saddle, crank, chain and pedals | Random lines between circles |
+
+For an unfamiliar subject, identify equivalent landmarks before authoring paths.
+Do not invent a species fact to justify an unclear silhouette. If references are
+available, use their shape and proportions; if not, keep the construction plausible
+and avoid unsupported breed-specific embellishments.

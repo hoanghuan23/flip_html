@@ -28,6 +28,27 @@ scale against doors/furniture; reserve strong colour for small meaningful accent
 Use plausible pace and travel distance for the shot rather than forcing a whole
 screen crossing into a short phase. Describe contacts and articulation, not a
 rigid drawing sliding across the canvas. Fine detail comes after the silhouette.
+
+For each focal animal or everyday object, put a compact construction description
+in the existing asset description and render_reason: exact subject/species, view,
+3-5 visible recognition cues, body/part proportions, attachment/support points and
+moving joints. Do not add new required screenplay fields. "A sheep, white and
+fluffy" is insufficient: describe the deep wool-covered ribcage and rump, connected
+short wool-covered neck, compact tan face with a blunt muzzle, broad lateral ears,
+paired ochre legs and dark cloven hooves. Match the supplied sheep reference
+with cream fleece, layered chest tufts, rounded brown contours and pale warm
+underside shading; these take priority over generic fine-pen/monochrome defaults.
+Use age/breed/reference cues when supplied; horns are not compulsory for sheep.
+For a grazing sheep plan a shoulder-to-neck bend and a muzzle meeting the actual
+grass level, with the torso and planted hooves stable. Do not plan a detached round
+head that merely bobs beside a cloud-shaped body.
+For a cup plan the rim/opening, vessel wall, base and handle attachments; for any
+other subject identify its equivalent functional structure. Recognition must come
+from geometry before colour or texture. Choose framing so these cues survive the
+preview: a focal animal may need a medium shot rather than tiny repeats in empty
+sky. Do not apply the street's small-human scale to animals or product close-ups.
+Keep explicit wide shots, but simplify surface marks before anatomy. See the
+subject construction reference for examples; examples are not extra scene assets.
 Keep the user's subject, content, phase boundaries and source speech intact.
 If the input describes one complete tableau, establish that environment and reuse
 its geometry across phases. A change of narrated emphasis does not require a new

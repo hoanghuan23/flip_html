@@ -40,6 +40,14 @@ wider reference. This proportion is not a default for a river, landscape or clos
 - **People, clothing and mechanisms:** natural body proportions, complete heads,
   garment volume and legible hands/feet. Wheel/frame/saddle/handlebar relationships
   explain a bicycle before spokes; preserve contacts during animation.
+- **Animals:** species-specific mass, head/neck profile, ears, articulated limbs
+  and shaped feet. A sheep has a deep fleece-covered torso, a compact blunt muzzle,
+  broad lateral ears, a short wool-covered neck and cloven hooves. Fleece marks
+  describe an already credible body;
+  they do not turn a cloud with stick legs into a sheep. See [subject construction](style.md#recognizable-animals-and-everyday-objects).
+- **Everyday objects:** credible perspective, wall/edge thickness, openings and
+  attached functional parts. The rim and handle explain a cup; wheelbase, arches
+  and cabin explain a car. Finish these before decorative surface marks.
 
 For other subjects choose equivalent material cues: joints and fasteners on a
 machine, folds and seams in clothing, supported beams in a workshop. Do not add

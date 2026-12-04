@@ -14,6 +14,13 @@ shot can be much larger. These proportions describe the shot; they are not
 universal limits for all subjects or scenes. Do not force a close-up into a wide
 layout or fill a quiet landscape with giant people.
 
+Do not transfer the street's small-adult dimensions to a focal animal or everyday
+object. When framing is unspecified, prefer a medium view that shows its diagnostic
+shape and the action. At a typical 960x540 preview, check that a sheep's muzzle,
+ears, neck and feet remain distinct. Reframe or enlarge if they collapse into dots;
+extra sky, clouds and grass cannot compensate. Preserve an explicitly requested
+wide landscape and use clearer contours and overlap for its smaller subjects.
+
 Before detail, locate the ground/support line, horizon/background masses, focal
 action and clear space around it. Keep moving subjects' entire action envelopes
 inside the useful canvas unless an entrance/exit is intended. Do not let a foot,
