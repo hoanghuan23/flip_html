@@ -405,11 +405,14 @@ PROMPT = PROMPT.replace('BỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC',
                         REAL_WORLD_RULES + '\nBỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC', 1)
 
 
-def request_text(prompt, *, api_url=None, api_key=None, model=None):
+def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None):
     from token_usage import track_request
+    payload = {"prompt": prompt, "model": MODEL if model is None else model}
+    if reference_images:
+        payload["reference_images"] = reference_images
     request = Request(
         API_URL if api_url is None else api_url,
-        data=json.dumps({"prompt": prompt, "model": MODEL if model is None else model}).encode("utf-8"),
+        data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-api-key": API_KEY if api_key is None else api_key},
         method="POST",
     )

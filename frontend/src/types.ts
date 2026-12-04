@@ -93,6 +93,8 @@ export interface ChatMessage {
   text: string;
 }
 export interface PreviewSnapshot {
+  styleRevision?: number;
+  assetMode?: "code" | "mixed";
   complete?: boolean;
   totalPhases?: number;
   tokenUsage?: PipelineUsage;

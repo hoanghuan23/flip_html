@@ -23,7 +23,7 @@ def digest(value):
 def normalize_assets(script, context):
     """Enforce the selected style's asset policy, including saved screenplays."""
     result = copy.deepcopy(script)
-    code_only = code_only_style(context.get('id'))
+    code_only = code_only_style(context)
     for asset in result['assets']:
         if code_only:
             asset['render_mode'] = 'code'

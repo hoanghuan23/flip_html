@@ -9,7 +9,8 @@
       "allowed_styles": [
         "character-cartoon",
         "art-svg",
-        "data-visualization"
+        "data-visualization",
+        "pixel-art"
       ]
     },
     {
@@ -51,6 +52,21 @@
       "preview_path": "skills/styles/data-visualization/preview_data.png",
       "skill_path": "skills/styles/data-visualization/SKILL.md",
       "style_path": "skills/styles/data-visualization/style.json"
+    },
+    {
+      "id": "pixel-art",
+      "name": "pixel art",
+      "description": "Phong cách pixel art cổ điển với khối màu vuông rõ nét, bảng màu rừng núi lạnh pha điểm nhấn rực rỡ, tạo cảm giác phiêu lưu ấm áp và giàu chiều sâu.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/pixel-art/SKILL.md",
+      "style_path": "skills/styles/pixel-art/style.json",
+      "preview_path": "skills/styles/pixel-art/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "5d1b6070ce1b4605bc0a731df9fcbb45",
+      "saved_draft_id": "4b5e9ae979cb4f77873eda65e17ff864",
+      "saved_draft_revision": 1
     }
   ]
 }

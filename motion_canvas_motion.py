@@ -101,7 +101,7 @@ def scene_prompt(script, index, context, previous, assets=()):
     from render_style import code_only_style
     phase = script['phases'][index - 1]
     image_rules = (CODE_ONLY_SCRIPT_RULES + '\nDo not import Img or @flip/assets.\n'
-                   if code_only_style(context['id']) else
+                   if code_only_style(context) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
                    + json.dumps(list(assets), ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
@@ -273,12 +273,12 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 code = result['code']
                 if on_progress:
                     on_progress('compiling', index - 1, len(script['phases']))
-                overlays = [] if code_only_style(context['id']) else illustration_overlays(output, phase)
+                overlays = [] if code_only_style(context) else illustration_overlays(output, phase)
                 if images or overlays:
                     compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays)
                 else:
                     compiled = compile_scene(code, phase['duration'], output,
-                                             code_only=code_only_style(context['id']))
+                                             code_only=code_only_style(context))
                 (output / f'phase_{index}.compile.json').write_text(json.dumps(compiled), encoding='utf-8')
                 bundle = compiled['bundle']
                 page = scene_page(phase, bundle, fingerprint)

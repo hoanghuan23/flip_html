@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:analysis": "node scripts/analysis-e2e.cjs",
     "test:graphics": "node scripts/graphics-e2e.cjs",
-    "test:exports": "node scripts/exports-e2e.cjs"
+    "test:exports": "node scripts/exports-e2e.cjs",
+    "test:styles": "node scripts/style-studio-e2e.cjs"
   },
   "dependencies": {
     "gsap": "3.15.0",

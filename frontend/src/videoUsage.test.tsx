@@ -48,7 +48,7 @@ it("explains why queued jobs have no token data and distinguishes their button",
   expect(html).toContain("chưa phát sinh lượt gọi AI");
   expect(renderToStaticMarkup(<TokenSummary queued usage={{ script: counts }} />))
     .not.toContain("chưa phát sinh lượt gọi AI");
-  const picker = renderToStaticMarkup(<StylePicker categoryId={project.categoryId} value={project.styleId}
+  const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
     busy queued canGenerate hasScript={false} scenes={[]} />);
   expect(picker).toContain("Đang xếp hàng…");

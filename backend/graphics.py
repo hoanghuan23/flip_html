@@ -132,6 +132,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
                 'duration': sum(p['duration'] for p in phases),
                 'complete': not partial, 'totalPhases': len(script['phases']),
                 'width': 1920, 'height': 1080, 'phases': rows,
+                'styleRevision': context.get('style_revision', 1), 'assetMode': context.get('asset_mode', 'mixed'),
                 **({'tokenUsage': usage} if usage is not None else {})}
     target = output / ('preview.json' if partial else 'snapshot.json')
     temporary = target.with_suffix('.tmp')
@@ -145,7 +146,7 @@ class GraphicsJobManager(ScriptJobManager):
         super().__init__(storage, kind='graphics', label='đồ họa')
         self.storage = storage
 
-    def create(self, request: GraphicsRequest):
+    def create(self, request: GraphicsRequest, *, style_context=None):
         config = request.model_dump(exclude={'previewOnly'})
         source = self.storage / 'scripts' / request.scriptId
         try:
@@ -163,7 +164,7 @@ class GraphicsJobManager(ScriptJobManager):
             project_script(script)
         except (OSError, json.JSONDecodeError, KeyError) as error:
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
-        context = load_render_context(request.styleId, request.categoryId)
+        context = style_context if style_context is not None else load_render_context(request.styleId, request.categoryId)
         from motion_canvas_motion import VERSION
         from png_assets import normalize_assets, image_specs
         if not image_specs(normalize_assets(script, context)):

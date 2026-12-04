@@ -6,7 +6,7 @@ import { signature, type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
-import { isCodeOnlyStyle } from "./styleConfig";
+import { isCodeOnlyStyle, styleRevision, useStyleCatalog } from "./styleConfig";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting, queued = false }: {
   project: ProjectDraft;
@@ -15,6 +15,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   exporting: ExportState;
   queued?: boolean;
 }) {
+  useStyleCatalog();
   const snapshot = project.snapshot;
   const [phaseIndex, setPhaseIndex] = useState(0);
   const [time, setTime] = useState(0);
@@ -25,10 +26,11 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
-  const stale = !!snapshot && snapshot.sourceSignature !== signature(project);
+  const stale = !!snapshot && (snapshot.sourceSignature !== signature(project) ||
+    (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId));
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
   const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
-  const codeOnly = isCodeOnlyStyle(snapshot?.styleId ?? project.styleId);
+  const codeOnly = snapshot?.assetMode ? snapshot.assetMode === "code" : isCodeOnlyStyle(snapshot?.styleId ?? project.styleId);
   const aiPreview = motionPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
 

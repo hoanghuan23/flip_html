@@ -9,6 +9,10 @@ TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
 def code_only_style(style_id):
+    if isinstance(style_id, dict) and 'asset_mode' in style_id:
+        return style_id['asset_mode'] == 'code'
+    if isinstance(style_id, dict):
+        style_id = style_id.get('id')
     from backend.models import load_style_config
     return any(row['id'] == style_id and row.get('asset_mode') == 'code'
                for row in load_style_config()['styles'])
@@ -23,14 +27,22 @@ def render_engine_for_style(style_id):
 
 
 def script_planning_rules(style_id):
-    if render_engine_for_style(style_id) == 'motion-canvas':
+    context = style_id if isinstance(style_id, dict) else None
+    if (context or {}).get('render_engine') == 'motion-canvas' or (context is None and render_engine_for_style(style_id) == 'motion-canvas'):
         from motion_canvas_motion import SCRIPT_RULES, CODE_ONLY_SCRIPT_RULES
-        rules = CODE_ONLY_SCRIPT_RULES if code_only_style(style_id) else SCRIPT_RULES
-        return rules + load_render_style(style_id).get('planning_rules', '')
+        context = context or load_render_style(style_id)
+        rules = CODE_ONLY_SCRIPT_RULES if code_only_style(context) else SCRIPT_RULES
+        return rules + context.get('planning_rules', '')
     return ''
 
 
 def load_render_style(style_id):
+    from backend.models import STYLE_LOCK
+    with STYLE_LOCK:
+        return _load_render_style(style_id)
+
+
+def _load_render_style(style_id):
     from backend.models import load_style_config
     config = load_style_config()
     entry = next((row for row in config['styles'] if row['id'] == style_id), None)
@@ -50,7 +62,7 @@ def load_render_style(style_id):
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
     context = {'id': style_id, 'skill': skill, 'preset': preset,
-               'asset_mode': entry.get('asset_mode', 'mixed')}
+               'asset_mode': entry.get('asset_mode', 'mixed'), 'style_revision': entry.get('revision', 1)}
     if entry.get('render_engine', 'motion-canvas') == 'motion-canvas':
         from motion_canvas_motion import runtime_fingerprint
         context['render_engine'] = 'motion-canvas'

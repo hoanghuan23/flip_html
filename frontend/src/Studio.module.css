@@ -1056,10 +1056,10 @@
   border-color: #9477db;
 }
 .styleStudioModal {
-  width: min(800px, calc(100vw - 28px));
+  width: min(1180px, calc(100vw - 28px));
   max-height: calc(100dvh - 28px);
   margin: auto;
-  padding: 20px 16px 0;
+  padding: 24px 24px 0;
   overflow: auto;
   border: 1px solid #e4e1e8;
   border-radius: 17px;
@@ -1116,7 +1116,8 @@
 .studioColumns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  min-height: min(580px, calc(100dvh - 220px));
+  gap: 24px;
   padding: 22px 0 20px;
 }
 .studioChat,
@@ -1141,7 +1142,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 310px;
+  max-height: clamp(310px, 45dvh, 560px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -1351,6 +1352,7 @@
   }
   .studioColumns {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
     gap: 24px;
   }
   .studioHeader p {
@@ -3231,3 +3233,23 @@
   color: var(--text-secondary, #646078);
   font-weight: 600;
 }
+
+.styleCardGroup { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.styleCardGroup > .styleCard { width: 100%; flex: 1; }
+.styleEditButton { align-self: flex-end; margin-top: 5px; border: 0; background: transparent; color: #8065cb; font-size: 12px; padding: 4px 8px; }
+.studioMessages > div { padding: 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.studioMessages > div > p { margin: 0; }
+.studioAttachments { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.studioAttachments > span { position: relative; }
+.studioAttachments img { width: 72px; height: 60px; object-fit: contain; background: #f7f5fa; border: 1px solid #e2dfe6; border-radius: 6px; }
+.studioAttachments button { position: absolute; top: -5px; right: -5px; border: 1px solid #e2dfe6; border-radius: 50%; background: white; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; }
+.studioEmptyPreview { margin-top: 10px; min-height: 210px; aspect-ratio: 16 / 9; border: 1px dashed #d8cfea; background: #faf8fe; border-radius: 16px; padding: 30px; color: #81768f; display: grid; place-content: center; justify-items: center; text-align: center; font-size: 14px; }
+.studioPreviewFrame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #faf8fe; border-radius: 16px; margin-top: 10px; }
+.studioPreviewFrame > iframe, .studioPreviewFrame > img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+.studioPreviewFrame > img { z-index: 1; }
+.studioPlayback { display: flex; align-items: center; gap: 8px; padding-top: 8px; color: #68646c; font-size: 12px; }
+.studioPlayback > button { border: 0; background: #f0ebfa; border-radius: 7px; width: 28px; height: 28px; display: grid; place-items: center; color: #8065cb; }
+.studioPlayback > input { flex: 1; min-width: 0; accent-color: #a08ad9; }
+.studioMode { font-size: 12px; line-height: 1.5; color: #75628e; background: #faf8fe; border-radius: 8px; padding: 10px; }
+.studioStartNew { display: flex; align-items: center; justify-content: center; gap: 5px; color: #8065cb; background: transparent; border: 0; font-size: 12px; padding: 5px; }
+.studioPreviewCaption button:disabled, .studioStartNew:disabled { opacity: .45; cursor: default; }

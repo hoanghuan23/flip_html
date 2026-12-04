@@ -40,8 +40,12 @@ def chrome_available():
 def create_app(storage_root: Path | None = None):
     storage = (storage_root or Path(os.environ.get('VIDEO_STORAGE_DIR', ROOT / 'storage'))).resolve()
 
+    from .style_studio import StyleStudioManager
+    from .style_routes import install_style_routes
+
     @asynccontextmanager
     async def lifespan(app):
+        app.state.styles = StyleStudioManager(storage)
         app.state.jobs = JobManager(storage)
         app.state.scripts = ScriptJobManager(storage)
         app.state.graphics = GraphicsJobManager(storage)
@@ -53,8 +57,10 @@ def create_app(storage_root: Path | None = None):
             app.state.graphics.close()
             app.state.scripts.close()
             app.state.jobs.close()
+            app.state.styles.close()
 
     app = FastAPI(title='AI Video Studio', lifespan=lifespan)
+    install_style_routes(app)
 
     def checked_id(value):
         if not re.fullmatch(r'[a-f0-9]{32}', value):

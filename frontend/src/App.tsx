@@ -24,7 +24,7 @@ import { Modal, errorText } from "./components";
 import InputPanel from "./InputPanel";
 import { StageUsage } from "./TokenUsage";
 import { StylePicker } from "./components";
-import { styleForCategory } from "./styleConfig";
+import { styleForCategory, refreshStyleConfig, useStyleCatalog } from "./styleConfig";
 import ScenePanel from "./ScenePanel";
 import PreviewPanel from "./PreviewPanel";
 import s from "./Studio.module.css";
@@ -32,6 +32,7 @@ import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
 
 export default function App() {
+  useStyleCatalog();
   const { state, dispatch, saveStatus } = useStudio();
   const project = state.projects.find((p) => p.id === state.activeId)!;
   const [toast, setToast] = useState<{ text: string; error: boolean }>();
@@ -44,6 +45,11 @@ export default function App() {
       dispatch({ type: "patch", id: project.id, patch: value }),
     [dispatch, project.id],
   );
+  useEffect(() => {
+    const refresh = () => { void refreshStyleConfig().catch(error => notify(errorText(error), true)); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [notify]);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
   const video = useVideoJobs(notify);
@@ -204,6 +210,7 @@ export default function App() {
           )}
         </InputPanel>
         <StylePicker
+          projectId={project.id}
           key={`style-${project.id}-${project.videoJobId}`}
           categoryId={project.categoryId}
           onCategoryChange={(categoryId) =>

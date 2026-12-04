@@ -6,7 +6,7 @@ import {getStyle} from './styleCatalog';
 import {newProject} from './types';
 
 const counts = {input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, total_tokens: 0, requests: 0, unknown_requests: 0};
-const props = {categoryId: 'all_styles', onCategoryChange() {}, value: 'data-visualization', onChange() {},
+const props = { projectId: "test-project",categoryId: 'all_styles', onCategoryChange() {}, value: 'data-visualization', onChange() {},
   onGenerate() {}, busy: false, canGenerate: true, hasScript: true, scenes: [], usage: counts};
 
 it('offers visual styles without a Motion Canvas style card', () => {

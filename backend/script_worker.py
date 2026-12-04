@@ -30,16 +30,18 @@ def run_script(directory):
         metadata_path = directory / 'job.json'
         metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
         from render_style import script_planning_rules, code_only_style
-        prompt_suffix = script_planning_rules(metadata.get('styleId'))
+        context_path = directory / 'render_config.json'
+        context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
+        prompt_suffix = script_planning_rules(context)
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
-        if code_only_style(metadata.get('styleId')):
+        if code_only_style(context):
             from png_assets import normalize_assets
-            script = normalize_assets(script, {'id': metadata['styleId']})
+            script = normalize_assets(script, context if isinstance(context, dict) else {'id': metadata['styleId']})
         else:
             attach_events(script, parse_detailed(content), references, content=content)
             validate_events(script, references)

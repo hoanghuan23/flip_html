@@ -100,7 +100,7 @@ class ScriptJobManager:
             self.write(job_id, data)
             return data
 
-    def create(self, request: ScriptRequest):
+    def create(self, request: ScriptRequest, *, style_context=None):
         with self.lock:
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
@@ -109,10 +109,15 @@ class ScriptJobManager:
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
                     return job
             images = resolve_images(self.root.parent, request.projectId, request.images, request.content)
+            if style_context is None and request.styleId:
+                from render_style import load_render_style
+                style_context = load_render_style(request.styleId)
             job_id = uuid.uuid4().hex
             directory = self.root / job_id
             directory.mkdir()
             (directory / 'input.txt').write_text(request.content, encoding='utf-8')
+            if style_context is not None:
+                (directory / 'render_config.json').write_text(json.dumps(style_context, ensure_ascii=False), encoding='utf-8')
             if images:
                 assets = directory / 'assets' / 'illustrations'
                 assets.mkdir(parents=True)

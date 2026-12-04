@@ -34,7 +34,8 @@ class VideoJobManager(ScriptJobManager):
     def create(self, request: VideoRequest):
         payload = request.model_dump()
         from render_style import load_render_context
-        identity = {'request': payload, 'style': load_render_context(request.styleId, request.categoryId)}
+        context = load_render_context(request.styleId, request.categoryId)
+        identity = {'request': payload, 'style': context}
         key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         with self.lock:
             if self.stopping:
@@ -50,6 +51,7 @@ class VideoJobManager(ScriptJobManager):
             job_id = retry['id'] if retry else uuid.uuid4().hex
             directory = self.root / job_id
             directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False), encoding='utf-8')
             (directory / 'request.json').write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
             job = {**(retry or {}), 'id': job_id, 'projectId': request.projectId, 'key': key,
                    'categoryId': request.categoryId, 'styleId': request.styleId,
@@ -79,10 +81,12 @@ class VideoJobManager(ScriptJobManager):
     def run(self, job_id):
         try:
             request = VideoRequest.model_validate_json((self.root / job_id / 'request.json').read_text(encoding='utf-8'))
+            context_path = self.root / job_id / 'render_config.json'
+            context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else None
             self.update(job_id, status='running', stage='script', error=None)
             script = self.existing(job_id, 'scriptJobId', self.scripts)
             if not script or script['status'] not in (*ACTIVE, 'succeeded'):
-                script = self.scripts.create(ScriptRequest(**request.model_dump()))
+                script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
             self.update(job_id, scriptJobId=script['id'])
             script = self.wait_for(self.scripts, script['id'])
             if script['status'] != 'succeeded':
@@ -94,7 +98,7 @@ class VideoJobManager(ScriptJobManager):
                 graphics = self.graphics.create(GraphicsRequest(
                     projectId=request.projectId, scriptId=script['id'],
                     categoryId=request.categoryId, styleId=request.styleId,
-                    previewOnly=False))
+                    previewOnly=False), **({'style_context': context} if context else {}))
             self.update(job_id, graphicsJobId=graphics['id'])
             graphics = self.wait_for(self.graphics, graphics['id'])
             if graphics['status'] == 'awaiting_confirmation':

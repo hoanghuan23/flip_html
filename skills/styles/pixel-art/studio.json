@@ -1,0 +1,137 @@
+{
+  "design": {
+    "description": "Phong cách pixel art cổ điển với khối màu vuông rõ nét, bảng màu rừng núi lạnh pha điểm nhấn rực rỡ, tạo cảm giác phiêu lưu ấm áp và giàu chiều sâu.",
+    "asset_mode": "mixed",
+    "reason": "Cảnh có địa hình núi, rừng và mây với nhiều texture hữu cơ cùng máy bay nhiều chi tiết; dùng asset PNG cho nền minh họa phức tạp, kết hợp Canvas để điều khiển chuyển động và hiệu ứng pixel.",
+    "background": "#8FA1B8",
+    "palette": [
+      {
+        "name": "Xanh trời xám",
+        "hex": "#8FA1B8"
+      },
+      {
+        "name": "Mây kem",
+        "hex": "#F2E7E1"
+      },
+      {
+        "name": "Núi xanh xám",
+        "hex": "#65788E"
+      },
+      {
+        "name": "Rừng xanh đậm",
+        "hex": "#285445"
+      },
+      {
+        "name": "Lá xanh sáng",
+        "hex": "#6F9A22"
+      },
+      {
+        "name": "Tím bóng",
+        "hex": "#4A218C"
+      },
+      {
+        "name": "Đỏ cam thân máy bay",
+        "hex": "#C83E35"
+      },
+      {
+        "name": "Vàng kem điểm sáng",
+        "hex": "#F3D477"
+      }
+    ],
+    "traits": {
+      "ngôn_ngữ_hình_ảnh": "Pixel art độ phân giải thấp, cạnh vuông sắc, không làm mượt và không dùng gradient mịn.",
+      "khối_màu": "Mảng màu phẳng phân tầng, bóng đổ bậc thang 2–4 cấp, tương phản rõ giữa tiền cảnh và hậu cảnh.",
+      "đường_nét": "Không viền đen tuyệt đối; dùng viền xanh tím hoặc nâu sẫm để hòa vào bảng màu.",
+      "chi_tiết": "Texture tạo bằng cụm pixel nhỏ, dither tiết chế và hình khối bất quy tắc có chủ đích.",
+      "ánh_sáng": "Ánh sáng dịu từ nền trời, điểm sáng vàng kem trên vật thể chính và mép mây.",
+      "chiều_sâu": "Tiền cảnh đậm, trung cảnh xanh rêu, hậu cảnh nhạt xanh xám; các lớp có độ tương phản giảm dần.",
+      "cảm_xúc": "Hoài niệm, phiêu lưu, yên bình nhưng vẫn có năng lượng chuyển động.",
+      "tỷ_lệ_pixel": "Giữ lưới pixel nhất quán, ưu tiên các bậc 4–8 pixel khi dựng ở khung 1920x1080."
+    },
+    "visual": {
+      "rendering": "Pixel cứng, nearest-neighbor, không anti-alias, không blur, không noise ảnh.",
+      "shapes": "Máy bay và cảnh vật được giản lược thành silhouette rõ ràng với các mảng highlight hình bậc thang.",
+      "background_layers": [
+        "Bầu trời xanh xám nhạt",
+        "Mây kem dạng cụm pixel lớn",
+        "Dãy núi xanh xám xếp lớp",
+        "Rừng xa màu xanh teal",
+        "Rừng tiền cảnh xanh đậm pha lá xanh sáng"
+      ],
+      "subject_treatment": "Vật thể chính dùng màu đỏ cam, vàng kem, tím và xanh lam; có viền tối, phản sáng ngắn và bóng đổ hình học.",
+      "texture": "Mây, núi và tán cây dùng cụm pixel không đều; tránh họa tiết lặp quá rõ hoặc chi tiết siêu nhỏ dày đặc.",
+      "edges": "Silhouette răng cưa có kiểm soát, các đường chéo được bậc hóa tự nhiên.",
+      "lighting": "Tương phản vừa phải trong cảnh nền, tương phản cao hơn ở máy bay để giữ điểm nhìn."
+    },
+    "composition": {
+      "canvas": "1920x1080",
+      "framing": "Góc nhìn ngang, máy bay nằm hơi trên đường giữa và lệch nhẹ sang trái, hướng bay sang phải.",
+      "depth": "Tiền cảnh rừng chiếm khoảng một phần tư khung hình; núi và mây mở rộng phía sau để tạo cảm giác bay xuyên thung lũng.",
+      "focal_point": "Khoang lái và thân máy bay là vùng sáng, bão hòa và chi tiết nhất.",
+      "layering": "Tiền cảnh cây chạy ngang đáy, trung cảnh máy bay, hậu cảnh núi-mây với độ tương phản thấp hơn.",
+      "negative_space": "Dành vùng trời thoáng phía trước mũi máy bay để nhấn hướng chuyển động.",
+      "pixel_grid": "Mọi asset và hiệu ứng được phóng theo bội số nguyên, không làm biến dạng các cạnh pixel."
+    },
+    "animation": {
+      "duration": "6 giây, vòng lặp liền mạch",
+      "frame_rate": "12 hoặc 24 fps với chuyển động bậc thang theo phong cách sprite animation",
+      "camera": "Pan ngang rất chậm theo hướng bay, kèm rung nhẹ 1–2 pixel ở máy bay.",
+      "subject_motion": "Máy bay tiến đều sang phải, thân nhấp nhẹ theo chu kỳ 2–3 nhịp; cánh quạt hoặc luồng khí thể hiện bằng vài sprite pixel thay đổi.",
+      "parallax": "Mây trôi chậm nhất, núi trôi chậm, rừng xa trôi vừa, cây tiền cảnh trôi nhanh hơn.",
+      "environment": "Các cụm lá tiền cảnh dao động tối thiểu theo nhịp gió; mây thay đổi rất nhẹ giữa các khung.",
+      "transitions": "Mở đầu và kết thúc cùng bố cục tương đương để loop không bị giật.",
+      "effects": "Chỉ dùng hạt pixel nhỏ, vệt khí ngắn và thay đổi highlight; không dùng glow mềm, motion blur hoặc hiệu ứng hạt mịn.",
+      "audio": "Im lặng, không nhạc, không hiệu ứng âm thanh, không phụ đề và không điều khiển trình phát."
+    },
+    "positive": [
+      "pixel art sắc nét",
+      "nearest-neighbor",
+      "cụm màu phẳng",
+      "silhouette rõ",
+      "bóng đổ bậc thang",
+      "bảng màu giới hạn",
+      "parallax nhiều lớp",
+      "texture núi rừng hữu cơ",
+      "điểm nhấn màu nóng",
+      "chuyển động sprite tiết chế"
+    ],
+    "negative": [
+      "anti-alias",
+      "gradient mượt",
+      "blur",
+      "photorealistic",
+      "viền đen tuyệt đối",
+      "quá nhiều màu neon",
+      "chi tiết siêu nhỏ hỗn loạn",
+      "noise kỹ thuật số",
+      "camera rung mạnh",
+      "chữ hoặc logo trên khung hình"
+    ],
+    "sample_scene": "Một cảnh hoạt hình pixel art dài 6 giây ở độ phân giải 1920x1080, không âm thanh, không phụ đề và không có điều khiển trình phát. Một máy bay cánh quạt nhỏ màu đỏ cam, vàng kem, tím và xanh lam bay ngang từ trái sang phải phía trên một khu rừng xanh dày. Máy bay được tạo từ các mảng pixel lớn, viền xanh tím sẫm, cánh quạt quay bằng vài khung sprite tối giản và thân máy bay nhấp nhẹ theo nhịp bay. Bên dưới là các lớp cây tiền cảnh xanh đậm xen lá xanh sáng, trôi nhanh theo hiệu ứng parallax. Phía sau là rừng xa màu teal, dãy núi xanh xám xếp lớp và những cụm mây kem bậc thang trên nền trời xanh xám. Máy bay giữ vị trí nổi bật trong vùng trung tâm, có khoảng trời thoáng phía trước mũi. Camera pan ngang rất chậm, các lớp cảnh chuyển động theo tốc độ khác nhau, kết thúc ở bố cục tương đương đầu cảnh để tạo vòng lặp liền mạch. Tất cả cạnh đều là pixel cứng, không blur, không anti-alias và không gradient mịn.",
+    "assistant_message": "Đã chuyển đặc trưng hình tham khảo thành một hệ phong cách pixel art tái sử dụng: lưới pixel nhất quán, bảng màu giới hạn, nhiều lớp parallax và chuyển động sprite tiết chế. Chọn asset_mode “mixed” vì cảnh thiên nhiên có texture phức tạp cần PNG, còn chuyển động và hiệu ứng nên được điều khiển bằng Canvas.",
+    "name": "pixel art"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "mình muốn tạo phong cách đồ họa pixel như hình",
+      "images": [
+        {
+          "id": "26ba327a5c944d868c53f27fc6dd13db",
+          "filename": "pixel.png"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đã chuyển đặc trưng hình tham khảo thành một hệ phong cách pixel art tái sử dụng: lưới pixel nhất quán, bảng màu giới hạn, nhiều lớp parallax và chuyển động sprite tiết chế. Chọn asset_mode “mixed” vì cảnh thiên nhiên có texture phức tạp cần PNG, còn chuyển động và hiệu ứng nên được điều khiển bằng Canvas.",
+      "images": []
+    }
+  ],
+  "revision": 1
+}

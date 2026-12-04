@@ -1,15 +1,19 @@
 from typing import Annotated, Literal
 import math
 import json
+import threading
 from pathlib import Path
 from pydantic import BaseModel, Field, field_validator, model_validator
 from .image_store import ImageBinding
+
+STYLE_LOCK = threading.RLock()
 
 STYLE_CONFIG_PATH = Path(__file__).resolve().parent.parent / 'config/style_config.json'
 
 
 def load_style_config():
-    config = json.loads(STYLE_CONFIG_PATH.read_text(encoding='utf-8'))
+    with STYLE_LOCK:
+        config = json.loads(STYLE_CONFIG_PATH.read_text(encoding='utf-8'))
     if (not isinstance(config, dict) or not isinstance(config.get('categories'), list)
             or not isinstance(config.get('styles'), list)):
         raise ValueError('Cấu hình cần danh sách categories và styles.')

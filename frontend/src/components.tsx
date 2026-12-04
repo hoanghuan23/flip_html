@@ -10,10 +10,10 @@ import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./t
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
-import { categories, isCodeOnlyStyle } from "./styleConfig";
+import { categories, isCodeOnlyStyle, useStyleCatalog } from "./styleConfig";
 import type { ReferenceImage } from "./referenceImages";
 import { phaseGalleryImages } from "./phaseImages";
-import StyleStudio, { type DemoStyle } from "./StyleStudio";
+import StyleStudio from "./StyleStudio";
 import s from "./Studio.module.css";
 
 export function SectionHeading({
@@ -175,6 +175,7 @@ function PhaseStillPreviews({ scenes, job, busy, referenceImages }: {
   </div>;
 }
 export function StylePicker({
+  projectId,
   categoryId,
   onCategoryChange,
   value,
@@ -191,6 +192,7 @@ export function StylePicker({
   usage,
   queued = false,
 }: {
+  projectId: string;
   categoryId: CategoryId;
   onCategoryChange: (id: CategoryId) => void;
   value: StyleId;
@@ -208,7 +210,8 @@ export function StylePicker({
   queued?: boolean;
 }) {
   const [studioOpen, setStudioOpen] = useState(false);
-  const [demoStyle, setDemoStyle] = useState<DemoStyle>();
+  const [editingStyleId, setEditingStyleId] = useState<string>();
+  useStyleCatalog();
   const category = categories.find((p) => p.id === categoryId);
   const availableStyles = [...new Set(category?.allowedStyles ?? [])].map(getStyle);
   return (
@@ -249,7 +252,7 @@ export function StylePicker({
           )}
           <div className={s.styleGrid} role="group" aria-label="Phong cách đồ họa">
             {availableStyles.map((style) => (
-              <button
+              <div key={style.id} className={s.styleCardGroup}><button
                 key={style.id}
                 type="button"
                 className={`${s.styleCard} ${style.id === value ? s.selected : ""}`}
@@ -265,15 +268,12 @@ export function StylePicker({
                 </span>
                 <span className={s.styleDescription}>{style.description}</span>
               </button>
+              {style.user_created && <button type="button" className={s.styleEditButton} disabled={busy}
+                aria-label={`Chỉnh sửa phong cách ${style.name}`} onClick={() => { setEditingStyleId(style.id); setStudioOpen(true); }}>Chỉnh sửa</button>}
+              </div>
             ))}
-            {demoStyle && <button type="button" className={s.styleCard} disabled={busy}
-              aria-label={`Chỉnh sửa phong cách demo ${demoStyle.name}`} onClick={() => setStudioOpen(true)}>
-              <img className={s.styleThumbnail} src={demoStyle.previewUrl} alt="" style={{ filter: demoStyle.filter }} />
-              <span className={s.styleCardTitle}>{demoStyle.name}</span>
-              <span className={s.styleDescription}>Phong cách cá nhân · Demo</span>
-            </button>}
             <button type="button" className={s.createStyleCard} disabled={busy}
-              onClick={() => setStudioOpen(true)} aria-haspopup="dialog">
+              onClick={() => { setEditingStyleId(undefined); setStudioOpen(true); }} aria-haspopup="dialog">
               <Plus size={28} strokeWidth={1.7} aria-hidden="true" />
               <span>Tạo phong cách mới</span>
               <p>Trò chuyện với AI để thiết kế phong cách của riêng bạn</p>
@@ -281,8 +281,9 @@ export function StylePicker({
           </div>
         </div>
       </div>
-      {studioOpen && <StyleStudio initialStyle={demoStyle} onClose={() => setStudioOpen(false)}
-        onSave={(style) => { setDemoStyle(style); setStudioOpen(false); }} />}
+      {studioOpen && <StyleStudio projectId={projectId} categoryId={categoryId} sourceStyleId={editingStyleId}
+        onClose={() => setStudioOpen(false)}
+        onSave={(styleId) => { onChange(styleId); setStudioOpen(false); }} />}
       {!isCodeOnlyStyle(value) && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}

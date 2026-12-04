@@ -109,15 +109,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [saveStatus, setSaveStatus] = useState("Đang mở bản nháp");
   useEffect(() => {
     setSaveStatus("Đang lưu…");
-    const timer = setTimeout(() => {
+    const persist = () => {
       try {
         localStorage.setItem(KEY, JSON.stringify({ version: 1, ...state }));
         setSaveStatus("Đã lưu trên trình duyệt");
       } catch {
         setSaveStatus("Không thể tự lưu bản nháp trên trình duyệt");
       }
-    }, state.projects.some((p) => p.videoJobId || p.scriptJobId || p.graphicsJobId || p.jobId) ? 0 : 500);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(persist, state.projects.some((p) => p.videoJobId || p.scriptJobId || p.graphicsJobId || p.jobId) ? 0 : 500);
+    window.addEventListener("pagehide", persist);
+    return () => { clearTimeout(timer); window.removeEventListener("pagehide", persist); };
   }, [state]);
   return (
     <Context.Provider value={{ state, dispatch, saveStatus }}>

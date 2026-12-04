@@ -34,7 +34,7 @@ describe("phase gallery uploads", () => {
   it("shows phase-local illustrations before graphics generation without marking PNGs ready", () => {
     const project = parseDraft({ ...newProject(), referenceImages: references,
       scenes: [scene, { ...scene, id: "2", name: "Cơ chế bệnh", illustrationNumbers: [] }] });
-    const html = renderToStaticMarkup(<StylePicker categoryId={project.categoryId} value={project.styleId}
+    const html = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
       onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
       busy={false} canGenerate hasScript
       scenes={project.scenes} referenceImages={project.referenceImages} />);
