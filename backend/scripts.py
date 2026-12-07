@@ -76,6 +76,7 @@ class ScriptJobManager:
         self.lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=kind)
         self.process = None
+        self.process_job_id = None
         self.stopping = False
         for path in self.root.glob('*/job.json'):
             data = json.loads(path.read_text(encoding='utf-8'))
@@ -96,9 +97,22 @@ class ScriptJobManager:
     def update(self, job_id, **changes):
         with self.lock:
             data = self.read(job_id)
+            # A late worker event must never revive a cancelled job.
+            if data['status'] == 'cancelled':
+                return data
             data.update(changes, updatedAt=now())
             self.write(job_id, data)
             return data
+
+    def cancel(self, job_id):
+        with self.lock:
+            job = self.read(job_id)
+            if job['status'] in (*ACTIVE, 'awaiting_confirmation'):
+                job = self.update(job_id, status='cancelled', stage='cancelled',
+                                  error=None, completedAt=now())
+                if self.process_job_id == job_id:
+                    JobManager.kill_process(self.process)
+            return job
 
     def create(self, request: ScriptRequest, *, style_context=None):
         with self.lock:
@@ -142,7 +156,7 @@ class ScriptJobManager:
         process = None
         try:
             with self.lock:
-                if self.stopping:
+                if self.stopping or self.read(job_id)['status'] == 'cancelled':
                     return
                 self.update(job_id, status='running', stage='validating')
                 process = subprocess.Popen(
@@ -151,6 +165,7 @@ class ScriptJobManager:
                     text=True, encoding='utf-8', start_new_session=True,
                 )
                 self.process = process
+                self.process_job_id = job_id
             outcome = None
             for line in process.stdout:
                 event = json.loads(line)
@@ -187,6 +202,7 @@ class ScriptJobManager:
             with self.lock:
                 if self.process is process:
                     self.process = None
+                    self.process_job_id = None
 
     def close(self):
         with self.lock:

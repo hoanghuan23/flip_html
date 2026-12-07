@@ -37,7 +37,7 @@ const server = http.createServer((req, res) => {
       localStorage.setItem('ai-video-studio:v1',JSON.stringify({...state,projects:[p],activeId:projectId}));
     },{id,projectId});
     await page.reload({waitUntil:'networkidle0'});
-    await page.waitForFunction(()=>document.querySelector('#phong-cach button[aria-busy]')?.textContent.includes('Đang xếp hàng'));
+    await page.waitForFunction(()=>document.querySelector('#phong-cach button[aria-busy]')?.textContent.includes('Dừng'));
     assert.ok(await page.$eval('#xem-truoc',n=>n.textContent.includes('chưa phát sinh lượt gọi AI')));
     job={...job,status:'running',stage:'graphics',
       script:{id:'b'.repeat(32),projectId,status:'succeeded',stage:'completed',error:null,result:null,tokenUsage:{script:counts}},
@@ -45,7 +45,7 @@ const server = http.createServer((req, res) => {
         tokenUsage:{images:counts,animation:counts}}};
     await page.waitForFunction(()=>document.querySelector('#xem-truoc table tfoot')?.textContent.includes('450'));
     assert.ok(await page.$eval('[aria-label="Token Tạo kịch bản"]',n=>n.textContent.includes('120')));
-    assert.ok(await page.$eval('#phong-cach button[aria-busy]',n=>n.textContent.includes('Đang tạo video')));
+    assert.ok(await page.$eval('#phong-cach button[aria-busy]',n=>n.textContent.includes('Dừng')));
     job.graphics.tokenUsage.animation={...counts,output_tokens:80,total_tokens:200};
     await page.waitForFunction(()=>document.querySelector('#xem-truoc table tfoot')?.textContent.includes('500'));
     await page.reload({waitUntil:'networkidle0'});

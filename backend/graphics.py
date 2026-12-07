@@ -284,7 +284,7 @@ class GraphicsJobManager(ScriptJobManager):
             mode = 'stills' if job.get('workflow') == 'assets-v1' and not job.get('confirmed') else 'complete'
             with (directory / 'worker.log').open('a', encoding='utf-8') as log:
                 with self.lock:
-                    if self.stopping:
+                    if self.stopping or self.read(job_id)['status'] == 'cancelled':
                         return
                     self.update(job_id, status='running', stage='preparing')
                     process = subprocess.Popen(
@@ -292,6 +292,7 @@ class GraphicsJobManager(ScriptJobManager):
                         cwd=ROOT, stdout=subprocess.PIPE, stderr=log,
                         text=True, encoding='utf-8', start_new_session=True)
                     self.process = process
+                    self.process_job_id = job_id
                 outcome = None
                 for line in process.stdout:
                     event = json.loads(line)
@@ -343,3 +344,4 @@ class GraphicsJobManager(ScriptJobManager):
             with self.lock:
                 if self.process is process:
                     self.process = None
+                    self.process_job_id = None

@@ -70,8 +70,30 @@ class VideoJobManager(ScriptJobManager):
                 pass
         return None
 
-    def wait_for(self, manager, child_id):
+    def cancel(self, job_id):
+        # Child creation and cancellation share this lock so no worker can be
+        # launched between collecting the child IDs and stopping the pipeline.
+        with self.lock:
+            job = self.read(job_id)
+            if job['status'] in ACTIVE:
+                super().cancel(job_id)
+                for field, manager in (('scriptJobId', self.scripts),
+                                       ('graphicsJobId', self.graphics),
+                                       ('exportJobId', self.exports)):
+                    if job.get(field):
+                        try:
+                            manager.cancel(job[field])
+                        except FileNotFoundError:
+                            pass
+            return self.view(job_id)
+
+    def ensure_active(self, job_id):
+        if self.stopping or self.read(job_id)['status'] == 'cancelled':
+            raise RuntimeError('Đã dừng tạo video.')
+
+    def wait_for(self, job_id, manager, child_id):
         while not self.stop_event.is_set():
+            self.ensure_active(job_id)
             job = manager.read(child_id)
             if job['status'] not in ACTIVE:
                 return job
@@ -80,41 +102,51 @@ class VideoJobManager(ScriptJobManager):
 
     def run(self, job_id):
         try:
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, status='running', stage='script', error=None)
             request = VideoRequest.model_validate_json((self.root / job_id / 'request.json').read_text(encoding='utf-8'))
             context_path = self.root / job_id / 'render_config.json'
             context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else None
-            self.update(job_id, status='running', stage='script', error=None)
-            script = self.existing(job_id, 'scriptJobId', self.scripts)
-            if not script or script['status'] not in (*ACTIVE, 'succeeded'):
-                script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
-            self.update(job_id, scriptJobId=script['id'])
-            script = self.wait_for(self.scripts, script['id'])
+            with self.lock:
+                self.ensure_active(job_id)
+                script = self.existing(job_id, 'scriptJobId', self.scripts)
+                if not script or script['status'] not in (*ACTIVE, 'succeeded'):
+                    script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
+                self.update(job_id, scriptJobId=script['id'])
+            script = self.wait_for(job_id, self.scripts, script['id'])
             if script['status'] != 'succeeded':
                 raise RuntimeError(script.get('error') or 'Không thể tạo kịch bản.')
 
-            self.update(job_id, stage='graphics')
-            graphics = self.existing(job_id, 'graphicsJobId', self.graphics)
-            if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
-                graphics = self.graphics.create(GraphicsRequest(
-                    projectId=request.projectId, scriptId=script['id'],
-                    categoryId=request.categoryId, styleId=request.styleId,
-                    previewOnly=False), **({'style_context': context} if context else {}))
-            self.update(job_id, graphicsJobId=graphics['id'])
-            graphics = self.wait_for(self.graphics, graphics['id'])
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, stage='graphics')
+                graphics = self.existing(job_id, 'graphicsJobId', self.graphics)
+                if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
+                    graphics = self.graphics.create(GraphicsRequest(
+                        projectId=request.projectId, scriptId=script['id'],
+                        categoryId=request.categoryId, styleId=request.styleId,
+                        previewOnly=False), **({'style_context': context} if context else {}))
+                self.update(job_id, graphicsJobId=graphics['id'])
+            graphics = self.wait_for(job_id, self.graphics, graphics['id'])
             if graphics['status'] == 'awaiting_confirmation':
-                self.graphics.confirm(graphics['id'])
-                graphics = self.wait_for(self.graphics, graphics['id'])
+                with self.lock:
+                    self.ensure_active(job_id)
+                    self.graphics.confirm(graphics['id'])
+                graphics = self.wait_for(job_id, self.graphics, graphics['id'])
             if graphics['status'] != 'succeeded' or not graphics.get('result') or graphics['result'].get('complete') is False:
                 raise RuntimeError(graphics.get('error') or 'Chưa hoàn tất HTML animation.')
 
-            self.update(job_id, stage='export')
-            export = self.existing(job_id, 'exportJobId', self.exports)
-            if not export or export['snapshotId'] != graphics['id'] or export['status'] not in (*ACTIVE, 'succeeded'):
-                filename = re.sub(r'[/\\\x00\r\n]', '-', script['result']['title']).strip()[:116] or 'video-cua-toi'
-                export = self.exports.create(ExportRequest(
-                    snapshotId=graphics['id'], config=ExportConfig(filename=filename)))
-            self.update(job_id, exportJobId=export['id'])
-            export = self.wait_for(self.exports, export['id'])
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, stage='export')
+                export = self.existing(job_id, 'exportJobId', self.exports)
+                if not export or export['snapshotId'] != graphics['id'] or export['status'] not in (*ACTIVE, 'succeeded'):
+                    filename = re.sub(r'[/\\\x00\r\n]', '-', script['result']['title']).strip()[:116] or 'video-cua-toi'
+                    export = self.exports.create(ExportRequest(
+                        snapshotId=graphics['id'], config=ExportConfig(filename=filename)))
+                self.update(job_id, exportJobId=export['id'])
+            export = self.wait_for(job_id, self.exports, export['id'])
             if export['status'] != 'succeeded' or not export.get('result'):
                 raise RuntimeError(export.get('error') or 'Không thể xuất video MP4.')
             self.update(job_id, status='succeeded', stage='completed', error=None)

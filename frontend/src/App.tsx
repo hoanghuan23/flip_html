@@ -225,6 +225,7 @@ export default function App() {
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
           queued={video.queued}
+          stopping={video.stopping}
           canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id]}
           hasScript={!!project.scriptId}
           status={video.status}
@@ -233,7 +234,7 @@ export default function App() {
           graphicsJob={video.graphics}
           referenceImages={project.referenceImages}
           usage={video.tokenUsage?.images ?? video.tokenUsage?.graphics}
-          onGenerate={() => void video.create()}
+          onGenerate={() => void video.toggle()}
         />
         <PreviewPanel
           project={{ ...project, tokenUsage: video.tokenUsage }}

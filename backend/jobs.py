@@ -32,6 +32,7 @@ class JobManager:
         self.lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='render')
         self.process = None
+        self.process_job_id = None
         self.stopping = False
         for path in self.jobs.glob('*/job.json'):
             data = json.loads(path.read_text(encoding='utf-8'))
@@ -49,9 +50,21 @@ class JobManager:
     def update(self, job_id, **changes):
         with self.lock:
             data = self.read(job_id)
+            if data['status'] == 'cancelled':
+                return data
             data.update(changes, updatedAt=now())
             self.write(job_id, data)
             return data
+
+    def cancel(self, job_id):
+        with self.lock:
+            job = self.read(job_id)
+            if job['status'] in ('queued', 'running'):
+                job = self.update(job_id, status='cancelled', stage='cancelled',
+                                  error=None, completedAt=now())
+                if self.process_job_id == job_id:
+                    self.kill_process(self.process)
+            return job
 
     def write(self, job_id, data):
         path = self.jobs / job_id / 'job.json'
@@ -89,9 +102,9 @@ class JobManager:
         process = None
         try:
             with self.lock:
-                if self.stopping:
+                if self.stopping or self.read(job_id)['status'] == 'cancelled':
                     return
-            job = self.update(job_id, status='running', stage='preparing', startedAt=now())
+                job = self.update(job_id, status='running', stage='preparing', startedAt=now())
             directory = self.jobs / job_id
             output = directory / 'video.mp4'
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
@@ -102,11 +115,14 @@ class JobManager:
                 command.extend(['--hyperframes-command', os.environ['HYPERFRAMES_COMMAND']])
             with (directory / 'render.log').open('w', encoding='utf-8') as log:
                 with self.lock:
+                    if self.read(job_id)['status'] == 'cancelled':
+                        return
                     if self.stopping:
                         raise RuntimeError('Máy chủ đang dừng. Hãy thử xuất lại.')
                     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                                text=True, bufsize=1, cwd=ROOT, start_new_session=True)
                     self.process = process
+                    self.process_job_id = job_id
                 # A timer terminates the entire CLI/Chrome process group, not only Python.
                 timed_out = threading.Event()
 
@@ -163,9 +179,12 @@ class JobManager:
             if process is not None and process.poll() is None:
                 self.kill_process(process)
                 process.wait()
+            if process is not None and process.stdout:
+                process.stdout.close()
             with self.lock:
                 if self.process is process:
                     self.process = None
+                    self.process_job_id = None
 
     @staticmethod
     def kill_process(process):

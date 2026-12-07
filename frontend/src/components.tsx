@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { X, CircleCheck, Plus, Sparkles, Image as ImageIcon, Expand, ChevronUp, ChevronDown } from "lucide-react";
+import { X, CircleCheck, Plus, Sparkles, Square, Image as ImageIcon, Expand, ChevronUp, ChevronDown } from "lucide-react";
 import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./types";
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
@@ -190,7 +190,7 @@ export function StylePicker({
   graphicsJob,
   referenceImages = [],
   usage,
-  queued = false,
+  stopping = false,
 }: {
   projectId: string;
   categoryId: CategoryId;
@@ -208,6 +208,7 @@ export function StylePicker({
   referenceImages?: ReferenceImage[];
   usage?: TokenUsage;
   queued?: boolean;
+  stopping?: boolean;
 }) {
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingStyleId, setEditingStyleId] = useState<string>();
@@ -291,12 +292,13 @@ export function StylePicker({
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}
-          disabled={!canGenerate || busy || !(category?.allowedStyles ?? []).includes(value)}
+          disabled={stopping || (!busy && (!canGenerate || !(category?.allowedStyles ?? []).includes(value)))}
           onClick={onGenerate}
           aria-busy={busy}
+          title={busy ? "Dừng tác vụ tạo video đang chạy" : undefined}
         >
-          <Sparkles size={17} className={busy && !queued ? s.spin : ""} />
-          {queued ? "Đang xếp hàng…" : busy ? "Đang tạo video…" : "Tạo"}
+          {busy ? <Square size={17} /> : <Sparkles size={17} />}
+          {stopping ? "Đang dừng…" : busy ? "Dừng" : "Tạo"}
         </button>
       </div>
     </section>

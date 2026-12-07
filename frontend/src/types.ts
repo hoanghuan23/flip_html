@@ -82,7 +82,7 @@ export interface ScriptJob {
   tokenUsage?: PipelineUsage;
   id: string;
   projectId: string;
-  status: "queued" | "running" | "succeeded" | "rejected" | "failed";
+  status: "queued" | "running" | "succeeded" | "rejected" | "failed" | "cancelled";
   stage: string;
   error: string | null;
   result: ({ title: string; scenes: Scene[] } & ScriptReview) | null;
@@ -115,7 +115,7 @@ export interface GraphicsJob {
   tokenUsage?: PipelineUsage;
   id: string;
   projectId: string;
-  status: "queued" | "running" | "awaiting_confirmation" | "succeeded" | "failed";
+  status: "queued" | "running" | "awaiting_confirmation" | "succeeded" | "failed" | "cancelled";
   stage: string;
   completed: number;
   total: number;
@@ -146,7 +146,7 @@ export interface ExportConfig {
 export interface RenderJob {
   id: string;
   snapshotId: string;
-  status: "queued" | "running" | "succeeded" | "failed";
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   stage: string;
   createdAt: string;
   startedAt?: string;
@@ -163,8 +163,8 @@ export interface VideoJob {
   projectId: string;
   categoryId: CategoryId;
   styleId: StyleId;
-  status: "queued" | "running" | "succeeded" | "failed";
-  stage: "script" | "graphics" | "export" | "completed" | "failed";
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  stage: "script" | "graphics" | "export" | "completed" | "failed" | "cancelled";
   error: string | null;
   script?: ScriptJob;
   graphics?: GraphicsJob;

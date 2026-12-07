@@ -4,7 +4,7 @@ import { useStudio } from "./store";
 import { signature, type ExportConfig, type ProjectDraft, type RenderJob } from "./types";
 import { styleRevision } from "./styleConfig";
 
-const finished = (job?: RenderJob) => job?.status === "succeeded" || job?.status === "failed";
+const finished = (job?: RenderJob) => !!job && ["succeeded", "failed", "cancelled"].includes(job.status);
 
 export function exportBlockReason(project: ProjectDraft): string | undefined {
   const snapshot = project.snapshot;

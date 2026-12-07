@@ -67,6 +67,7 @@ export const createVideoJob = (p: ProjectDraft, images: ReferenceImage[]) =>
     images: images.map((image) => ({ number: image.number, kind: image.kind || "reference", imageId: image.serverId })),
   });
 export const getVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}`);
+export const cancelVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}/cancel`, {});
 export const scriptStages: Record<string, string> = {
   queued: "Đang chờ tạo kịch bản…",
   validating: "AI đang kiểm tra nội dung…",

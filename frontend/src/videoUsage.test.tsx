@@ -43,7 +43,7 @@ it("replaces an older stage with the API's latest absolute counter", () => {
   expect(videoUsage({ ...project, tokenUsage: { images: counts } }, response)?.images).toEqual(latest);
 });
 
-it("explains why queued jobs have no token data and distinguishes their button", () => {
+it("explains why queued jobs have no token data and allows stopping them", () => {
   const html = renderToStaticMarkup(<TokenSummary queued usage={{}} />);
   expect(html).toContain("chưa phát sinh lượt gọi AI");
   expect(renderToStaticMarkup(<TokenSummary queued usage={{ script: counts }} />))
@@ -51,6 +51,25 @@ it("explains why queued jobs have no token data and distinguishes their button",
   const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
     busy queued canGenerate hasScript={false} scenes={[]} />);
-  expect(picker).toContain("Đang xếp hàng…");
-  expect(picker).not.toContain("Đang tạo video…");
+  const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(stopButton).toContain("Dừng");
+  expect(stopButton).not.toContain("disabled");
+});
+
+it("keeps Stop available while busy even if generation inputs are unavailable", () => {
+  const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
+    onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
+    busy canGenerate={false} hasScript={false} scenes={[]} />);
+  const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(stopButton).toContain("Dừng");
+  expect(stopButton).not.toContain("disabled");
+});
+
+it("disables repeated clicks while cancellation is pending", () => {
+  const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
+    onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
+    busy stopping canGenerate hasScript={false} scenes={[]} />);
+  const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(stopButton).toContain("Đang dừng…");
+  expect(stopButton).toContain("disabled");
 });

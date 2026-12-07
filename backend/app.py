@@ -177,6 +177,14 @@ def create_app(storage_root: Path | None = None):
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ kịch bản trên máy chủ. Hãy tạo lại.')
 
+    @app.post('/api/videos/{video_id}/cancel')
+    def cancel_video(video_id: str):
+        checked_id(video_id)
+        try:
+            return app.state.videos.cancel(video_id)
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy tác vụ video. Bấm Tạo để thử lại.')
+
     @app.post('/api/images', status_code=201)
     def upload_image(request: ImageUpload):
         try:

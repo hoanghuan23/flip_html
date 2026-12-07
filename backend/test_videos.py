@@ -26,10 +26,19 @@ class VideoPipelineTests(unittest.TestCase):
         self.export_started = threading.Event()
         self.release_export = threading.Event()
         self.release_export.set()
+        self.script_started = threading.Event()
+        self.release_script = threading.Event()
+        self.release_script.set()
+        self.graphics_started = threading.Event()
+        self.release_graphics = threading.Event()
+        self.release_graphics.set()
         owner = self
 
         def script_run(manager, job_id):
             owner.calls['script'] += 1
+            manager.update(job_id, status='running')
+            owner.script_started.set()
+            owner.release_script.wait(5)
             if owner.fail_stage == 'script':
                 manager.update(job_id, status='rejected', error='Nội dung cần bổ sung.')
                 return
@@ -39,6 +48,9 @@ class VideoPipelineTests(unittest.TestCase):
 
         def graphics_run(manager, job_id):
             owner.calls['images'] += 1
+            manager.update(job_id, status='running')
+            owner.graphics_started.set()
+            owner.release_graphics.wait(5)
             manager.update(job_id, status='failed' if owner.fail_stage == 'graphics' else 'awaiting_confirmation',
                            error='Ảnh lỗi.' if owner.fail_stage == 'graphics' else None)
 
@@ -55,6 +67,7 @@ class VideoPipelineTests(unittest.TestCase):
 
         def render(manager, job_id):
             owner.calls['export'] += 1
+            manager.update(job_id, status='running')
             owner.export_started.set()
             owner.release_export.wait(5)
             if owner.fail_stage == 'export':
@@ -77,6 +90,8 @@ class VideoPipelineTests(unittest.TestCase):
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.addCleanup(self.release_export.set)
+        self.addCleanup(self.release_script.set)
+        self.addCleanup(self.release_graphics.set)
         self.payload = {'projectId': 'one-click', 'content': 'Vì sao có mưa?',
                         'categoryId': 'all_styles', 'styleId': 'character-cartoon'}
 
@@ -149,6 +164,75 @@ class VideoPipelineTests(unittest.TestCase):
         self.assertEqual(self.calls, dict.fromkeys(self.calls, 0))
         self.assertEqual(self.client.get('/api/videos/not-an-id').status_code, 404)
         self.assertEqual(self.client.get('/api/videos/' + 'f' * 32).status_code, 404)
+
+    def test_cancel_script_stops_pipeline_and_allows_new_generation(self):
+        self.release_script.clear()
+        first = self.start()
+        self.assertTrue(self.script_started.wait(5))
+        response = self.client.post(f"/api/videos/{first['id']}/cancel")
+        self.assertEqual(response.status_code, 200, response.text)
+        stopped = response.json()
+        self.assertEqual(stopped['status'], 'cancelled')
+        self.assertEqual(stopped['script']['status'], 'cancelled')
+        self.release_script.set()
+        self.client.app.state.scripts.executor.submit(lambda: None).result(5)
+        self.client.app.state.videos.executor.submit(lambda: None).result(5)
+        self.assertEqual(self.finish(first['id'], 'cancelled'), stopped)
+        self.assertEqual(self.calls, {'script': 1, 'images': 0, 'confirm': 0, 'export': 0})
+        self.assertEqual(self.client.post(f"/api/videos/{first['id']}/cancel").json(), stopped)
+        next_job = self.start()
+        self.assertNotEqual(next_job['id'], first['id'])
+        self.finish(next_job['id'])
+
+    def test_cancel_graphics_preserves_script_and_prevents_export(self):
+        self.release_graphics.clear()
+        first = self.start()
+        self.assertTrue(self.graphics_started.wait(5))
+        stopped = self.client.post(f"/api/videos/{first['id']}/cancel").json()
+        self.assertEqual(stopped['script']['status'], 'succeeded')
+        self.assertEqual(stopped['graphics']['status'], 'cancelled')
+        self.release_graphics.set()
+        self.client.app.state.graphics.executor.submit(lambda: None).result(5)
+        self.client.app.state.videos.executor.submit(lambda: None).result(5)
+        self.assertEqual(self.finish(first['id'], 'cancelled'), stopped)
+        self.assertEqual(self.calls, {'script': 1, 'images': 1, 'confirm': 0, 'export': 0})
+
+    def test_cancel_export_cannot_be_overwritten_by_late_success(self):
+        self.release_export.clear()
+        first = self.start()
+        self.assertTrue(self.export_started.wait(5))
+        stopped = self.client.post(f"/api/videos/{first['id']}/cancel").json()
+        self.assertEqual(stopped['status'], 'cancelled')
+        self.assertEqual(stopped['export']['status'], 'cancelled')
+        self.assertIsNone(stopped['error'])
+        self.release_export.set()
+        self.client.app.state.jobs.executor.submit(lambda: None).result(5)
+        self.client.app.state.videos.executor.submit(lambda: None).result(5)
+        self.assertEqual(self.finish(first['id'], 'cancelled'), stopped)
+        with TestClient(create_app(self.root)) as restored:
+            self.assertEqual(restored.get('/api/videos/' + first['id']).json(), stopped)
+
+    def test_cancel_queued_video_never_launches_its_children(self):
+        self.release_script.clear()
+        first = self.start()
+        self.assertTrue(self.script_started.wait(5))
+        self.payload['projectId'] = 'queued-project'
+        queued = self.start()
+        self.assertEqual(queued['status'], 'queued')
+        stopped = self.client.post(f"/api/videos/{queued['id']}/cancel").json()
+        self.assertEqual(stopped['status'], 'cancelled')
+        self.assertEqual(self.client.get('/api/videos/' + first['id']).json()['status'], 'running')
+        self.client.post(f"/api/videos/{first['id']}/cancel")
+        self.release_script.set()
+        self.client.app.state.videos.executor.submit(lambda: None).result(5)
+        self.assertEqual(self.calls, {'script': 1, 'images': 0, 'confirm': 0, 'export': 0})
+        self.assertEqual(self.finish(queued['id'], 'cancelled'), stopped)
+
+    def test_cancel_finished_video_is_noop_and_missing_ids_return_404(self):
+        final = self.finish(self.start()['id'])
+        self.assertEqual(self.client.post(f"/api/videos/{final['id']}/cancel").json(), final)
+        for job_id in ('wrong', 'f' * 32):
+            self.assertEqual(self.client.post(f'/api/videos/{job_id}/cancel').status_code, 404)
 
 
 if __name__ == '__main__':
