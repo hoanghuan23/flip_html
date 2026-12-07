@@ -248,7 +248,8 @@ def asset_prompt(script, asset, pose, style_context=None):
     description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
                            maxsplit=1, flags=re.I)[0].strip()
     # Enumerations of alternative poses are timeline metadata, not identity.
-    description = re.sub(r'(?:Có các pose|gồm các pose riêng):?[^.]*\.', '', description, flags=re.I)
+    description = re.sub(r'(?:Có các pose|gồm các pose riêng|Các pose cần dùng):?[^.]*\.',
+                         '', description, flags=re.I)
     prompt = ('Generate exactly ONE PNG illustration asset, not a complete scene.\n'
               + image_style_prompt(style_context)
               + '\nASSET: ' + json.dumps({k: asset.get(k) for k in ('id', 'name', 'category')}, ensure_ascii=False)
@@ -260,6 +261,12 @@ def asset_prompt(script, asset, pose, style_context=None):
               'Keep identity, clothing colors, part lengths, scale and support anchor consistent. '
               'Preserve margins and local coordinates. No pose sheet, captions, watermark or unrelated objects. '
               'Do not bake separately animated parts or annotations into this asset. '
+              'ASSET OWNERSHIP: Render only this asset, never another object mentioned as a '
+              'contact target in its description or pose. Held, carried, touched, discovered or '
+              'planted props belong to their own animation layers, including their glow. '
+              'For a character, draw empty hands shaped for the requested contact; do not '
+              'paint the held object into the fingers, even when the pose says holding it. '
+              'A reference image supplies identity, not permission to copy its props or effects. '
               + ('True transparent alpha; no scenery. Origin at center; never tightly crop or recenter.'
                  if asset['transparent'] else 'Opaque scenery, full canvas; origin top left.' + SCENERY_OWNERSHIP))
     if hidden_pose(pose):
@@ -338,12 +345,14 @@ class PNGAssetLibrary:
                         (self.output / 'prompts' / f'image_{digest(aid)[:16]}.txt').write_text(prompt, encoding='utf-8')
                         if generator is None:
                             generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                        # Older character recipes allowed contact props to be painted in.
+                        legacy = ([] if asset['category'] == 'character' else
+                                  [legacy_asset_prompt(self.script, selected, pose, self.context)
+                                   + reference_prompt(refs, self.output)])
                         try:
                             generated[key] = generator.generate(prompt, transparent=asset['transparent'],
                                 requested_size=[asset['width'], asset['height']], reference_images=refs,
-                                legacy_prompts=[legacy_asset_prompt(self.script, selected, pose, self.context)
-                                    + reference_prompt(refs, self.output)
-                                    + (characters.assembly_prompt(selected) if template else '')])
+                                legacy_prompts=legacy)
                         except ValueError as error:
                             raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
                     identity = identity or [generated[key][0]]

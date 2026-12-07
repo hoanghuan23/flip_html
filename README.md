@@ -353,6 +353,23 @@ thẻ ở góc phải và có thể dùng đồng thời với nền.
 Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
 sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép hình.
 
+Bộ ảnh nhìn ngang từ `RUN_KIT/` đã được chuyển vào thư viện: đầu là
+`HEAD/variant_happy_side_left.png` và `HEAD/variant_happy_side_right.png`, thân áo
+hoodie đỏ không dính tay là `SUIT/DEFAULT/torso_side_left.png` và
+`SUIT/DEFAULT/torso_side_right.png`, còn bốn tư thế tay mỗi hướng nằm trong
+`HAND/11_RUN/`. Bộ chân chạy giữ ở `LEG/03_RUN/`. Mở `run_kit_demo.html` trực tiếp
+trong trình duyệt để xem demo ghép các bộ phận từ đường dẫn mới. Bộ này chưa được
+tích hợp vào pipeline preset sinh PNG toàn thân.
+
+Mục `kits` trong `config/character_presets.json` khai báo hai bộ `side_run_right`
+và `side_run_left`. Đường dẫn tính từ `skills/templates/character_rig/`; mỗi bộ có
+đầu, thân, các tư thế tay dùng cho cả hai tay và các tư thế riêng của chân trái/phải.
+Các mảng `arm_poses`, `leg_L_poses`, `leg_R_poses` là danh sách ảnh có thể chọn,
+không phải thứ tự phát bắt buộc. Config không cố định tọa độ khớp, tỷ lệ, thứ tự lớp
+hay nhịp chạy; AI quyết định khi dựng. `kits` là danh mục bộ phận, còn `presets`
+tiếp tục phục vụ luồng sinh PNG toàn thân. Việc chọn kit trong kịch bản và cấp các
+ảnh rời cho Motion Canvas cần được tích hợp vào pipeline trước khi dùng trong Studio.
+
 Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
 thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong
 `LEG/01_PAIRS/` (giữ nguyên tên file `doc_*.png`). Preset `front_doctor_point`

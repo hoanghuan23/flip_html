@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from backend.test_graphics import graphics_script, png_response
 from image_asset_generator import ImageAssetGenerator
-from png_assets import SCENERY_OWNERSHIP, asset_prompt, image_specs, migrate_asset_image_cache
+from png_assets import (PNGAssetLibrary, SCENERY_OWNERSHIP, asset_prompt, image_specs,
+                        legacy_asset_prompt, migrate_asset_image_cache)
 from scene_logic import REAL_WORLD_RULES
 
 
@@ -97,6 +98,39 @@ class AssetPromptTests(unittest.TestCase):
         changed = copy.deepcopy(self.script)
         changed['style']['palette'] = {'primary': '#123456'}
         self.assertNotEqual(prompt, asset_prompt(changed, asset, 'expanded'))
+
+    def test_contact_pose_does_not_make_the_prop_part_of_the_character(self):
+        self.script['assets'][0].update(category='character',
+            description='Small orange robot with a solar panel. '
+                        'Các pose cần dùng: đi bộ, cúi quan sát, đứng cầm hạt.')
+        asset = image_specs(self.script)[0]
+        prompt = asset_prompt(self.script, asset, 'Walking, holding a glowing seed')
+        self.assertIn('Render ONLY this pose: Walking, holding a glowing seed', prompt)
+        self.assertIn('draw empty hands shaped for the requested contact', prompt)
+        self.assertIn('props belong to their own animation layers, including their glow', prompt)
+        self.assertIn('not permission to copy its props or effects', prompt)
+        self.assertNotIn('Các pose cần dùng', prompt)
+        self.assertNotIn('đứng cầm hạt', prompt)
+
+    def test_character_does_not_reuse_recipe_without_prop_ownership_rules(self):
+        self.script['assets'][0]['category'] = 'character'
+        asset = image_specs(self.script)[0]
+        config = {'url': 'http://localhost/generate-image', 'model': 'fixture',
+                  'key': 'test-only', 'quality': 'medium'}
+        with tempfile.TemporaryDirectory() as directory, patch(
+                'image_asset_generator.image_config', return_value=config), patch(
+                'image_asset_generator.urlopen',
+                side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
+            output = Path(directory)
+            generator = ImageAssetGenerator(output / 'generated_images', config, resume=True)
+            generator.generate(legacy_asset_prompt(self.script, asset, asset['base_pose']),
+                               transparent=True, requested_size=[asset['width'], asset['height']])
+            PNGAssetLibrary(self.script, output).prepare()
+            # One legacy image, a fresh character and a background. A legacy
+            # fallback would incorrectly skip the fresh character request.
+            self.assertEqual(request.call_count, 3)
+            PNGAssetLibrary(self.script, output).prepare()
+            self.assertEqual(request.call_count, 3)
 
     def test_legacy_cache_reuses_subject_and_background_without_requests(self):
         config = {'url': 'http://localhost/generate-image', 'model': 'fixture',

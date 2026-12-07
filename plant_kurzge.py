@@ -15,7 +15,8 @@ from scene_logic import REAL_WORLD_RULES
 
 from script_analysis import (
     InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
-    attach_voiceover, check_source_limits, limit_errors, normalize_cues, normalize_timing,
+    attach_voiceover, check_source_limits, limit_errors, normalize_annotation_actions,
+    normalize_cues, normalize_timing,
     parse_detailed, preserve_source_labels, requested_labels, review_errors, split_input,
 )
 
@@ -652,6 +653,8 @@ QUY TẮC CHO NHÁNH MỚI (thay thế quy tắc video không giọng đọc ph�
 - annotations là danh sách riêng, có thể rỗng; lấy từ CẢ hoạt ảnh và audio, ngắn gọn,
   không chép cả đoạn thuyết minh. Mỗi phần tử có text (tối đa 200 ký tự), target (ID asset),
   action_index (tùy chọn, đếm từ 0), cue (tùy chọn, nguyên văn trong voiceover phase).
+  action_index chỉ trỏ vào actions của CÙNG phase, từ 0 đến len(actions)-1;
+  không dùng ID phase hoặc chỉ số toàn kịch bản. Không có liên kết rõ ràng thì bỏ trường này.
 - duration_status luôn là estimated. Lập timeline có ý nghĩa trước; không kéo loop
   trang trí để lấp thời gian. Python ước tính lại duration theo audio, hoạt ảnh và chú giải.
 - Tối đa 100 phase, 120 giây/phase, tổng 1800 giây. voiceover tối đa 10.000 ký tự.
@@ -820,6 +823,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             for phase in phases:
                 if kind in ('general_script', 'topic', 'detailed_script') or 'duration_status' in phase:
                     phase['duration_status'] = 'estimated'
+            normalize_annotation_actions(script)
             normalize_cues(script)
             errors = validate_generated(script)
             if not errors and not sources:

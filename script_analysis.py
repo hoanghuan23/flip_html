@@ -165,6 +165,21 @@ def review_errors(script):
     return errors
 
 
+def normalize_annotation_actions(script):
+    """Drop invalid optional action links without guessing a replacement."""
+    for phase in script['phases']:
+        notes = phase.get('annotations', [])
+        actions = phase.get('actions')
+        if not isinstance(notes, list) or not isinstance(actions, list):
+            continue
+        for note in notes:
+            if not isinstance(note, dict):
+                continue
+            index = note.get('action_index')
+            if index is not None and (type(index) is not int or not 0 <= index < len(actions)):
+                note.pop('action_index')
+
+
 def normalize_cues(script):
     """Unmatched optional speech cues fall back to the existing visual timeline."""
     for phase in script['phases']:

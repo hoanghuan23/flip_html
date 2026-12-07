@@ -466,7 +466,7 @@ Audio: Nước được giữ lại.
                     self.assertEqual(planner.validate_generated(result), [])
 
     def test_invalid_annotation_mapping_is_repaired(self):
-        for delta in [{'target': 'missing'}, {'action_index': 99}, {'action_index': True}, {'text': ''}]:
+        for delta in [{'target': 'missing'}, {'text': ''}]:
             correct = generated('detailed_script')
             broken = copy.deepcopy(correct)
             broken['phases'][0]['annotations'][0].update(delta)
@@ -474,6 +474,42 @@ Audio: Nước được giữ lại.
                 result = planner.generate_script(DETAIL)
                 self.assertEqual(call.call_count, 3)
                 self.assertEqual(planner.validate_generated(result), [])
+
+    def test_invalid_optional_action_links_do_not_block_generation(self):
+        for index in [1, 8, 99, -1, True, False, '0', 0.0, {}, []]:
+            raw = generated('detailed_script')
+            phase = raw['phases'][0]
+            phase['annotations'][0]['action_index'] = index
+            actions = copy.deepcopy(phase['actions'])
+            note = {k: v for k, v in phase['annotations'][0].items() if k != 'action_index'}
+            with self.subTest(index=index):
+                self.assertTrue(any('action_index' in e for e in planner.validate_generated(raw)))
+                with patch.object(planner, 'request_text', side_effect=[
+                        classification('detailed_script'), json.dumps(raw)]) as call:
+                    result = planner.generate_script(DETAIL, extra_validate=planner.validate_generated)
+                self.assertEqual(call.call_count, 2)
+                self.assertEqual(result['phases'][0]['annotations'], [note])
+                self.assertEqual(result['phases'][0]['actions'], actions)
+                self.assertEqual(result['phases'][0]['voiceover'], parse_detailed(DETAIL)[0]['voiceover'])
+                self.assertEqual(result['phases'][1]['annotations'], raw['phases'][1]['annotations'])
+                self.assertEqual(project_script(result)['scenes'][0]['annotations'], [note])
+                self.assertEqual(planner.validate_generated(result), [])
+
+    def test_valid_and_absent_optional_action_links_are_preserved(self):
+        raw = generated('detailed_script')
+        phase = raw['phases'][0]
+        phase['actions'].append(copy.deepcopy(phase['actions'][0]))
+        for index in [0, len(phase['actions']) - 1, None, 'absent']:
+            if index == 'absent':
+                phase['annotations'][0].pop('action_index')
+            else:
+                phase['annotations'][0]['action_index'] = index
+            with self.subTest(index=index), patch.object(planner, 'request_text', side_effect=[
+                    classification('detailed_script'), json.dumps(raw)]) as call:
+                result = planner.generate_script(DETAIL)
+                self.assertEqual(call.call_count, 2)
+                self.assertEqual(result['phases'][0]['annotations'], phase['annotations'])
+                self.assertEqual(result['phases'][0]['actions'], phase['actions'])
 
     def test_unmatched_optional_cues_do_not_block_generation(self):
         for cue in ['không có', 'Độ cao 550 km!', '', None, 42]:

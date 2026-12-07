@@ -6,6 +6,60 @@
     "description": "Nhân vật hoạt hình từ bộ ảnh bộ phận; giữ nguyên nhận diện, trang phục và tỷ lệ theo ảnh tham chiếu."
   },
   "default_preset": "front_happy",
+  "kits": {
+    "side_run_right": {
+      "description": "nhân vật vui vẻ, nhìn ngang sang phải, mặc áo hoodie đỏ và đeo túi chéo; nhân vật đang chạy sang phải.",
+      "view": "side_right",
+      "parts": {
+        "head": "HEAD/variant_happy_side_right.png",
+        "suit": "SUIT/DEFAULT/torso_side_right.png",
+        "arm_poses": [
+          "HAND/11_RUN/01_facing_right.png",
+          "HAND/11_RUN/02_facing_right.png",
+          "HAND/11_RUN/03_facing_right.png",
+          "HAND/11_RUN/04_facing_right.png"
+        ],
+        "leg_L_poses": [
+          "LEG/03_RUN/L_01_facing_right.png",
+          "LEG/03_RUN/L_02_facing_right.png",
+          "LEG/03_RUN/L_03_facing_right.png",
+          "LEG/03_RUN/L_04_facing_right.png"
+        ],
+        "leg_R_poses": [
+          "LEG/03_RUN/R_01_facing_right.png",
+          "LEG/03_RUN/R_02_facing_right.png",
+          "LEG/03_RUN/R_03_facing_right.png",
+          "LEG/03_RUN/R_04_facing_right.png"
+        ]
+      }
+    },
+    "side_run_left": {
+      "description": "nhân vật vui vẻ, nhìn ngang sang trái, mặc áo hoodie đỏ và đeo túi chéo; nhân vật đang chạy sang trái.",
+      "view": "side_left",
+      "parts": {
+        "head": "HEAD/variant_happy_side_left.png",
+        "suit": "SUIT/DEFAULT/torso_side_left.png",
+        "arm_poses": [
+          "HAND/11_RUN/01_facing_left.png",
+          "HAND/11_RUN/02_facing_left.png",
+          "HAND/11_RUN/03_facing_left.png",
+          "HAND/11_RUN/04_facing_left.png"
+        ],
+        "leg_L_poses": [
+          "LEG/03_RUN/L_01_facing_left.png",
+          "LEG/03_RUN/L_02_facing_left.png",
+          "LEG/03_RUN/L_03_facing_left.png",
+          "LEG/03_RUN/L_04_facing_left.png"
+        ],
+        "leg_R_poses": [
+          "LEG/03_RUN/R_01_facing_left.png",
+          "LEG/03_RUN/R_02_facing_left.png",
+          "LEG/03_RUN/R_03_facing_left.png",
+          "LEG/03_RUN/R_04_facing_left.png"
+        ]
+      }
+    }
+  },
   "presets": {
     "front_prof_research": {
       "description": "nhân vật mặc trang phục giáo sư nghiên cứu, nét mặt tập trung; nhìn chính diện, đội mũ học vị, mặc áo blouse trắng bên ngoài áo len nâu và cà vạt đỏ, đứng thẳng, tay trái cầm kính lúp, tay phải cầm sách",
