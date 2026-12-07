@@ -28,9 +28,23 @@ Use Img only with src={asset("EXACT_ID")} after importing {asset} from @flip/ass
 The application provides verified PNG assets, logical sizes and visible alpha bounds.
 Do not output URLs, raster data URLs, SVG markup/files or the SVG component.
 Use Motion Canvas Path for code-authored paths. Text, numbers and charts stay code.
-Separate independently moving parts; switch or crossfade supplied PNG poses while
-preserving visible support anchors and subject scale. Do not slide a rigid person
-and describe it as walking. Match PNG and code line weights at the final screen size.
+Separate independently moving parts. Physical actions use connected joint hierarchies
+or continuous geometry, with preparation, contact and follow-through. Keep feet
+planted during stance and bind carried props to moving hand anchors. Full-body PNG
+pose crossfades are only suitable for presentation or expression changes, never as
+a replacement for walking, reaching, bending or sitting. In Hybrid styles, human
+characters use animation_mode rigged_png: painted PNG layers chosen for the actual
+scripted joints and animated by the trusted @flip/rig library. Head follows torso,
+hands follow forearms; inactive joints share a layer. Never demand a fixed 15-part
+kit or replace illustrated characters with native geometry. rig_capabilities on the
+preview lists the available actions; do not invent unsupported motion.
+Use RiggedCharacter with rig(id,view); walkTo, poseTo and reachTo own finite joint
+animation. Position is the ground midpoint; height is screen pixels. Art Line and
+Data Visualization remain native code only and must not import @flip/rig.
+Match PNG and code line weights at the final screen size.
+For each supplied motion check, use a persistent root key="subject:EXACT_ID" with
+the subject's visible parts beneath it. Animate local child joints/geometry for
+articulated actions; translating/scaling the entire root alone is insufficient.
 Use script-supported data; do not invent statistics. Maintain a stable visual
 identity for recurring subjects while adapting framing and action to each phase.
 

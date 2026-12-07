@@ -8,7 +8,7 @@ import {build} from 'vite';
 import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
-const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets']);
+const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/rig']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
   'Worker','SharedWorker','ServiceWorker','importScripts','eval','Function','Reflect','Proxy','constructor',
@@ -16,13 +16,15 @@ const banned = new Set(['window','document','globalThis','global','self','parent
   'setTimeout','setInterval','requestAnimationFrame','queueMicrotask','setImmediate','Audio','Image',
   'SVG','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
   'console','Promise','URL','Blob','File','FileReader']);
-export function validateSource(code, assets = {}, codeOnly = false) {
+export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
   if (typeof code !== 'string' || !code.trim() || code.length > 200000) throw Error('Scene code must contain 1–200000 characters');
   const source = ts.createSourceFile('scene.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   if (source.parseDiagnostics.length) throw Error(formatDiagnostics(source.parseDiagnostics));
   let exports = 0;
   const assetNames = new Set();
   const usedAssets = new Set();
+  const rigNames = new Set();
+  const usedRigs = new Set();
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
       if (!allowed.has(statement.moduleSpecifier.text) || !statement.importClause?.namedBindings ||
@@ -30,7 +32,7 @@ export function validateSource(code, assets = {}, codeOnly = false) {
         throw Error('Only named imports from @motion-canvas/core and @motion-canvas/2d are supported');
       }
       for (const spec of statement.importClause.namedBindings.elements) {
-        if (codeOnly && (statement.moduleSpecifier.text === '@flip/assets' ||
+        if (codeOnly && (['@flip/assets','@flip/rig'].includes(statement.moduleSpecifier.text) ||
             (spec.propertyName ?? spec.name).text === 'Img')) {
           throw Error('This style requires native Motion Canvas geometry and text only; images are not allowed');
         }
@@ -38,6 +40,11 @@ export function validateSource(code, assets = {}, codeOnly = false) {
         if (statement.moduleSpecifier.text === '@flip/assets') {
           if ((spec.propertyName ?? spec.name).text !== 'asset') throw Error('Only asset may be imported from @flip/assets');
           assetNames.add(spec.name.text);
+        }
+        if (statement.moduleSpecifier.text === '@flip/rig') {
+          const name = (spec.propertyName ?? spec.name).text;
+          if (!['RiggedCharacter','rig'].includes(name)) throw Error('Only RiggedCharacter and rig may be imported from @flip/rig');
+          if (name === 'rig') rigNames.add(spec.name.text);
         }
       }
     } else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
@@ -63,6 +70,14 @@ export function validateSource(code, assets = {}, codeOnly = false) {
       }
       usedAssets.add(arg.text);
     }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && rigNames.has(node.expression.text)) {
+      if (node.arguments.length !== 2 || !node.arguments.every(ts.isStringLiteral)) {
+        throw Error('rig() requires exact character id and view string literals');
+      }
+      const key = node.arguments[0].text+'@'+node.arguments[1].text;
+      if (!Object.hasOwn(rigs,key)) throw Error('Unknown verified rig: '+key);
+      usedRigs.add(key);
+    }
     if ((ts.isPropertyAccessExpression(node) && node.name.text === 'src') ||
         ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name.getText(source) === 'src')) {
       throw Error('Set image sources only with <Img src={asset("ID")}/>');
@@ -86,14 +101,74 @@ export function validateSource(code, assets = {}, codeOnly = false) {
     ts.forEachChild(node, visit);
   }
   visit(source);
+  usedAssets.rigs = usedRigs;
   return usedAssets;
 }
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false}) {
-  if (codeOnly && (Object.keys(assets).length || overlays.length)) throw Error('Images and overlays are not allowed for this style');
-  const used = validateSource(code, assets, codeOnly);
+function validateRigLayers(rig) {
+  const topology = {
+    pelvis:[null,'pelvis','waist'],torso:['pelvis','waist','neck'],head:['torso','neck','crown'],
+  };
+  for (const side of ['L','R']) {
+    for (const [name,parent,start,end] of [
+      ['upper_arm','torso','shoulder','elbow'],['forearm','upper_arm','elbow','wrist'],
+      ['hand','forearm','wrist','finger'],['thigh','pelvis','hip','knee'],
+      ['shin','thigh','knee','ankle'],['foot','shin','ankle','toe'],
+    ]) topology[name+'_'+side]=[parent==='torso'||parent==='pelvis'?parent:parent+'_'+side,start+'_'+side,end+'_'+side];
+  }
+  const parts=rig.parts;
+  if (!parts || ![1,2].includes(rig.version)) throw Error('Invalid trusted rig descriptor');
+  let groups;
+  if (rig.version===1) groups=Object.fromEntries(Object.keys(topology).map(n=>[n,[n]]));
+  else {
+    const caps=rig.capabilities;
+    if (!Array.isArray(caps) || caps.some(c=>!['walk','bend','sit','reach'].includes(c)) || new Set(caps).size!==caps.length)
+      throw Error('Invalid trusted rig capabilities');
+    if (!caps.length) groups={torso:Object.keys(topology)};
+    else {
+      const spine=caps.includes('bend')||caps.includes('sit');
+      const legs=spine||caps.includes('walk'),arms=caps.includes('reach');
+      groups={torso:['torso','head',...(spine?[]:['pelvis'])]};
+      if(spine)groups.pelvis=['pelvis'];
+      for(const side of ['L','R']) {
+        const [upper,forearm,hand,thigh,shin,foot]=['upper_arm','forearm','hand','thigh','shin','foot'].map(n=>n+'_'+side);
+        groups[upper]=arms?[upper]:[upper,forearm,hand];
+        if(arms)groups[forearm]=[forearm,hand];
+        groups[thigh]=legs?[thigh]:[thigh,shin,foot];
+        if(legs){groups[shin]=[shin];groups[foot]=[foot];}
+      }
+    }
+  }
+  if (Object.keys(parts).length!==Object.keys(groups).length || Object.keys(groups).some(n=>!Object.hasOwn(parts,n)))
+    throw Error('Invalid trusted rig layer plan');
+  const owners=Object.fromEntries(Object.entries(groups).flatMap(([n,members])=>members.map(m=>[m,n])));
+  for(const [name,members] of Object.entries(groups)) {
+    const part=parts[name], [parent,start,end]=topology[name];
+    const owner=parent?owners[parent]:null;
+    if(part.parent!==(owner===name?null:owner) || part.start!==start || part.end!==end ||
+       (rig.version===2 && (!Array.isArray(part.members)||part.members.length!==members.length||members.some(m=>!part.members.includes(m)))))
+      throw Error('Invalid trusted rig layer: '+name);
+  }
+}
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, rigs = {}}) {
+  if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(rigs).length)) throw Error('Images and overlays are not allowed for this style');
+  const used = validateSource(code, assets, codeOnly, rigs);
+  const selectedRigs = Object.fromEntries([...used.rigs].map(id=>[id,rigs[id]]));
+  for (const [key,rig] of Object.entries(selectedRigs)) {
+    if (key !== rig.assetId+'@'+rig.view || !Number.isFinite(rig.height) || rig.height <= 0) throw Error('Invalid trusted rig descriptor');
+    validateRigLayers(rig);
+    for (const part of Object.values(rig.parts)) {
+      if (!Object.hasOwn(assets,part.id)) throw Error('Missing trusted rig image: '+part.id);
+      const data = assets[part.id];
+      if (typeof data !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data) ||
+          createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex') !== part.sha256) {
+        throw Error('Rig PNG hash mismatch: '+part.id);
+      }
+      used.add(part.id);
+    }
+  }
   const images = Object.fromEntries([...used].map(id => [id, assets[id]]));
   for (const src of [...Object.values(images), ...overlays.filter(o => o.src).map(o => o.src)]) {
     if (typeof src !== 'string' || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) throw Error('Invalid trusted image');
@@ -103,23 +178,31 @@ export async function compileScene({code, duration, output, assets = {}, overlay
   try {
     const scenePath = path.join(work, 'scene.tsx');
     const assetPath = path.join(work, 'assets.ts');
+    const rigPath = path.join(work, 'rig.tsx');
+    const rigDataPath = path.join(work, 'rig-data.ts');
     const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
     await fs.writeFile(assetPath, 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
       + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');
+    await fs.copyFile(path.join(here,'../runtime/rig.tsx'),rigPath);
+    await fs.copyFile(path.join(here,'../runtime/rig-math.ts'),path.join(work,'rig-math.ts'));
+    await fs.writeFile(rigDataPath, 'import {images} from "./assets"; export {images};\n'
+      + 'export const definitions: Record<string,any> = '+safeJSON(selectedRigs)+';\n'
+      + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');
     await fs.writeFile(scenePath, code);
     const program = ts.createProgram([scenePath], {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: '@motion-canvas/2d/lib',
       strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true,
-      baseUrl: work, paths: {'@flip/assets': [assetPath]}});
+      baseUrl: work, paths: {'@flip/assets': [assetPath], '@flip/rig':[rigPath], '@flip/rig-data':[rigDataPath]}});
     const diagnostics = ts.getPreEmitDiagnostics(program);
     if (diagnostics.length) throw Error(formatDiagnostics(diagnostics));
     await fs.writeFile(path.join(work, 'project.ts'), "import {makeProject} from '@motion-canvas/core';\nimport scene from './scene?scene';\nexport default makeProject({scenes:[scene]});\n");
     const runtime = await fs.readFile(path.join(here, '../runtime/adapter.js'), 'utf8');
     const media = 'const trustedOverlays = ' + safeJSON(overlays) + ';\n';
-    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages} from './assets';\n"
+    const rigInspection=used.rigs.size ? "import {RiggedCharacter as TrustedCharacterRig} from './rig';\n" : 'const TrustedCharacterRig = null;\n';
+    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages} from './assets';\n"+rigInspection
       + media + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
-      resolve: {alias: {'@flip/assets': assetPath}},
+      resolve: {alias: {'@flip/assets': assetPath,'@flip/rig':rigPath,'@flip/rig-data':rigDataPath}},
       plugins: [{name: 'flip-html-opaque-images', enforce: 'pre', transform(source, id) {
         if (!id.replaceAll('\\', '/').endsWith('/components/Img.js')) return;
         // srcdoc has an opaque origin. Native Img must not resolve data URIs

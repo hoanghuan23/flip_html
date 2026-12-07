@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from motion_policy import MOTION_RULES, motion_checks
+from scene_logic import REAL_WORLD_RULES
 
 ROOT = Path(__file__).resolve().parent
 ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
@@ -44,6 +46,8 @@ def runtime_fingerprint():
     sources = [Path(__file__), ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
+               ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
+               ROOT / 'character_rigs.py', ENGINE_ROOT / 'runtime/rig.tsx', ENGINE_ROOT / 'runtime/rig-math.ts',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
@@ -89,18 +93,18 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, rigs=None):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
-                             'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only})
+                             'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only, 'rigs': rigs or {}})
 
 
 def scene_prompt(script, index, context, previous, assets=()):
     from render_style import code_only_style
     phase = script['phases'][index - 1]
-    image_rules = (CODE_ONLY_SCRIPT_RULES + '\nDo not import Img or @flip/assets.\n'
+    image_rules = (CODE_ONLY_SCRIPT_RULES + '\nDo not import Img, @flip/assets or @flip/rig.\n'
                    if code_only_style(context) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
                    + json.dumps(list(assets), ensure_ascii=False)
@@ -120,6 +124,36 @@ def scene_prompt(script, index, context, previous, assets=()):
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
             + ('\nPREVIOUS VALIDATED SCENE CODE (preserve recurring subject appearances):\n' + previous if previous else '')
+            + REAL_WORLD_RULES + MOTION_RULES
+            + ('''\nILLUSTRATED CHARACTER RIG API (@flip/rig):
+Import {RiggedCharacter, rig} from '@flip/rig'. For each animation_mode rigged_png
+use <RiggedCharacter ref={actor} rig={rig("EXACT_CHARACTER_ID","EXACT_VIEW")}
+height={screenHeight} position={[x,y]}/>; the component supplies key subject:ID.
+Its position is the GROUND MIDPOINT, not the old image centre. Convert screenplay
+centres using the character height and actual foot contact. Available views are
+the rig:VIEW poses in the PNG manifest. All coordinates below are parent-space
+Motion Canvas coordinates; height is final screen pixels.
+rig_capabilities on each preview lists the supported actions; the painted layers
+are merged according to the screenplay. Use only those capabilities. Do not invent
+extra motions or split the images again. Head follows torso; hands follow forearms.
+yield* actor().walkTo([x,y],seconds); // alternating legs + planted feet
+yield* actor().poseTo('bend',seconds); // feet stay planted
+yield* actor().poseTo('sit',seconds,{seat:[x,y]}); // actual pelvis/seat contact
+yield* actor().poseTo('stand',seconds);
+yield* actor().reachTo('L' or 'R',[x,y],seconds);
+actor().attach(prop(),'L' or 'R'); actor().release(prop()); // grasp/release cues
+For sit you may supply feet:{L:[x,y],R:[x,y]} for the actual support points.
+Do not import master/part PNGs and reconstruct the character manually, draw code
+substitutes, stretch limbs, or replace physical morphs with full-body poses.
+Place all physical character action inside its existing action window.\n'''
+               if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else '')
+            + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
+            + '\nFor every checked target create one persistent root Node with key="subject:EXACT_ID". '
+              'Put its visible geometry and joint children inside that root. Animate that root for rigid motion '
+              'and its connected child parts/geometry for articulated motion. Keep these nodes attached and '
+              'visible during the action; do not recreate static poses or move an unrelated marker to pass checks. '
+              'Checks sample the action window and reject opacity-only changes and rigid-only articulated actions. '
+              'These requirements override old screenplay wording about fading between physical poses.\n'
             + '\nDraw the actual subjects and articulate their scripted actions. Return the complete JSON only.\n')
 
 
@@ -147,9 +181,10 @@ def scene_page(phase, bundle, fingerprint):
             'window.previewReady.then(window.__motionResolve,window.__motionReject);</script></body></html>')
 
 
-def check_page(page, phase, output, *, screenshot=None):
+def check_page(page, phase, output, *, screenshot=None, motion=None):
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
+                               'motionChecks': motion or [],
                                **({'screenshot': str(screenshot)} if screenshot else {})}, timeout=120)
     if not result.get('passed'):
         raise ValueError('Motion Canvas: ' + '; '.join(result.get('errors', ['Browser check failed'])))
@@ -183,6 +218,10 @@ def validate_published(output, script, fingerprint, context, completed=None):
     script = normalize_assets(script, context)
     assets = load_assets(output)
     embedded_assets(output, assets)
+    from character_rigs import load_rigs
+    rigs = load_rigs(output, expected=assets) if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {}
+    if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) and not rigs:
+        raise ValueError('Thiếu bộ ảnh/khớp nhân vật đã kiểm tra.')
     if fingerprint != scene_fingerprint(script, context, assets):
         raise ValueError('Motion Canvas: kịch bản hoặc runtime đã thay đổi.')
     for index, phase in enumerate(script['phases'][:completed], 1):
@@ -221,6 +260,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     else:
         assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
     images = embedded_assets(output, assets)
+    from character_rigs import load_rigs
+    rigs = (load_rigs(output, expected=assets) if not plan_only and
+            any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {})
     fingerprint = scene_fingerprint(script, context, assets)
     (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': VERSION}), encoding='utf-8')
     prompts = output / 'prompts'
@@ -275,7 +317,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                     on_progress('compiling', index - 1, len(script['phases']))
                 overlays = [] if code_only_style(context) else illustration_overlays(output, phase)
                 if images or overlays:
-                    compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays)
+                    compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays,
+                                             **({'rigs': rigs} if rigs else {}))
                 else:
                     compiled = compile_scene(code, phase['duration'], output,
                                              code_only=code_only_style(context))
@@ -284,7 +327,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 page = scene_page(phase, bundle, fingerprint)
                 if on_progress:
                     on_progress('checking', index - 1, len(script['phases']))
-                report = check_page(page, phase, output)
+                report = check_page(page, phase, output, motion=motion_checks(script, index))
                 saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
                 report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))
                 # Publish the page last: partial snapshots must never expose unvalidated source.

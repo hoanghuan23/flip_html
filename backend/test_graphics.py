@@ -130,6 +130,29 @@ class GraphicsApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/graphics/' + job['id'] + '/confirm').status_code, 409)
         self.assertEqual(self.client.get('/api/previews/' + job['id']).status_code, 404)
 
+    def test_retry_after_renderer_fix_reuses_cache_but_never_old_published_scene(self):
+        from render_style import load_render_context
+        manager=self.client.app.state.graphics
+        context=load_render_context('character-cartoon','education_entertainment')
+        context['runtime_revision']='before-fix'
+        job=manager.create(request(),style_context=context)
+        manager.executor.submit(lambda:None).result(5)
+        manager.update(job['id'],status='failed',stage='failed',error='rig calibration')
+        cache=self.root/'previews'/job['id']/'generated_images/existing.png'
+        cache.parent.mkdir();cache.write_bytes(b'cached image stays untouched')
+        context['runtime_revision']='after-fix'
+        with patch('backend.graphics.completed_snapshot',side_effect=AssertionError('Old runtime scene must rebuild')):
+            retried=manager.create(request(),style_context=context)
+        self.assertEqual(retried['id'],job['id'])
+        self.assertEqual(retried['attempt'],2)
+        self.assertEqual(cache.read_bytes(),b'cached image stays untouched')
+        manager.executor.submit(lambda:None).result(5)
+        manager.update(retried['id'],status='failed',stage='failed',error='retry')
+        source=self.root/'scripts'/request().scriptId/'kich_ban.json'
+        changed=json.loads(source.read_text());changed['title']='Different story';source.write_text(json.dumps(changed))
+        context['runtime_revision']='another-fix'
+        self.assertNotEqual(manager.create(request(),style_context=context)['id'],job['id'])
+
     def test_rejects_missing_foreign_or_unfinished_script_and_wrong_style(self):
         for changes, code in [({'scriptId': 'b'*32}, 409), ({'projectId': 'another-project'}, 409),
                               ({'styleId': 'flat'}, 422), ({'categoryId': 'unknown_category'}, 422)]:

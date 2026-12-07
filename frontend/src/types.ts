@@ -137,6 +137,7 @@ export interface PhaseImage {
   height: number;
   sha256: string;
   illustrationNumber?: number;
+  parts?: {id: string; name: string; url: string}[];
 }
 export interface ExportConfig {
   filename: string;

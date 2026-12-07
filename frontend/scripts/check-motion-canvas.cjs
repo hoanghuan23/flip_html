@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
+const {actionTimes, reviewMotion} = require('./motion-quality.cjs');
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const root = path.resolve(input.root);
@@ -42,10 +43,10 @@ async function main() {
             }
           });
         });
-        window.motionFrame = (t, fps) => new Promise((resolve, reject) => {
+        window.motionFrame = (t, fps, motionTargets = []) => new Promise((resolve, reject) => {
           const requestId = ++id;
           pending.set(requestId, {resolve, reject});
-          frame.contentWindow.postMessage({type: 'motion-render', id: requestId, t, fps, inspect: true}, '*');
+          frame.contentWindow.postMessage({type: 'motion-render', id: requestId, t, fps, inspect: true, motionTargets}, '*');
         });
         frame.srcdoc = source;
       }, source);
@@ -53,10 +54,22 @@ async function main() {
     }
     await mount();
     const samples = [];
+    const motionChecks = input.motionChecks ?? [];
+    const motionTargets = [...new Set(motionChecks.map(check => check.key))];
+    const motionReports = [];
     for (const fps of input.fpses ?? [30]) {
-      for (const t of [0, Math.min(.2, input.duration / 4), input.duration / 2, input.duration * .83, input.duration]) {
-        const sample = await page.evaluate(({t, fps}) => window.motionFrame(t, fps), {t, fps});
+      const times = [...new Set([0, Math.min(.2, input.duration / 4), input.duration / 2,
+        input.duration * .83, input.duration, ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
+      const actionSamples = [];
+      for (const t of times) {
+        const sample = await page.evaluate(({t, fps, motionTargets}) => window.motionFrame(t, fps, motionTargets), {t, fps, motionTargets});
         samples.push({t, fps, hash: sample.hash, different: sample.different});
+        actionSamples.push({t, subjects: sample.subjects, rigs: sample.rigs});
+      }
+      for (const check of motionChecks) {
+        const report = reviewMotion(check, actionSamples);
+        motionReports.push({...report, fps});
+        if (!report.passed) errors.push(report.error);
       }
       const t = input.duration * .43;
       const first = await page.evaluate(t => window.motionFrame(t), t);
@@ -72,7 +85,7 @@ async function main() {
     if (!samples.some(sample => sample.different > 100)) errors.push('Scene contains no visible geometry or text');
     if (input.screenshot) await page.screenshot({path: input.screenshot});
     process.stdout.write(JSON.stringify({passed: !errors.length, errors: [...new Set(errors)],
-      sampledFrames: samples.length, samples, visualReview: 'requires_frame_inspection'}));
+      sampledFrames: samples.length, samples, motionReports, visualReview: 'requires_frame_inspection'}));
   } finally {await browser.close();}
 }
 main().catch(error => {process.stderr.write(String(error.stack ?? error)); process.exitCode = 1;});

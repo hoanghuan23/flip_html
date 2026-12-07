@@ -85,7 +85,7 @@ window.configureRender = ({fps}) => enqueue(async () => {
     await draw(0);
   }
 });
-function inspect() {
+function inspect(motionTargets = []) {
   const bytes = stage.context.getImageData(0, 0, 1920, 1080).data;
   let hash = 2166136261, different = 0;
   const first = bytes.slice(0, 4);
@@ -95,7 +95,39 @@ function inspect() {
     hash = Math.imul(hash ^ bytes[i+2], 16777619);
     if (bytes[i] !== first[0] || bytes[i+1] !== first[1] || bytes[i+2] !== first[2]) different++;
   }
-  return {hash: (hash >>> 0).toString(16), different};
+  const subjects = {};
+  const rigs = {};
+  const scene = player.playback.currentScene;
+  for (const key of motionTargets) {
+    const root = scene.getNode(key);
+    if (!root || !root.parent()) continue;
+    if (TrustedCharacterRig && root instanceof TrustedCharacterRig) rigs[key] = root.inspectRig();
+    const nodes = [root, ...root.findAll(() => true)];
+    const painted = node => (typeof node.src === 'function' && !!node.src()) ||
+      (typeof node.fill === 'function' && node.fill() != null) ||
+      (typeof node.stroke === 'function' && node.stroke() != null);
+    const anchor = nodes.find(node => painted(node) && node.absoluteOpacity() >= .05);
+    subjects[key] = nodes.map(node => {
+      // Local geometry excludes opacity, colour and camera/ancestor transforms.
+      // Compare persistent nodes only: toggling two static poses is not motion.
+      const transform = {}, shape = {};
+      for (const name of ['position', 'rotation', 'scale', 'skew']) {
+        if (typeof node[name] === 'function') transform[name] = node[name]();
+      }
+      for (const name of ['width', 'height', 'data', 'points', 'start', 'end', 'startAngle', 'endAngle']) {
+        if (typeof node[name] === 'function') shape[name] = node[name]();
+      }
+      const serialize = value => JSON.stringify(value, (_, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+      const matrix = anchor && painted(node) ? anchor.worldToLocal().multiply(node.localToWorld()) : null;
+      // A child wrapper moving the whole body is still rigid. Measure visible
+      // parts relative to one another, cancelling shared camera/root transforms.
+      const values = matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : null;
+      const pose = values?.every(Number.isFinite) ? serialize({shape, matrix: values}) : null;
+      return {key: node.key, root: node === root, opacity: node.absoluteOpacity(),
+        geometry: serialize({transform, shape}), pose, anchor: anchor?.key};
+    });
+  }
+  return {hash: (hash >>> 0).toString(16), different, subjects, rigs};
 }
 const sendError = error => parent.postMessage({type: 'preview-error', message: String(error.message ?? error)}, '*');
 window.previewReady.then(() => parent.postMessage({type: 'preview-ready'}, '*')).catch(sendError);
@@ -117,7 +149,7 @@ window.addEventListener('message', async event => {
     else if (data.type === 'motion-render') {
       if (data.fps !== undefined) await window.configureRender({fps: data.fps});
       await window.renderAt(data.t);
-      parent.postMessage({type: 'motion-rendered', id: data.id, ...(data.inspect ? inspect() : {})}, '*');
+      parent.postMessage({type: 'motion-rendered', id: data.id, ...(data.inspect ? inspect(data.motionTargets) : {})}, '*');
     } else if (typeof data.t === 'number' && Number.isFinite(data.t)) {
       latest = data.t;
       if (!pumping) void pump();

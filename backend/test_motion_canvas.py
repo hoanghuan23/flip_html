@@ -342,7 +342,8 @@ class BrowserIntegrationTests(unittest.TestCase):
                 self.assertFalse(list(project.rglob('*.tsx')))
                 if fps == 30:
                     exported_root = project / 'assets/previews/source-001'
-                    exported = mc.check_page((exported_root / 'phase_1.html').read_text(), script['phases'][0], exported_root)
+                    exported = mc.check_page((exported_root / 'phase_1.html').read_text(), script['phases'][0], exported_root,
+                                             motion=mc.motion_checks(script, 1))
                     self.assertEqual([sample['hash'] for sample in exported['samples']],
                                      [sample['hash'] for sample in report['samples']],
                                      'Export must preserve Motion Canvas DOM measurements and rendered pixels')

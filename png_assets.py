@@ -24,15 +24,28 @@ def normalize_assets(script, context):
     """Enforce the selected style's asset policy, including saved screenplays."""
     result = copy.deepcopy(script)
     code_only = code_only_style(context)
+    from motion_policy import articulated_assets
+    articulated = articulated_assets(result)
     for asset in result['assets']:
         if code_only:
             asset['render_mode'] = 'code'
             asset['render_reason'] = 'Draw entirely with native Motion Canvas nodes, paths and text.'
             asset.pop('illustration_number', None)
             asset.pop('image_size', None)
+            asset.pop('animation_mode', None)
             continue
         default = 'code' if asset.get('category') in ('effect', 'ui') else 'png'
         asset.setdefault('render_mode', default)
+        if asset.get('category') == 'character' and asset.get('rig_type', 'biped') == 'biped':
+            asset['render_mode'] = 'png'
+        if (asset['id'] in articulated or asset.get('animation_mode') == 'rigged_png') and asset.get('illustration_number') is None:
+            if asset.get('category') == 'character' and asset.get('rig_type', 'biped') == 'biped':
+                asset['render_mode'] = 'png'
+                asset['animation_mode'] = 'rigged_png'
+                asset['render_reason'] = 'Preserve illustrated PNG identity; animate painted parts with the trusted skeletal rig.'
+            elif asset.get('category') != 'character':
+                asset['render_mode'] = 'code'
+                asset['render_reason'] = 'Deform geometry continuously; no full-body pose dissolves.'
         if asset.get('illustration_number') is not None:
             asset['render_mode'] = 'png'
     if code_only:
@@ -162,6 +175,13 @@ def image_specs(script):
     specs = []
     for asset in asset_spec(script):
         if asset.get('render_mode') == 'code':
+            continue
+        if asset.get('animation_mode') == 'rigged_png':
+            from character_rigs import rig_views
+            views = rig_views(script, asset)
+            specs.append({**asset, 'width': 768, 'height': 1024, 'reference_size': [768,1024],
+                          'transparent': True, 'base_pose': 'rig:'+views[0], 'rig_views': views,
+                          'poses': [{'id': asset['id']+'--view-'+v, 'description': 'rig:'+v} for v in views[1:]]})
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -314,11 +334,30 @@ class PNGAssetLibrary:
             migrate_asset_image_cache(self.output / 'generated_images')
         characters = CharacterAssets(self.context, self.output)
         visual_references = uploaded_references(self.output) if specs else []
+        from character_rigs import rig_image_count
         total = sum(len({characters.image_key(a, pose) for pose in
-                        [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
+                        [a['base_pose'], *(p['description'] for p in a['poses'])]})
+                    if a.get('animation_mode') != 'rigged_png' else rig_image_count(self.script,a) for a in specs)
         self.progress('images', 0, total)
         metadata, completed, generator = [], 0, None
         for asset in specs:
+            if asset.get('animation_mode') == 'rigged_png':
+                from character_rigs import CharacterRigLibrary
+                if generator is None:
+                    generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                def rig_image_ready():
+                    nonlocal completed
+                    completed += 1
+                    self.progress('images', completed, total)
+                refs = (characters.references(asset) if characters.enabled and is_template_character(asset)
+                        else visual_references)
+                rigged = CharacterRigLibrary(self.script, self.output, self.context, generator,
+                                             on_image=rig_image_ready).prepare(asset, refs)
+                metadata.extend(rigged)
+                if on_asset:
+                    for row in rigged:
+                        on_asset(row)
+                continue
             generated, files, identity = {}, {}, []
             supplied = (uploaded_background(self.output, asset['illustration_number'])
                         if 'illustration_number' in asset else None)
@@ -375,7 +414,8 @@ class PNGAssetLibrary:
                     on_asset(row)
         self.metadata = metadata
         atomic_write(self.output / MANIFEST, json.dumps(
-            {'version': 1, 'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size')} for row in metadata]},
+            {'version': 2 if any(r.get('role') for r in metadata) else 1,
+             'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size')} for row in metadata]},
             ensure_ascii=False, indent=2).encode())
         self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': metadata})
         atomic_write(self.output / 'png_assets.json', json.dumps(

@@ -12,6 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from character_presets import is_template_character, load_character_presets
 from scene_logic import REAL_WORLD_RULES
+from motion_policy import MOTION_RULES
 
 from script_analysis import (
     InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
@@ -363,8 +364,10 @@ QUY TẮC KỸ THUẬT
 - Chỉ dùng asset đã khai báo trong "assets".
 - Mỗi phase phải có camera, initial_state, final_state và ít nhất 1 action.
 - Chỉ dùng move, rotate, scale, fade, morph, loop trong schema hiện có.
-  morph dùng from.pose/to.pose mô tả các pose tĩnh để renderer mờ chuyển;
-  không phải nội suy đường path, không có action tên "pose" hoặc hệ xương tự động.
+  morph dùng from.pose/to.pose mô tả hai đầu tư thế/hình dạng; renderer phải dựng
+  các bước trung gian bằng khớp/bộ phận hoặc geometry, không mờ chuyển toàn thân.
+  Có thể thêm motion: articulated|rigid|presentation để nêu cách diễn hoạt;
+  không có action tên "pose" hoặc hệ xương tự động.
   Với nhân vật mẫu, from/to của morph còn có preset_id tương ứng; giữ pose là câu mô tả.
 - Không thêm hành động không đóng góp cho câu chuyện.
 - Không sinh HTML/CSS/JS/SVG, không sinh ảnh.
@@ -403,7 +406,7 @@ NỘI DUNG ĐẦU VÀO
 
 # The same world-logic rules reach planning, stills, assets and animated staging.
 PROMPT = PROMPT.replace('BỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC',
-                        REAL_WORLD_RULES + '\nBỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC', 1)
+                        REAL_WORLD_RULES + MOTION_RULES + '\nBỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC', 1)
 
 
 def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None):
@@ -480,6 +483,15 @@ def validate(script):
     for asset in assets:
         if asset.get('render_mode', 'png') not in ('png', 'code'):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
+        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png'):
+            errors.append(f"{asset['id']}: animation_mode phải là static hoặc rigged_png.")
+        if asset.get('rig_type', 'biped') not in ('biped', 'none'):
+            errors.append(f"{asset['id']}: rig_type phải là biped hoặc none.")
+        if 'rig_views' in asset:
+            from character_rigs import VIEWS
+            if (not isinstance(asset['rig_views'], list) or not asset['rig_views']
+                    or any(v not in VIEWS for v in asset['rig_views'])):
+                errors.append(f"{asset['id']}: rig_views không hợp lệ.")
         if 'image_size' in asset and (not isinstance(asset['image_size'], list)
                 or len(asset['image_size']) != 2
                 or any(type(n) is not int or not 1 <= n <= 8192 for n in asset['image_size'])):
@@ -520,6 +532,12 @@ def validate(script):
                 continue
             if a.get("type") not in ("move", "rotate", "scale", "fade", "morph", "loop"):
                 errors.append(f"Phase {pid}: action '{a.get('type')}' không hỗ trợ; dùng morph cho tư thế.")
+            if 'motion' in a and a['motion'] not in ('articulated', 'rigid', 'presentation'):
+                errors.append(f"Phase {pid}: motion phải là articulated, rigid hoặc presentation.")
+            if 'rig_view' in a:
+                from character_rigs import VIEWS
+                if a['rig_view'] not in VIEWS:
+                    errors.append(f'Phase {pid}: rig_view không hợp lệ.')
             if not isinstance(a.get("target"), str) or a["target"] not in ids:
                 errors.append(f"Phase {pid}: asset '{a.get('target')}' chưa khai báo.")
             start, end = a.get("start"), a.get("end")

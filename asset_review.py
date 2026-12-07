@@ -40,6 +40,8 @@ def phase_images(script, specs):
                              if a['target'] == asset['id'] and a['type'] == 'morph'),
                             key=lambda action: action['end'])
             needed = {current[asset['id']]}
+            if asset.get('animation_mode') == 'rigged_png':
+                needed.update(p['id'] for p in asset['poses'])
             for action in morphs:
                 for endpoint in ('from', 'to'):
                     pose = action[endpoint].get('pose')
@@ -72,11 +74,19 @@ def load_review_images(output, script, *, complete=False, digest=None):
     if not path.exists() and not complete:
         return {}
     manifest = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(manifest, dict) or manifest.get('version') != 1 or not isinstance(manifest.get('assets'), list):
+    if not isinstance(manifest, dict) or manifest.get('version') not in (1, 2) or not isinstance(manifest.get('assets'), list):
         raise ValueError('Danh sách PNG thành phần không hợp lệ.')
     expected = {aid: (asset, pose) for asset in image_specs(script)
                 for aid, pose in [(asset['id'], asset['base_pose']),
                                   *((p['id'], p['description']) for p in asset['poses'])]}
+    if manifest['version'] == 2:
+        from character_rigs import load_rigs, rig_rows
+        owners = {a['id']: a for a in image_specs(script) if a.get('animation_mode') == 'rigged_png'}
+        for rig in load_rigs(output).values():
+            if rig['assetId'] not in owners:
+                raise ValueError('Rig nhân vật không thuộc kịch bản.')
+            for row in rig_rows(rig):
+                expected[row['id']] = (owners[rig['assetId']], row['pose'])
     result = {}
     for row in manifest['assets']:
         if digest is not None and row['sha256'] != digest:

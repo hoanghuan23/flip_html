@@ -170,6 +170,15 @@ function PhaseStillPreviews({ scenes, job, busy, referenceImages }: {
       {opened && <Modal wide title={`Phase ${scenes.findIndex((scene) => scene.id === opened.phase.id) + 1} · ${opened.asset.name}`} onClose={() => setOpenedId(undefined)}>
         {opened.asset.pose !== "default" && <p>{opened.asset.pose}</p>}
         <img className={`${s.phaseStillFull} ${opened.asset.transparent ? s.transparentImage : ""}`} src={opened.asset.url} alt={opened.asset.name} />
+        {!!opened.asset.parts?.length && <details>
+          <summary>Xem {opened.asset.parts.length} bộ phận nhân vật</summary>
+          <div className={s.phaseStillsGrid}>
+            {opened.asset.parts.map((part) => <a key={part.id} href={part.url} target="_blank" rel="noreferrer" className={s.phaseStillCard}>
+              <span className={`${s.phaseStillImage} ${s.transparentImage}`}><img src={part.url} alt={part.name} loading="lazy" /></span>
+              <span className={s.phaseStillCaption}>{part.name}</span>
+            </a>)}
+          </div>
+        </details>}
       </Modal>}
     </div>
   </div>;

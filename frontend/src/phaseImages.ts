@@ -1,11 +1,13 @@
 import { numberReferenceImages, type ReferenceImage } from "./referenceImages";
 import type { PhaseImage, Scene } from "./types";
 
-export type PhaseGalleryImage = Pick<PhaseImage, "id" | "name" | "category" | "pose" | "transparent" | "url"> & {
+export type PhaseGalleryImage = Pick<PhaseImage, "id" | "name" | "category" | "pose" | "transparent" | "url" | "parts"> & {
   uploaded?: boolean;
 };
 
 export function phaseGalleryImages(scene: Scene, assets: PhaseImage[], references: ReferenceImage[]): PhaseGalleryImage[] {
+  const views: Record<string,string> = {front:"chính diện",side_left:"nhìn ngang trái",side_right:"nhìn ngang phải",
+    three_quarter_left:"ba phần tư trái",three_quarter_right:"ba phần tư phải",back:"nhìn từ sau"};
   const seen = new Set<string>();
   const uniqueAssets = assets.filter((asset) => {
     // Pose aliases can share a PNG. Show each subject's artwork once per phase.
@@ -25,5 +27,6 @@ export function phaseGalleryImages(scene: Scene, assets: PhaseImage[], reference
       id: `uploaded-illustration:${image.number}`, name: `@image_${image.number}`,
       category: "illustration", pose: "default", transparent: false, url: image.dataUrl, uploaded: true,
     }));
-  return [...uniqueAssets, ...uploads];
+  return [...uniqueAssets.map((asset) => asset.pose.startsWith("rig:")
+    ? {...asset,pose:`Tư thế chuẩn · ${views[asset.pose.slice(4)] ?? "nhân vật"}`} : asset), ...uploads];
 }

@@ -22,6 +22,13 @@ import plant_kurzge as config  # Loads the existing .env without modifying it.
 MAX_BYTES = 20 * 1024 * 1024
 
 
+class ImageServiceError(ValueError):
+    """Transport/service failure, not evidence that the painted part is wrong."""
+    def __init__(self, message, *, status=None, transient=False):
+        super().__init__(message)
+        self.status, self.transient = status, transient
+
+
 def atomic_write(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -168,14 +175,15 @@ class ImageAssetGenerator:
                 observe(payload)
         except HTTPError as error:
             if references and error.code == 422:
-                raise ValueError('/generate-image từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
-                                 'tham chiếu để ghép đủ đầu, thân, hai tay và chân; kiểm tra cấu hình server.') from error
+                raise ImageServiceError('/generate-image từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
+                                 'tham chiếu để ghép đủ đầu, thân, hai tay và chân; kiểm tra cấu hình server.', status=422) from error
             if error.code == 504:
-                raise ValueError('Dịch vụ /generate-image trả HTTP 504 (timeout ở phía dịch vụ). '
-                                 'Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.') from error
-            raise ValueError(f"/generate-image trả HTTP {error.code}; kiểm tra model, API key và server.") from error
+                raise ImageServiceError('Dịch vụ /generate-image trả HTTP 504 (timeout ở phía dịch vụ). '
+                                 'Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.', status=504) from error
+            raise ImageServiceError(f"/generate-image trả HTTP {error.code}; kiểm tra model, API key và server.",
+                                    status=error.code, transient=error.code in (429,500,502,503)) from error
         except (URLError, TimeoutError) as error:
-            raise ValueError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.") from error
+            raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
         try:
             if not isinstance(payload, dict):
                 raise ValueError("/generate-image phải trả một JSON object.")

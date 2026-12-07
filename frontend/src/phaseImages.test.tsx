@@ -13,6 +13,14 @@ const references: ReferenceImage[] = [1, 2, 3, 10].map((number) => ({
 }));
 
 describe("phase gallery uploads", () => {
+  it("shows assembled character artwork and preserves expandable painted parts", () => {
+    const character: PhaseImage = {id:"BOY",assetId:"BOY",name:"Cậu bé",category:"character",
+      pose:"rig:three_quarter_right",transparent:true,url:"/boy.png",width:768,height:1024,sha256:"a".repeat(64),
+      parts:[{id:"BOY--head",name:"Đầu",url:"/head.png"}]};
+    const [image]=phaseGalleryImages(scene,[character],[]);
+    expect(image.pose).toBe("Tư thế chuẩn · ba phần tư phải");
+    expect(image.parts).toEqual(character.parts);
+  });
   it("shows shared pose PNGs once per phase while keeping different artwork and subjects", () => {
     const happy: PhaseImage = { id: "xeko", assetId: "xeko", name: "Xeko", category: "character",
       pose: "default", transparent: true, url: "/happy.png", width: 620, height: 620, sha256: "a".repeat(64) };

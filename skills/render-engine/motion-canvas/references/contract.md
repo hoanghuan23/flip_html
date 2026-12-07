@@ -3,13 +3,15 @@
 Return strictly valid JSON: `{"code": "...complete TSX module..."}`.
 The module must default-export `makeScene2D(function* (view) { ... })` imported
 from `@motion-canvas/2d`. Import only named symbols from `@motion-canvas/core`
-and `@motion-canvas/2d`, plus `{asset}` from `@flip/assets`. Use Motion Canvas's JSX runtime, not React.
+and `@motion-canvas/2d`, plus `{asset}` from `@flip/assets` and
+`{RiggedCharacter, rig}` from `@flip/rig`. Use Motion Canvas's JSX runtime, not React.
 
 Allowed drawing primitives include Node, Layout, Rect, Circle, Line, Spline,
 Polygon, Path and Txt. Art Line and Data Visualization require code-only scenes;
-Img, @flip/assets and image overlays are forbidden for these styles.
+Img, @flip/assets, @flip/rig and image overlays are forbidden for these styles.
 For styles allowing images, every Img source must be `src={asset("EXACT_ID")}`,
-using an id from the supplied PNG manifest. Use separate images for pose crossfades;
+using an id from the supplied PNG manifest. Pose crossfades are for presentation or
+expression changes only; physical actions require intermediate joint/shape motion.
 do not set `.src` dynamically or create image sources through object properties.
 The trusted compiler embeds verified PNG bytes and preloads images before rendering.
 A code-only phase needs no images. No SVG component, SVG markup/files, Video,
@@ -22,6 +24,27 @@ references, helpers and geometry inside the generator so seeking resets all stat
 Use createRef<T>(), createSignal(), all(), chain(), waitFor(), tween() and easing
 functions from the official packages. Number positions in Motion Canvas are relative
 to the canvas centre: [-960,-540] is the top-left corner at 1920×1080.
+
+Every target in MOTION CHECKS needs a persistent root Node key="subject:EXACT_ID".
+Place its visible geometry and connected joints beneath that root; do not move
+unrelated markers, replace static nodes or fade poses to satisfy a physical action.
+The checker samples within each action window, ignores opacity/style-only changes,
+and requires child joint/geometry changes for articulated motion. Root translation
+alone is valid for a rigid prop, not for a walking or bending character.
+
+In Hybrid, animation_mode rigged_png characters must use RiggedCharacter with
+rig("EXACT_ID","EXACT_VIEW") from the verified manifest. Position denotes the
+ground midpoint, height denotes final screen pixels. Use the trusted walkTo,
+poseTo('stand'|'sit'|'bend'), reachTo('L'|'R'), attach and release methods; do not
+redraw a PNG character with primitives or animate a whole-body still as walking.
+walkTo/poseTo/reachTo return finite generators; join them with yield*.
+Sitting requires an actual seat [x,y]; hand/seat coordinates are parent-space.
+Rig v2 merges painted regions according to scripted actions: walking alone uses
+9 layers, reaching alone 7, and walking/bending/sitting/reaching together 12.
+Head and torso share a layer, as do forearm and hand; pelvis is separate for a
+spine bend or sitting. Use only the preview's rig_capabilities. The runtime rejects
+unplanned actions rather than pretending that merged images articulate. Legacy
+15-layer v1 rigs still load.
 
 The application's trusted wrapper appends a hold at the end of your generator.
 Finish the intended story within the supplied phase duration. If the scene ends

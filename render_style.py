@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import hashlib
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
 ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
@@ -30,9 +31,10 @@ def script_planning_rules(style_id):
     context = style_id if isinstance(style_id, dict) else None
     if (context or {}).get('render_engine') == 'motion-canvas' or (context is None and render_engine_for_style(style_id) == 'motion-canvas'):
         from motion_canvas_motion import SCRIPT_RULES, CODE_ONLY_SCRIPT_RULES
+        from motion_policy import MOTION_RULES
         context = context or load_render_style(style_id)
         rules = CODE_ONLY_SCRIPT_RULES if code_only_style(context) else SCRIPT_RULES
-        return rules + context.get('planning_rules', '')
+        return rules + context.get('planning_rules', '') + MOTION_RULES
     return ''
 
 
@@ -63,6 +65,13 @@ def _load_render_style(style_id):
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
     context = {'id': style_id, 'skill': skill, 'preset': preset,
                'asset_mode': entry.get('asset_mode', 'mixed'), 'style_revision': entry.get('revision', 1)}
+    if context['asset_mode'] != 'code' and entry.get('preview_path'):
+        preview = (root / entry['preview_path']).resolve()
+        if not preview.is_relative_to(STYLES_ROOT.resolve()):
+            raise ValueError('Ảnh mẫu nằm ngoài skills/styles.')
+        if preview.is_file():
+            context['style_reference'] = {'file': preview.relative_to(root).as_posix(),
+                                          'sha256': hashlib.sha256(preview.read_bytes()).hexdigest()}
     if entry.get('render_engine', 'motion-canvas') == 'motion-canvas':
         from motion_canvas_motion import runtime_fingerprint
         context['render_engine'] = 'motion-canvas'

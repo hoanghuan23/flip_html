@@ -114,6 +114,9 @@ class AssetPromptTests(unittest.TestCase):
 
     def test_character_does_not_reuse_recipe_without_prop_ownership_rules(self):
         self.script['assets'][0]['category'] = 'character'
+        # This test concerns PNG cache ownership, not articulated locomotion.
+        for phase in self.script['phases']:
+            phase['actions'][0]['motion'] = 'rigid'
         asset = image_specs(self.script)[0]
         config = {'url': 'http://localhost/generate-image', 'model': 'fixture',
                   'key': 'test-only', 'quality': 'medium'}

@@ -25,7 +25,7 @@ export default makeScene2D(function* (view) {
   const tree = createRef<Img>();
   view.fill('#fdfcf8');
   view.add(<>
-    <Img ref={tree} src={asset('CLOUD')} size={[240,240]} x={-220}/>
+    <Img key={'subject:CLOUD'} ref={tree} src={asset('CLOUD')} size={[240,240]} x={-220}/>
     <Txt text={'Cây xanh · 500 ml'} fontFamily={'Inter'} fontSize={52} fill={'#292824'} y={-320}/>
   </>);
   yield* tree().position.x(220, .5);
@@ -109,7 +109,8 @@ class PNGCompositionTests(unittest.TestCase):
             export = root / 'export'
             prepare_project(collect_scenes([output]), export, 30)
             exported_root = export / 'assets/previews/source-001'
-            report = mc.check_page((exported_root / 'phase_1.html').read_text(), script['phases'][0], exported_root)
+            report = mc.check_page((exported_root / 'phase_1.html').read_text(), script['phases'][0], exported_root,
+                                   motion=mc.motion_checks(script, 1))
             self.assertEqual([s['hash'] for s in first['samples']], [s['hash'] for s in report['samples']])
             self.assertFalse(list(output.rglob('*.svg')))
             self.assertFalse(list(export.rglob('*.svg')))

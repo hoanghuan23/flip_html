@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import json
+import threading
 from urllib.error import HTTPError
 
 _collector = ContextVar('token_usage_collector', default=None)
@@ -71,7 +72,13 @@ def collect_usage(directory, stage, emit, *, phase_ids=()):
                     target[missing] = target.get(missing, 0) + 1
         publish()
 
-    token = _collector.set(record)
+    lock=threading.RLock()
+    def serialized_record(value, *, initialize=False, metrics=None):
+        # Rig parts can complete together. Persist/emit one absolute snapshot at
+        # a time and retain the caller's phase/stage through copy_context().
+        with lock:
+            record(value,initialize=initialize,metrics=metrics)
+    token = _collector.set(serialized_record)
     try:
         publish()
         yield

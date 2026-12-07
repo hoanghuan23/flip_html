@@ -104,8 +104,12 @@ consistent character identity, professional digital illustration.
 
 ## Motion Canvas animation adaptation
 
-For Xeko previews, use transparent static sprites for the character and
-animate supporting objects independently. Use the requested canvas size;
+For static portraits or expression-only beats, transparent character sprites may
+be used. For walking, reaching, bending, sitting and other physical actions, draw
+AI-generated articulated PNG parts with @flip/rig, preserving character identity
+and the selected style. Animate supporting objects independently and bind held props
+to hand anchors. Do not replace the physical action with a full-body pose dissolve.
+Use the requested canvas size;
 the example preview is 1920×1080 even when a source storyboard is vertical.
 Keep narration/player controls outside the animation canvas. Match timeline
 beats to measured voice segments; preserve backward seeking and replay.

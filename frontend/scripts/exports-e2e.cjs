@@ -63,9 +63,12 @@ const server = http.createServer(async (req, res) => {
       phases: [{id: '1', name: 'Cảnh đã sửa', duration: 2, url: `/api/previews/${snapshotId}/phase_1.html`}]};
     const button = '#xem-truoc button[aria-busy]';
     const seed = async draft => {
-      const script = await page.evaluateOnNewDocument(project => localStorage.setItem('ai-video-studio:v1', JSON.stringify({
-        version: 1, projects: [project], activeId: project.id,
-      })), draft);
+      const script = await page.evaluateOnNewDocument(project => {
+        if (window.top !== window) return;
+        localStorage.setItem('ai-video-studio:v1', JSON.stringify({
+          version: 1, projects: [project], activeId: project.id,
+        }));
+      }, draft);
       await page.reload({waitUntil: 'networkidle0'});
       await page.removeScriptToEvaluateOnNewDocument(script.identifier);
       await page.waitForSelector(button);

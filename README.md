@@ -224,8 +224,51 @@ Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bả
 tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
 Art Line và Data Visualization luôn ép render_mode code, kể cả kịch bản cũ
 đã chọn PNG. Bỏ qua bước duyệt PNG và các lớp ảnh tải lên; ảnh đính kèm chỉ làm
-tham khảo để vẽ lại bằng code. Character Cartoon mặc định PNG cho nền, nhân vật,
-đồ vật và code cho UI/hiệu ứng.
+tham khảo để vẽ lại bằng code. Hybrid dùng PNG cho nền, chân dung tĩnh và đồ vật
+chuyển động nguyên khối. Nhân vật người cần diễn hoạt khớp dùng PNG với
+`animation_mode: "rigged_png"`, kể cả khi kịch bản cũ chọn code; vật thể biến dạng
+vẫn dùng geometry. Nhân vật mẫu giữ nhận diện và tham chiếu kit/preset.
+
+Rig sinh một ảnh nhân vật chuẩn có đính kèm ảnh mẫu style, sau đó chọn số lớp
+PNG theo các động tác thật trong kịch bản. Chỉ đi bộ cần 9 lớp; chỉ với tay cần
+7 lớp; đi bộ kết hợp cúi/ngồi/với tay cần 12 lớp. Đầu gộp với thân, bàn tay gộp
+với cẳng tay; hông chỉ tách khi cúi/ngồi, tay và chân không hoạt động được gộp.
+Khung xương vẫn giữ đủ khớp để tính tiếp xúc. Phần nhìn thấy được giữ từ ảnh
+chuẩn; ảnh AI sinh cho từng lớp bù vùng khớp bị khuất, tránh lặp cổ áo/nếp vải.
+Điểm khớp được đo trên PNG sau chuẩn hóa; tỷ lệ tay/chân và alpha được kiểm
+tra trước khi ráp. Ảnh ráp được so sánh với ảnh chuẩn và style bằng AI; bộ phận lỗi
+được sửa tối đa ba lượt. Không dùng hình học đơn giản làm phương án thay thế.
+Lần đầu cần một ảnh chuẩn cộng số lớp đã chọn cho mỗi góc nhìn; ảnh và hiệu chỉnh được cache trong
+tác vụ để dùng chung qua phase/thử lại, không tạo thư viện nhân vật dùng chung.
+Các bộ phận dùng chung ảnh chuẩn được xử lý tối đa ba bộ phận đồng thời;
+`RIG_IMAGE_WORKERS=1..4` điều chỉnh giới hạn này. Ghi nhận token và giao thức
+worker được đồng bộ để các kết quả đồng thời không làm hỏng số liệu/JSON.
+
+`character_rigs.json` v2 lưu chuyển động, các vùng ảnh được gộp, ảnh/hash, quan hệ
+xương, điểm neo, chiều dài và thứ tự lớp; vẫn đọc được rig v1 với 15 lớp cũ.
+Compiler chỉ cho phép `RiggedCharacter` và `rig(id,view)` từ `@flip/rig`, nhúng các
+PNG đã xác thực vào bundle và cấm rig trong Canvas Only. Các hàm `walkTo`,
+`poseTo`, `reachTo`, `attach`, `release` điều khiển IK và tiếp xúc. Vị trí nhân vật
+là trung điểm chân trên mặt đất, `height` là chiều cao hiển thị; mục tiêu tay/ghế
+dùng tọa độ Motion Canvas trong cùng node cha. Gallery hiển thị nhân vật ráp và
+cho mở xem từng bộ phận, không thêm bước duyệt bắt buộc.
+
+Ví dụ thử riêng (gọi API ảnh/phân tích ảnh đang cấu hình, không tiếp tục video cũ):
+
+```bash
+python3 preview_character_rig.py --output storage/rig_demos/lang_que_boy
+python3 -m unittest backend.test_character_rigs
+```
+
+Rig v1 dành cho người hai chân; dùng `rig_type: "none"` cho chủ thể không phù hợp.
+Mỗi góc nhìn có bộ ảnh riêng, chưa hỗ trợ chạy, quay người 3D hoặc biến dạng mesh.
+
+Hành động có thể ghi `motion: "articulated" | "rigid" | "presentation"`:
+cử động khớp/biến dạng, chuyển động nguyên khối, hoặc hiệu ứng trình bày. Nếu
+không có trường này, renderer suy ra từ loại action và category. Đi bộ/cúi/ngồi
+cần các bước chuẩn bị, tiếp xúc và kết thúc; `morph` là hai đầu tư thế để diễn
+hoạt trung gian, không còn mặc định mờ chuyển hai ảnh toàn thân. `presentation`
+dành cho chuyển cảnh, nhãn và đổi biểu cảm, không dùng để thay hành động vật lý.
 
 - **Art Line** giữ nét mực mảnh, nền giấy sáng và điểm màu nhẹ. Toàn bộ
   kiến trúc, cây cối, nhân vật, đồ vật và chữ được dựng bằng Motion Canvas.
@@ -305,7 +348,14 @@ không cộng các snapshot. Số liệu lịch sử giữ nguyên mục đã gh
 Prompt dựng animation gửi định nghĩa asset, metadata PNG có bounds alpha,
 code TSX đã kiểm tra của cảnh tham chiếu và timeline đã đồng bộ lời đọc. Compiler
 kiểm tra kiểu TypeScript; Chrome kiểm tra nội dung hiển thị và tính xác định khi
-tua ngược/reload. Việc kiểm tra thẩm mỹ và tiếp xúc cơ thể vẫn cần xem frame thật;
+tua ngược/reload. Với hành động vật lý, scene có root `key="subject:ASSET_ID"`;
+Chrome lấy mẫu trong khoảng thời gian action, so sánh geometry của các node
+hiện diện liên tục và bỏ qua đổi opacity/màu. Cảnh chỉ mờ chuyển bị từ chối;
+action articulated còn cần cử động bộ phận/geometry thay vì chỉ kéo nguyên root.
+Kết quả nằm trong `motionReports` của `.check.json`; lỗi quay về vòng sửa cảnh
+trước khi xuất bản. Chính sách chuyển động nằm trong runtime fingerprint để
+cache cảnh cũ không được tái dùng sau khi đổi logic.
+Việc kiểm tra thẩm mỹ và tiếp xúc cơ thể vẫn cần xem frame thật;
 không xem một lần kiểm tra kỹ thuật là chứng nhận chất lượng hình ảnh.
 
 CLI dùng chung phần dựng HTML và VieNeu, không chạy bước xem ảnh hoặc tự xuất MP4:

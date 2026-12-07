@@ -24,6 +24,26 @@ def signature(config):
     return json.dumps(config, ensure_ascii=False, separators=(',', ':'))
 
 
+def retry_after_runtime_fix(storage, job, identity):
+    """Reuse a failed job's image cache when only renderer code has changed.
+
+    Reconstruct the old key to verify the exact script/config/style inputs; a
+    matching project or script ID alone is insufficient to reuse this job.
+    """
+    try:
+        old=json.loads((storage/'previews'/job['id']/'render_config.json').read_text())
+        current=identity['style']
+        if old.get('runtime_revision')==current.get('runtime_revision'):
+            return False
+        if {k:v for k,v in old.items() if k!='runtime_revision'}!={k:v for k,v in current.items() if k!='runtime_revision'}:
+            return False
+        old_identity={**identity,'style':old}
+        key=hashlib.sha256(json.dumps(old_identity,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+        return job.get('key')==key
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        return False
+
+
 def restore_motion_canvas_pages(output, script, fingerprint, context, completed=None):
     """Rebuild edited HTML wrappers only from artifacts already checked together."""
     from motion_canvas_motion import VERSION, artifact_hash, scene_fingerprint, load_assets, scene_page
@@ -184,7 +204,8 @@ class GraphicsJobManager(ScriptJobManager):
                     return job
                 if job.get('key') == key and job['status'] == 'awaiting_confirmation':
                     return job
-                if job.get('key') == key and job['status'] == 'failed':
+                if job['status'] == 'failed' and (job.get('key') == key or
+                    (job['projectId']==request.projectId and retry_after_runtime_fix(self.storage,job,identity))):
                     previous.append(job)
             retry = max(previous, key=lambda j: j['updatedAt']) if previous else None
             if retry and request.previewOnly:
@@ -192,7 +213,7 @@ class GraphicsJobManager(ScriptJobManager):
                     load_stills(self.storage / 'previews' / retry['id'], complete=bool(retry.get('confirmed')))
                 except (OSError, ValueError, KeyError, TypeError):
                     retry = None
-            if retry and (not request.previewOnly or retry.get('confirmed')):
+            if retry and retry.get('key') == key and (not request.previewOnly or retry.get('confirmed')):
                 # A worker may finish before publication fails. Validate its saved
                 # output before replacing the narrated script or calling AI again.
                 output = self.storage / 'previews' / retry['id']

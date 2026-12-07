@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import traceback
+import threading
 from urllib.error import HTTPError, URLError
 
 import plant_kurzge as planner
@@ -13,10 +14,13 @@ from token_usage import collect_usage
 
 def run(output, mode='complete'):
     protocol = sys.stdout
+    protocol_lock=threading.RLock()
 
     def emit(**event):
         # Child stdout may use a Windows code page that cannot encode Vietnamese.
-        print(json.dumps(event, ensure_ascii=True), file=protocol, flush=True)
+        with protocol_lock:
+            protocol.write(json.dumps(event,ensure_ascii=True)+'\n')
+            protocol.flush()
 
     try:
         if mode not in ('stills', 'complete'):

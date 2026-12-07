@@ -38,6 +38,10 @@ class CharacterPipelineTests(unittest.TestCase):
             'files': {p: hashlib.sha256(self.png).hexdigest() for p in parts.values()}}
         self.script = graphics_script()
         self.script['assets'][0].update(category='character', name='Xeko', preset_id='front_happy')
+        # These tests exercise static preset artwork and its cache. Skeletal
+        # locomotion has separate image/vision fixtures in test_character_rigs.
+        for phase in self.script['phases']:
+            phase['actions'][0]['motion'] = 'rigid'
         patcher = patch('character_assets.ASSET_ROOT', source)
         patcher.start()
         self.addCleanup(patcher.stop)
