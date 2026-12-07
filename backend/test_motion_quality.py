@@ -7,7 +7,7 @@ import unittest
 
 from backend.test_scripts import screenplay
 from motion_policy import motion_checks
-from png_assets import normalize_assets
+from png_assets import image_specs, normalize_assets
 from plant_kurzge import validate
 import motion_canvas_motion as mc
 from render_style import load_render_context
@@ -39,28 +39,33 @@ class MotionPolicyTests(unittest.TestCase):
     def test_saved_walking_character_is_articulated_without_mutating_source(self):
         original = copy.deepcopy(self.script)
         result = normalize_assets(self.script, {'id': 'character-cartoon'})
-        self.assertEqual(result['assets'][0]['render_mode'], 'png')
-        self.assertEqual(result['assets'][0]['animation_mode'], 'rigged_png')
+        self.assertEqual(result['assets'][0]['render_mode'], 'code')
+        self.assertNotIn('animation_mode', result['assets'][0])
+        self.assertFalse(image_specs(result))
         self.assertEqual(self.script, original)
         check, = motion_checks(result, 1)
         self.assertTrue(check['articulated'])
         self.assertEqual((check['start'], check['end']), (0, 7.25))
 
-    def test_rigid_transport_static_portrait_and_template_keep_png(self):
-        for change in ('rigid', 'static', 'template'):
+    def test_png_rig_requires_a_user_supplied_kit(self):
+        self.script['assets'][0]['animation_mode'] = 'rigged_png'
+        self.assertTrue(any('người dùng cung cấp' in error for error in validate(self.script)))
+        with self.assertRaisesRegex(ValueError, 'người dùng cung cấp'):
+            normalize_assets(self.script, {'id': 'character-cartoon'})
+
+    def test_rigid_transport_and_static_portrait_keep_png(self):
+        for change in ('rigid', 'static'):
             script = copy.deepcopy(self.script)
             if change == 'rigid':
                 script['phases'][0]['actions'][0]['motion'] = 'rigid'
             elif change == 'static':
                 script['phases'][0]['actions'][0].update(type='fade', **{'from': {'opacity': 0}, 'to': {'opacity': 1}})
-            else:
-                script['assets'][0]['template_id'] = 'provided-kit'
             self.assertEqual(normalize_assets(script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'png')
 
     def test_pose_change_uses_geometry_but_editorial_dissolve_is_allowed(self):
         action = self.script['phases'][0]['actions'][0]
         action.update(type='morph', **{'from': {'pose': 'standing'}, 'to': {'pose': 'seated'}})
-        self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['animation_mode'], 'rigged_png')
+        self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'code')
         action['motion'] = 'presentation'
         self.assertEqual(motion_checks(self.script, 1), [])
         self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'png')
@@ -69,10 +74,10 @@ class MotionPolicyTests(unittest.TestCase):
         self.script['phases'][0]['actions'][0]['motion'] = 'crossfade-walking'
         self.assertTrue(any('motion phải' in e for e in validate(self.script)))
 
-    def test_legacy_named_template_retains_reference_asset_policy(self):
+    def test_legacy_named_template_uses_code_for_physical_motion(self):
         from character_presets import load_character_presets
         self.script['assets'][0]['name'] = load_character_presets()['character']['name']
-        self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'png')
+        self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'code')
 
     def test_final_scene_prompt_overrides_saved_sprite_guidance(self):
         script = normalize_assets(self.script, {'id': 'character-cartoon'})

@@ -9,13 +9,10 @@ and the instant a prop attaches or releases in action.note. Keep the subject vis
 through the action. A physical process is not a fade, a pose dissolve or a rigid
 character sliding across the frame. Fade is for editorial transitions, UI and
 genuinely appearing/disappearing effects, not picking, cooking, walking or sitting.
-Choose render_mode per subject, independently of style. Code characters use connected
-native geometry. For PNG articulated human characters use animation_mode rigged_png.
-Split painted layers only at joints used by scripted actions;
-merge hands with forearms, head with torso, and inactive limb segments. Do not
-request a fixed 15-part kit for every character. AI generates those painted layers; the trusted @flip/rig library
-animates the skeleton. NEVER redraw illustrated characters as native geometry,
-stick figures or generic icons. Preserve the AI's code or PNG choice for each character.
+Choose render_mode per subject, independently of style. Characters needing physical
+joint motion use connected native geometry until a user-provided PNG kit is available.
+Do not generate character body-part PNGs, infer a rig from a full-body image, or set
+animation_mode rigged_png. PNG characters are for static or presentation motion.
 Deforming code objects still use native geometry. Keep manipulated props separate.
 For walking: alternate stance/swing legs, plant the supporting foot in world
 space, swing the other with toe clearance, transfer weight, then settle. Choose
@@ -31,12 +28,7 @@ states. It does NOT mean crossfade two full-body stills. Use action.motion:
 "articulated" for joint/shape changes, "rigid" for genuinely rigid transport or
 rotation, "presentation" only for editorial reveals, labels or expression swaps.
 An expression-only PNG swap may use a short dissolve; it cannot stand in for a
-physical action. Template character references retain their identity/preset policy;
-physical locomotion uses a rig built from those references, not a sliding preset.
-For human characters declare rig_type biped. Non-biped characters use rig_type none;
-do not force human limbs onto an animal. rig_views may list front, side_left,
-side_right, three_quarter_left, three_quarter_right or back; generate only required
-views. Use action.rig_view when a shot needs one of those specific views.
+physical action. Template character references retain their identity/preset policy.
 Do not add story events or change measured timing to demonstrate these rules.
 '''
 

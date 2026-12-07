@@ -61,13 +61,10 @@ def build_stills(script, output, context, on_progress):
     def asset_ready(metadata):
         rows.append({key: metadata[key] for key in ('id', 'pose', 'file', 'sha256', 'size')})
         atomic_write(output / MANIFEST, json.dumps(
-            {'version': 2 if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else 1,
-             'assets': rows}, ensure_ascii=False, indent=2).encode('utf-8'))
+            {'version': 1, 'assets': rows}, ensure_ascii=False, indent=2).encode('utf-8'))
         on_progress('stills', len(rows), total)
 
-    from character_rigs import rig_image_count
-    total = sum(rig_image_count(script,asset,metadata=True) if asset.get('animation_mode') == 'rigged_png'
-                else 1 + len(asset['poses']) for asset in image_specs(script))
+    total = sum(1 + len(asset['poses']) for asset in image_specs(script))
     # Prepare the same library used after confirmation, without HTML, animation or TTS.
     on_progress('stills', 0, total)
     PNGAssetLibrary(script, output, style_context=context).prepare(on_asset=asset_ready)

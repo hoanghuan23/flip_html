@@ -487,6 +487,8 @@ def validate(script):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
         if asset.get('animation_mode', 'static') not in ('static', 'rigged_png'):
             errors.append(f"{asset['id']}: animation_mode phải là static hoặc rigged_png.")
+        if asset.get('animation_mode') == 'rigged_png':
+            errors.append(f"{asset['id']}: rig PNG cần bộ kit do người dùng cung cấp; hiện chưa hỗ trợ nhập kit.")
         if asset.get('rig_type', 'biped') not in ('biped', 'none'):
             errors.append(f"{asset['id']}: rig_type phải là biped hoặc none.")
         if 'rig_views' in asset:

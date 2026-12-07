@@ -223,27 +223,16 @@ Mỗi asset khai báo `render_mode: "png" | "code"` và `render_reason`.
 Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bảng màu, độ mảnh nét,
 tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
 AI chọn phương pháp riêng cho từng asset ở mọi style, gồm Art Line và Data
-Visualization. Renderer giữ lựa chọn trong kịch bản, không ép theo style hoặc
-loại vật thể. Nhân vật chọn PNG và cần diễn hoạt khớp dùng
-`animation_mode: "rigged_png"`; nhân vật chọn code dùng geometry có khớp.
-Ảnh tải lên giữ vai trò đã chỉ định. Nhân vật mẫu giữ nhận diện và tham chiếu kit/preset.
+Visualization. Nhân vật cần diễn hoạt khớp dùng geometry có khớp trong code;
+PNG nhân vật hiện chỉ dùng cho ảnh tĩnh hoặc chuyển cảnh trình bày.
+Ảnh tải lên giữ vai trò đã chỉ định. Nhân vật mẫu giữ nhận diện và tham chiếu preset cho ảnh tĩnh.
 Kịch bản cũ thiếu render_mode giữ mặc định code cho effect/ui, PNG cho loại khác.
-Kịch bản đã lưu giữ lựa chọn cũ; tạo lại kịch bản để AI đánh giá lại từng vật thể.
+Nhân vật PNG cần diễn hoạt khớp trong kịch bản đã lưu được chuyển sang code;
+tạo lại kịch bản để AI đánh giá lại từng vật thể.
 
-Rig sinh một ảnh nhân vật chuẩn có đính kèm ảnh mẫu style, sau đó chọn số lớp
-PNG theo các động tác thật trong kịch bản. Chỉ đi bộ cần 9 lớp; chỉ với tay cần
-7 lớp; đi bộ kết hợp cúi/ngồi/với tay cần 12 lớp. Đầu gộp với thân, bàn tay gộp
-với cẳng tay; hông chỉ tách khi cúi/ngồi, tay và chân không hoạt động được gộp.
-Khung xương vẫn giữ đủ khớp để tính tiếp xúc. Phần nhìn thấy được giữ từ ảnh
-chuẩn; ảnh AI sinh cho từng lớp bù vùng khớp bị khuất, tránh lặp cổ áo/nếp vải.
-Điểm khớp được đo trên PNG sau chuẩn hóa; tỷ lệ tay/chân và alpha được kiểm
-tra trước khi ráp. Ảnh ráp được so sánh với ảnh chuẩn và style bằng AI; bộ phận lỗi
-được sửa tối đa ba lượt. Không dùng hình học đơn giản làm phương án thay thế.
-Lần đầu cần một ảnh chuẩn cộng số lớp đã chọn cho mỗi góc nhìn; ảnh và hiệu chỉnh được cache trong
-tác vụ để dùng chung qua phase/thử lại, không tạo thư viện nhân vật dùng chung.
-Các bộ phận dùng chung ảnh chuẩn được xử lý tối đa ba bộ phận đồng thời;
-`RIG_IMAGE_WORKERS=1..4` điều chỉnh giới hạn này. Ghi nhận token và giao thức
-worker được đồng bộ để các kết quả đồng thời không làm hỏng số liệu/JSON.
+Hệ thống không tự sinh ảnh bộ phận nhân vật. Luồng nhập bộ kit do người dùng cung cấp
+chưa được triển khai; kịch bản yêu cầu `animation_mode: "rigged_png"` được báo lỗi rõ ràng.
+Phần đọc/kiểm tra rig và runtime diễn hoạt vẫn có sẵn để kết nối với bộ kit về sau.
 
 `character_rigs.json` v2 lưu chuyển động, các vùng ảnh được gộp, ảnh/hash, quan hệ
 xương, điểm neo, chiều dài và thứ tự lớp; vẫn đọc được rig v1 với 15 lớp cũ.
@@ -253,13 +242,6 @@ PNG đã xác thực vào bundle; kịch bản chỉ có asset code không dùng
 là trung điểm chân trên mặt đất, `height` là chiều cao hiển thị; mục tiêu tay/ghế
 dùng tọa độ Motion Canvas trong cùng node cha. Gallery hiển thị nhân vật ráp và
 cho mở xem từng bộ phận, không thêm bước duyệt bắt buộc.
-
-Ví dụ thử riêng (gọi API ảnh/phân tích ảnh đang cấu hình, không tiếp tục video cũ):
-
-```bash
-python3 preview_character_rig.py --output storage/rig_demos/lang_que_boy
-python3 -m unittest backend.test_character_rigs
-```
 
 Rig v1 dành cho người hai chân; dùng `rig_type: "none"` cho chủ thể không phù hợp.
 Mỗi góc nhìn có bộ ảnh riêng, chưa hỗ trợ chạy, quay người 3D hoặc biến dạng mesh.

@@ -10,8 +10,7 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "pixel-art",
-        "lang-que"
+        "pixel-art"
       ]
     },
     {
@@ -20,7 +19,8 @@
       "allowed_styles": [
         "character-cartoon",
         "art-svg",
-        "data-visualization"
+        "data-visualization",
+        "pixel-art"
       ]
     }
   ],
@@ -67,21 +67,6 @@
       "revision": 2,
       "publication": "3a032c02468d49e4b23fe60fc7a2e8f6",
       "saved_draft_id": "4b5e9ae979cb4f77873eda65e17ff864",
-      "saved_draft_revision": 2
-    },
-    {
-      "id": "lang-que",
-      "name": "làng quê",
-      "description": "Minh họa hoạt hình 2D giàu không khí, với nét mực nâu hữu cơ, màu đất ấm, ánh sáng dịu và chất liệu giấy thủ công.",
-      "asset_mode": "mixed",
-      "render_engine": "motion-canvas",
-      "skill_path": "skills/styles/lang-que/SKILL.md",
-      "style_path": "skills/styles/lang-que/style.json",
-      "preview_path": "skills/styles/lang-que/preview_style.png",
-      "user_created": true,
-      "revision": 1,
-      "publication": "f4faed79014d486eb9ce2a8db9414313",
-      "saved_draft_id": "5637342fce374a34b0c2b58d337159b1",
       "saved_draft_revision": 2
     }
   ]

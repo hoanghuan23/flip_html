@@ -21,7 +21,7 @@ def digest(value):
 
 
 def normalize_assets(script, context):
-    """Preserve per-asset choices; fill legacy defaults and prepare PNG rigs."""
+    """Use code for physical character motion until supplied PNG kits are supported."""
     result = copy.deepcopy(script)
     from motion_policy import articulated_assets
     articulated = articulated_assets(result)
@@ -30,13 +30,14 @@ def normalize_assets(script, context):
         asset.setdefault('render_mode', default)
         if asset.get('illustration_number') is not None:
             asset['render_mode'] = 'png'
+        if asset.get('animation_mode') == 'rigged_png':
+            raise ValueError('Chưa thể dùng rig PNG: bộ kit nhân vật cần được người dùng cung cấp.')
+        if (asset['id'] in articulated and asset.get('category') == 'character'
+                and asset.get('illustration_number') is None):
+            asset['render_mode'] = 'code'
         if asset['render_mode'] == 'code':
             asset.pop('animation_mode', None)
             continue
-        if (asset['id'] in articulated or asset.get('animation_mode') == 'rigged_png') and asset.get('illustration_number') is None:
-            if asset.get('category') == 'character' and asset.get('rig_type', 'biped') == 'biped':
-                asset['render_mode'] = 'png'
-                asset['animation_mode'] = 'rigged_png'
     return result
 
 
@@ -160,13 +161,6 @@ def image_specs(script):
     specs = []
     for asset in asset_spec(script):
         if asset.get('render_mode') == 'code':
-            continue
-        if asset.get('animation_mode') == 'rigged_png':
-            from character_rigs import rig_views
-            views = rig_views(script, asset)
-            specs.append({**asset, 'width': 768, 'height': 1024, 'reference_size': [768,1024],
-                          'transparent': True, 'base_pose': 'rig:'+views[0], 'rig_views': views,
-                          'poses': [{'id': asset['id']+'--view-'+v, 'description': 'rig:'+v} for v in views[1:]]})
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -319,30 +313,11 @@ class PNGAssetLibrary:
             migrate_asset_image_cache(self.output / 'generated_images')
         characters = CharacterAssets(self.context, self.output)
         visual_references = uploaded_references(self.output) if specs else []
-        from character_rigs import rig_image_count
         total = sum(len({characters.image_key(a, pose) for pose in
-                        [a['base_pose'], *(p['description'] for p in a['poses'])]})
-                    if a.get('animation_mode') != 'rigged_png' else rig_image_count(self.script,a) for a in specs)
+                        [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
         self.progress('images', 0, total)
         metadata, completed, generator = [], 0, None
         for asset in specs:
-            if asset.get('animation_mode') == 'rigged_png':
-                from character_rigs import CharacterRigLibrary
-                if generator is None:
-                    generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
-                def rig_image_ready():
-                    nonlocal completed
-                    completed += 1
-                    self.progress('images', completed, total)
-                refs = (characters.references(asset) if characters.enabled and is_template_character(asset)
-                        else visual_references)
-                rigged = CharacterRigLibrary(self.script, self.output, self.context, generator,
-                                             on_image=rig_image_ready).prepare(asset, refs)
-                metadata.extend(rigged)
-                if on_asset:
-                    for row in rigged:
-                        on_asset(row)
-                continue
             generated, files, identity = {}, {}, []
             supplied = (uploaded_background(self.output, asset['illustration_number'])
                         if 'illustration_number' in asset else None)

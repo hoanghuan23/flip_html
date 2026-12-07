@@ -30,15 +30,10 @@ Separate independently moving parts. Physical actions use connected joint hierar
 or continuous geometry, with preparation, contact and follow-through. Keep feet
 planted during stance and bind carried props to moving hand anchors. Full-body PNG
 pose crossfades are only suitable for presentation or expression changes, never as
-a replacement for walking, reaching, bending or sitting. PNG human characters needing
-joint motion use animation_mode rigged_png: painted PNG layers chosen for the actual
-scripted joints and animated by the trusted @flip/rig library. Head follows torso,
-hands follow forearms; inactive joints share a layer. Never demand a fixed 15-part
-kit or replace illustrated characters with native geometry. rig_capabilities on the
-preview lists the available actions; do not invent unsupported motion.
-Use RiggedCharacter with rig(id,view); walkTo, poseTo and reachTo own finite joint
-animation. Position is the ground midpoint; height is screen pixels. Code characters
-use native connected geometry; preserve the screenplay's per-character choice.
+a replacement for walking, reaching, bending or sitting. Until user-supplied PNG
+character kits are supported, use native connected geometry for physical joint
+motion. Do not generate body-part PNGs or request animation_mode rigged_png.
+The trusted @flip/rig runtime is reserved for verified user-supplied kits.
 Match PNG and code line weights at the final screen size.
 For each supplied motion check, use a persistent root key="subject:EXACT_ID" with
 the subject's visible parts beneath it. Animate local child joints/geometry for

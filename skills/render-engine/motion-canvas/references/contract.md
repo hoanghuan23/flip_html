@@ -32,17 +32,15 @@ The checker samples within each action window, ignores opacity/style-only change
 and requires child joint/geometry changes for articulated motion. Root translation
 alone is valid for a rigid prop, not for a walking or bending character.
 
-Characters with animation_mode rigged_png must use RiggedCharacter with
+For a future user-supplied kit, characters with animation_mode rigged_png use RiggedCharacter with
 rig("EXACT_ID","EXACT_VIEW") from the verified manifest. Position denotes the
 ground midpoint, height denotes final screen pixels. Use the trusted walkTo,
 poseTo('stand'|'sit'|'bend'), reachTo('L'|'R'), attach and release methods; do not
 redraw a PNG character with primitives or animate a whole-body still as walking.
 walkTo/poseTo/reachTo return finite generators; join them with yield*.
 Sitting requires an actual seat [x,y]; hand/seat coordinates are parent-space.
-Rig v2 merges painted regions according to scripted actions: walking alone uses
-9 layers, reaching alone 7, and walking/bending/sitting/reaching together 12.
-Head and torso share a layer, as do forearm and hand; pelvis is separate for a
-spine bend or sitting. Use only the preview's rig_capabilities. The runtime rejects
+Rig v2 supports validated painted regions and recorded motion capabilities.
+Use only the preview's rig_capabilities. The runtime rejects
 unplanned actions rather than pretending that merged images articulate. Legacy
 15-layer v1 rigs still load.
 
