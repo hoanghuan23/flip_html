@@ -6,7 +6,7 @@
   "background": "#fdfcf8",
   "visual": {
     "dimension": "2D",
-    "rendering": "detailed editorial ink illustration drawn entirely with native Motion Canvas nodes and paths on warm paper; no images, PNGs, sprites or raster textures",
+    "rendering": "detailed editorial ink illustration on warm paper; choose PNG or native Motion Canvas nodes and paths per subject, keeping consistent contours and palette",
     "outline": {
       "color": "#1c1c1c",
       "weight": "at 1920x1080 with a 100-140 px adult: silhouette 1.1-1.7 px, structure 0.65-1.0 px, fine detail 0.35-0.65 px; derive local stroke widths from actor scale and adapt to framing",

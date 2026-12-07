@@ -12,19 +12,12 @@ from scene_logic import REAL_WORLD_RULES
 ROOT = Path(__file__).resolve().parent
 ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
-CODE_ONLY_SCRIPT_RULES = '''\nMOTION CANVAS ONLY: Every asset must use render_mode: "code" with a render_reason.
-This selected style overrides any generic PNG planning instructions. Draw ALL subjects,
-including detailed architecture, vegetation, people, props and supporting illustrations,
-with native Motion Canvas nodes, paths, geometry and text. Do not generate or embed
-images, PNG, raster textures, sprites, image overlays, SVG or external video.
-Uploaded images may guide the drawing as references only; redraw their subjects in code.
-Do not plan illustration_number, background_image or illustration_events.
-Screenplay x/y use top-left coordinates on the 1920x1080 frame; convert to Motion
-Canvas positions [x-960,y-540]. Separate independently moving subjects and articulate
-their parts. Preserve source timings, voiceover, contacts and phase boundaries.
-Keep a shared palette, line weight, perspective and subject scale across phases.\n'''
 SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
-and render_reason explaining the choice. Screenplay x/y use top-left coordinates
+and render_reason explaining the choice for that specific subject's detail and motion.
+Choose independently for EVERY asset in EVERY style, including characters. The selected
+style controls appearance, not the rendering method; ignore legacy style-wide code-only
+or PNG-only restrictions. Preserve these per-asset choices during animation generation.
+Screenplay x/y use top-left coordinates
 on the 1920x1080 frame; convert to Motion Canvas positions [x-960,y-540]. Use PNG for detailed illustration, architecture,
 plants and textured objects; use code for all text, numbers, chart marks, arrows and
 simple geometry. Do not generate text or charts as pictures. Choose code also when a
@@ -102,10 +95,11 @@ def compile_scene(code, duration, output, *, assets=None, overlays=None, code_on
 
 
 def scene_prompt(script, index, context, previous, assets=()):
-    from render_style import code_only_style
+    from render_style import code_only_script
     phase = script['phases'][index - 1]
-    image_rules = (CODE_ONLY_SCRIPT_RULES + '\nDo not import Img, @flip/assets or @flip/rig.\n'
-                   if code_only_style(context) else
+    image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
+                   'Do not import Img, @flip/assets or @flip/rig.\n'
+                   if code_only_script(script) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
                    + json.dumps(list(assets), ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
@@ -120,6 +114,9 @@ def scene_prompt(script, index, context, previous, assets=()):
             + '\n'.join(context['references'].values())
             + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
+            + '\nASSET METHOD PRIORITY: Follow each screenplay asset render_mode, regardless of '
+              'style-wide restrictions in legacy style instructions. Style controls visual appearance only. '
+              'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
             + image_rules
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
@@ -231,7 +228,7 @@ def validate_published(output, script, fingerprint, context, completed=None):
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, **kwargs):
     from plant_kurzge import validate, extract_json
-    from render_style import code_only_style
+    from render_style import code_only_script
     from token_usage import phase_usage
     from generate_kurzge import write_index
     from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
@@ -315,13 +312,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 code = result['code']
                 if on_progress:
                     on_progress('compiling', index - 1, len(script['phases']))
-                overlays = [] if code_only_style(context) else illustration_overlays(output, phase)
+                overlays = illustration_overlays(output, phase)
                 if images or overlays:
                     compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays,
                                              **({'rigs': rigs} if rigs else {}))
                 else:
                     compiled = compile_scene(code, phase['duration'], output,
-                                             code_only=code_only_style(context))
+                                             code_only=code_only_script(script))
                 (output / f'phase_{index}.compile.json').write_text(json.dumps(compiled), encoding='utf-8')
                 bundle = compiled['bundle']
                 page = scene_page(phase, bundle, fingerprint)

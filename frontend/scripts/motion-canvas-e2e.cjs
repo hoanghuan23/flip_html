@@ -8,12 +8,14 @@ const {chromePath} = require('./chrome-path.cjs');
 const dist = path.resolve(__dirname, '../dist');
 const preview = path.resolve(process.argv[2] || '');
 const snapshot = JSON.parse(fs.readFileSync(path.join(preview, 'snapshot.json')));
+const styleConfig = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../config/style_config.json')));
 assert.equal(snapshot.renderer, 'motion-canvas-v1');
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.wav': 'audio/wav', '.woff2': 'font/woff2'};
 const posts = [];
 const server = http.createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
   if (req.method !== 'GET') {posts.push(pathname); res.writeHead(405); return res.end();}
+  if (pathname === '/api/style-config') {res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(styleConfig));}
   if (pathname === `/api/previews/${snapshot.id}`) {res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(snapshot));}
   const prefix = `/api/previews/${snapshot.id}/`;
   const root = pathname.startsWith(prefix) ? preview : dist;
@@ -35,7 +37,7 @@ const server = http.createServer((req, res) => {
     const url = `http://127.0.0.1:${server.address().port}`;
     await page.goto(url, {waitUntil: 'networkidle0'});
     await page.waitForFunction(() => localStorage.getItem('ai-video-studio:v1'));
-    await page.evaluate(snapshot => {
+    const seededState = await page.evaluate(snapshot => {
       const state = JSON.parse(localStorage.getItem('ai-video-studio:v1'));
       const project = state.projects[0];
       project.styleId = 'data-visualization'; project.categoryId = 'all_styles'; project.scriptId = snapshot.scriptId;
@@ -43,8 +45,12 @@ const server = http.createServer((req, res) => {
       project.snapshot = {...snapshot, projectId: project.id};
       project.snapshot.sourceSignature = JSON.stringify({projectId: project.id, scriptId: project.scriptId,
         categoryId: project.categoryId, styleId: project.styleId});
-      localStorage.setItem('ai-video-studio:v1', JSON.stringify(state));
+      return state;
     }, snapshot);
+    // Seed after pagehide persists the old project during reload.
+    await page.evaluateOnNewDocument(state => {
+      if (window === window.top) localStorage.setItem('ai-video-studio:v1', JSON.stringify(state));
+    }, seededState);
     await page.reload({waitUntil: 'networkidle0'});
     // Deliberately initialize with <details> closed, matching the actual application.
     await page.waitForSelector('#xem-truoc details');
@@ -71,7 +77,8 @@ const server = http.createServer((req, res) => {
     assert.equal(await page.$('[aria-label="Motion Canvas"]'), null);
     const text = await page.$eval('#xem-truoc', node => node.innerText);
     assert.ok(text.includes('MOTION CANVAS'));
-    assert.ok(text.includes('Sinh ảnh (PNG)'), 'Hybrid renderer must report optional PNG usage');
+    assert.equal(text.includes('Sinh ảnh (PNG)'), snapshot.assetMode !== 'code',
+      'PNG usage follows the actual assets, independent of style');
     assert.deepEqual(posts, []);
     assert.deepEqual(errors, []);
     console.log('Motion Canvas UI: real bundle loaded, collapsed preview ready, playback/seek enabled, no AI requests');

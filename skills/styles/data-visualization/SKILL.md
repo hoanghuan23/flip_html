@@ -53,10 +53,10 @@ Không sao chép giao diện chat, viền thẻ trắng, nút tải xuống, tha
 Đây là style; dùng [engine Motion Canvas](../../render-engine/motion-canvas/SKILL.md)
 và [scene contract](../../render-engine/motion-canvas/references/contract.md) để
 viết module TSX. Toàn bộ chart, nhãn, legend và infographic được dựng bằng node,
-path và text của thư viện Motion Canvas chính thức. Mọi minh họa phụ cũng phải
-dựng bằng code, với render_mode code cho toàn bộ asset. Không sinh hoặc nhúng ảnh,
-PNG, sprite, texture raster hay lớp ảnh tải lên. Ảnh đính kèm chỉ dùng tham khảo
-để vẽ lại bằng code. Không dùng SVG hoặc video ngoài.
+path và text của thư viện Motion Canvas chính thức. Với từng vật thể minh họa,
+AI tự chọn render_mode png hoặc code theo độ chi tiết và chuyển động, giữ thống
+nhất bảng màu và nét vẽ. Ảnh đính kèm theo vai trò trong kịch bản.
+Không dùng SVG hoặc video ngoài.
 
 Khi renderer yêu cầu, trả JSON `{"code":"...module TSX hoàn chỉnh..."}`. Không
 viết HTML/player/project config. Dùng signal chung để điều khiển đồng thời giá

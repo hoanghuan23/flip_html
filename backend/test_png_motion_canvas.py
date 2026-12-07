@@ -14,7 +14,7 @@ from backend.graphics import completed_snapshot
 from backend.test_motion_canvas import short_script
 from generate_kurzge import build_preview
 import motion_canvas_motion as mc
-from png_assets import PNGAssetLibrary, embedded_assets, normalize_assets
+from png_assets import PNGAssetLibrary, embedded_assets
 from render_hyperframes import collect_scenes, prepare_project
 from render_style import load_render_context
 
@@ -42,30 +42,23 @@ def fixture_png(path):
 
 
 class PNGCompositionTests(unittest.TestCase):
-    def test_code_only_skips_image_configuration_and_requests(self):
-        for style in ('art-svg', 'data-visualization'):
+    def test_code_assets_skip_image_requests_in_every_style(self):
+        for style in ('art-svg', 'data-visualization', 'character-cartoon'):
             with self.subTest(style=style), tempfile.TemporaryDirectory() as directory, \
                     patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('No image service')), \
                     patch('png_assets.uploaded_background', side_effect=AssertionError('No uploaded images')):
                 script = short_script()
-                script['assets'][0].update(render_mode='png', illustration_number=1, image_size=[96, 96])
-                script['phases'][0]['illustration_events'] = [{'operation': 'show', 'number': 1, 'time': 0}]
-                script['phases'][0]['background_image'] = 1
-                normalized = normalize_assets(script, {'id': style})
-                self.assertEqual(normalized['assets'][0]['render_mode'], 'code')
-                self.assertNotIn('illustration_number', normalized['assets'][0])
-                self.assertNotIn('illustration_events', normalized['phases'][0])
-                self.assertNotIn('background_image', normalized['phases'][0])
-                self.assertEqual(script['assets'][0]['render_mode'], 'png')
-                # A stale image-review manifest must not send this style back to PNG review.
+                script['assets'][0]['render_mode'] = 'code'
+                # A stale image-review manifest must not send code assets back to PNG review.
                 (Path(directory) / 'asset_previews.json').write_text('{invalid old manifest')
                 library = PNGAssetLibrary(script, Path(directory), style_context={'id': style}).prepare()
                 self.assertEqual(library.metadata, [])
 
     def test_pngs_are_generated_once_and_code_assets_are_not_sent_to_image_service(self):
         script = short_script(two=True)
+        script['assets'][0]['render_mode'] = 'png'
         script['assets'].append({'id': 'LABEL', 'name': 'Label', 'category': 'ui', 'description': '500 ml', 'render_mode': 'code'})
-        context = load_render_context('character-cartoon')
+        context = load_render_context('art-svg')
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             source, info = fixture_png(output / 'generated/source.png')
@@ -86,7 +79,7 @@ class PNGCompositionTests(unittest.TestCase):
     def test_real_hybrid_scene_seeks_reloads_and_exports_without_svg(self):
         script = short_script()
         script['assets'][0].update(render_mode='png', image_size=[96, 96])
-        context = load_render_context('character-cartoon')
+        context = load_render_context('art-svg')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / 'previews' / ('c' * 32)
@@ -104,8 +97,9 @@ class PNGCompositionTests(unittest.TestCase):
             prompt = request.call_args.args[0]
             self.assertIn('visible_bbox', prompt)
             self.assertNotIn('data:image/', prompt)
-            snapshot = completed_snapshot(root, {'id': output.name, 'config': {'styleId': 'character-cartoon'}}, fingerprint)
+            snapshot = completed_snapshot(root, {'id': output.name, 'config': {'styleId': 'art-svg'}}, fingerprint)
             self.assertEqual(snapshot['renderer'], mc.VERSION)
+            self.assertEqual(snapshot['assetMode'], 'mixed')
             export = root / 'export'
             prepare_project(collect_scenes([output]), export, 30)
             exported_root = export / 'assets/previews/source-001'

@@ -531,7 +531,7 @@ class CharacterRigLibrary:
         context = self.context
         spec = context.get('style_reference') or load_render_style(context['id']).get('style_reference')
         if not spec:
-            raise ValueError('Style Hybrid cần ảnh mẫu hợp lệ để sinh nhân vật đúng nét vẽ.')
+            raise ValueError('Cần ảnh mẫu phong cách hợp lệ để sinh nhân vật PNG đúng nét vẽ.')
         root = Path(__file__).resolve().parent
         path = (root/spec['file']).resolve()
         if not path.is_relative_to(root/'skills/styles'):

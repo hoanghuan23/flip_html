@@ -328,6 +328,8 @@ HÀNH ĐỘNG GIẢI THÍCH
 
 ASSET
 - Phân loại từng asset bằng render_mode: "png" hoặc "code", kèm render_reason.
+  AI tự chọn riêng cho từng vật thể theo độ chi tiết và nhu cầu chuyển động,
+  kể cả nhân vật; style chỉ quyết định diện mạo, không ép phương pháp dựng.
   PNG dùng cho minh họa khó, nhiều chi tiết; code dùng cho chữ, số, biểu đồ,
   mũi tên, hình học đơn giản và hình cần biến đổi liên tục. Không tạo chữ/số thành ảnh.
   Asset PNG và các pose được dùng chung qua các phase; image_size: [width,height]

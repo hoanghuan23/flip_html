@@ -37,8 +37,8 @@
     {
       "id": "art-svg",
       "name": "Art Line",
-      "description": "Line art nét mảnh trên nền giấy, dựng hoàn toàn bằng Motion Canvas",
-      "asset_mode": "code",
+      "description": "Line art nét mảnh trên nền giấy",
+      "asset_mode": "mixed",
       "preview_path": "skills/styles/art-svg/preview_svg.png",
       "skill_path": "skills/styles/art-svg/SKILL.md",
       "style_path": "skills/styles/art-svg/style.json",
@@ -47,8 +47,8 @@
     {
       "id": "data-visualization",
       "name": "Data Visualization",
-      "description": "Biểu đồ động cao cấp, dựng hoàn toàn bằng Motion Canvas",
-      "asset_mode": "code",
+      "description": "Biểu đồ động cao cấp với minh họa phù hợp nội dung",
+      "asset_mode": "mixed",
       "render_engine": "motion-canvas",
       "preview_path": "skills/styles/data-visualization/preview_data.png",
       "skill_path": "skills/styles/data-visualization/SKILL.md",

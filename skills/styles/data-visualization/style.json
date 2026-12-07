@@ -7,7 +7,7 @@
   "background": "#141824",
   "visual": {
     "dimension": "2D vector",
-    "rendering": "official Motion Canvas nodes, geometry, paths and text only, including supporting illustrations; no images, PNGs, sprites or raster textures",
+    "rendering": "official Motion Canvas geometry and text for charts and labels; choose PNG or code per supporting illustration, matching the shared palette",
     "typography": {"font_family": "Inter", "title_px": [56, 68], "value_px": [48, 60], "label_px": [34, 42], "note_px": [28, 32], "headline_px": [180, 240]},
     "marks": "flat blue columns with subtle rounded corners; teal focal values; thin dashed grid; clean lines and precise donut arcs",
     "tone": "premium, modern, professional financial and economic explainer"
@@ -46,6 +46,6 @@
   },
   "prompt": {
     "positive": ["deep navy canvas", "precise proportional charts", "blue and teal data marks", "clear Vietnamese typography", "consistent colour meanings", "progressive data storytelling"],
-    "negative": ["AI-generated images", "PNG chart screenshots", "external video", "invented statistics", "misleading axes", "unlabelled forecasts", "decorative HUD", "3D charts", "heavy gradients or shadows", "chat or playback controls inside the video", "all data revealed at the start"]
+    "negative": ["PNG chart screenshots", "external video", "invented statistics", "misleading axes", "unlabelled forecasts", "decorative HUD", "3D charts", "heavy gradients or shadows", "chat or playback controls inside the video", "all data revealed at the start"]
   }
 }

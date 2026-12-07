@@ -151,7 +151,7 @@ class StudioTests(unittest.TestCase):
             self.assertTrue((folder / filename).is_file())
         self.assertNotIn(DESIGN['sample_scene'], (folder / 'SKILL.md').read_text())
         context = render_style.load_render_context(entry['id'], 'education_entertainment')
-        self.assertTrue(render_style.code_only_style(context))
+        self.assertEqual(context['asset_mode'], 'mixed')
         self.assertEqual(context['style_revision'], 1)
         for category in result['config']['categories']:
             if category['id'] in ('all_styles', 'education_entertainment'):
@@ -184,7 +184,7 @@ class StudioTests(unittest.TestCase):
         with patch('motion_canvas_motion.validate_published') as validate:
             saved = self.save(draft)
         validate.assert_called_once()
-        self.assertEqual(saved['style']['asset_mode'], 'code')
+        self.assertEqual(saved['style']['asset_mode'], 'mixed')
         self.assertNotIn('url', self.manager.preview_info(draft['id'], draft['revision']))
 
     def test_save_rejects_modified_sample_artwork(self):
@@ -218,9 +218,10 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(failed['design'], draft['design'])
         self.assertEqual(failed['revision'], updated['revision'])
 
-    def test_saved_context_keeps_asset_policy_after_the_shared_style_changes(self):
+    def test_saved_legacy_context_does_not_override_ai_asset_choices(self):
         original = self.save(self.complete(self.create()))['style']
         context = render_style.load_render_context(original['id'], 'all_styles')
+        context['asset_mode'] = 'code'  # A snapshot from before per-asset planning.
         editor = self.complete(self.create(projectId='editor', sourceStyleId=original['id']))
         changed = copy.deepcopy(editor['design'])
         changed['asset_mode'] = 'mixed'
@@ -230,22 +231,22 @@ class StudioTests(unittest.TestCase):
         report['design'] = design_fingerprint(changed)
         write_json(output / 'preview.check.json', report)
         self.save(editor, 'Hybrid mới')
-        self.assertFalse(render_style.code_only_style(original['id']))
-        self.assertTrue(render_style.code_only_style(context))
         from png_assets import normalize_assets, image_specs
-        self.assertEqual(image_specs(normalize_assets(screenplay(), context)), [])
+        self.assertEqual(len(image_specs(normalize_assets(screenplay(), context))), 1)
         from backend import script_worker
         directory = self.repo / 'frozen-script'
         directory.mkdir()
         (directory / 'input.txt').write_text('Một đám mây chuyển động')
         write_json(directory / 'job.json', {'styleId': original['id']})
         write_json(directory / 'render_config.json', context)
-        with patch.object(script_worker.planner, 'generate_script', return_value=screenplay()) as generate, \
+        chosen = screenplay()
+        chosen['assets'][0].update(render_mode='png', render_reason='Detailed cloud illustration.')
+        with patch.object(script_worker.planner, 'generate_script', return_value=chosen) as generate, \
                 patch.object(script_worker, 'emit'):
             script_worker.run_script(directory)
         planned = json.loads((directory / 'kich_ban.json').read_text())
-        self.assertEqual(planned['assets'][0]['render_mode'], 'code')
-        self.assertIn('MOTION CANVAS ONLY', generate.call_args.kwargs['prompt_suffix'])
+        self.assertEqual(planned['assets'][0]['render_mode'], 'png')
+        self.assertIn('Choose independently for EVERY asset in EVERY style', generate.call_args.kwargs['prompt_suffix'])
 
     def test_duplicate_names_get_distinct_ids(self):
         first = self.save(self.complete(self.create()))['style']

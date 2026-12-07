@@ -10,7 +10,7 @@ import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./t
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
-import { categories, isCodeOnlyStyle, useStyleCatalog } from "./styleConfig";
+import { categories, useStyleCatalog } from "./styleConfig";
 import type { ReferenceImage } from "./referenceImages";
 import { phaseGalleryImages } from "./phaseImages";
 import StyleStudio from "./StyleStudio";
@@ -294,10 +294,10 @@ export function StylePicker({
       {studioOpen && <StyleStudio projectId={projectId} categoryId={categoryId} sourceStyleId={editingStyleId}
         onClose={() => setStudioOpen(false)}
         onSave={(styleId) => { onChange(styleId); setStudioOpen(false); }} />}
-      {!isCodeOnlyStyle(value) && hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
+      {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} busy={busy} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
-      {!isCodeOnlyStyle(value) && <StageUsage label="Ảnh PNG thành phần" usage={usage} />}
+      <StageUsage label="Ảnh PNG thành phần" usage={usage} />
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}

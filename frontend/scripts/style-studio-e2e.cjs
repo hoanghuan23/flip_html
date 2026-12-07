@@ -60,7 +60,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await clickText('Tạo phong cách mới');
     await waitSave();
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), 'Nét tím');
-    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('Canvas Only'));
+    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('AI chọn ảnh hoặc code cho từng vật thể'));
     await waitPreview();
     assert.equal(await page.$('dialog iframe'), null);
     assert.equal(await page.$('[aria-label="Tua cảnh mẫu"]'), null);
@@ -91,7 +91,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.$eval('button', () => [...document.querySelectorAll('button')].find(button => button.textContent.includes('Lưu phong cách')).disabled), true);
     await page.type('dialog input[maxlength="80"]', 'Màu nước của tôi');
     await waitSave();
-    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('Hybrid'));
+    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('AI chọn ảnh hoặc code cho từng vật thể'));
     assert.equal(await page.$$eval('[role="log"] img[alt="reference.png"]', nodes => nodes.length), 1);
     await waitPreview();
     await page.screenshot({path: path.join(screenshots, 'hybrid.png')});
@@ -102,7 +102,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.$$eval('[role="log"] > div', nodes => nodes.length), 1);
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), '');
     assert.deepEqual(errors, []);
-    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, reference image, Hybrid, regenerate and fresh draft. Screenshots: ' + screenshots);
+    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, reference image, per-asset rendering, regenerate and fresh draft. Screenshots: ' + screenshots);
   } catch (error) { if (page) await page.screenshot({path: path.join(screenshots, 'failure.png')}).catch(() => {}); throw new Error(error.stack + '\nBackend: ' + logs); }
   finally { if (browser) await browser.close(); child.kill('SIGTERM'); await new Promise(resolve => child.once('exit', resolve)); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

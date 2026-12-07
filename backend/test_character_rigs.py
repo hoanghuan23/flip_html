@@ -255,14 +255,19 @@ class GenerationTests(unittest.TestCase):
         width,height=alpha_fitted_size(alpha,[50,50],[450,450],[300,100],[300,400])
         self.assertLess(width,20,'A diagonal thin limb must not become a wide rectangle in validation')
         self.assertGreater(height,280)
-    def test_png_policy_preserves_art_and_native_styles_remain_code(self):
+    def test_character_rendering_uses_ai_choice_independently_of_style(self):
         script=screenplay()
         script['assets'][0].update(category='character',render_mode='code')
         hybrid=normalize_assets(script,load_render_context('lang-que'))
-        self.assertEqual(hybrid['assets'][0]['render_mode'],'png')
-        self.assertEqual(hybrid['assets'][0]['animation_mode'],'rigged_png')
-        native=normalize_assets(hybrid,load_render_context('art-svg'))
-        self.assertEqual(native['assets'][0]['render_mode'],'code')
+        self.assertEqual(hybrid['assets'][0]['render_mode'],'code')
+        self.assertNotIn('animation_mode',hybrid['assets'][0])
+        script['assets'][0]['render_mode']='png'
+        native=normalize_assets(script,load_render_context('art-svg'))
+        self.assertEqual(native['assets'][0]['render_mode'],'png')
+        self.assertEqual(native['assets'][0]['animation_mode'],'rigged_png')
+        script['assets'][0]['render_mode']='code'
+        script['assets'][0]['animation_mode']='rigged_png'
+        native=normalize_assets(script,load_render_context('art-svg'))
         self.assertNotIn('animation_mode',native['assets'][0])
         self.assertEqual(script['assets'][0]['render_mode'],'code')
 

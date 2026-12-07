@@ -9,14 +9,12 @@ ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
 TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
-def code_only_style(style_id):
-    if isinstance(style_id, dict) and 'asset_mode' in style_id:
-        return style_id['asset_mode'] == 'code'
-    if isinstance(style_id, dict):
-        style_id = style_id.get('id')
-    from backend.models import load_style_config
-    return any(row['id'] == style_id and row.get('asset_mode') == 'code'
-               for row in load_style_config()['styles'])
+def code_only_script(script):
+    """Image support follows the screenplay's assets, never the visual style."""
+    return (all(asset.get('render_mode') == 'code' and asset.get('illustration_number') is None
+                for asset in script['assets'])
+            and not any(phase.get('illustration_events') or phase.get('background_image')
+                        for phase in script['phases']))
 
 
 def render_engine_for_style(style_id):
@@ -30,11 +28,10 @@ def render_engine_for_style(style_id):
 def script_planning_rules(style_id):
     context = style_id if isinstance(style_id, dict) else None
     if (context or {}).get('render_engine') == 'motion-canvas' or (context is None and render_engine_for_style(style_id) == 'motion-canvas'):
-        from motion_canvas_motion import SCRIPT_RULES, CODE_ONLY_SCRIPT_RULES
+        from motion_canvas_motion import SCRIPT_RULES
         from motion_policy import MOTION_RULES
         context = context or load_render_style(style_id)
-        rules = CODE_ONLY_SCRIPT_RULES if code_only_style(context) else SCRIPT_RULES
-        return rules + context.get('planning_rules', '') + MOTION_RULES
+        return context.get('planning_rules', '') + SCRIPT_RULES + MOTION_RULES
     return ''
 
 
@@ -64,8 +61,8 @@ def _load_render_style(style_id):
     if not skill.strip() or not isinstance(preset, dict) or preset.get('id') != style_id:
         raise ValueError(f'Cấu hình phong cách {style_id} không hợp lệ.')
     context = {'id': style_id, 'skill': skill, 'preset': preset,
-               'asset_mode': entry.get('asset_mode', 'mixed'), 'style_revision': entry.get('revision', 1)}
-    if context['asset_mode'] != 'code' and entry.get('preview_path'):
+               'asset_mode': 'mixed', 'style_revision': entry.get('revision', 1)}
+    if entry.get('preview_path'):
         preview = (root / entry['preview_path']).resolve()
         if not preview.is_relative_to(STYLES_ROOT.resolve()):
             raise ValueError('Ảnh mẫu nằm ngoài skills/styles.')

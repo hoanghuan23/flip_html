@@ -56,12 +56,12 @@ layout, stripped-down facade or different tree. Plan close-ups only when useful
 or requested, preserving the underlying construction. Avoid a large empty
 foreground that shrinks the setting and people; choose its share from the shot.
 
-## Motion Canvas only
+## Per-subject rendering
 
-Every asset must use render_mode code, including detailed architecture, trees,
-people and props. Explain the native node/path construction in render_reason.
+Choose render_mode png or code for each asset, including architecture, trees,
+people and props. Explain the subject's detail and motion requirements in render_reason.
 Separate independently moving subjects and articulated parts. Use one paper
 background; keep identity, ink weight, scale and perspective consistent across
-nodes and poses. Draw fine structural detail with reusable geometry and paths.
-No generated or embedded images, PNGs, raster textures, sprites or image overlays.
-Uploaded images may guide composition and subject appearance as references only.
+images, nodes and poses. Use PNG for detailed illustration when appropriate and
+native geometry for continuously deforming shapes. Uploaded images follow their
+requested reference or illustration role.

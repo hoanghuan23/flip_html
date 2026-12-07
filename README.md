@@ -153,9 +153,9 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 ## AI Style Studio
 
 Bấm **Tạo phong cách mới** để chat bằng văn bản hoặc gửi ảnh JPG/PNG/WebP. Bản mới
-chỉ có một lời chào và vùng preview trống. AI tự chọn **Canvas Only** (`asset_mode:
-"code"`) hoặc **Hybrid** (`"mixed"`) theo độ chi tiết và nhu cầu chuyển động;
-biểu đồ, chữ và hình học vẫn được dựng bằng code trong Hybrid.
+chỉ có một lời chào và vùng preview trống. Style định nghĩa diện mạo, bảng màu và
+nét vẽ. Khi lập kịch bản, AI tự chọn sinh PNG hoặc viết code cho từng vật thể
+theo độ chi tiết và nhu cầu chuyển động; chữ, số và biểu đồ dùng code.
 
 Mỗi lượt chat phân tích phong cách rồi sinh trực tiếp một **ảnh mẫu tĩnh 1920×1080**
 qua `/generate-image`, có gửi kèm ảnh tham khảo. Studio không viết kịch bản mẫu,
@@ -170,8 +170,8 @@ cuộc chat mới. Mỗi phong cách nhận tối đa 5 ảnh, 5 MB/ảnh, 20 MB
 Backend tạo `skills/styles/<id>/` gồm `SKILL.md`, `style.json`, `preview_style.png`,
 `studio.json`, `preview/` và ảnh tham khảo nếu có. Ảnh thẻ lấy từ ảnh mẫu tĩnh.
 Ảnh mẫu được kiểm tra PNG, kích thước và hash gắn với thiết kế trước khi lưu.
-Các quy tắc chuyển động và lựa chọn Canvas Only/Hybrid vẫn dùng khi tạo video;
-ảnh mẫu được sinh bằng API ảnh cho cả hai chế độ. Bản nháp animation cũ vẫn mở và lưu được.
+Các quy tắc chuyển động vẫn dùng khi tạo video; AI chọn PNG/code riêng cho từng
+vật thể trong kịch bản. Ảnh mẫu luôn được sinh bằng API ảnh. Bản nháp animation cũ vẫn mở và lưu được.
 Config được cập nhật cho nhóm hiện tại và “Tất cả”, frontend tự chọn style vừa lưu.
 Nút **Chỉnh sửa** trên thẻ chỉ áp dụng cho style tự tạo; sửa giữ ID và tăng revision.
 Style đang sửa chưa ảnh hưởng đến bản dùng chung cho tới khi lưu.
@@ -222,12 +222,13 @@ Mỗi asset khai báo `render_mode: "png" | "code"` và `render_reason`.
 `image_size: [width,height]` tùy chọn cho ảnh, đủ độ phân giải khi zoom.
 Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bảng màu, độ mảnh nét,
 tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
-Art Line và Data Visualization luôn ép render_mode code, kể cả kịch bản cũ
-đã chọn PNG. Bỏ qua bước duyệt PNG và các lớp ảnh tải lên; ảnh đính kèm chỉ làm
-tham khảo để vẽ lại bằng code. Hybrid dùng PNG cho nền, chân dung tĩnh và đồ vật
-chuyển động nguyên khối. Nhân vật người cần diễn hoạt khớp dùng PNG với
-`animation_mode: "rigged_png"`, kể cả khi kịch bản cũ chọn code; vật thể biến dạng
-vẫn dùng geometry. Nhân vật mẫu giữ nhận diện và tham chiếu kit/preset.
+AI chọn phương pháp riêng cho từng asset ở mọi style, gồm Art Line và Data
+Visualization. Renderer giữ lựa chọn trong kịch bản, không ép theo style hoặc
+loại vật thể. Nhân vật chọn PNG và cần diễn hoạt khớp dùng
+`animation_mode: "rigged_png"`; nhân vật chọn code dùng geometry có khớp.
+Ảnh tải lên giữ vai trò đã chỉ định. Nhân vật mẫu giữ nhận diện và tham chiếu kit/preset.
+Kịch bản cũ thiếu render_mode giữ mặc định code cho effect/ui, PNG cho loại khác.
+Kịch bản đã lưu giữ lựa chọn cũ; tạo lại kịch bản để AI đánh giá lại từng vật thể.
 
 Rig sinh một ảnh nhân vật chuẩn có đính kèm ảnh mẫu style, sau đó chọn số lớp
 PNG theo các động tác thật trong kịch bản. Chỉ đi bộ cần 9 lớp; chỉ với tay cần
@@ -247,7 +248,7 @@ worker được đồng bộ để các kết quả đồng thời không làm h
 `character_rigs.json` v2 lưu chuyển động, các vùng ảnh được gộp, ảnh/hash, quan hệ
 xương, điểm neo, chiều dài và thứ tự lớp; vẫn đọc được rig v1 với 15 lớp cũ.
 Compiler chỉ cho phép `RiggedCharacter` và `rig(id,view)` từ `@flip/rig`, nhúng các
-PNG đã xác thực vào bundle và cấm rig trong Canvas Only. Các hàm `walkTo`,
+PNG đã xác thực vào bundle; kịch bản chỉ có asset code không dùng rig PNG. Các hàm `walkTo`,
 `poseTo`, `reachTo`, `attach`, `release` điều khiển IK và tiếp xúc. Vị trí nhân vật
 là trung điểm chân trên mặt đất, `height` là chiều cao hiển thị; mục tiêu tay/ghế
 dùng tọa độ Motion Canvas trong cùng node cha. Gallery hiển thị nhân vật ráp và

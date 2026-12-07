@@ -13,7 +13,7 @@ from character_assets import CharacterAssets, pose_asset, reference_prompt
 from character_presets import is_template_character
 from backend.illustrations import uploaded_background
 from scene_logic import REAL_WORLD_RULES
-from render_style import style_prompt, load_render_style, code_only_style
+from render_style import style_prompt, load_render_style
 
 
 def digest(value):
@@ -21,37 +21,22 @@ def digest(value):
 
 
 def normalize_assets(script, context):
-    """Enforce the selected style's asset policy, including saved screenplays."""
+    """Preserve per-asset choices; fill legacy defaults and prepare PNG rigs."""
     result = copy.deepcopy(script)
-    code_only = code_only_style(context)
     from motion_policy import articulated_assets
     articulated = articulated_assets(result)
     for asset in result['assets']:
-        if code_only:
-            asset['render_mode'] = 'code'
-            asset['render_reason'] = 'Draw entirely with native Motion Canvas nodes, paths and text.'
-            asset.pop('illustration_number', None)
-            asset.pop('image_size', None)
-            asset.pop('animation_mode', None)
-            continue
         default = 'code' if asset.get('category') in ('effect', 'ui') else 'png'
         asset.setdefault('render_mode', default)
-        if asset.get('category') == 'character' and asset.get('rig_type', 'biped') == 'biped':
+        if asset.get('illustration_number') is not None:
             asset['render_mode'] = 'png'
+        if asset['render_mode'] == 'code':
+            asset.pop('animation_mode', None)
+            continue
         if (asset['id'] in articulated or asset.get('animation_mode') == 'rigged_png') and asset.get('illustration_number') is None:
             if asset.get('category') == 'character' and asset.get('rig_type', 'biped') == 'biped':
                 asset['render_mode'] = 'png'
                 asset['animation_mode'] = 'rigged_png'
-                asset['render_reason'] = 'Preserve illustrated PNG identity; animate painted parts with the trusted skeletal rig.'
-            elif asset.get('category') != 'character':
-                asset['render_mode'] = 'code'
-                asset['render_reason'] = 'Deform geometry continuously; no full-body pose dissolves.'
-        if asset.get('illustration_number') is not None:
-            asset['render_mode'] = 'png'
-    if code_only:
-        for phase in result['phases']:
-            phase.pop('illustration_events', None)
-            phase.pop('background_image', None)
     return result
 
 

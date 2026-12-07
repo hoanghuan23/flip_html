@@ -32,6 +32,7 @@ CODE = (mc.ENGINE_ROOT / 'examples/adapter.tsx').read_text(encoding='utf-8')
 
 def short_script(two=False):
     script = screenplay()
+    script['assets'][0].update(render_mode='code', render_reason='Simple cloud geometry.')
     script['phases'][0]['duration'] = 1.25
     script['phases'][0]['actions'][0]['end'] = 1.25
     script['total_duration'] = 1.25
@@ -210,7 +211,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(render_engine_for_style(self.context['id']), 'motion-canvas')
         self.assertEqual(self.context['preset']['background'], '#141824')
         rules = script_planning_rules(self.context['id'])
-        self.assertIn(mc.CODE_ONLY_SCRIPT_RULES, rules)
+        self.assertIn(mc.SCRIPT_RULES, rules)
         self.assertIn(self.context['planning_rules'], rules)
         request = Mock(return_value=json.dumps({'code': CODE}))
         with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('No images')):
@@ -242,22 +243,25 @@ class PipelineTests(unittest.TestCase):
         finally:
             manager.close()
 
-    def test_native_styles_override_old_png_and_overlay_choices_before_compile(self):
+    def test_style_does_not_override_png_or_overlay_choices_before_compile(self):
         script = short_script()
         script['assets'][0].update(render_mode='png', illustration_number=1)
         script['phases'][0]['illustration_events'] = [{'operation': 'show', 'number': 1, 'time': 0}]
+        from backend.test_png_motion_canvas import fixture_png
         for style in ('art-svg', 'data-visualization'):
-            with self.subTest(style=style), patch.object(mc, 'illustration_overlays', side_effect=AssertionError('No image overlays')):
+            with self.subTest(style=style), patch('png_assets.uploaded_background') as supplied, \
+                    patch.object(mc, 'illustration_overlays', return_value=[]) as overlays:
+                supplied.return_value = fixture_png(self.output / 'supplied.png')
                 self.context = load_render_context(style)
                 self.compile.reset_mock()
                 request = Mock(return_value=json.dumps({'code': CODE}))
                 fingerprint = self.build(request, script, redo=True)
-                self.assertEqual(self.compile.call_args.kwargs, {'code_only': True})
+                self.assertIn('CLOUD', self.compile.call_args.kwargs['assets'])
+                overlays.assert_called_once()
                 prompt = request.call_args.args[0]
-                self.assertIn('MOTION CANVAS ONLY', prompt)
-                self.assertNotIn('AVAILABLE PNG ASSETS', prompt)
-                self.assertNotIn('"render_mode": "png"', prompt)
-                self.assertNotIn('"illustration_events"', prompt)
+                self.assertIn('AVAILABLE PNG ASSETS', prompt)
+                self.assertIn('"render_mode": "png"', prompt)
+                self.assertIn('"illustration_events"', prompt)
                 mc.validate_published(self.output, script, fingerprint, self.context)
 
     def test_api_models_accept_uploads_for_all_registered_styles(self):

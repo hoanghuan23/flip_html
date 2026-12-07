@@ -1,6 +1,6 @@
 import { expect, it, vi, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { applyStyleConfig, refreshStyleConfig, isCodeOnlyStyle, styles, categories, styleRevision, type StyleConfig } from "./styleConfig";
+import { applyStyleConfig, refreshStyleConfig, styles, categories, styleRevision, type StyleConfig } from "./styleConfig";
 import { getStyle } from "./styleCatalog";
 import { newProject, signature } from "./types";
 import PreviewPanel from "./PreviewPanel";
@@ -21,8 +21,14 @@ it("loads saved styles and thumbnail URLs from the running backend without a reb
   await refreshStyleConfig();
   expect(styles.some(style => style.id === custom.id)).toBe(true);
   expect(categories.every(category => category.allowedStyles.includes(custom.id))).toBe(true);
-  expect(isCodeOnlyStyle(custom.id)).toBe(true);
   expect(getStyle(custom.id).previewUrl).toBe("/api/styles/my-style/preview?revision=1");
+});
+
+it("does not hide image usage based on a legacy code-only style", () => {
+  applyStyleConfig(config());
+  const project = newProject(); project.styleId = custom.id;
+  const markup = renderToStaticMarkup(<PreviewPanel project={project} previewBusy={false} exporting={{ busy: false }} />);
+  expect(markup).toContain("Sinh ảnh PNG");
 });
 
 it("marks old previews stale after editing a style and retains their recorded asset mode", () => {

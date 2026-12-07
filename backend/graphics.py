@@ -147,12 +147,14 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
             row['audio'] = {'url': f"/api/previews/{job['id']}/{audio['src']}", 'duration': actual}
     usage_path = output / 'token_usage.json'
     usage = json.loads(usage_path.read_text(encoding='utf-8')) if usage_path.is_file() else job.get('tokenUsage')
+    from render_style import code_only_script
     snapshot = {'id': job['id'], 'revision': fingerprint, 'renderer': VERSION,
                 **job['config'], 'sourceSignature': signature(job['config']),
                 'duration': sum(p['duration'] for p in phases),
                 'complete': not partial, 'totalPhases': len(script['phases']),
                 'width': 1920, 'height': 1080, 'phases': rows,
-                'styleRevision': context.get('style_revision', 1), 'assetMode': context.get('asset_mode', 'mixed'),
+                'styleRevision': context.get('style_revision', 1),
+                'assetMode': 'code' if code_only_script(script) else 'mixed',
                 **({'tokenUsage': usage} if usage is not None else {})}
     target = output / ('preview.json' if partial else 'snapshot.json')
     temporary = target.with_suffix('.tmp')

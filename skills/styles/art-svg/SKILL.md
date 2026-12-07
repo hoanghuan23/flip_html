@@ -75,12 +75,11 @@ For visual references, use [matching.md](references/matching.md).
 ## Render engine
 
 Use the [Motion Canvas engine](../../render-engine/motion-canvas/SKILL.md).
-Draw every subject entirely with native Motion Canvas nodes, geometry, Path and Txt,
-including detailed architecture, vegetation, people and props. Use render_mode code
-for every asset. Do not generate, embed or compose PNGs, raster textures, sprites
-or uploaded image overlays. Uploaded images are visual references for code drawings only.
+Choose render_mode png or code separately for each subject, based on detail and motion.
+Compose generated PNG illustrations and native Motion Canvas geometry, Path and Txt
+according to the screenplay's choices. Uploaded images follow their screenplay role.
 Keep one warm paper background. Preserve fine ink contours, natural proportions,
-material detail and sparse muted accents in code. Separate independently moving
-parts and animate their geometry for articulated movement and pose changes.
+material detail and sparse muted accents across both PNG and code assets. Separate
+independently moving parts; animate geometry or painted rigs for articulated movement.
 The legacy style id art-svg is retained for saved selections only; no SVG renderer
 or SVG scene code is used.

@@ -19,11 +19,9 @@ JSON object with a `code` string containing a complete TSX module. The applicati
 owns project configuration, HTML, playback, fonts, narration and export. Write no
 HTML, player UI, file operations, network calls or separate project/config files.
 
-The selected style's asset policy takes priority. Art Line and Data Visualization
-allow native Motion Canvas nodes, paths and text only, including supporting
-illustrations. Do not import Img or @flip/assets for these styles. Do not generate
-or embed images, raster textures, sprites or uploaded image overlays.
-For styles that allow images, compose detailed PNG illustrations with geometry, paths and text.
+Each screenplay asset's render_mode takes priority over style-wide method restrictions.
+Styles control appearance only. Draw code assets with native geometry and compose
+PNG illustrations from the supplied manifest, in every style.
 Use Img only with src={asset("EXACT_ID")} after importing {asset} from @flip/assets.
 The application provides verified PNG assets, logical sizes and visible alpha bounds.
 Do not output URLs, raster data URLs, SVG markup/files or the SVG component.
@@ -32,15 +30,15 @@ Separate independently moving parts. Physical actions use connected joint hierar
 or continuous geometry, with preparation, contact and follow-through. Keep feet
 planted during stance and bind carried props to moving hand anchors. Full-body PNG
 pose crossfades are only suitable for presentation or expression changes, never as
-a replacement for walking, reaching, bending or sitting. In Hybrid styles, human
-characters use animation_mode rigged_png: painted PNG layers chosen for the actual
+a replacement for walking, reaching, bending or sitting. PNG human characters needing
+joint motion use animation_mode rigged_png: painted PNG layers chosen for the actual
 scripted joints and animated by the trusted @flip/rig library. Head follows torso,
 hands follow forearms; inactive joints share a layer. Never demand a fixed 15-part
 kit or replace illustrated characters with native geometry. rig_capabilities on the
 preview lists the available actions; do not invent unsupported motion.
 Use RiggedCharacter with rig(id,view); walkTo, poseTo and reachTo own finite joint
-animation. Position is the ground midpoint; height is screen pixels. Art Line and
-Data Visualization remain native code only and must not import @flip/rig.
+animation. Position is the ground midpoint; height is screen pixels. Code characters
+use native connected geometry; preserve the screenplay's per-character choice.
 Match PNG and code line weights at the final screen size.
 For each supplied motion check, use a persistent root key="subject:EXACT_ID" with
 the subject's visible parts beneath it. Animate local child joints/geometry for

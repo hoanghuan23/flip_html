@@ -29,7 +29,7 @@ def run_script(directory):
         content = (directory / 'input.txt').read_text(encoding='utf-8')
         metadata_path = directory / 'job.json'
         metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
-        from render_style import script_planning_rules, code_only_style
+        from render_style import script_planning_rules
         context_path = directory / 'render_config.json'
         context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
         prompt_suffix = script_planning_rules(context)
@@ -39,12 +39,8 @@ def run_script(directory):
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
-        if code_only_style(context):
-            from png_assets import normalize_assets
-            script = normalize_assets(script, context if isinstance(context, dict) else {'id': metadata['styleId']})
-        else:
-            attach_events(script, parse_detailed(content), references, content=content)
-            validate_events(script, references)
+        attach_events(script, parse_detailed(content), references, content=content)
+        validate_events(script, references)
         project_script(script)
         emit(stage='saving')
         temporary = directory / 'kich_ban.tmp'

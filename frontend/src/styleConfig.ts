@@ -55,9 +55,6 @@ export function useStyleCatalog() {
     () => version, () => version);
 }
 export const styleRevision = (id: StyleId) => styles.find(style => style.id === id)?.revision ?? 1;
-export function isCodeOnlyStyle(styleId: StyleId): boolean {
-  return styles.some(style => style.id === styleId && style.asset_mode === "code");
-}
 export function renderEngineForStyle(styleId: StyleId): string {
   return styles.find(style => style.id === styleId)?.render_engine ?? (styles.some(style => style.id === styleId) ? "motion-canvas" : styleId);
 }

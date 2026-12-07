@@ -15,13 +15,10 @@ DESIGN_PROMPT = '''You are a Vietnamese graphic style designer. Return ONLY a JS
 Interpret the whole conversation and attached reference images. Generate or refine a reusable style,
 not a description tied to the sample subject. Speak Vietnamese in UI fields and assistant_message.
 The user names the style separately. Do not generate or suggest a style name, including in assistant_message.
-Choose asset_mode yourself, based on actual complexity and animation needs:
-- code (Canvas Only): basic geometry, charts, technical diagrams, kinetic typography,
-  simple line art, stick figures, futuristic HUD; minimal cartoons can also be code.
-- mixed (Hybrid = Motion Canvas + generated PNG): detailed cartoons, complex landscapes,
-  watercolor/oil paint, photorealism, detailed anatomy, complex organic textures.
-These are guidelines, not keyword rules. Reassess when requirements change. Explain your choice
-briefly in reason and assistant_message. Hybrid still draws text/numbers/charts in code.
+Set asset_mode to mixed for compatibility. Rendering methods are chosen later for each
+screenplay subject, based on its detail and motion; never constrain an entire style to
+code or PNG. Describe reusable visual characteristics in reason and assistant_message.
+Keep visual/animation rules independent of rendering method. Text/numbers/charts use code.
 Use references for visual characteristics, never embed an uploaded image as the preview itself.
 Keep the previous sample_scene content unless the user asks for different subjects or scenery.
 The Studio sample is ONE static illustration, 1920x1080, no captions or player controls.
@@ -45,7 +42,7 @@ def make_context(design, style_id='style-draft', revision=1):
              + '\n\n## Motion Canvas animation adaptation\n' + json.dumps(design['animation'], ensure_ascii=False, indent=2)
              + '\n\nApply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.\n')
     from motion_canvas_motion import runtime_fingerprint
-    return {'id': style_id, 'asset_mode': design['asset_mode'], 'style_revision': revision,
+    return {'id': style_id, 'asset_mode': 'mixed', 'style_revision': revision,
             'render_engine': 'motion-canvas', 'runtime_revision': runtime_fingerprint(),
             'skill': skill, 'preset': preset,
             'engine_skill': (ENGINES_ROOT / 'motion-canvas/SKILL.md').read_text(encoding='utf-8'),

@@ -174,7 +174,7 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
             <span key={index} style={{ backgroundColor: color.hex }} title={`${color.name}: ${color.hex}`} aria-label={color.hex} />)}</div></div>
           <div className={s.studioTraits}><h4>Đặc điểm phong cách</h4><dl>{Object.entries(draft.design.traits).map(([label, value]) =>
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>
-          <p className={s.studioMode}><strong>{draft.design.asset_mode === "code" ? "Canvas Only" : "Hybrid"}</strong> · {draft.design.reason}</p>
+          <p className={s.studioMode}><strong>AI chọn ảnh hoặc code cho từng vật thể</strong> · {draft.design.reason}</p>
         </>}
       </section>
     </div>

@@ -7,9 +7,9 @@ and `@motion-canvas/2d`, plus `{asset}` from `@flip/assets` and
 `{RiggedCharacter, rig}` from `@flip/rig`. Use Motion Canvas's JSX runtime, not React.
 
 Allowed drawing primitives include Node, Layout, Rect, Circle, Line, Spline,
-Polygon, Path and Txt. Art Line and Data Visualization require code-only scenes;
-Img, @flip/assets, @flip/rig and image overlays are forbidden for these styles.
-For styles allowing images, every Img source must be `src={asset("EXACT_ID")}`,
+Polygon, Path and Txt. Follow each screenplay asset's render_mode in every style.
+Style controls appearance, not whether a subject uses PNG or code.
+Every Img source must be `src={asset("EXACT_ID")}`,
 using an id from the supplied PNG manifest. Pose crossfades are for presentation or
 expression changes only; physical actions require intermediate joint/shape motion.
 do not set `.src` dynamically or create image sources through object properties.
@@ -32,7 +32,7 @@ The checker samples within each action window, ignores opacity/style-only change
 and requires child joint/geometry changes for articulated motion. Root translation
 alone is valid for a rigid prop, not for a walking or bending character.
 
-In Hybrid, animation_mode rigged_png characters must use RiggedCharacter with
+Characters with animation_mode rigged_png must use RiggedCharacter with
 rig("EXACT_ID","EXACT_VIEW") from the verified manifest. Position denotes the
 ground midpoint, height denotes final screen pixels. Use the trusted walkTo,
 poseTo('stand'|'sit'|'bend'), reachTo('L'|'R'), attach and release methods; do not
