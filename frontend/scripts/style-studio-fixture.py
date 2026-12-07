@@ -13,18 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from backend.test_style_studio import DESIGN, png
-from backend.test_scripts import screenplay
-
-CODE = (ROOT / 'skills/render-engine/motion-canvas/examples/adapter.tsx').read_text()
-HYBRID_CODE = '''import {makeScene2D, Img, Rect} from '@motion-canvas/2d';
-import {createRef} from '@motion-canvas/core';
-import {asset} from '@flip/assets';
-export default makeScene2D(function* (view) {
-  const subject = createRef<Img>();
-  view.add(<><Rect width={1920} height={1080} fill={'#ffffff'} />
-  <Img ref={subject} src={asset('CLOUD')} width={512} height={512} x={-300}/></>);
-  yield* subject().position.x(300, 6);
-});'''
 
 
 class AI(BaseHTTPRequestHandler):
@@ -43,19 +31,8 @@ class AI(BaseHTTPRequestHandler):
             design.update(asset_mode='mixed' if mixed else 'code',
                           assistant_message='Đã tạo phong cách Hybrid.' if mixed else 'Đã tạo phong cách Canvas Only.')
             response = {'success': True, 'result': json.dumps(design)}
-        elif 'Return ONLY a complete JSON screenplay' in prompt:
-            script = screenplay()
-            script['assets'][0].update(render_mode='code' if 'MOTION CANVAS ONLY' in prompt else 'png', render_reason='fixture policy')
-            script['total_duration'] = script['phases'][0]['duration'] = 6
-            script['phases'][0]['narration'] = ''
-            script['phases'][0].pop('caption', None)
-            for action in script['phases'][0]['actions']:
-                action['end'] = 6
-            response = {'success': True, 'result': json.dumps(script)}
         else:
-            # The context contains asset_mode; do not infer the mode from a filename.
-            mixed = 'AVAILABLE PNG ASSETS' in prompt
-            response = {'success': True, 'result': json.dumps({'code': HYBRID_CODE if mixed else CODE})}
+            raise AssertionError('Unexpected AI request: ' + self.path)
         data = json.dumps(response).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')

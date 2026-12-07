@@ -207,8 +207,7 @@ class StyleStudioManager(ScriptJobManager):
     @staticmethod
     def preview_info(draft_id, revision):
         base = f'/api/style-drafts/{draft_id}/versions/{revision}'
-        return {'revision': revision, 'url': base + '/phase_1.html',
-                'imageUrl': base + '/preview_style.png', 'duration': 6}
+        return {'revision': revision, 'imageUrl': base + '/preview_style.png'}
 
     def turn(self, draft_id, request: MessageRequest, *, regenerate=False):
         with self.lock:
@@ -246,7 +245,7 @@ class StyleStudioManager(ScriptJobManager):
                 image_id = uuid.uuid4().hex
                 atomic_write(self.root / draft_id / 'references' / (image_id + '.png'), data)
                 images.append({'id': image_id, 'filename': filename})
-            text = 'Tạo một biến thể preview mới, giữ nguyên phong cách và nội dung cảnh mẫu.' if regenerate else request.text.strip()
+            text = 'Tạo một ảnh mẫu mới, giữ nguyên phong cách và nội dung cảnh mẫu.' if regenerate else request.text.strip()
             draft['messages'].append({'role': 'user', 'text': text, 'images': images})
             draft.update(revision=draft['revision'] + 1, status='queued', stage='queued', error=None,
                          updatedAt=now(), saved=None)
@@ -345,13 +344,18 @@ class StyleStudioManager(ScriptJobManager):
             # Save only artifacts verified together, not arbitrary browser-supplied content.
             from .style_worker import make_context
             context = make_context(design, source_id, revision)
-            from motion_canvas_motion import validate_published
-            original_context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-            script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
-            fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
-            validate_published(output, script, fingerprint, original_context)
-            if not (output / 'preview_style.png').is_file():
-                raise ValueError('Thiếu ảnh đại diện từ animation.')
+            if (output / 'preview.check.json').is_file():
+                from .style_preview import validate_preview
+                validate_preview(output, draft['design'])
+            else:
+                # Keep previously completed animation drafts saveable.
+                from motion_canvas_motion import validate_published
+                original_context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
+                script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
+                fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
+                validate_published(output, script, fingerprint, original_context)
+                if not (output / 'preview_style.png').is_file():
+                    raise ValueError('Thiếu ảnh mẫu phong cách.')
             staged.mkdir(parents=True)
             try:
                 (staged / 'SKILL.md').write_text(context['skill'], encoding='utf-8')

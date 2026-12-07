@@ -6,7 +6,7 @@ export interface StyleDesign {
   name: string; description: string; asset_mode: "code" | "mixed"; reason: string;
   palette: { name: string; hex: string }[]; traits: Record<string, string>;
 }
-export interface StylePreview { revision: number; url: string; imageUrl: string; duration: number }
+export interface StylePreview { revision: number; imageUrl: string }
 export interface StyleDraft {
   id: string; projectId: string; categoryId: string; sourceStyleId?: string;
   baseStyleRevision?: number | null;
@@ -28,7 +28,7 @@ export const renameStyleDraft = (draft: StyleDraft, name: string) =>
 export const saveStyleDraft = (draft: StyleDraft, name: string) =>
   api<{ style: StyleEntry; config: StyleConfig }>(`/api/style-drafts/${draft.id}/save`, { revision: draft.revision, baseStyleRevision: draft.baseStyleRevision ?? null, name });
 export const styleStages: Record<string, string> = {
-  queued: "Đang chờ tạo phong cách…", analyzing: "AI đang phân tích phong cách…", planning: "AI đang thiết kế cảnh mẫu…",
-  images: "AI đang sinh ảnh thành phần…", phases: "AI đang dựng animation…", compiling: "Đang biên dịch Motion Canvas…",
-  checking: "Đang kiểm tra animation…", preparing: "Đang chuẩn bị preview…",
+  queued: "Đang chờ tạo phong cách…", analyzing: "AI đang phân tích phong cách…", planning: "AI đang chuẩn bị ảnh mẫu…",
+  images: "AI đang tạo ảnh mẫu…", phases: "AI đang dựng animation…", compiling: "Đang biên dịch Motion Canvas…",
+  checking: "Đang kiểm tra ảnh mẫu…", preparing: "Đang chuẩn bị preview…",
 };

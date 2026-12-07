@@ -154,16 +154,21 @@ chỉ có một lời chào và vùng preview trống. AI tự chọn **Canvas O
 "code"`) hoặc **Hybrid** (`"mixed"`) theo độ chi tiết và nhu cầu chuyển động;
 biểu đồ, chữ và hình học vẫn được dựng bằng code trong Hybrid.
 
-Mỗi lượt chat tạo một animation mẫu 6 giây, 1920×1080, không thuyết minh bằng
-pipeline Motion Canvas hiện có. AI giữ nội dung cảnh mẫu khi tinh chỉnh phong cách.
-**Tạo lại** sinh một biến thể khác. Đóng Studio không hủy tác vụ đang chạy; mở lại
+Mỗi lượt chat phân tích phong cách rồi sinh trực tiếp một **ảnh mẫu tĩnh 1920×1080**
+qua `/generate-image`, có gửi kèm ảnh tham khảo. Studio không viết kịch bản mẫu,
+không dựng HTML/animation và không cần biên dịch Motion Canvas hoặc Chrome.
+AI giữ nội dung cảnh mẫu khi tinh chỉnh phong cách. **Tạo lại** sinh một ảnh biến thể khác.
+Đóng Studio không hủy tác vụ đang chạy; mở lại
 hoặc tải lại trang tiếp tục bản nháp của dự án. **Bắt đầu phong cách khác** tạo một
 cuộc chat mới. Mỗi phong cách nhận tối đa 5 ảnh, 5 MB/ảnh, 20 MB tổng sau chuẩn hóa.
 Ảnh tham khảo được kiểm tra, giới hạn 32 triệu pixel và thu nhỏ tối đa 2048 px/cạnh.
 
 **Lưu phong cách** chỉ hoạt động khi revision hiện tại đã dựng và kiểm tra thành công.
 Backend tạo `skills/styles/<id>/` gồm `SKILL.md`, `style.json`, `preview_style.png`,
-`studio.json`, `preview/` và ảnh tham khảo nếu có. Ảnh thẻ lấy từ chính animation.
+`studio.json`, `preview/` và ảnh tham khảo nếu có. Ảnh thẻ lấy từ ảnh mẫu tĩnh.
+Ảnh mẫu được kiểm tra PNG, kích thước và hash gắn với thiết kế trước khi lưu.
+Các quy tắc chuyển động và lựa chọn Canvas Only/Hybrid vẫn dùng khi tạo video;
+ảnh mẫu được sinh bằng API ảnh cho cả hai chế độ. Bản nháp animation cũ vẫn mở và lưu được.
 Config được cập nhật cho nhóm hiện tại và “Tất cả”, frontend tự chọn style vừa lưu.
 Nút **Chỉnh sửa** trên thẻ chỉ áp dụng cho style tự tạo; sửa giữ ID và tăng revision.
 Style đang sửa chưa ảnh hưởng đến bản dùng chung cho tới khi lưu.
@@ -188,7 +193,7 @@ Request lỗi revision hoặc hai phiên cùng lưu một style trả HTTP 409.
 được chuyển thành file ảnh đính kèm thật cho Codex. Request chỉ có `{prompt, model}`
 vẫn tương thích. Sau khi cập nhật `codex_server`, khởi động lại dịch vụ đó để nhận API mới.
 
-Kiểm tra bằng AI giả lập, pipeline dựng cảnh và Chrome thật:
+Kiểm tra bằng AI giả lập, luồng sinh ảnh và Chrome thật:
 
 ```bash
 python3 -m unittest backend.test_style_studio

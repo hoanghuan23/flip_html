@@ -1,0 +1,149 @@
+{
+  "design": {
+    "description": "Minh họa hoạt hình 2D giàu không khí, với nét mực nâu hữu cơ, màu đất ấm, ánh sáng dịu và chất liệu giấy thủ công.",
+    "asset_mode": "mixed",
+    "reason": "Phong cách có nhiều chất liệu hữu cơ như mái ngói, gỗ, lá cây, tường cũ và vải vóc. Ảnh PNG giúp giữ độ phong phú của nền mới, trong khi mã vẫn điều khiển tốt bố cục, nhân vật và chuyển động vi mô.",
+    "background": "#6B6252",
+    "palette": [
+      {
+        "name": "Nâu gỗ cũ",
+        "hex": "#5A4637"
+      },
+      {
+        "name": "Đất nung",
+        "hex": "#A9684F"
+      },
+      {
+        "name": "Xanh áo dịu",
+        "hex": "#547286"
+      },
+      {
+        "name": "Đỏ len ấm",
+        "hex": "#9F3F3C"
+      },
+      {
+        "name": "Xanh lá rêu",
+        "hex": "#6F7949"
+      },
+      {
+        "name": "Vàng giấy",
+        "hex": "#D5B77A"
+      },
+      {
+        "name": "Kem tường",
+        "hex": "#D8C7A8"
+      },
+      {
+        "name": "Than đen",
+        "hex": "#242523"
+      }
+    ],
+    "traits": {
+      "nét vẽ": "Nét mực nâu đậm, hơi rung tự nhiên, thay đổi độ dày theo mặt phẳng và ánh sáng.",
+      "màu sắc": "Bảng màu đất trầm, giảm bão hòa, nhấn đỏ và xanh lam vừa phải.",
+      "ánh sáng": "Ánh sáng chiều vàng nhạt, bóng mềm và viền sáng nhẹ quanh nhân vật.",
+      "chất liệu": "Gợi bút chì màu, màu nước khô và bột màu trên giấy sần.",
+      "nhân vật": "Khuôn mặt biểu cảm, mắt sáng, hình khối giản dị và tỷ lệ đời thường hơi cách điệu.",
+      "không khí": "Ấm áp, thân mật, hoài niệm và giàu cảm giác làng quê Việt.",
+      "chi tiết": "Ưu tiên dấu vết sử dụng, bụi, rêu, sợi vải và hoa văn thủ công.",
+      "chiều sâu": "Tách tiền cảnh, trung cảnh và hậu cảnh bằng độ tương phản, màu sắc và độ sắc nét."
+    },
+    "visual": {
+      "linework": "Viền mực nâu hữu cơ, không dùng đen tuyệt đối; đường nhỏ mô tả gỗ, ngói, vải và nếp mặt.",
+      "rendering": "Tô mảng phẳng pha chuyển sắc nhẹ, giữ hạt giấy và những vùng màu không hoàn toàn đồng nhất.",
+      "faces": "Biểu cảm rõ nhưng tinh tế; mắt, lông mày và nụ cười là điểm nhấn cảm xúc.",
+      "surfaces": "Gỗ cũ, hàng rào tre, nền gạch, cây chuối, lá cây và vải vóc có hoa văn riêng.",
+      "depth": "Hậu cảnh giảm tương phản; vật thể gần máy quay có nét dày, bóng rõ và màu ấm hơn.",
+      "detail_density": "Dày ở nhân vật và đạo cụ chính, vừa phải ở nền để giữ trọng tâm.",
+      "image_feel": "Như một trang truyện tranh minh họa thủ công, giàu ký ức và không khí gia đình."
+    },
+    "composition": {
+      "framing": "Khung hình ngang 16:9, góc máy ngang tầm mắt, bố cục cân bằng giữa hai nhân vật.",
+      "staging": "Hai nhân vật ngồi đối diện tại một sân gạch ven vườn quê; đạo cụ trung tâm nằm giữa họ.",
+      "layers": [
+        "bàn quà và nền gạch ở tiền cảnh",
+        "hai nhân vật và bậc hiên ở trung cảnh",
+        "hàng rào tre, vườn cây, ao nhỏ và rặng tre ở hậu cảnh"
+      ],
+      "focal_hierarchy": "Gương mặt và cử chỉ tay là trọng tâm đầu tiên, các gói quà là trọng tâm thứ hai, khu vườn tạo bối cảnh.",
+      "negative_space": "Giữ vùng sáng vừa phải phía sau đầu và vai nhân vật để khuôn mặt nổi bật.",
+      "camera": "Máy quay cố định với chuyển động tiến rất chậm, lệch ngang tối thiểu và không rung mạnh."
+    },
+    "animation": {
+      "duration": "6 giây",
+      "style": "Chuyển động 2D tiết chế, mềm và có độ trễ nhẹ như tranh minh họa được thổi hồn.",
+      "camera_motion": "Tiến vào rất chậm khoảng 2–3%, kèm lệch ngang tối thiểu để tạo cảm giác không gian.",
+      "character_motion": "Chớp mắt một lần, thở nhẹ qua vai và ngực, đầu nghiêng rất nhỏ, tay dịch chuyển tự nhiên.",
+      "secondary_motion": "Lá chuối, cành tre và dây buộc quà rung khẽ; bụi sáng trôi chậm trong vùng nắng.",
+      "lighting_motion": "Ánh sáng trên nền gạch và tán cây thay đổi rất nhẹ, tránh hiệu ứng nhấp nháy.",
+      "timing": "Bắt đầu tĩnh trong 0,5 giây, chuyển động tăng nhẹ ở giữa và kết thúc ổn định.",
+      "audio": "Im lặng hoàn toàn, không nhạc, không hiệu ứng âm thanh, không lời thoại.",
+      "overlays": "Không phụ đề, không chữ, không logo, không khung giao diện và không điều khiển trình phát."
+    },
+    "positive": [
+      "nét mực nâu hữu cơ",
+      "màu đất ấm giảm bão hòa",
+      "ánh sáng chiều dịu",
+      "biểu cảm chân thành",
+      "bối cảnh làng quê Việt",
+      "hàng rào tre và vườn cây",
+      "chất liệu giấy sần",
+      "chi tiết thủ công",
+      "chuyển động vi mô tự nhiên",
+      "chiều sâu nhiều lớp",
+      "bóng mềm",
+      "bố cục kể chuyện rõ ràng"
+    ],
+    "negative": [
+      "màu neon",
+      "bóng nhựa bóng loáng",
+      "nét vector quá sạch",
+      "3D bóng kính",
+      "ảnh chụp hiện thực",
+      "tương phản gắt",
+      "biểu cảm cường điệu",
+      "chuyển động giật",
+      "nền quá rối",
+      "chữ hoặc phụ đề",
+      "logo",
+      "giao diện trình phát",
+      "làm mịn mất hạt giấy"
+    ],
+    "sample_scene": "Một cậu bé mặc áo khoác xanh ngồi trên ghế thấp trong sân gạch ven một khu vườn quê, đối diện là một người phụ nữ lớn tuổi mặc áo len đỏ sẫm. Giữa họ là chiếc bàn gỗ thấp đặt nhiều gói quà vuông bọc giấy xanh, buộc dây đỏ. Phía sau là hiên nhà nhỏ bằng gỗ, hàng rào tre, bụi chuối, rặng tre và một ao nước phản chiếu ánh chiều. Cậu bé đưa tay về phía món quà với vẻ vui mừng; người phụ nữ mỉm cười nhìn cậu. Hình ảnh giữ chất minh họa 2D màu nước và bút chì màu, với nét mực nâu, màu đất ấm, giấy sần và ánh sáng hoài niệm; không chữ, không phụ đề và không điều khiển trình phát.",
+    "assistant_message": "Đã đổi bối cảnh sang sân gạch ven vườn quê với hàng rào tre, bụi chuối, rặng tre và ao nhỏ, đồng thời giữ nguyên nét mực nâu, bảng màu đất ấm, chất liệu giấy và cảm giác hoài niệm. Tôi tiếp tục chọn asset_mode “mixed” vì nền mới có nhiều chất liệu tự nhiên và chi tiết hữu cơ cần ảnh PNG hỗ trợ.",
+    "name": "làng quê"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "tôi muốn tạo phong cách đồ họa như hình",
+      "images": [
+        {
+          "id": "53d1d8c2ec8d45eb87e387167d66b70b",
+          "filename": "Screenshot From 2026-12-07 10-57-58.png"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đã xây dựng phong cách minh họa 2D kể chuyện với màu đất ấm, nét mực hữu cơ, chất liệu giấy và ánh sáng hoài niệm. Tôi chọn asset_mode “mixed” vì cảnh cần ảnh PNG cho các chất liệu hữu cơ và nền chi tiết, còn chuyển động nhân vật, máy quay và các lớp cảnh vẫn có thể điều khiển linh hoạt bằng mã.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "thử đổi ảnh nền khác đi giữ nguyên phong cách trong hình",
+      "images": []
+    },
+    {
+      "role": "assistant",
+      "text": "Đã đổi bối cảnh sang sân gạch ven vườn quê với hàng rào tre, bụi chuối, rặng tre và ao nhỏ, đồng thời giữ nguyên nét mực nâu, bảng màu đất ấm, chất liệu giấy và cảm giác hoài niệm. Tôi tiếp tục chọn asset_mode “mixed” vì nền mới có nhiều chất liệu tự nhiên và chi tiết hữu cơ cần ảnh PNG hỗ trợ.",
+      "images": []
+    }
+  ],
+  "revision": 2
+}

@@ -103,7 +103,8 @@ class ImageAssetGenerator:
         self.resume = resume
         self.usage_stage = usage_stage
 
-    def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=()):
+    def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=(),
+                 reference_instructions=None):
         if (len(requested_size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in requested_size)):
             raise ValueError('Kích thước ảnh phải gồm hai số nguyên trong khoảng 1..8192.')
         references = []
@@ -118,10 +119,11 @@ class ImageAssetGenerator:
                        + ("Real transparent alpha background, including empty margins. No checkerboard."
                           if transparent else "Opaque background. No transparent margins."))
         if references:
-            full_prompt += ('\nATTACHED REFERENCES: Follow the reference roles described in the prompt. '
+            full_prompt += '\nATTACHED REFERENCES: ' + (reference_instructions or
+                           ('Follow the reference roles described in the prompt. '
                             'References may be character parts, completed characters or approved storyboard artwork. '
                             'Use these actual images in the image generation tool; preserve the original '
-                            'face, hair silhouette, proportions and default outfit. Do not copy their backgrounds.')
+                            'face, hair silhouette, proportions and default outfit. Do not copy their backgrounds.'))
         recipe = {"version": 2 if references else 1, "endpoint": self.config["url"], "model": self.config["model"],
                   "prompt": full_prompt, "transparent": transparent, "requested_size": list(requested_size)}
         if references:

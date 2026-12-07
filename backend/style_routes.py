@@ -88,8 +88,7 @@ def install_style_routes(app):
         root = app.state.styles.root / draft_id / 'versions' / str(revision)
         path = (root / filename).resolve()
         # Only complete, checked revisions are visible. Never expose prompts or source files.
-        allowed = (filename in ('phase_1.html', 'preview_style.png') or
-                   re.fullmatch(r'assets/motion-canvas-[a-f0-9]{24}\.js', filename))
+        allowed = filename == 'preview_style.png'
         if (revision < 1 or not allowed or not path.is_relative_to(root.resolve())
                 or not (root / 'design.json').is_file() or not path.is_file()):
             raise HTTPException(404, 'Preview phong cách chưa sẵn sàng.')

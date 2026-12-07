@@ -41,7 +41,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
       button.click();
     }, text);
     const waitSave = () => page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.includes('Lưu phong cách') && !button.disabled));
-    const waitPreview = () => page.waitForFunction(() => !!document.querySelector('dialog iframe') &&
+    const waitPreview = () => page.waitForFunction(() => document.querySelector('dialog img[alt="Ảnh mẫu phong cách"]')?.naturalWidth > 0 &&
       [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Tạo lại' && !button.disabled));
     await clickText('Tạo phong cách mới');
     await page.waitForFunction(() => document.querySelector('[role="log"]')?.textContent.includes('Xin chào!'));
@@ -61,10 +61,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await waitSave();
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), 'Nét tím');
     assert.ok((await page.$eval('dialog', node => node.innerText)).includes('Canvas Only'));
-    await page.waitForFunction(() => !document.querySelector('[aria-label="Phát cảnh mẫu"]').disabled);
-    await page.click('[aria-label="Phát cảnh mẫu"]');
-    await page.waitForFunction(() => Number(document.querySelector('[aria-label="Tua cảnh mẫu"]').value) > .1);
-    await page.click('[aria-label="Tạm dừng cảnh mẫu"]');
+    await waitPreview();
+    assert.equal(await page.$('dialog iframe'), null);
+    assert.equal(await page.$('[aria-label="Tua cảnh mẫu"]'), null);
     await page.screenshot({path: path.join(screenshots, 'canvas.png')});
     await clickText('Lưu phong cách');
     await page.waitForSelector('[aria-label="Nét tím"][aria-pressed="true"]');
@@ -94,16 +93,16 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await waitSave();
     assert.ok((await page.$eval('dialog', node => node.innerText)).includes('Hybrid'));
     assert.equal(await page.$$eval('[role="log"] img[alt="reference.png"]', nodes => nodes.length), 1);
-    await page.waitForFunction(() => !document.querySelector('[aria-label="Phát cảnh mẫu"]').disabled);
+    await waitPreview();
     await page.screenshot({path: path.join(screenshots, 'hybrid.png')});
     await clickText('Tạo lại'); await waitSave();
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), 'Màu nước của tôi');
     await clickText('Bắt đầu phong cách khác');
-    await page.waitForFunction(() => document.querySelector('[role="log"] > div')?.textContent.startsWith('Xin chào!') && !document.querySelector('dialog iframe'));
+    await page.waitForFunction(() => document.querySelector('[role="log"] > div')?.textContent.startsWith('Xin chào!') && !document.querySelector('dialog img[alt="Ảnh mẫu phong cách"]'));
     assert.equal(await page.$$eval('[role="log"] > div', nodes => nodes.length), 1);
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), '');
     assert.deepEqual(errors, []);
-    console.log('Style Studio E2E passed: greeting, resume while rendering, animation playback, save/select/reload/edit, reference image, Hybrid, regenerate and fresh draft. Screenshots: ' + screenshots);
+    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, reference image, Hybrid, regenerate and fresh draft. Screenshots: ' + screenshots);
   } catch (error) { if (page) await page.screenshot({path: path.join(screenshots, 'failure.png')}).catch(() => {}); throw new Error(error.stack + '\nBackend: ' + logs); }
   finally { if (browser) await browser.close(); child.kill('SIGTERM'); await new Promise(resolve => child.once('exit', resolve)); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

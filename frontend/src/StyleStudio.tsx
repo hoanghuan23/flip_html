@@ -1,59 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, Save, Sparkles, X, Play, Pause, Plus } from "lucide-react";
+import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, Save, Sparkles, X, Plus } from "lucide-react";
 import { applyStyleConfig } from "./styleConfig";
 import { errorText } from "./components";
 import { ApiError } from "./services";
 import { openStyleDraft, getStyleDraft, sendStyleMessage, regenerateStyle, renameStyleDraft, saveStyleDraft,
-  styleStages, type StyleDraft, type PendingStyleImage, type StylePreview } from "./styleStudioApi";
+  styleStages, type StyleDraft, type PendingStyleImage } from "./styleStudioApi";
 import s from "./Studio.module.css";
-
-function AnimationPreview({ preview }: { preview: StylePreview }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const [engaged, setEngaged] = useState(false);
-  const [error, setError] = useState("");
-  const [time, setTime] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setError("Preview tải quá lâu. Đóng rồi mở lại để thử lại."), 30000);
-    function receive(event: MessageEvent) {
-      if (event.source !== frame.current?.contentWindow) return;
-      if (event.data?.type === "preview-ready") { clearTimeout(timer); setReady(true); setError(""); }
-      if (event.data?.type === "preview-error") { clearTimeout(timer); setError(String(event.data.message)); setPlaying(false); }
-    }
-    window.addEventListener("message", receive);
-    return () => { clearTimeout(timer); window.removeEventListener("message", receive); };
-  }, []);
-  useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage({ t: time }, "*"); }, [time, ready]);
-  useEffect(() => {
-    if (!playing || !ready) return;
-    let animation = 0, last = performance.now();
-    const tick = (now: number) => {
-      const delta = Math.min((now - last) / 1000, .1); last = now;
-      setTime(value => Math.min(preview.duration, value + delta));
-      animation = requestAnimationFrame(tick);
-    };
-    animation = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animation);
-  }, [playing, ready, preview.duration]);
-  useEffect(() => { if (time >= preview.duration) setPlaying(false); }, [time, preview.duration]);
-  return <div>
-    <div className={s.studioPreviewFrame}>
-      {(!ready || !engaged) && <img src={preview.imageUrl} alt="Khung hình đại diện phong cách" />}
-      <iframe ref={frame} title="Animation mẫu phong cách" src={preview.url} sandbox="allow-scripts" />
-    </div>
-    {error && <p className={s.studioNotice} role="alert">{error}</p>}
-    <div className={s.studioPlayback}>
-      <button type="button" disabled={!ready || !!error} aria-label={playing ? "Tạm dừng cảnh mẫu" : "Phát cảnh mẫu"}
-        onClick={() => { setEngaged(true); if (time >= preview.duration) setTime(0); setPlaying(value => !value); }}>
-        {playing ? <Pause size={15} /> : <Play size={15} />}
-      </button>
-      <input type="range" aria-label="Tua cảnh mẫu" min="0" max={preview.duration} step="0.01" value={time}
-        disabled={!ready || !!error} onChange={event => { setEngaged(true); setPlaying(false); setTime(Number(event.target.value)); }} />
-      <span>{time.toFixed(1)} / {preview.duration}s</span>
-    </div>
-  </div>;
-}
 
 export default function StyleStudio({ projectId, categoryId, sourceStyleId, onClose, onSave }: {
   projectId: string; categoryId: string; sourceStyleId?: string;
@@ -210,9 +162,11 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
         <input id={nameId} className={s.studioName} maxLength={80} value={name} disabled={busy || !draft}
           placeholder="Nhập tên phong cách của bạn" onChange={event => setName(event.target.value)}
           onBlur={() => { if (draft && !busy) void renameStyleDraft(draft, name).catch(error => { if (mounted.current) setNotice(errorText(error)); }); }} />
-        {draft?.preview ? <AnimationPreview key={draft.preview.url} preview={draft.preview} /> :
-          <div className={s.studioEmptyPreview}><Sparkles size={28} /><p>Animation mẫu sẽ xuất hiện khi bạn mô tả phong cách.</p></div>}
-        <div className={s.studioPreviewCaption}><span>Animation mẫu · 6 giây</span>
+        {draft?.preview ? <div className={s.studioPreviewFrame}>
+          <img src={draft.preview.imageUrl} alt="Ảnh mẫu phong cách" />
+        </div> :
+          <div className={s.studioEmptyPreview}><Sparkles size={28} /><p>Ảnh mẫu sẽ xuất hiện khi bạn mô tả phong cách.</p></div>}
+        <div className={s.studioPreviewCaption}><span>Ảnh mẫu phong cách</span>
           <button type="button" disabled={busy || !draft?.design} onClick={() => draft && void action(() => regenerateStyle(draft))}><RefreshCw size={13} />Tạo lại</button>
         </div>
         {draft?.design && <>
