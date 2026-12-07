@@ -107,8 +107,8 @@
       "camera rung mạnh",
       "chữ hoặc logo trên khung hình"
     ],
-    "sample_scene": "Một cảnh hoạt hình pixel art dài 6 giây ở độ phân giải 1920x1080, không âm thanh, không phụ đề và không có điều khiển trình phát. Một máy bay cánh quạt nhỏ màu đỏ cam, vàng kem, tím và xanh lam bay ngang từ trái sang phải phía trên một khu rừng xanh dày. Máy bay được tạo từ các mảng pixel lớn, viền xanh tím sẫm, cánh quạt quay bằng vài khung sprite tối giản và thân máy bay nhấp nhẹ theo nhịp bay. Bên dưới là các lớp cây tiền cảnh xanh đậm xen lá xanh sáng, trôi nhanh theo hiệu ứng parallax. Phía sau là rừng xa màu teal, dãy núi xanh xám xếp lớp và những cụm mây kem bậc thang trên nền trời xanh xám. Máy bay giữ vị trí nổi bật trong vùng trung tâm, có khoảng trời thoáng phía trước mũi. Camera pan ngang rất chậm, các lớp cảnh chuyển động theo tốc độ khác nhau, kết thúc ở bố cục tương đương đầu cảnh để tạo vòng lặp liền mạch. Tất cả cạnh đều là pixel cứng, không blur, không anti-alias và không gradient mịn.",
-    "assistant_message": "Đã chuyển đặc trưng hình tham khảo thành một hệ phong cách pixel art tái sử dụng: lưới pixel nhất quán, bảng màu giới hạn, nhiều lớp parallax và chuyển động sprite tiết chế. Chọn asset_mode “mixed” vì cảnh thiên nhiên có texture phức tạp cần PNG, còn chuyển động và hiệu ứng nên được điều khiển bằng Canvas.",
+    "sample_scene": "Một tranh minh họa pixel art tĩnh, khung ngang 1920x1080. Một máy bay cánh quạt nhỏ màu đỏ cam, vàng kem, tím và xanh lam được nhìn ngang, hướng mũi sang phải, nằm hơi trên đường giữa và lệch nhẹ sang trái. Máy bay chiếm khoảng 40% chiều ngang, silhouette rõ, viền xanh tím sẫm, bóng đổ 2–4 cấp và highlight vàng kem bậc thang. Cánh quạt gắn đúng ở mũi máy bay, được vẽ bằng cụm pixel sắc nét trong một tư thế cố định. Phía dưới là rừng cây xanh đậm xen lá xanh sáng; phía sau có rừng xa xanh teal, dãy núi xanh xám xếp lớp và mây kem trên nền trời xanh xám nhạt. Các lớp cảnh giảm tương phản theo khoảng cách, có vùng trời thoáng phía trước mũi máy bay. Mọi chi tiết thống nhất trên lưới pixel, dùng mảng màu phẳng, không anti-alias, không blur và không gradient mịn. Đây là một ảnh hoàn chỉnh, không có khung truyện liên tiếp, chữ, logo hay giao diện trình phát.",
+    "assistant_message": "Đã cập nhật ảnh mẫu pixel art tĩnh theo hình tham khảo: pixel vuông sắc nét, bảng màu giới hạn, bóng đổ bậc thang và chiều sâu nhiều lớp. Phong cách vẫn dùng Hybrid khi dựng video để kết hợp PNG minh họa với chuyển động bằng Motion Canvas.",
     "name": "pixel art"
   },
   "messages": [
@@ -131,7 +131,17 @@
       "role": "assistant",
       "text": "Đã chuyển đặc trưng hình tham khảo thành một hệ phong cách pixel art tái sử dụng: lưới pixel nhất quán, bảng màu giới hạn, nhiều lớp parallax và chuyển động sprite tiết chế. Chọn asset_mode “mixed” vì cảnh thiên nhiên có texture phức tạp cần PNG, còn chuyển động và hiệu ứng nên được điều khiển bằng Canvas.",
       "images": []
+    },
+    {
+      "role": "user",
+      "text": "Chuyển bản phong cách này sang ảnh mẫu tĩnh như phần vừa sửa.",
+      "images": []
+    },
+    {
+      "role": "assistant",
+      "text": "Đã cập nhật ảnh mẫu pixel art tĩnh theo hình tham khảo: pixel vuông sắc nét, bảng màu giới hạn, bóng đổ bậc thang và chiều sâu nhiều lớp. Phong cách vẫn dùng Hybrid khi dựng video để kết hợp PNG minh họa với chuyển động bằng Motion Canvas.",
+      "images": []
     }
   ],
-  "revision": 1
+  "revision": 2
 }

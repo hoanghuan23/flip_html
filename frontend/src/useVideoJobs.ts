@@ -43,7 +43,8 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           const job = await getVideoJob(jobId);
           const project = stateRef.current.projects.find((p) => p.id === projectId);
           if (cancelled || project?.videoJobId !== jobId) return;
-          const previousStatus = jobsRef.current[jobId]?.status;
+          const previousJob = jobsRef.current[jobId];
+          const previousStatus = previousJob?.status;
           setJobs((values) => ({ ...values, [jobId]: job }));
           setErrors((values) => ({ ...values, [projectId]: "" }));
           const patch: Partial<ProjectDraft> = {};
@@ -58,7 +59,9 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           if (usage) patch.tokenUsage = usage;
           if (job.graphics) patch.graphicsPreviewId = job.graphics.id;
           if (job.graphics?.result) patch.snapshot = job.graphics.result;
-          if (job.export) patch.jobId = job.export.id;
+          // A manual export remains the latest result when this pipeline is polled again.
+          if (job.export && (!project.jobId || project.jobId === job.export.id ||
+              project.jobId === previousJob?.export?.id)) patch.jobId = job.export.id;
           dispatch({ type: "patch", id: projectId, patch });
           if (stateRef.current.activeId === projectId && previousStatus !== job.status) {
             if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo để thử lại.", true);

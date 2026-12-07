@@ -72,7 +72,7 @@
     "audio": "Im lặng, không nhạc, không hiệu ứng âm thanh, không phụ đề và không điều khiển trình phát."
   },
   "id": "pixel-art",
-  "version": "1",
+  "version": "2",
   "character_policy": {
     "preserve_identity": true,
     "use_template_references": false

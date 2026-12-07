@@ -8,6 +8,9 @@ chọn **Tất cả → Character Cartoon**, hiển thị các thẻ phong cách
 bản → tạo kịch bản đã được chuyển từ `main`, dùng chung logic cho web và CLI.
 Studio dùng một nút **Tạo** để chạy liền mạch: kịch bản → ảnh AI → audio và HTML animation → MP4.
 Video hoàn chỉnh hiển thị trực tiếp cùng nút tải về; kịch bản và ảnh mặc định thu gọn, người dùng có thể tự mở xem.
+Nút **Xuất video** ở mục 3 xuất lại MP4 từ preview đã hoàn tất, dùng cấu hình xuất gần nhất
+(mặc định 30 FPS, chất lượng delivery). Sau khi đổi kịch bản hoặc phong cách, bấm **Tạo**
+để cập nhật preview trước khi xuất lại. Tiến độ xuất tiếp tục được theo dõi khi tải lại trang hoặc chuyển dự án.
 Frontend lưu bản nháp,
 nhập tài liệu/ảnh, xem preview đã lưu và theo dõi/tải MP4. Metadata phong cách của
 bản nháp cũ được giữ để không làm mất liên kết với preview; các ID không có trong
@@ -412,8 +415,8 @@ npm run build
 npm run test:exports
 ```
 
-Các lệnh `test:analysis`, `test:graphics`, `test:exports` dùng chung bộ kiểm thử luồng
-một nút với API fixture cục bộ, không cần backend đang chạy hoặc gọi dịch vụ AI.
-Test tạo MP4 mẫu bằng FFmpeg và kiểm tra phát trong trình duyệt, thu gọn/mở rộng,
-tải lại trang, chuyển dự án và thử lại sau lỗi xuất. Ứng dụng tự tìm Chrome hoặc
+Các lệnh `test:analysis`, `test:graphics` kiểm tra kịch bản và preview bằng fixture cục bộ.
+`test:exports` kiểm tra nút xuất MP4, cấu hình xuất, tiến độ, tải lại trang và thử lại
+sau lỗi bằng API giả lập; không render video hoặc gọi dịch vụ AI.
+Các kiểm thử không cần backend đang chạy. Ứng dụng tự tìm Chrome hoặc
 Edge trên Windows, macOS và Linux; có thể đặt `CHROME_PATH` để chỉ định trình duyệt.

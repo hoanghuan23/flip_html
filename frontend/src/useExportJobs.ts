@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, exportVideo, getRenderJob } from "./services";
 import { useStudio } from "./store";
-import { signature, type ExportConfig, type RenderJob } from "./types";
+import { signature, type ExportConfig, type ProjectDraft, type RenderJob } from "./types";
+import { styleRevision } from "./styleConfig";
 
 const finished = (job?: RenderJob) => job?.status === "succeeded" || job?.status === "failed";
 
-export function useExportJobs(legacyOnly = false) {
+export function exportBlockReason(project: ProjectDraft): string | undefined {
+  const snapshot = project.snapshot;
+  if (!snapshot) return "Tạo video để có bản preview trước khi xuất.";
+  if (snapshot.complete === false || !snapshot.phases.length || project.scriptJobId || project.graphicsJobId)
+    return "Chờ bản preview hoàn tất trước khi xuất video.";
+  if (snapshot.sourceSignature !== signature(project) ||
+      (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId))
+    return "Bấm “Tạo” ở mục 2 để cập nhật preview trước khi xuất.";
+}
+
+export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
   const { state, dispatch } = useStudio();
   const current = state.projects.find((p) => p.id === state.activeId)!;
   const stateRef = useRef(state);
@@ -15,7 +26,7 @@ export function useExportJobs(legacyOnly = false) {
   const [jobs, setJobs] = useState<Record<string, RenderJob>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const pendingKey = JSON.stringify(state.projects
-    .filter((p) => p.jobId && (!legacyOnly || !p.videoJobId) && !finished(jobs[p.jobId]))
+    .filter((p) => p.jobId && p.jobId !== pipelineJob?.id && !finished(jobs[p.jobId]))
     .map((p) => ({ projectId: p.id, jobId: p.jobId! })));
 
   useEffect(() => {
@@ -46,14 +57,13 @@ export function useExportJobs(legacyOnly = false) {
     return () => { stopped = true; clearTimeout(timer); };
   }, [pendingKey, dispatch]);
 
-  const currentJobId = !legacyOnly || !current.videoJobId ? current.jobId : undefined;
-  const job = currentJobId ? jobs[currentJobId] : undefined;
+  const currentJobId = current.jobId;
+  const job = currentJobId === pipelineJob?.id ? pipelineJob : currentJobId ? jobs[currentJobId] : undefined;
   const busy = startingIds.includes(current.id) || (!!currentJobId && !finished(job));
 
   async function create(config: ExportConfig) {
     const project = current;
-    if (busy || starting.current.has(project.id) || !project.snapshot || project.snapshot.complete === false ||
-        project.scriptJobId || project.graphicsJobId || project.snapshot.sourceSignature !== signature(project)) return false;
+    if (pipelineBusy || busy || starting.current.has(project.id) || !project.snapshot || exportBlockReason(project)) return false;
     starting.current.add(project.id);
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));

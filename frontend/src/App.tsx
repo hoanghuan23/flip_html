@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useStudio } from "./store";
 import {
+  defaultConfig,
   newProject,
   parseDraft,
   type ProjectDraft,
@@ -53,7 +54,7 @@ export default function App() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
   const video = useVideoJobs(notify);
-  const legacyExporting = useExportJobs(true);
+  const exporting = useExportJobs(video.busy, video.exporting.job);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
   const [renameId, setRenameId] = useState<string>();
@@ -236,7 +237,11 @@ export default function App() {
         />
         <PreviewPanel
           project={{ ...project, tokenUsage: video.tokenUsage }}
-          exporting={project.videoJobId ? video.exporting : legacyExporting}
+          exporting={exporting}
+          onExport={() => void exporting.create(project.lastExportConfig ?? exporting.job?.config ?? {
+            ...defaultConfig,
+            filename: project.title.replace(/[/\\\u0000\r\n]/g, "-").trim().slice(0, 116).replace(/^\.+$/, "") || defaultConfig.filename,
+          })}
           previewBusy={video.busy}
           queued={video.queued}
           status={video.status}

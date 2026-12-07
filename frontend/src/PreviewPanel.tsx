@@ -7,12 +7,14 @@ import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
 import { isCodeOnlyStyle, styleRevision, useStyleCatalog } from "./styleConfig";
+import { exportBlockReason } from "./useExportJobs";
 
-export default function PreviewPanel({ project, previewBusy, status, exporting, queued = false }: {
+export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
   exporting: ExportState;
+  onExport?: () => void;
   queued?: boolean;
 }) {
   useStyleCatalog();
@@ -101,7 +103,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           {stale ? "Cần cập nhật preview" : `${snapshot.phases.length}/${snapshot.totalPhases ?? snapshot.phases.length} phase sẵn sàng`}
         </span>}
       />
-      <ExportControls key={project.id} project={project} exporting={exporting} />
+      <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
+        disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"}{!queued && " Phase nào hoàn tất sẽ hiển thị ngay tại đây."}</p>}
       {!codeOnly && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
