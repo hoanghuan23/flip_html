@@ -490,8 +490,12 @@ def validate(script):
     for asset in assets:
         if asset.get('render_mode', 'png') not in ('png', 'code'):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
-        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png'):
-            errors.append(f"{asset['id']}: animation_mode phải là static hoặc rigged_png.")
+        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png', 'template_kit'):
+            errors.append(f"{asset['id']}: animation_mode phải là static, rigged_png hoặc template_kit.")
+        if asset.get('animation_mode') == 'template_kit':
+            from character_kits import supplied_character
+            if not supplied_character(script, asset, {}):
+                errors.append(f"{asset['id']}: template_kit cần nhân vật và preset có trong thư viện ảnh gốc.")
         if asset.get('animation_mode') == 'rigged_png':
             errors.append(f"{asset['id']}: rig PNG cần bộ kit do người dùng cung cấp; hiện chưa hỗ trợ nhập kit.")
         if asset.get('rig_type', 'biped') not in ('biped', 'none'):
@@ -586,7 +590,13 @@ def character_preset_prompt():
     character = config['character']
     choices = {key: preset['description'] for key, preset in config['presets'].items()}
     return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
-            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. Người dùng chỉ cần mô tả '
+            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. '
+              'Khán giả hoặc đám đông nền không mặc nhiên là nhân vật mẫu; không gán '
+              'template_id/preset_id của Xeko cho họ nếu nguồn không yêu cầu nhiều Xeko. '
+              'Khán đài đông người nên là ảnh PNG đầy đủ khán giả trong nền hoặc một lớp '
+              'PNG đám đông riêng khi chỉ cần pan; không thay bằng vài bản sao nhân vật mẫu. '
+              'Chỉ tách nhân vật khán giả có hành động khớp riêng được nguồn yêu cầu. '
+              'Người dùng chỉ cần mô tả '
               'biểu cảm và tư thế bằng ngôn ngữ tự nhiên, không cần cung cấp mã preset. '
               'Chọn preset cho các trạng thái nhìn thấy chính bằng cách đối chiếu mô tả trong nguồn với '
               'description của từng preset bên dưới, xét góc nhìn, nhận diện, biểu cảm và tư thế chính. '
@@ -605,6 +615,8 @@ def character_preset_prompt():
               'để thay thế yêu cầu cụ thể, không tự tạo mã hoặc bỏ qua biểu cảm/tư thế còn thiếu. '
               'Asset nhân vật mẫu phải ghi '
               'template_id bằng character.id và preset_id cho trạng thái mặc định. '
+              'Khi có bộ kit cung cấp bên dưới, dùng ảnh gốc qua animation_mode="template_kit", '
+              'render_mode="png"; không vẽ lại nhân vật mẫu bằng hình học. '
               'Mỗi đầu from/to của morph nhân vật mẫu phải ghi preset_id riêng. '
               'Mô tả nhận diện ổn định trong assets[].description; pose mô tả biểu cảm/tư thế '
               'từng trạng thái. Không tự bịa diện mạo hoặc trang phục khác ảnh bộ phận. '
@@ -612,6 +624,9 @@ def character_preset_prompt():
             + json.dumps(config['default_preset'], ensure_ascii=False) + '. '
               'preset_id phải là một trong các mã sau, không tự tạo mã mới: '
             + json.dumps(choices, ensure_ascii=False)
+            + '\nBộ kit ảnh chuyển động có sẵn: '
+            + json.dumps({key: {'description': kit['description'], 'view': kit['view']}
+                          for key, kit in config.get('kits', {}).items()}, ensure_ascii=False)
             + '\nMã preset chỉ dùng trong preset_id của JSON nội bộ; giữ các trường mô tả '
               'và pose bằng ngôn ngữ tự nhiên. Không chép đường dẫn ảnh vào kịch bản.\n')
 

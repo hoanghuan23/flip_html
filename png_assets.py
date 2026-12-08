@@ -21,8 +21,9 @@ def digest(value):
 
 
 def normalize_assets(script, context):
-    """Use code for physical character motion until supplied PNG kits are supported."""
+    """Prefer verified supplied character parts over generated geometry."""
     result = copy.deepcopy(script)
+    from character_kits import supplied_character, MODE
     from motion_policy import articulated_assets
     articulated = articulated_assets(result)
     for asset in result['assets']:
@@ -30,6 +31,11 @@ def normalize_assets(script, context):
         asset.setdefault('render_mode', default)
         if asset.get('illustration_number') is not None:
             asset['render_mode'] = 'png'
+        elif supplied_character(result, asset, context):
+            asset['render_mode'] = 'png'
+            asset['animation_mode'] = MODE
+            asset['render_reason'] = 'Dùng ảnh bộ phận Xeko gốc và chu kỳ chạy/nhảy đã hiệu chỉnh từ thư viện.'
+            continue
         if asset.get('animation_mode') == 'rigged_png':
             raise ValueError('Chưa thể dùng rig PNG: bộ kit nhân vật cần được người dùng cung cấp.')
         if (asset['id'] in articulated and asset.get('category') == 'character'
@@ -160,7 +166,7 @@ def image_specs(script):
     """One local canvas per asset, shared by all its poses and phases."""
     specs = []
     for asset in asset_spec(script):
-        if asset.get('render_mode') == 'code':
+        if asset.get('render_mode') == 'code' or asset.get('animation_mode') == 'template_kit':
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -372,14 +378,16 @@ class PNGAssetLibrary:
                 metadata.append(row)
                 if on_asset:
                     on_asset(row)
-        self.metadata = metadata
+        from character_kits import prepare_characters
+        kit_rows, _ = prepare_characters(self.script, self.context, self.output)
+        self.metadata = metadata + kit_rows
         atomic_write(self.output / MANIFEST, json.dumps(
             {'version': 2 if any(r.get('role') for r in metadata) else 1,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size')} for row in metadata]},
             ensure_ascii=False, indent=2).encode())
-        self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': metadata})
+        self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': self.metadata})
         atomic_write(self.output / 'png_assets.json', json.dumps(
-            {'version': 1, 'assets': metadata}, ensure_ascii=False, indent=2).encode())
+            {'version': 1, 'assets': self.metadata}, ensure_ascii=False, indent=2).encode())
         return self
 
 

@@ -4,11 +4,21 @@ function actionTimes(check) {
 }
 
 function reviewMotion(check, samples) {
-  let geometry = false, articulation = false;
+  let geometry = false, articulation = false, running = false;
   const rigErrors = new Set();
   const swing = new Set();
   const frames = samples.filter(s => s.t >= check.start && s.t < check.end);
   for (let i = 1; i < frames.length; i++) {
+    if (check.template_kit && frames[i].kits?.[check.key]?.assetId !== check.target) {
+      rigErrors.add('use the verified KitCharacter and supplied PNG parts; do not redraw this character');
+    }
+    if (check.running) {
+      const current=frames[i].kits?.[check.key], previous=frames[i-1].kits?.[check.key];
+      if (current?.mode !== 'run' || !previous || current.phase < previous.phase) {
+        rigErrors.add('keep the supplied running cycle active through the final running interval');
+      }
+      if (previous && current?.phase > previous.phase) running = true;
+    }
     if (check.rigged) {
       const current = frames[i].rigs?.[check.key], before = frames[i-1].rigs?.[check.key];
       if (!current || current.assetId !== check.target) rigErrors.add('missing trusted PNG skeleton');
@@ -43,6 +53,7 @@ function reviewMotion(check, samples) {
       }
     }
   }
+  if (check.running && !running) rigErrors.add('keep the supplied running cycle active through the final running interval');
   if (check.rigged && check.articulated && check.type === 'move' && swing.size !== 2) {
     rigErrors.add('walking must swing both legs');
   }

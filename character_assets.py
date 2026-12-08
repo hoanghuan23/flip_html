@@ -27,6 +27,11 @@ def catalog_snapshot():
             relative = preset['parts'][slot]
             path = local_file(ASSET_ROOT, relative)
             files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for kit in presets.get('kits', {}).values():
+        for values in kit['parts'].values():
+            for relative in values if isinstance(values, list) else [values]:
+                path = local_file(ASSET_ROOT, relative)
+                files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {'presets': presets, 'files': files}
 
 

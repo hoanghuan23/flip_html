@@ -30,14 +30,21 @@ Separate independently moving parts. Physical actions use connected joint hierar
 or continuous geometry, with preparation, contact and follow-through. Keep feet
 planted during stance and bind carried props to moving hand anchors. Full-body PNG
 pose crossfades are only suitable for presentation or expression changes, never as
-a replacement for walking, reaching, bending or sitting. Until user-supplied PNG
-character kits are supported, use native connected geometry for physical joint
-motion. Do not generate body-part PNGs or request animation_mode rigged_png.
+a replacement for walking, reaching, bending or sitting. Supplied Xeko parts use
+animation_mode template_kit and the trusted KitCharacter from @flip/kit. Use its
+run/jump/poseTo methods; never redraw Xeko or regenerate his body parts. Keep the
+run cycle active through every running interval, including the final seconds.
+For other characters without supplied parts, use native connected geometry for
+physical joint motion. Do not generate body-part PNGs or request animation_mode rigged_png.
 The trusted @flip/rig runtime is reserved for verified user-supplied kits.
 Match PNG and code line weights at the final screen size.
 For each supplied motion check, use a persistent root key="subject:EXACT_ID" with
 the subject's visible parts beneath it. Animate local child joints/geometry for
 articulated actions; translating/scaling the entire root alone is insufficient.
+KitCharacter and RiggedCharacter already supply that root and its key. Do not wrap
+them in another node with the same key. Give additional instances of the same asset
+unique explicit keys. For a checked crowd, attach replicas beneath the primary
+KitCharacter so the checked root owns the group and remains a verified character.
 Use script-supported data; do not invent statistics. Maintain a stable visual
 identity for recurring subjects while adapting framing and action to each phase.
 

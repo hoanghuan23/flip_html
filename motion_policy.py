@@ -10,7 +10,9 @@ through the action. A physical process is not a fade, a pose dissolve or a rigid
 character sliding across the frame. Fade is for editorial transitions, UI and
 genuinely appearing/disappearing effects, not picking, cooking, walking or sitting.
 Choose render_mode per subject, independently of style. Characters needing physical
-joint motion use connected native geometry until a user-provided PNG kit is available.
+joint motion use supplied template_kit parts when available, via @flip/kit KitCharacter.
+Never redraw Xeko with primitives when supplied kit parts exist. Other characters use
+connected native geometry until a user-provided PNG kit is available.
 Do not generate character body-part PNGs, infer a rig from a full-body image, or set
 animation_mode rigged_png. PNG characters are for static or presentation motion.
 Deforming code objects still use native geometry. Keep manipulated props separate.
@@ -67,5 +69,27 @@ def motion_checks(script, index):
                        'key': 'subject:' + action['target'], 'type': action['type'],
                        'start': action['start'], 'end': action['end'],
                        'articulated': mode == 'articulated',
+                       **({'template_kit': True} if asset.get('animation_mode') == 'template_kit' else {}),
                        **({'rigged': True} if asset.get('animation_mode') == 'rigged_png' else {})})
+    # A run preset is a cycle, not a single morph followed by a frozen frame.
+    # Check the tail separately when the last planned pose still requires running.
+    from character_presets import load_character_presets
+    run_kits = {key for key, kit in load_character_presets().get('kits', {}).items()
+                if len(kit.get('parts', {}).get('leg_L_poses', [])) > 1}
+    phase = script['phases'][index - 1]
+    from character_assets import phase_assets
+    visible_characters = {asset['id'] for asset in phase_assets(script, phase)}
+    for asset in assets.values():
+        if asset.get('animation_mode') != 'template_kit' or asset['id'] not in visible_characters:
+            continue
+        morphs = sorted((action for action in phase['actions'] if action['target'] == asset['id']
+                         and action['type'] == 'morph' and action['to'].get('preset_id')),
+                        key=lambda action: action['end'])
+        final = morphs[-1]['to']['preset_id'] if morphs else asset.get('preset_id')
+        if final in run_kits:
+            start = max(phase['duration'] * .8, morphs[-1]['end'] if morphs else 0)
+            if phase['duration'] - start > .1:
+                checks.append({'action': 'run_tail', 'target': asset['id'], 'key': 'subject:' + asset['id'],
+                               'type': 'loop', 'start': start, 'end': phase['duration'],
+                               'articulated': True, 'template_kit': True, 'running': True})
     return checks

@@ -25,6 +25,13 @@ Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh
 Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
 luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
 
+Xeko dùng trực tiếp ảnh bộ phận gốc trong `config/character_presets.json` qua
+`@flip/kit` (`KitCharacter`), gồm chu kỳ chạy, nhảy, đứng và các tư thế ăn mừng.
+Các ảnh trong `kits` được chốt hash theo tác vụ, không gọi AI vẽ lại nhân vật.
+Kịch bản cũ ghi Xeko là `render_mode: code` được chuyển sang kit khi dựng lại;
+preview cũ cần dựng lại để nhận thay đổi. Bộ kiểm tra phát hiện việc vẽ nhân vật
+thay thế và cảnh ngừng chạy ở đoạn cuối. Kiểm thử: `python3 -m unittest backend.test_character_kits`.
+
 Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
 Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
 font tiếng Việt, narration, preview và export. Ví dụ code-only nằm tại

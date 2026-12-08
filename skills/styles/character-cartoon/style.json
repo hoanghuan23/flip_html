@@ -1,7 +1,7 @@
 {
   "id": "character-cartoon",
   "name": "Character Cartoon",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Expressive 2D cartoon style for educational storytelling and humorous YouTube videos.",
   "category": "illustration",
   "tags": [
@@ -113,7 +113,7 @@
     ]
   },
   "animation": {
-    "character": "static transparent sprites; switch poses at reaction cues",
+    "character": "supplied Xeko PNG parts via KitCharacter; continuous calibrated run/jump cycles and planned expression presets; preserve original identity",
     "supporting_objects": "independent transforms for mosquitoes, wings, sweat, hearts and diagrams",
     "timing": "seekable deterministic timeline synchronized to measured narration segments",
     "camera": "brief punch-in or shake only for story reactions"

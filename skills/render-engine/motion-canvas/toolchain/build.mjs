@@ -8,7 +8,7 @@ import {build} from 'vite';
 import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
-const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/rig']);
+const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/rig', '@flip/kit']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
   'Worker','SharedWorker','ServiceWorker','importScripts','eval','Function','Reflect','Proxy','constructor',
@@ -16,7 +16,7 @@ const banned = new Set(['window','document','globalThis','global','self','parent
   'setTimeout','setInterval','requestAnimationFrame','queueMicrotask','setImmediate','Audio','Image',
   'SVG','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
   'console','Promise','URL','Blob','File','FileReader']);
-export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
+export function validateSource(code, assets = {}, codeOnly = false, rigs = {}, characters = {}) {
   if (typeof code !== 'string' || !code.trim() || code.length > 200000) throw Error('Scene code must contain 1–200000 characters');
   const source = ts.createSourceFile('scene.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   if (source.parseDiagnostics.length) throw Error(formatDiagnostics(source.parseDiagnostics));
@@ -25,6 +25,8 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
   const usedAssets = new Set();
   const rigNames = new Set();
   const usedRigs = new Set();
+  const characterNames = new Set(), usedCharacters = new Set();
+  const subjectComponents = new Set(), nodeKeys = new Set();
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
       if (!allowed.has(statement.moduleSpecifier.text) || !statement.importClause?.namedBindings ||
@@ -32,7 +34,7 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
         throw Error('Only named imports from @motion-canvas/core and @motion-canvas/2d are supported');
       }
       for (const spec of statement.importClause.namedBindings.elements) {
-        if (codeOnly && (['@flip/assets','@flip/rig'].includes(statement.moduleSpecifier.text) ||
+        if (codeOnly && (['@flip/assets','@flip/rig','@flip/kit'].includes(statement.moduleSpecifier.text) ||
             (spec.propertyName ?? spec.name).text === 'Img')) {
           throw Error('This style requires native Motion Canvas geometry and text only; images are not allowed');
         }
@@ -45,6 +47,13 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
           const name = (spec.propertyName ?? spec.name).text;
           if (!['RiggedCharacter','rig'].includes(name)) throw Error('Only RiggedCharacter and rig may be imported from @flip/rig');
           if (name === 'rig') rigNames.add(spec.name.text);
+          if (name === 'RiggedCharacter') subjectComponents.add(spec.name.text);
+        }
+        if (statement.moduleSpecifier.text === '@flip/kit') {
+          const name = (spec.propertyName ?? spec.name).text;
+          if (!['KitCharacter', 'character'].includes(name)) throw Error('Only KitCharacter and character may be imported from @flip/kit');
+          if (name === 'character') characterNames.add(spec.name.text);
+          if (name === 'KitCharacter') subjectComponents.add(spec.name.text);
         }
       }
     } else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
@@ -60,7 +69,31 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
     } else throw Error('Module scope allows only imports and the default scene export; declare state inside the generator');
   }
   if (exports !== 1) throw Error('Exactly one default scene export is required');
+  function literalText(node) {
+    if (node && ts.isJsxExpression(node)) node = node.expression;
+    return node && ts.isStringLiteralLike(node) ? node.text : undefined;
+  }
   function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const attributes = node.attributes.properties.filter(ts.isJsxAttribute);
+      const explicitKey = attributes.find(attr => attr.name.getText(source) === 'key');
+      let key = literalText(explicitKey?.initializer);
+      if (!explicitKey && subjectComponents.has(node.tagName.getText(source))) {
+        const definition = attributes.find(attr => ['character','rig'].includes(attr.name.getText(source)))?.initializer;
+        const call = definition && ts.isJsxExpression(definition) && definition.expression;
+        if (call && ts.isCallExpression(call) && ts.isIdentifier(call.expression) &&
+            (characterNames.has(call.expression.text) || rigNames.has(call.expression.text))) {
+          const id = literalText(call.arguments[0]);
+          if (id !== undefined) key = 'subject:' + id;
+        }
+      }
+      if (key !== undefined) {
+        if (nodeKeys.has(key)) throw Error('Duplicated node key: "' + key + '". ' +
+          'KitCharacter and RiggedCharacter default to key="subject:ASSET_ID" and already are the subject root. ' +
+          'Remove a wrapper with the same key; give each additional instance a unique explicit key.');
+        nodeKeys.add(key);
+      }
+    }
     if (ts.isIdentifier(node) && banned.has(node.text)) throw Error('Unsupported scene API: ' + node.text);
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) throw Error('Dynamic imports are not supported');
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && assetNames.has(node.expression.text)) {
@@ -77,6 +110,13 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
       const key = node.arguments[0].text+'@'+node.arguments[1].text;
       if (!Object.hasOwn(rigs,key)) throw Error('Unknown verified rig: '+key);
       usedRigs.add(key);
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && characterNames.has(node.expression.text)) {
+      const arg = node.arguments[0];
+      if (node.arguments.length !== 1 || !ts.isStringLiteral(arg) || !Object.hasOwn(characters,arg.text)) {
+        throw Error('character() requires one exact supplied character id');
+      }
+      usedCharacters.add(arg.text);
     }
     if ((ts.isPropertyAccessExpression(node) && node.name.text === 'src') ||
         ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name.getText(source) === 'src')) {
@@ -102,6 +142,7 @@ export function validateSource(code, assets = {}, codeOnly = false, rigs = {}) {
   }
   visit(source);
   usedAssets.rigs = usedRigs;
+  usedAssets.characters = usedCharacters;
   return usedAssets;
 }
 function formatDiagnostics(errors) {
@@ -152,9 +193,30 @@ function validateRigLayers(rig) {
       throw Error('Invalid trusted rig layer: '+name);
   }
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, rigs = {}}) {
-  if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(rigs).length)) throw Error('Images and overlays are not allowed for this style');
-  const used = validateSource(code, assets, codeOnly, rigs);
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, rigs = {}, characters = {}}) {
+  if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(rigs).length || Object.keys(characters).length)) throw Error('Images and overlays are not allowed for this style');
+  const used = validateSource(code, assets, codeOnly, rigs, characters);
+  const selectedCharacters = Object.fromEntries([...used.characters].map(id=>[id,characters[id]]));
+  for (const [key, definition] of Object.entries(selectedCharacters)) {
+    if (definition.version !== 1 || definition.templateId !== 'xeko' || definition.assetId !== key ||
+        !definition.presets?.[definition.defaultPreset]) throw Error('Invalid supplied character definition');
+    for (const [id, part] of Object.entries(definition.images)) {
+      const data = assets[id];
+      if (typeof data !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data) ||
+          createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex') !== part.sha256 ||
+          !Array.isArray(part.size) || part.size.length !== 2 || !part.size.every(n=>Number.isFinite(n)&&n>0)) {
+        throw Error('Supplied character PNG hash/size mismatch: '+id);
+      }
+      used.add(id);
+    }
+    for (const pose of [...Object.values(definition.presets), ...Object.values(definition.kits)]) {
+      for (const values of Object.values(pose.parts)) {
+        for (const id of Array.isArray(values) ? values : [values]) {
+          if (!Object.hasOwn(definition.images,id)) throw Error('Missing supplied character part: '+id);
+        }
+      }
+    }
+  }
   const selectedRigs = Object.fromEntries([...used.rigs].map(id=>[id,rigs[id]]));
   for (const [key,rig] of Object.entries(selectedRigs)) {
     if (key !== rig.assetId+'@'+rig.view || !Number.isFinite(rig.height) || rig.height <= 0) throw Error('Invalid trusted rig descriptor');
@@ -180,6 +242,8 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const assetPath = path.join(work, 'assets.ts');
     const rigPath = path.join(work, 'rig.tsx');
     const rigDataPath = path.join(work, 'rig-data.ts');
+    const kitPath = path.join(work, 'kit.tsx');
+    const kitDataPath = path.join(work, 'kit-data.ts');
     const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
     await fs.writeFile(assetPath, 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
       + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');
@@ -188,21 +252,28 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     await fs.writeFile(rigDataPath, 'import {images} from "./assets"; export {images};\n'
       + 'export const definitions: Record<string,any> = '+safeJSON(selectedRigs)+';\n'
       + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');
+    await fs.copyFile(path.join(here,'../runtime/kit.tsx'), kitPath);
+    await fs.writeFile(kitDataPath, 'import {images} from "./assets"; export {images};\n'
+      + 'export const definitions: Record<string,any> = '+safeJSON(selectedCharacters)+';\n'
+      + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');
     await fs.writeFile(scenePath, code);
     const program = ts.createProgram([scenePath], {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: '@motion-canvas/2d/lib',
       strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true,
-      baseUrl: work, paths: {'@flip/assets': [assetPath], '@flip/rig':[rigPath], '@flip/rig-data':[rigDataPath]}});
+      baseUrl: work, paths: {'@flip/assets': [assetPath], '@flip/rig':[rigPath], '@flip/rig-data':[rigDataPath],
+        '@flip/kit':[kitPath], '@flip/kit-data':[kitDataPath]}});
     const diagnostics = ts.getPreEmitDiagnostics(program);
     if (diagnostics.length) throw Error(formatDiagnostics(diagnostics));
     await fs.writeFile(path.join(work, 'project.ts'), "import {makeProject} from '@motion-canvas/core';\nimport scene from './scene?scene';\nexport default makeProject({scenes:[scene]});\n");
     const runtime = await fs.readFile(path.join(here, '../runtime/adapter.js'), 'utf8');
     const media = 'const trustedOverlays = ' + safeJSON(overlays) + ';\n';
     const rigInspection=used.rigs.size ? "import {RiggedCharacter as TrustedCharacterRig} from './rig';\n" : 'const TrustedCharacterRig = null;\n';
+    const kitInspection=used.characters.size ? "import {KitCharacter as TrustedKitCharacter} from './kit';\n" : 'const TrustedKitCharacter = null;\n';
     await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages} from './assets';\n"+rigInspection
-      + media + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
+      + kitInspection + media + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
-      resolve: {alias: {'@flip/assets': assetPath,'@flip/rig':rigPath,'@flip/rig-data':rigDataPath}},
+      resolve: {alias: {'@flip/assets': assetPath,'@flip/rig':rigPath,'@flip/rig-data':rigDataPath,
+        '@flip/kit':kitPath,'@flip/kit-data':kitDataPath}},
       plugins: [{name: 'flip-html-opaque-images', enforce: 'pre', transform(source, id) {
         if (!id.replaceAll('\\', '/').endsWith('/components/Img.js')) return;
         // srcdoc has an opaque origin. Native Img must not resolve data URIs

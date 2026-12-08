@@ -64,7 +64,7 @@ async function main() {
       for (const t of times) {
         const sample = await page.evaluate(({t, fps, motionTargets}) => window.motionFrame(t, fps, motionTargets), {t, fps, motionTargets});
         samples.push({t, fps, hash: sample.hash, different: sample.different});
-        actionSamples.push({t, subjects: sample.subjects, rigs: sample.rigs});
+        actionSamples.push({t, subjects: sample.subjects, rigs: sample.rigs, kits: sample.kits});
       }
       for (const check of motionChecks) {
         const report = reviewMotion(check, actionSamples);
