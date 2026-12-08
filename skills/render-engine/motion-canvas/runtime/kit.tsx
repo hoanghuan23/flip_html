@@ -291,6 +291,10 @@ export class KitCharacter extends Node {
       }
       this.connectPoseArms();
     });
+    // Commit the complete target, including sprite sources and visibility.
+    // Transform interpolation alone cannot restore parts overwritten by an
+    // earlier gait thread while this transition was running.
+    this.applyPose(preset);
   }
   private *lowerFrontArms(preset:string,duration:number):ThreadGenerator {
     const from=this.definition.presets[this.preset].parts,to=this.definition.presets[preset].parts;

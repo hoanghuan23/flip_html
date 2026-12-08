@@ -27,6 +27,11 @@ chính xác nguồn. Nhãn giá trị tiền dùng định dạng Việt Nam khi
   không overshoot. Signal nhãn và cột phải dùng cùng giá trị, không hai timer riêng.
 - Highlight cột cuối bằng ngọc khi lời đọc kết luận. Không recolor chuỗi khác
   nếu màu đã có ý nghĩa trong legend.
+- Khi giữ biểu đồ qua ranh giới phase, dùng lại đúng hàm ánh xạ, baseline, miền
+  trục, vị trí nhóm và giá trị cuối của phase trước. Không thay tọa độ tâm cột
+  bằng tọa độ đỉnh: đáy cột phải luôn ở `y(0)`, kể cả trong fade chuyển cảnh;
+  nhãn vẫn ở trên đỉnh cột. Giữ cả thẻ số, ghi chú và nguồn cho tới khi nhóm cũ
+  mờ đi, tránh bố cục nhảy ngay ở khung đầu phase sau.
 
 ## Đường: xu hướng, biên lợi nhuận và dự báo
 

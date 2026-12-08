@@ -1,5 +1,6 @@
 // Trusted browser adapter. The application owns the clock; Motion Canvas owns the drawing.
-import {Player, Stage, Vector2, PlaybackState, waitFor} from '@motion-canvas/core';
+import {BBox, Player, Stage, Vector2, PlaybackState, waitFor} from '@motion-canvas/core';
+import {Rect, Txt} from '@motion-canvas/2d';
 const phaseDuration = __PHASE_DURATION__;
 const config = {size: new Vector2(1920, 1080), fps: 30, range: [0, phaseDuration], audioOffset: 0, resolutionScale: 1};
 const description = project.scenes[0];
@@ -129,7 +130,28 @@ function inspect(motionTargets = []) {
         geometry: serialize({transform, shape}), pose, anchor: anchor?.key};
     });
   }
-  return {hash: (hash >>> 0).toString(16), different, subjects, rigs, kits};
+  // Measure laid-out text after rendering, with fonts and ancestor transforms
+  // applied. textAlign alone does not change a Txt node's centre anchor.
+  const view = scene.getView();
+  const boundsIn = (node, space) => {
+    const matrix = space.worldToLocal().multiply(node.localToWorld());
+    const box = BBox.fromPoints(...BBox.fromSizeCentered(node.size()).transformCorners(matrix));
+    return [box.left, box.top, box.right, box.bottom];
+  };
+  const texts = view.findAll(node => node instanceof Txt && !node.parentTxt())
+    .filter(node => node.absoluteOpacity() >= .95 && node.text().trim())
+    .map(node => {
+      // Only structural Rect ancestors define a text container. A sibling bar,
+      // swatch or background must never be guessed to be its container.
+      let container = node.parent();
+      while (container && container !== view && !(container instanceof Rect)) container = container.parent();
+      return {key: node.key, text: node.text(), bounds: boundsIn(node, view),
+        ...(container && container !== view ? {container: {
+          key: container.key, bounds: boundsIn(node, container),
+          size: [container.width(), container.height()],
+        }} : {})};
+    });
+  return {hash: (hash >>> 0).toString(16), different, subjects, rigs, kits, texts};
 }
 const sendError = error => parent.postMessage({type: 'preview-error', message: String(error.message ?? error)}, '*');
 window.previewReady.then(() => parent.postMessage({type: 'preview-ready'}, '*')).catch(sendError);

@@ -26,6 +26,16 @@ Use createRef<T>(), createSignal(), all(), chain(), waitFor(), tween() and easin
 functions from the official packages. Number positions in Motion Canvas are relative
 to the canvas centre: [-960,-540] is the top-left corner at 1920×1080.
 
+Txt positions also default to the CENTRE of the text box. For a left edge at x,
+use offset={[-1,0]} with textAlign="left"; for a right edge use offset={[1,0]}
+with textAlign="right". textAlign alone does not move the anchor. Keep headings
+and captions inside the safe area, including their full measured width/height.
+Put card text inside its Rect as children, reserve padding, and choose font sizes
+that fit the final values and units together. Keep legend swatches, labels and
+right-aligned percentages in separate columns with room for the longest label.
+Do not use clipping to hide overflowing text. Text bounds are checked at sampled
+times after fonts load, including the final frame; overflowing text fails validation.
+
 Every target in MOTION CHECKS needs a persistent root Node key="subject:EXACT_ID".
 KitCharacter/RiggedCharacter itself supplies this root; never repeat its default
 key on a wrapper or replica. Give each extra instance a unique explicit key. A
@@ -62,6 +72,13 @@ The application's trusted wrapper appends a hold at the end of your generator.
 Finish the intended story within the supplied phase duration. If the scene ends
 before that duration the last frame holds; content after the phase end is clipped.
 Do not introduce transitions that require another phase to exist in this project.
+
+When a phase starts by showing the previous scene before a fade or morph, reproduce
+the previous scene's FINAL visible state at t=0. Reuse its exact geometry, parent
+transforms, text anchors, data-to-position functions and final signal values;
+do not approximate that state from memory or copy its initial signal values.
+Keep the reconstructed group intact during its fade. For a deliberate cut to a
+new composition, start with that composition instead of an inaccurate replica.
 
 Example structure (choose subjects from the script, not this example):
 

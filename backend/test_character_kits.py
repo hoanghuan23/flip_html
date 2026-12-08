@@ -177,6 +177,35 @@ class SuppliedCharacterTests(unittest.TestCase):
         self.assertEqual(presets['side_stand_right']['parts']['arm_R'], 'HAND/07_ARM/down_R.png')
         self.assertEqual(presets['side_celebrate_right']['parts']['arm_L'], 'HAND/07_ARM/down_L.png')
 
+    def test_stopping_commits_the_complete_standing_pose_after_an_overlapping_run(self):
+        from PIL import Image, ImageChops
+
+        context = load_render_context('character-cartoon')
+        script = normalize_assets(kit_script(), context)
+        phase = script['phases'][-1]
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            library = PNGAssetLibrary(script, output, style_context=context).prepare()
+            definitions = load_characters(output, script, context, library.metadata)
+            images = embedded_assets(output, library.metadata)
+            pictures = []
+            for preset, actions in [
+                ('side_stand_right', 'yield* waitFor(2);'),
+                # Reproduce phase 7: the old gait writes over the new pose's
+                # sprites and visibility before the pose transition finishes.
+                ('side_run_right', '''yield* all(actor().run(.55),
+                    chain(waitFor(.2), actor().poseTo('side_stand_right',.45)));
+                    yield* waitFor(1.35);'''),
+            ]:
+                code = scene(preset, actions).replace('createRef,waitFor', 'all,chain,createRef,waitFor')
+                compiled = compile_scene(code, 2, output, assets=images, characters=definitions)
+                screenshot = output / (preset + '.png')
+                check_page(scene_page(phase, compiled['bundle'], 'stop'), phase, output, screenshot=screenshot)
+                with Image.open(screenshot) as picture:
+                    pictures.append(picture.convert('RGB'))
+            self.assertIsNone(ImageChops.difference(*pictures).getbbox(),
+                              'The stop retains running arms/legs instead of the complete standing pose')
+
     def assert_hands_do_not_snap(self, preset, target):
         from PIL import Image
 

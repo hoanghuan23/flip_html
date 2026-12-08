@@ -43,6 +43,7 @@ def runtime_fingerprint():
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
+               ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_rigs.py', ENGINE_ROOT / 'runtime/rig.tsx', ENGINE_ROOT / 'runtime/rig-math.ts',
                ROOT / 'character_kits.py', ROOT / 'character_assets.py', ENGINE_ROOT / 'runtime/kit.tsx',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]

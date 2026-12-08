@@ -40,7 +40,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     setPlaying(false); setTime(0); setPhaseIndex(0);
   }, [snapshot?.id, project.id]);
   useEffect(() => {
-    setFrameLoaded(false); setFrameError(""); setAudioReady(false); setPlaying(false); setTime(0);
+    setFrameLoaded(false); setFrameError(""); setPlaying(false); setTime(0);
     if (motionPreview && !previewOpen) return;
     const timer = motionPreview ? window.setTimeout(() => {
       setFrameError("Cảnh tải quá lâu. Hãy tạo lại đồ họa."); setPlaying(false);
@@ -55,6 +55,12 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     window.addEventListener("message", receive);
     return () => { window.clearTimeout(timer); window.removeEventListener("message", receive); };
   }, [phase?.url, motionPreview, motionPreview && previewOpen]);
+  useEffect(() => {
+    // Audio can finish preloading while the animation details are folded.
+    // Opening the iframe must not discard that already-fired canplay event.
+    const audio = audioRef.current;
+    setAudioReady(!!audio && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA);
+  }, [phase?.url, phase?.audio?.url]);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;

@@ -333,6 +333,38 @@ validateSource(valid, {}, false, {}, {CROWD:{}});
 
 
 class BrowserIntegrationTests(unittest.TestCase):
+    def test_text_bounds_reject_cropped_heading_and_card_overflow(self):
+        # Reproduce the centre/left-anchor confusion in the GDP preview using
+        # real font measurements, then verify the correctly anchored layout.
+        code = """import {makeScene2D, Rect, Txt} from '@motion-canvas/2d';
+import {waitFor} from '@motion-canvas/core';
+export default makeScene2D(function* (view) {
+  view.fill('#141824');
+  view.add(<Txt key="heading" x={-824} y={-414} text="Tăng trưởng GDP 2025"
+    fontFamily="Inter" fontSize={58} fill="white" HEADING_ANCHOR />);
+  view.add(<Rect x={300} width={500} height={300} fill="#18243A">
+    <Txt key="value" x={-205} text="8,02%" fontFamily="Inter"
+      fontSize={100} fill="white" VALUE_ANCHOR />
+  </Rect>);
+  view.add(<Txt x={-1000} opacity={0} text="hidden" />);
+  yield* waitFor(1);
+});"""
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            for valid in (False, True):
+                with self.subTest(valid=valid):
+                    source = code.replace('HEADING_ANCHOR', 'offset={[-1,0]} textAlign="left"' if valid else '')
+                    source = source.replace('VALUE_ANCHOR', 'offset={[-1,0]} textAlign="left"' if valid else '')
+                    compiled = mc.compile_scene(source, 1, output, code_only=True)
+                    page = mc.scene_page({'name': 'Text layout', 'duration': 1}, compiled['bundle'], 'test')
+                    report = mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
+                                         payload={'html': page, 'root': str(output), 'duration': 1})
+                    self.assertEqual(report['passed'], valid, report['errors'])
+                    self.assertTrue(any(row['checked'] == 2 for row in report['textLayoutReports']))
+                    if not valid:
+                        self.assertTrue(any('outside the canvas' in error for error in report['errors']))
+                        self.assertTrue(any('Rect container' in error for error in report['errors']))
+
     def test_real_code_narration_timing_seek_fps_and_export_assets(self):
         import wave
         script = short_script()

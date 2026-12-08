@@ -5,9 +5,11 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
+const {reviewTextLayout} = require('./text-layout.cjs');
 const dist = path.resolve(__dirname, '../dist');
 const preview = path.resolve(process.argv[2] || '');
-const snapshot = JSON.parse(fs.readFileSync(path.join(preview, 'snapshot.json')));
+const manifest = fs.existsSync(path.join(preview, 'snapshot.json')) ? 'snapshot.json' : 'preview.json';
+const snapshot = JSON.parse(fs.readFileSync(path.join(preview, manifest)));
 const styleConfig = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../config/style_config.json')));
 assert.equal(snapshot.renderer, 'motion-canvas-v1');
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.wav': 'audio/wav', '.woff2': 'font/woff2'};
@@ -55,19 +57,32 @@ const server = http.createServer((req, res) => {
     // Deliberately initialize with <details> closed, matching the actual application.
     await page.waitForSelector('#xem-truoc details');
     assert.equal(await page.$('#xem-truoc iframe'), null);
+    if (snapshot.phases[0].audio) {
+      // Reproduce opening the player after its hidden audio has already loaded.
+      await page.waitForFunction(() => document.querySelector('#xem-truoc audio')?.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA);
+    }
     await page.click('#xem-truoc details > summary');
     await page.waitForFunction(() => !document.querySelector('[aria-label="Phát preview"]').disabled);
     const frame = page.frames().find(frame => frame.url().endsWith('/phase_1.html'));
-    const pixels = await frame.evaluate(async () => {
-      await window.renderAt(.25);
+    const visiblePixels = await frame.evaluate(async duration => {
+      await window.renderAt(duration * .43);
       const canvas = document.querySelector('canvas');
       const ctx = canvas.getContext('2d');
-      return [...ctx.getImageData(20, 20, 1, 1).data];
-    });
-    assert.deepEqual(pixels.slice(0, 3), [15, 23, 42], 'Scene must retain its background inside the initially collapsed preview');
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let different = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] !== pixels[0] || pixels[i + 1] !== pixels[1] || pixels[i + 2] !== pixels[2]) different++;
+      }
+      return different;
+    }, snapshot.phases[0].duration);
+    assert.ok(visiblePixels > 100, 'Scene must contain visible geometry inside the initially collapsed preview');
     await page.click('[aria-label="Phát preview"]');
     await page.waitForFunction(() => Number(document.querySelector('[aria-label="Tua preview"]').value) > .05);
     await page.click('[aria-label="Tạm dừng preview"]');
+    await page.$eval('#xem-truoc details > summary', node => node.click());
+    await page.waitForFunction(() => !document.querySelector('#xem-truoc iframe'));
+    await page.$eval('#xem-truoc details > summary', node => node.click());
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Phát preview"]').disabled);
     await page.evaluate(() => {
       const seek = document.querySelector('[aria-label="Tua preview"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -79,8 +94,25 @@ const server = http.createServer((req, res) => {
     assert.ok(text.includes('MOTION CANVAS'));
     assert.equal(text.includes('Sinh ảnh (PNG)'), snapshot.assetMode !== 'code',
       'PNG usage follows the actual assets, independent of style');
+    for (let i = 0; i < snapshot.phases.length; i++) {
+      await page.$$eval('[aria-label="Danh sách phase"] button', (buttons, index) => buttons[index].click(), i);
+      await page.waitForFunction(url => document.querySelector('#xem-truoc iframe')?.getAttribute('src') === url &&
+        !document.querySelector('[aria-label="Phát preview"]').disabled, {}, snapshot.phases[i].url);
+      const rendered = await page.evaluate(t => new Promise((resolve, reject) => {
+        const frame = document.querySelector('#xem-truoc iframe');
+        const timer = setTimeout(() => reject(Error('Layout inspection timeout')), 15000);
+        const receive = event => {
+          if (event.source !== frame.contentWindow || event.data?.id !== 'layout-e2e') return;
+          clearTimeout(timer); window.removeEventListener('message', receive);
+          event.data.error ? reject(Error(event.data.error)) : resolve(event.data);
+        };
+        window.addEventListener('message', receive);
+        frame.contentWindow.postMessage({type: 'motion-render', id: 'layout-e2e', t, inspect: true}, '*');
+      }), snapshot.phases[i].duration * .83);
+      assert.deepEqual(reviewTextLayout(rendered.texts), [], `Phase ${i + 1}: text must fit the preview and its cards`);
+    }
     assert.deepEqual(posts, []);
     assert.deepEqual(errors, []);
-    console.log('Motion Canvas UI: real bundle loaded, collapsed preview ready, playback/seek enabled, no AI requests');
+    console.log(`Motion Canvas UI: ${snapshot.phases.length} phases fit their text, real bundles loaded, preloaded audio ready, playback/seek enabled after opening and reopening, no AI requests`);
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

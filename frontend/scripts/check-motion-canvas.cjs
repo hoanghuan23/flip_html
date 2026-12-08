@@ -4,6 +4,7 @@ const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
 const {actionTimes, reviewMotion} = require('./motion-quality.cjs');
+const {reviewTextLayout} = require('./text-layout.cjs');
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const root = path.resolve(input.root);
@@ -54,6 +55,7 @@ async function main() {
     }
     await mount();
     const samples = [];
+    const textLayoutReports = [];
     const motionChecks = input.motionChecks ?? [];
     const motionTargets = [...new Set(motionChecks.map(check => check.key))];
     const motionReports = [];
@@ -64,6 +66,10 @@ async function main() {
       for (const t of times) {
         const sample = await page.evaluate(({t, fps, motionTargets}) => window.motionFrame(t, fps, motionTargets), {t, fps, motionTargets});
         samples.push({t, fps, hash: sample.hash, different: sample.different});
+        const layoutErrors = reviewTextLayout(sample.texts);
+        textLayoutReports.push({t, fps, checked: sample.texts?.length ?? 0, errors: layoutErrors,
+          ...(input.includeTextBounds ? {texts: sample.texts} : {})});
+        errors.push(...layoutErrors.map(error => `${t.toFixed(2)}s: ${error}`));
         actionSamples.push({t, subjects: sample.subjects, rigs: sample.rigs, kits: sample.kits});
       }
       for (const check of motionChecks) {
@@ -83,9 +89,12 @@ async function main() {
     const after = await page.evaluate(at => window.motionFrame(at, 30), at);
     if (before.hash !== after.hash) errors.push('Reload changes the same frame');
     if (!samples.some(sample => sample.different > 100)) errors.push('Scene contains no visible geometry or text');
-    if (input.screenshot) await page.screenshot({path: input.screenshot});
+    if (input.screenshot) {
+      await page.evaluate(t => window.motionFrame(t), input.screenshotTime ?? input.duration * .83);
+      await page.screenshot({path: input.screenshot});
+    }
     process.stdout.write(JSON.stringify({passed: !errors.length, errors: [...new Set(errors)],
-      sampledFrames: samples.length, samples, motionReports, visualReview: 'requires_frame_inspection'}));
+      sampledFrames: samples.length, samples, motionReports, textLayoutReports, visualReview: 'requires_frame_inspection'}));
   } finally {await browser.close();}
 }
 main().catch(error => {process.stderr.write(String(error.stack ?? error)); process.exitCode = 1;});
