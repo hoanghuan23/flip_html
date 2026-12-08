@@ -111,8 +111,22 @@ class JobManager:
                        '--input', str(self.storage / 'previews' / job['snapshotId']),
                        '--output', str(output), '--fps', str(job['config']['fps']),
                        '--quality', job['config']['quality']]
-            if os.environ.get('HYPERFRAMES_COMMAND'):
-                command.extend(['--hyperframes-command', os.environ['HYPERFRAMES_COMMAND']])
+            tool_env = os.environ.copy()
+            local_tools = self.storage / 'tools'
+            if os.name == 'nt':
+                binary_root = local_tools / 'video-binaries/node_modules'
+                ffmpeg = binary_root / '@ffmpeg-installer/win32-x64/ffmpeg.exe'
+                ffprobe = binary_root / '@ffprobe-installer/win32-x64/ffprobe.exe'
+                if ffmpeg.is_file() and ffprobe.is_file():
+                    tool_env['PATH'] = os.pathsep.join((str(ffmpeg.parent), str(ffprobe.parent),
+                                                        tool_env.get('PATH', '')))
+            hyperframes_command = os.environ.get('HYPERFRAMES_COMMAND')
+            bundled_cli = local_tools / 'hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'
+            if not hyperframes_command and bundled_cli.is_file():
+                hyperframes_command = f'node "{bundled_cli.as_posix()}"'
+                tool_env.setdefault('HYPERFRAMES_CACHE_DIR', str(local_tools / 'hyperframes-cache'))
+            if hyperframes_command:
+                command.extend(['--hyperframes-command', hyperframes_command])
             with (directory / 'render.log').open('w', encoding='utf-8') as log:
                 with self.lock:
                     if self.read(job_id)['status'] == 'cancelled':
@@ -120,7 +134,8 @@ class JobManager:
                     if self.stopping:
                         raise RuntimeError('Máy chủ đang dừng. Hãy thử xuất lại.')
                     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                               text=True, bufsize=1, cwd=ROOT, start_new_session=True)
+                                               text=True, encoding='utf-8', errors='replace', bufsize=1,
+                                               cwd=ROOT, env=tool_env, start_new_session=True)
                     self.process = process
                     self.process_job_id = job_id
                 # A timer terminates the entire CLI/Chrome process group, not only Python.
@@ -190,8 +205,11 @@ class JobManager:
     def kill_process(process):
         if process is not None and process.poll() is None:
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+                if os.name == 'nt':
+                    process.kill()
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, OSError):
                 pass
 
     def close(self):

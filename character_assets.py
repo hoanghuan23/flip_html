@@ -98,7 +98,10 @@ class CharacterAssets:
         character = config['character']
         description = config['presets'][preset_id]['description']
         return ('\nAssemble one complete character from the attached head, suit, left arm, '
-                'right arm and legs. Preserve their design and expression. '
+                'right arm and legs. These parts establish identity, costume, proportions '
+                'and view; draw the requested action pose even when the leg reference is '
+                'a neutral standing pose. Preserve the supplied face design and expression '
+                'unless the requested pose explicitly changes it. '
                 f"Character {character['name']}: {character['description']} "
                 f'Use preset {preset_id}: {description}')
 

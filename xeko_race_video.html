@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xeko · Đường đua LEVEL UP!</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; color: #253d37; background: #f4f5ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 0; background: #e7f0e5; }
+    main { max-width: 1280px; margin: auto; }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 22px; }
+    .eyebrow { font-size: 11px; font-weight: 750; letter-spacing: .18em; color: #6b8176; margin: 0 0 8px; }
+    h1 { font-size: clamp(24px, 3vw, 36px); letter-spacing: -.04em; margin: 0; font-weight: 700; }
+    .badge { border: 1px solid #d4ded3; border-radius: 30px; padding: 9px 15px; font-size: 13px; white-space: nowrap; background: #eaf0e5; }
+    .stage { position: relative; overflow: hidden; background: #e7f0e5; }
+    canvas { width: 100%; height: auto; display: block; aspect-ratio: 16 / 9; }
+    .notice { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #f4f5efed; }
+    .notice[hidden] { display: none; }
+    .notice strong { font-size: 20px; }
+    .notice p { margin-bottom: 0; color: #64796d; max-width: 560px; overflow-wrap: anywhere; }
+    .controls { padding: 22px 0 0; }
+    .timeline { display: flex; gap: 16px; align-items: center; }
+    input[type=range] { width: 100%; margin: 0; accent-color: #2f6952; cursor: pointer; }
+    output { min-width: 100px; font-size: 13px; font-variant-numeric: tabular-nums; color: #5d7467; text-align: right; }
+    .toolbar { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .buttons { display: flex; gap: 10px; }
+    button { font: inherit; font-size: 14px; font-weight: 600; border-radius: 10px; padding: 11px 18px; cursor: pointer; border: 1px solid #cad6c8; background: #fffdf6; color: #304e40; }
+    button.primary { background: #2f6952; color: white; border-color: #2f6952; min-width: 125px; }
+    button:disabled { opacity: .45; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #d78047; outline-offset: 4px; }
+    .hint { display: flex; align-items: center; gap: 12px; color: #697c70; font-size: 13px; }
+    .hint label { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+    input[type=checkbox] { accent-color: #2f6952; }
+    #status { margin: 18px 0 0; font-size: 13px; color: #62776b; min-height: 20px; }
+    header, .controls { display: none; }
+    @media (max-width: 600px) { header { align-items: start; } .badge { font-size: 11px; padding: 7px 10px; } .hint { flex-wrap: wrap; } .timeline { gap: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">CHARACTER MOTION / 01</p><h1>Xeko · Đường đua LEVEL UP!</h1></div>
+      <span class="badge">6 lớp ảnh · 22 giây</span>
+    </header>
+    <div class="stage">
+      <canvas id="scene" width="1280" height="720" role="img" aria-label="Xeko vượt hai rào, nhảy qua hố nước, chạy qua biển 30m, 20m, 10m rồi ăn mừng tại vạch đích."></canvas>
+      <div id="notice" class="notice" role="status"><strong>Đang tải bộ kit…</strong><p id="load-detail">Chuẩn bị đầu, thân, tay và chân.</p></div>
+    </div>
+    <div class="controls">
+      <div class="timeline">
+        <input id="timeline" type="range" min="0" max="22" step="0.001" value="0" disabled aria-label="Tua chuyển động">
+        <output id="time" for="timeline">0.00 / 22.00 s</output>
+      </div>
+      <div class="toolbar">
+        <div class="buttons"><button id="toggle" class="primary" disabled>Tạm dừng</button><button id="restart" disabled>↻ Chạy lại</button></div>
+        <div class="hint"><span>Đầu + thân + 2 tay + 2 chân</span><label><input id="joints" type="checkbox">Hiện khớp</label></div>
+      </div>
+      <p id="status" role="status" aria-live="polite">Đang chuẩn bị chuyển động.</p>
+    </div>
+  </main>
+  <script type="application/json" id="scene-data">{"renderer":"html-canvas-race-v1","phase":{"duration":22,"name":"Xeko vượt chướng ngại vật và LEVEL UP!"}}</script>
+  <script>
+    'use strict';
+
+    // All assembly decisions live here, in source-image pixels. Source PNGs stay unchanged.
+    // A pivot attaches to a socket, so differently cropped frames share the same joint.
+    const RIG = {
+      width: 1280, height: 720, duration: 22,
+      ground: 560, start: 150, finish: 2890, scale: 0.94,
+      jumps: [
+        {start: 455, end: 780, height: 105},
+        {start: 1000, end: 1370, height: 140},
+        {start: 1580, end: 2020, height: 110}
+      ],
+      stride: 100, lean: 0.075,
+      suit: {file: 'skills/templates/character_rig/SUIT/DEFAULT/torso_side_right.png', pivot: [82, 211], scale: 0.66},
+      head: {file: 'skills/templates/character_rig/HEAD/variant_happy_side_right.png', pivot: [88, 172], scale: 0.84},
+      focusHead: {file: 'skills/templates/character_rig/HEAD/variant_focus_side_right.png', pivot: [575, 1128], scale: 0.132},
+      sockets: {neck: [7, -112], farShoulder: [-2, -86], nearShoulder: [14, -84], farHip: [-7, -2], nearHip: [7, 0]},
+      arms: [
+        {file: 'skills/templates/character_rig/HAND/11_RUN/01_facing_right.png', pivot: [24, 99], wrist: [113, 39], scale: 0.64},
+        {file: 'skills/templates/character_rig/HAND/11_RUN/02_facing_right.png', pivot: [27, 29], wrist: [120, 64], scale: 0.64},
+        {file: 'skills/templates/character_rig/HAND/11_RUN/03_facing_right.png', pivot: [51, 24], wrist: [45, 106], scale: 0.72},
+        {file: 'skills/templates/character_rig/HAND/11_RUN/04_facing_right.png', pivot: [29, 29], wrist: [132, 60], scale: 0.64}
+      ],
+      celebrateArm: {file: 'skills/templates/character_rig/HAND/07_ARM/up_R.png', pivot: [34, 119], scale: 1.65},
+      // Toe/heel record the actual shoe heading, which differs between source poses.
+      // Mirror the folded recovery silhouette so its knee bends behind the runner.
+      legFrames: [
+        {pivot: [35, 19], foot: [88, 121], heel: [88, 111], toe: [103, 76], sole: [[74, 111], [88, 121], [99, 112], [114, 82]]},
+        {pivot: [45, 19], foot: [62, 120], mirror: true, heel: [88, 61], toe: [60, 106], sole: [[51, 105], [62, 120], [77, 108], [96, 64]]},
+        {pivot: [36, 19], foot: [87, 119], heel: [87, 108], toe: [122, 82], sole: [[73, 108], [87, 119], [112, 100], [137, 80]]},
+        {pivot: [34, 19], foot: [98, 113], heel: [111, 54], toe: [101, 101], sole: [[73, 86], [98, 113], [109, 98], [121, 63]]}
+      ],
+      legRoot: 'skills/templates/character_rig/LEG/03_RUN/',
+      jumpLegRoot: 'skills/templates/character_rig/LEG/05_JUMP/',
+      jumpLeg: {pivot: [40, 18], scale: 0.78, sole: [[62, 105], [90, 111], [112, 91]]},
+      // Each leg touches down at phase 0. Its opposite leg is half a cycle ahead.
+      // Change sprites during recovery; keep one stable silhouette through ground contact.
+      gait: [
+        {at: 0, frame: 2, angle: -0.20},
+        {at: 0.36, frame: 2, angle: 0.72},
+        {at: 0.52, frame: 0, angle: 1.70, swapAt: 0.75},
+        {at: 0.69, frame: 1, angle: 0.90},
+        {at: 0.84, frame: 2, angle: -0.45},
+        {at: 1, frame: 2, angle: -0.20}
+      ]
+    };
+
+    const canvas = document.querySelector('#scene');
+    const ctx = canvas.getContext('2d');
+    const ui = Object.fromEntries(['notice', 'load-detail', 'timeline', 'time', 'toggle', 'restart', 'joints', 'status'].map(id => [id, document.getElementById(id)]));
+    const images = new Map();
+    const state = {ready: false, playing: false, time: 0, lastTick: null, raf: null};
+    const TAU = Math.PI * 2;
+    const mix = (a, b, t) => a + (b - a) * t;
+    const smooth = t => t * t * (3 - 2 * t);
+    const fract = n => ((n % 1) + 1) % 1;
+    const path = [[0, 0], [3, 380], [6, 800], [10, 1360], [13, 1740],
+      [15, 2050], [17, 2400], [18.8, 2750], [19.5, 2860], [20.4, 2940], [22, 2940]];
+
+    function worldPosition(time) {
+      const t = Math.max(0, Math.min(RIG.duration, time));
+      let i = 0;
+      while (i < path.length - 2 && t > path[i + 1][0]) i++;
+      const a = path[i], b = path[i + 1];
+      return RIG.start + mix(a[1], b[1], (t - a[0]) / (b[0] - a[0]));
+    }
+
+    function scrollFor(worldX) { return Math.max(0, worldX - 440); }
+
+    function legAsset(side, index) {
+      const frame = RIG.legFrames[index];
+      const dx = (frame.foot[0] - frame.pivot[0]) * (frame.mirror ? -1 : 1), dy = frame.foot[1] - frame.pivot[1];
+      // Calibrate once per source shape: the hip and sole line up across crop changes.
+      // These fixed scales preserve each PNG's aspect ratio throughout the animation.
+      const scale = Math.hypot(51, 100) * 0.79 / Math.hypot(dx, dy);
+      const rotation = Math.atan2(100, 51) - Math.atan2(dy, dx);
+      return {...frame, scale, rotation, file: `${RIG.legRoot}${side}_0${index + 1}_facing_right.png`};
+    }
+
+    function jumpLegAsset(side) {
+      return {...RIG.jumpLeg, file: `${RIG.jumpLegRoot}${side}_02_facing_right.png`};
+    }
+
+    function loadImage(file) {
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => { images.set(file, image); resolve(); };
+        image.onerror = () => reject(new Error(`Không tải được ảnh: ${file}`));
+        image.src = file;
+      });
+    }
+
+    function roundRect(x, y, w, h, radius, fill) {
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, radius); ctx.fillStyle = fill; ctx.fill();
+    }
+
+    function cloud(x, y, s) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.fillStyle = '#fffdf4';
+      ctx.beginPath(); ctx.ellipse(0, 0, 47, 16, 0, 0, TAU); ctx.ellipse(-18, -10, 24, 21, 0, 0, TAU); ctx.ellipse(15, -16, 28, 28, 0, 0, TAU); ctx.fill(); ctx.restore();
+    }
+
+    function flag(x, text, finish) {
+      ctx.strokeStyle = '#6f8270'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x, 560); ctx.lineTo(x, 392); ctx.stroke();
+      if (finish) {
+        for (let row = 0; row < 3; row++) for (let col = 0; col < 5; col++) {
+          ctx.fillStyle = (row + col) % 2 ? '#fffdf4' : '#354f42';
+          ctx.fillRect(x + col * 12, 393 + row * 12, 12, 12);
+        }
+      } else {
+        ctx.fillStyle = '#d77c52'; ctx.beginPath(); ctx.moveTo(x, 393); ctx.lineTo(x + 61, 393); ctx.lineTo(x + 46, 412); ctx.lineTo(x + 61, 431); ctx.lineTo(x, 431); ctx.fill();
+      }
+      ctx.fillStyle = '#526c59'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(text, x, 594);
+    }
+
+    function drawMap(time = 0, scroll = 0) {
+      ctx.clearRect(0, 0, RIG.width, RIG.height);
+      const sky = ctx.createLinearGradient(0, 0, 0, 560);
+      sky.addColorStop(0, '#d6f0ee'); sky.addColorStop(1, '#f4f4dc');
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = '#ffe2a0'; ctx.beginPath(); ctx.arc(1088, 105, 49, 0, TAU); ctx.fill();
+      for (let i = -1; i < 8; i++) cloud(i * 330 + 190 - (scroll * .2 % 330), 112 + (i % 3) * 26, .7 + (i % 2) * .15);
+      ctx.fillStyle = '#c4dfce';
+      ctx.beginPath(); ctx.moveTo(0, 485);
+      for (let x = 0; x <= 1280; x += 8) ctx.lineTo(x, 398 + 42 * Math.sin((x + scroll * .25) / 170));
+      ctx.lineTo(1280, 560); ctx.lineTo(0, 560); ctx.fill();
+      ctx.fillStyle = '#9fc5aa';
+      ctx.beginPath(); ctx.moveTo(0, 540);
+      for (let x = 0; x <= 1280; x += 8) ctx.lineTo(x, 475 + 23 * Math.sin((x + scroll * .45) / 115));
+      ctx.lineTo(1280, 560); ctx.lineTo(0, 560); ctx.fill();
+      ctx.fillStyle = '#6d9e79'; ctx.fillRect(0, 539, 1280, 22);
+      ctx.fillStyle = '#e8cfa4'; ctx.fillRect(0, 561, 1280, 159);
+      ctx.fillStyle = '#d4b886'; ctx.fillRect(0, 560, 1280, 4);
+      ctx.fillStyle = '#fff4d8';
+      for (let i = -1; i < 18; i++) ctx.fillRect(i * 100 - scroll % 100, 607, 54, 4);
+      ctx.fillStyle = '#a7b984';
+      for (let i = -1; i < 12; i++) {
+        const x = i * 150 + 25 - scroll * .7 % 150;
+        ctx.beginPath(); ctx.ellipse(x, 548, 13, 5, 0, 0, TAU); ctx.fill();
+      }
+      ctx.save(); ctx.translate(-scroll, 0);
+      // Obstacles and signs share the track's world coordinates.
+      for (const [x, w, h] of [[620, 80, 52], [1190, 92, 82]]) {
+        if (x - scroll < -130 || x - scroll > 1400) continue;
+        roundRect(x - w / 2, 560 - h, w, h, 7, '#c87952');
+        ctx.strokeStyle = '#725144'; ctx.lineWidth = 5;
+        ctx.strokeRect(x - w / 2 + 7, 568 - h, w - 14, h - 15);
+        ctx.beginPath(); ctx.moveTo(x - w / 2 + 8, 569 - h); ctx.lineTo(x + w / 2 - 8, 553);
+        ctx.moveTo(x + w / 2 - 8, 569 - h); ctx.lineTo(x - w / 2 + 8, 553); ctx.stroke();
+      }
+      roundRect(1740, 557, 185, 76, 17, '#5ba9b9');
+      ctx.strokeStyle = '#d6f7ed'; ctx.lineWidth = 4;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath(); ctx.moveTo(1758, 576 + i * 16);
+        ctx.quadraticCurveTo(1793, 565 + i * 16, 1825, 578 + i * 16);
+        ctx.quadraticCurveTo(1865, 590 + i * 16, 1905, 575 + i * 16); ctx.stroke();
+      }
+      for (const [x, label] of [[2190, '30m'], [2470, '20m'], [2740, '10m']]) {
+        if (x - scroll < -100 || x - scroll > 1400) continue;
+        ctx.fillStyle = '#627962'; ctx.fillRect(x - 4, 414, 8, 146);
+        roundRect(x - 50, 372, 100, 57, 12, '#fff7e8');
+        ctx.strokeStyle = '#e17c54'; ctx.lineWidth = 5; ctx.strokeRect(x - 47, 375, 94, 51);
+        ctx.fillStyle = '#315649'; ctx.textAlign = 'center'; ctx.font = 'bold 31px system-ui';
+        ctx.fillText(label, x, 412);
+      }
+      flag(RIG.finish, 'VỀ ĐÍCH', true);
+      ctx.fillStyle = '#fff7df'; ctx.fillRect(RIG.finish - 68, 438, 3, 122);
+      ctx.fillRect(RIG.finish + 68, 438, 3, 122);
+      ctx.strokeStyle = '#e97865'; ctx.lineWidth = 9;
+      if (worldPosition(time) < RIG.finish) {
+        ctx.beginPath(); ctx.moveTo(RIG.finish - 66, 449); ctx.lineTo(RIG.finish + 68, 449); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.moveTo(RIG.finish - 66, 449); ctx.lineTo(RIG.finish - 17, 475);
+        ctx.moveTo(RIG.finish + 68, 449); ctx.lineTo(RIG.finish + 14, 477); ctx.stroke();
+      }
+      for (let row = 0; row < 7; row++) for (let col = 0; col < 2; col++) {
+        ctx.fillStyle = (row + col) % 2 ? '#335648' : '#fff8e7';
+        ctx.fillRect(RIG.finish - 10 + col * 10, 565 + row * 11, 10, 11);
+      }
+      ctx.restore();
+      ctx.fillStyle = '#315649'; ctx.font = 'bold 19px system-ui'; ctx.textAlign = 'left';
+      ctx.fillText('XEKO  /  VƯỢT CHƯỚNG NGẠI VẬT', 34, 48);
+      if (time > 20.1) {
+        const alpha = Math.min(1, (time - 20.1) * 2);
+        ctx.save(); ctx.globalAlpha = alpha; ctx.textAlign = 'center';
+        ctx.shadowColor = '#f9cf6b'; ctx.shadowBlur = 28;
+        ctx.fillStyle = '#fff5c1'; ctx.strokeStyle = '#d77c52'; ctx.lineWidth = 9;
+        ctx.font = '900 78px system-ui'; ctx.strokeText('LEVEL UP!', 640, 177);
+        ctx.fillText('LEVEL UP!', 640, 177);
+        for (let i = 0; i < 12; i++) {
+          const a = i * TAU / 12 + time * .5, r = 125 + (i % 3) * 38;
+          const x = 440 + Math.cos(a) * r, y = 350 + Math.sin(a) * r * .72;
+          ctx.font = `${24 + i % 3 * 8}px system-ui`; ctx.fillText('✦', x, y);
+        }
+        ctx.restore();
+      }
+    }
+
+    function joint(x, y, label) {
+      if (!ui.joints.checked) return;
+      ctx.save(); ctx.fillStyle = '#f5cf62'; ctx.strokeStyle = '#243d35'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, TAU); ctx.fill(); ctx.stroke();
+      if (label) { ctx.font = '11px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#18392e'; ctx.fillText(label, x + 9, y - 5); }
+      ctx.restore();
+    }
+
+    function part(asset, socket, rotation = 0, far = false) {
+      const image = images.get(asset.file);
+      ctx.save(); ctx.translate(...socket); ctx.rotate(rotation); ctx.scale(asset.scale * (asset.mirror ? -1 : 1), asset.scale);
+      if (far) ctx.filter = 'brightness(0.82)';
+      ctx.drawImage(image, -asset.pivot[0], -asset.pivot[1]); ctx.restore();
+    }
+
+    function legPose(phase, side) {
+      const p = fract(phase);
+      const keys = RIG.gait;
+      let i = 0;
+      while (i < keys.length - 2 && p >= keys[i + 1].at) i++;
+      const a = keys[i], b = keys[i + 1];
+      const u = (p - a.at) / (b.at - a.at);
+      const angle = mix(a.angle, b.angle, smooth(u));
+      // Swap at the midpoint of recovery; never resize a part from frame to frame.
+      const frame = u < (a.swapAt ?? 0.5) ? a.frame : b.frame;
+      const asset = legAsset(side, frame);
+      return {asset, angle: angle + asset.rotation, contact: p < 0.36, phase: p};
+    }
+
+    function lowerEdge(pose, socket) {
+      const c = Math.cos(pose.angle), s = Math.sin(pose.angle), mirror = pose.asset.mirror ? -1 : 1;
+      return Math.max(...pose.asset.sole.map(([x, y]) => socket[1] + pose.asset.scale * ((x - pose.asset.pivot[0]) * mirror * s + (y - pose.asset.pivot[1]) * c)));
+    }
+
+    function armPose(phase) {
+      // Normalize each source's shoulder-to-wrist direction before swinging it.
+      // Without this correction, changing crops would snap the hand up/down.
+      const wave = Math.cos(TAU * phase);
+      const index = wave > 0.45 ? 0 : wave > -0.2 ? 3 : wave > -0.75 ? 1 : 2;
+      const asset = RIG.arms[index];
+      const sourceAngle = Math.atan2(asset.wrist[1] - asset.pivot[1], asset.wrist[0] - asset.pivot[0]);
+      const swing = 0.4 + 1.2 * wave;
+      return {asset, angle: Math.PI / 2 - swing - sourceAngle};
+    }
+
+    function drawCharacter(time) {
+      const worldX = worldPosition(time), x = worldX - scrollFor(worldX);
+      const phase = (worldX - RIG.start) / (RIG.stride * RIG.scale);
+      const jump = RIG.jumps.find(item => worldX >= item.start && worldX <= item.end);
+      const jumping = Boolean(jump);
+      const jumpProgress = jump ? (worldX - jump.start) / (jump.end - jump.start) : 0;
+      const stopped = time >= 20.4;
+      // Both visible shoes face forward. Source pose 01 bends backward, so this
+      // forward obstacle jump uses pose 02 with separate near/far leg angles.
+      const nearLeg = jumping ? {asset: jumpLegAsset('R'), angle: -0.12}
+        : stopped ? {asset: legAsset('R', 2), angle: 0.25} : legPose(phase, 'R');
+      const farLeg = jumping ? {asset: jumpLegAsset('L'), angle: jumpProgress < 0.35 ? 0.32 : 0.16}
+        : stopped ? {asset: legAsset('L', 2), angle: -0.22} : legPose(phase + 0.5, 'L');
+      const nearArm = stopped ? {asset: RIG.celebrateArm, angle: -0.12}
+        : armPose(jumping ? 0.15 + jumpProgress * 0.18 : phase + 0.5);
+      const farArm = stopped ? {asset: RIG.arms[2], angle: 0.18}
+        : armPose(jumping ? 0.65 + jumpProgress * 0.18 : phase);
+      const nearFloor = lowerEdge(nearLeg, RIG.sockets.nearHip);
+      const farFloor = lowerEdge(farLeg, RIG.sockets.farHip);
+      const flight = jumping || (!stopped && !nearLeg.contact && !farLeg.contact);
+      const height = Math.max(nearFloor, farFloor);
+      // Keep both shoes above the obstacle throughout the crossing, then settle onto the road.
+      const lift = jumping ? jump.height * Math.sin(Math.PI * jumpProgress)
+        : flight ? 7 * Math.sin(Math.PI * ((fract(phase * 2) - 0.72) / 0.28)) : 0;
+      const y = RIG.ground - (height + Math.max(0, lift)) * RIG.scale;
+      ctx.save(); ctx.fillStyle = '#59694b'; ctx.globalAlpha = flight ? 0.10 : 0.16;
+      ctx.beginPath(); ctx.ellipse(x + 12, RIG.ground + 4, jumping ? 27 : flight ? 34 : 43, 7, 0, 0, TAU); ctx.fill(); ctx.restore();
+
+      ctx.save(); ctx.translate(x, y); ctx.scale(RIG.scale, RIG.scale);
+      // Legs attach to the pelvis; upper-body lean does not move their hip sockets.
+      part(farLeg.asset, RIG.sockets.farHip, farLeg.angle, true);
+      part(nearLeg.asset, RIG.sockets.nearHip, nearLeg.angle);
+      ctx.save(); ctx.rotate(stopped ? 0 : time > 16 && time < 19.5 ? .13 : RIG.lean);
+      part(farArm.asset, RIG.sockets.farShoulder, farArm.angle, true);
+      part(RIG.suit, [0, 0]);
+      part(nearArm.asset, stopped ? [65, -145] : RIG.sockets.nearShoulder, nearArm.angle);
+      part(stopped ? RIG.head : RIG.focusHead, RIG.sockets.neck,
+        -0.035 + (stopped ? 0 : 0.018 * Math.sin(phase * TAU * 2)));
+      joint(...RIG.sockets.neck, 'cổ'); joint(...RIG.sockets.nearShoulder, 'vai'); joint(...RIG.sockets.farShoulder);
+      ctx.restore();
+      joint(...RIG.sockets.nearHip, 'hông'); joint(...RIG.sockets.farHip);
+      ctx.restore();
+    }
+
+    function render() {
+      const worldX = worldPosition(state.time);
+      drawMap(state.time, scrollFor(worldX));
+      if (state.ready) drawCharacter(state.time);
+      ui.timeline.value = state.time;
+      ui.time.value = `${state.time.toFixed(2)} / ${RIG.duration.toFixed(2)} s`;
+    }
+
+    function updateControls() {
+      const ended = state.time >= RIG.duration;
+      ui.toggle.textContent = state.playing ? 'Tạm dừng' : ended ? 'Đã về đích' : 'Tiếp tục';
+      ui.toggle.disabled = !state.ready || ended;
+      const x = worldPosition(state.time);
+      ui.status.textContent = ended ? 'Đã vượt vật cản và về đích. Bấm Chạy lại để xem lượt mới.'
+        : state.playing ? x < 455 ? 'Đang chạy lấy đà.' : x <= 2020 ? 'Đang vượt chướng ngại vật.' : 'Đang tăng tốc qua các biển báo.'
+        : 'Đã tạm dừng. Kéo thanh thời gian để xem từng tư thế chạy và nhảy.';
+    }
+
+    function stop() {
+      if (state.raf !== null) cancelAnimationFrame(state.raf);
+      state.raf = null; state.lastTick = null; state.playing = false;
+    }
+
+    function tick(now) {
+      state.raf = null;
+      if (!state.playing) return;
+      if (state.lastTick !== null) state.time = Math.min(RIG.duration, state.time + (now - state.lastTick) / 1000);
+      state.lastTick = now;
+      render();
+      if (state.time >= RIG.duration) { stop(); updateControls(); }
+      else state.raf = requestAnimationFrame(tick);
+    }
+
+    function play() {
+      if (!state.ready || state.time >= RIG.duration || state.playing) return;
+      state.playing = true; state.lastTick = null;
+      updateControls(); state.raf = requestAnimationFrame(tick);
+    }
+
+    ui.toggle.addEventListener('click', () => {
+      if (state.playing) { stop(); updateControls(); } else play();
+    });
+    ui.restart.addEventListener('click', () => { stop(); state.time = 0; render(); play(); });
+    ui.timeline.addEventListener('input', () => {
+      stop(); state.time = Number(ui.timeline.value); render(); updateControls();
+    });
+    ui.joints.addEventListener('change', render);
+    // A hidden tab must not consume the run or jump the character on returning.
+    document.addEventListener('visibilitychange', () => { state.lastTick = null; });
+
+    let resolveReady, rejectReady;
+    window.previewReady = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+    window.renderAt = async function(time) {
+      await window.previewReady;
+      stop(); state.time = Math.max(0, Math.min(RIG.duration, Number(time) || 0));
+      render();
+    };
+
+    async function init() {
+      drawMap();
+      const files = [RIG.head.file, RIG.focusHead.file, RIG.suit.file, RIG.celebrateArm.file,
+        ...RIG.arms.map(a => a.file),
+        ...['L', 'R'].flatMap(side => [
+          ...RIG.legFrames.map((_, i) => legAsset(side, i).file),
+          jumpLegAsset(side).file
+        ])];
+      let loaded = 0;
+      const results = await Promise.allSettled(files.map(async file => {
+        await loadImage(file); ui['load-detail'].textContent = `Đã tải ${++loaded} / ${files.length} ảnh.`;
+      }));
+      const errors = results.filter(result => result.status === 'rejected');
+      if (errors.length) {
+        ui.notice.querySelector('strong').textContent = 'Chưa tải đủ bộ kit';
+        ui['load-detail'].textContent = errors.map(result => result.reason.message).join(' · ');
+        ui.status.textContent = 'Giữ file HTML ở thư mục gốc dự án, cạnh thư mục skills, rồi tải lại trang.';
+        rejectReady(errors[0].reason);
+        return;
+      }
+      state.ready = true; ui.notice.hidden = true; ui.timeline.disabled = false; ui.restart.disabled = false;
+      render(); resolveReady();
+      if (!new URLSearchParams(location.search).has('export')) play();
+    }
+    init();
+  </script>
+</body>
+</html>

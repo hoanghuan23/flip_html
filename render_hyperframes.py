@@ -47,6 +47,11 @@ class MetadataParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "canvas" and attrs.get("id") == "scene":
+            try:
+                self.size = (int(attrs["width"]), int(attrs["height"]))
+            except (KeyError, ValueError):
+                pass
         if attrs.get("id") == "stage":
             self.stage_selector = "#stage"
         elif self.stage_selector is None and "stage" in attrs.get("class", "").split():
@@ -493,6 +498,11 @@ def verify_video(output: Path, duration: float, fps: int, width: int | None = No
 
 
 def main(argv=None) -> int:
+    # The Windows service shell may default to a legacy code page. Progress
+    # messages include Vietnamese text and must not abort an otherwise valid export.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", "-i", type=Path, nargs="+", required=True,
                         help="Thư mục preview, playlist index.html hoặc từng phase; ghép đúng thứ tự nhập.")

@@ -1,5 +1,6 @@
 """Cancellation exercises real process termination without AI or video rendering."""
 from pathlib import Path
+import os
 import signal
 import subprocess
 import sys
@@ -54,7 +55,10 @@ class WorkerCancellationTests(unittest.TestCase):
                     stopped = manager.cancel(job_id)
                     self.assertEqual(stopped['status'], 'cancelled')
                     future.result(timeout=5)
-                    self.assertEqual(process.poll(), -signal.SIGKILL)
+                    if os.name == 'nt':
+                        self.assertIsNotNone(process.poll())
+                    else:
+                        self.assertEqual(process.poll(), -signal.SIGKILL)
                     self.assertEqual(manager.read(job_id), stopped)
                     self.assertEqual(manager.cancel(job_id), stopped)
                 manager.close()

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Xeko · Chạy thử bộ kit</title>
+  <title>Xeko · Chạy và nhảy vượt vật cản</title>
   <style>
     :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; color: #253d37; background: #f4f5ef; }
     * { box-sizing: border-box; }
@@ -39,11 +39,11 @@
 <body>
   <main>
     <header>
-      <div><p class="eyebrow">CHARACTER MOTION / 01</p><h1>Xeko · Chạy thử bộ kit</h1></div>
+      <div><p class="eyebrow">CHARACTER MOTION / 01</p><h1>Xeko · Chạy và nhảy vượt vật cản</h1></div>
       <span class="badge">6 lớp ảnh · 8 giây</span>
     </header>
     <div class="stage">
-      <canvas id="scene" width="1280" height="720" role="img" aria-label="Xeko ghép từ đầu, thân, hai tay và hai chân, chạy từ trái sang phải trên đường đến đích."></canvas>
+      <canvas id="scene" width="1280" height="720" role="img" aria-label="Xeko ghép từ đầu, thân, hai tay và hai chân; chạy lấy đà, nhảy qua vật cản rồi tiếp tục chạy đến đích."></canvas>
       <div id="notice" class="notice" role="status"><strong>Đang tải bộ kit…</strong><p id="load-detail">Chuẩn bị đầu, thân, tay và chân.</p></div>
     </div>
     <div class="controls">
@@ -66,6 +66,7 @@
     const RIG = {
       width: 1280, height: 720, duration: 8,
       ground: 560, start: 150, finish: 1150, scale: 0.94,
+      jumpStart: 495, jumpEnd: 775, jumpHeight: 142,
       stride: 100, lean: 0.075,
       suit: {file: 'skills/templates/character_rig/SUIT/DEFAULT/torso_side_right.png', pivot: [82, 211], scale: 0.66},
       head: {file: 'skills/templates/character_rig/HEAD/variant_happy_side_right.png', pivot: [88, 172], scale: 0.84},
@@ -85,6 +86,8 @@
         {pivot: [34, 19], foot: [98, 113], heel: [111, 54], toe: [101, 101], sole: [[73, 86], [98, 113], [109, 98], [121, 63]]}
       ],
       legRoot: 'skills/templates/character_rig/LEG/03_RUN/',
+      jumpLegRoot: 'skills/templates/character_rig/LEG/05_JUMP/',
+      jumpLeg: {pivot: [40, 18], scale: 0.78, sole: [[62, 105], [90, 111], [112, 91]]},
       // Each leg touches down at phase 0. Its opposite leg is half a cycle ahead.
       // Change sprites during recovery; keep one stable silhouette through ground contact.
       gait: [
@@ -115,6 +118,10 @@
       const scale = Math.hypot(51, 100) * 0.79 / Math.hypot(dx, dy);
       const rotation = Math.atan2(100, 51) - Math.atan2(dy, dx);
       return {...frame, scale, rotation, file: `${RIG.legRoot}${side}_0${index + 1}_facing_right.png`};
+    }
+
+    function jumpLegAsset(side) {
+      return {...RIG.jumpLeg, file: `${RIG.jumpLegRoot}${side}_02_facing_right.png`};
     }
 
     function loadImage(file) {
@@ -166,6 +173,10 @@
         const x = (i * 173 + 39) % 1280, y = i % 2 ? 679 : 547;
         ctx.strokeStyle = '#91ae80'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x, y - 7); ctx.lineTo(x + 3, y); ctx.stroke();
       }
+      ctx.fillStyle = '#718467'; ctx.fillRect(619, 556, 92, 7);
+      roundRect(623, 503, 84, 54, 7, '#b77550');
+      ctx.strokeStyle = '#744c3d'; ctx.lineWidth = 4; ctx.strokeRect(629, 509, 72, 43);
+      ctx.beginPath(); ctx.moveTo(630, 510); ctx.lineTo(700, 551); ctx.moveTo(700, 510); ctx.lineTo(630, 551); ctx.stroke();
       flag(100, 'XUẤT PHÁT', false); flag(RIG.finish, 'VỀ ĐÍCH', true);
       ctx.save(); ctx.globalAlpha = 0.4;
       for (let row = 0; row < 6; row++) for (let col = 0; col < 2; col++) {
@@ -174,7 +185,7 @@
       }
       ctx.restore();
       ctx.fillStyle = '#6b856b'; ctx.font = '12px system-ui'; ctx.textAlign = 'left';
-      ctx.fillText('RUN KIT — ĐƯỜNG CHẠY THỬ', 34, 684);
+      ctx.fillText('RUN + JUMP KIT — VƯỢT VẬT CẢN', 34, 684);
       ctx.textAlign = 'right'; ctx.fillText('01 / 01', 1246, 684);
     }
 
@@ -227,17 +238,24 @@
       const progress = Math.min(1, Math.max(0, time / RIG.duration));
       const x = mix(RIG.start, RIG.finish, progress);
       const phase = (x - RIG.start) / (RIG.stride * RIG.scale);
-      const nearLeg = legPose(phase, 'R'), farLeg = legPose(phase + 0.5, 'L');
-      const nearArm = armPose(phase + 0.5), farArm = armPose(phase);
+      const jumpProgress = (x - RIG.jumpStart) / (RIG.jumpEnd - RIG.jumpStart);
+      const jumping = jumpProgress >= 0 && jumpProgress <= 1;
+      // Both visible shoes face forward. Source pose 01 bends backward, so this
+      // forward obstacle jump uses pose 02 with separate near/far leg angles.
+      const nearLeg = jumping ? {asset: jumpLegAsset('R'), angle: -0.12} : legPose(phase, 'R');
+      const farLeg = jumping ? {asset: jumpLegAsset('L'), angle: jumpProgress < 0.35 ? 0.32 : 0.16} : legPose(phase + 0.5, 'L');
+      const nearArm = armPose(jumping ? 0.15 + jumpProgress * 0.18 : phase + 0.5);
+      const farArm = armPose(jumping ? 0.65 + jumpProgress * 0.18 : phase);
       const nearFloor = lowerEdge(nearLeg, RIG.sockets.nearHip);
       const farFloor = lowerEdge(farLeg, RIG.sockets.farHip);
-      const flight = !nearLeg.contact && !farLeg.contact;
+      const flight = jumping || (!nearLeg.contact && !farLeg.contact);
       const height = Math.max(nearFloor, farFloor);
-      // Ground the lowest visible sole, then add a small flight arc between contacts.
-      const lift = flight ? 7 * Math.sin(Math.PI * ((fract(phase * 2) - 0.72) / 0.28)) : 0;
+      // Keep both shoes above the obstacle throughout the crossing, then settle onto the road.
+      const lift = jumping ? RIG.jumpHeight * Math.sin(Math.PI * jumpProgress)
+        : flight ? 7 * Math.sin(Math.PI * ((fract(phase * 2) - 0.72) / 0.28)) : 0;
       const y = RIG.ground - (height + Math.max(0, lift)) * RIG.scale;
       ctx.save(); ctx.fillStyle = '#59694b'; ctx.globalAlpha = flight ? 0.10 : 0.16;
-      ctx.beginPath(); ctx.ellipse(x + 12, RIG.ground + 4, flight ? 34 : 43, 7, 0, 0, TAU); ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.ellipse(x + 12, RIG.ground + 4, jumping ? 27 : flight ? 34 : 43, 7, 0, 0, TAU); ctx.fill(); ctx.restore();
 
       ctx.save(); ctx.translate(x, y); ctx.scale(RIG.scale, RIG.scale);
       // Legs attach to the pelvis; upper-body lean does not move their hip sockets.
@@ -265,7 +283,10 @@
       const ended = state.time >= RIG.duration;
       ui.toggle.textContent = state.playing ? 'Tạm dừng' : ended ? 'Đã về đích' : 'Tiếp tục';
       ui.toggle.disabled = !state.ready || ended;
-      ui.status.textContent = ended ? 'Đã về đích. Bấm Chạy lại để xem lượt mới.' : state.playing ? 'Đang chạy từ trái sang phải. Có thể tua để xem từng tư thế.' : 'Đã tạm dừng. Kéo thanh thời gian để xem cách ghép bộ phận.';
+      const x = mix(RIG.start, RIG.finish, state.time / RIG.duration);
+      ui.status.textContent = ended ? 'Đã vượt vật cản và về đích. Bấm Chạy lại để xem lượt mới.'
+        : state.playing ? x < RIG.jumpStart ? 'Đang chạy lấy đà.' : x <= RIG.jumpEnd ? 'Đang nhảy vượt vật cản.' : 'Đã tiếp đất, đang chạy về đích.'
+        : 'Đã tạm dừng. Kéo thanh thời gian để xem từng tư thế chạy và nhảy.';
     }
 
     function stop() {
@@ -302,7 +323,11 @@
 
     async function init() {
       drawMap();
-      const files = [RIG.head.file, RIG.suit.file, ...RIG.arms.map(a => a.file), ...['L', 'R'].flatMap(side => RIG.legFrames.map((_, i) => legAsset(side, i).file))];
+      const files = [RIG.head.file, RIG.suit.file, ...RIG.arms.map(a => a.file),
+        ...['L', 'R'].flatMap(side => [
+          ...RIG.legFrames.map((_, i) => legAsset(side, i).file),
+          jumpLegAsset(side).file
+        ])];
       let loaded = 0;
       const results = await Promise.allSettled(files.map(async file => {
         await loadImage(file); ui['load-detail'].textContent = `Đã tải ${++loaded} / ${files.length} ảnh.`;

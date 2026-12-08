@@ -80,6 +80,9 @@ def synthesize(text, cache, *, previous_text='', next_text=''):
             return audio, saved
         except (ValueError, KeyError, TypeError, AttributeError, OSError):
             pass
+    # Keep downloaded model files beside the writable audio cache when the
+    # service has no explicit Hugging Face cache location (notably on Windows).
+    os.environ.setdefault('HF_HOME', str(cache.parent / 'tools/hf-cache'))
     tts = get_tts()
     try:
         generated = tts.infer(text=text, voice=config['voice'])

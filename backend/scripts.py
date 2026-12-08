@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import traceback
 import uuid
 
 from pydantic import ValidationError
@@ -191,6 +192,8 @@ class ScriptJobManager:
                 self.update(job_id, status=outcome['status'], stage=outcome['status'],
                             error=outcome['error'], result=None)
         except Exception:
+            with (self.root / job_id / 'worker.log').open('a', encoding='utf-8') as log:
+                log.write(traceback.format_exc())
             self.update(job_id, status='failed', stage='failed', result=None,
                         error='Không thể hoàn tất hoặc lưu kịch bản. Hãy kiểm tra máy chủ và thử lại.')
         finally:

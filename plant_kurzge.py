@@ -422,9 +422,14 @@ def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_im
         headers={"Content-Type": "application/json", "x-api-key": API_KEY if api_key is None else api_key},
         method="POST",
     )
-    # Chờ API không giới hạn thời gian, kể cả khi socket có timeout mặc định.
+    try:
+        timeout = float(os.getenv('SCRIPT_API_TIMEOUT_SECONDS', '600'))
+    except ValueError as error:
+        raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.') from error
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.')
     with track_request() as observe:
-        with urlopen(request, timeout=None) as response:
+        with urlopen(request, timeout=timeout) as response:
             data = json.load(response)
         observe(data)
     if (not isinstance(data, dict) or data.get("success") is not True
@@ -583,16 +588,20 @@ def character_preset_prompt():
     return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
             + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. Người dùng chỉ cần mô tả '
               'biểu cảm và tư thế bằng ngôn ngữ tự nhiên, không cần cung cấp mã preset. '
-              'Chỉ chọn preset có mô tả đáp ứng yêu cầu bằng cách đối chiếu mô tả trong nguồn với '
-              'description của từng preset bên dưới, xét cả cảm xúc, mức độ và tư thế tay/chân. '
+              'Chọn preset cho các trạng thái nhìn thấy chính bằng cách đối chiếu mô tả trong nguồn với '
+              'description của từng preset bên dưới, xét góc nhìn, nhận diện, biểu cảm và tư thế chính. '
               'Đối chiếu theo ý nghĩa, chấp nhận cách diễn đạt đồng nghĩa, không cần trùng từng từ. '
               'Không suy ra từ tên mã hoặc gán cố định theo một vài từ khóa. '
-              'Nếu không có description phù hợp với biểu cảm/tư thế nguồn yêu cầu, '
+              'Khi một preset mô tả cả họ chuyển động (ví dụ chạy thường, tăng tốc và nước rút), '
+              'dùng cùng preset đó cho các biến thể tốc độ; nhịp tay/chân, độ nghiêng, quỹ đạo, '
+              'lấy đà, tiếp đất và chuyển tiếp phải được mô tả trong actions theo thời gian. '
+              'Biển báo, vật cản, dây đích và hiệu ứng là asset riêng, không đòi preset nhân vật. '
+              'Nếu không có description phù hợp với góc nhìn, biểu cảm hoặc tư thế chính mà nguồn yêu cầu, '
               'dừng tạo kịch bản và chỉ trả JSON {"rejection_reason":"..."}. '
               'Thông báo bằng tiếng Việt: nêu tên nhân vật, phase/cảnh liên quan nếu có, '
               'liệt kê các biểu cảm/tư thế còn thiếu và yêu cầu người dùng bổ sung preset '
               'cùng description và ảnh bộ phận tương ứng vào config/character_presets.json '
-              'rồi tạo lại kịch bản. Không chọn preset gần giống, không dùng preset mặc định '
+              'rồi tạo lại kịch bản. Không chọn preset gần giống cho tư thế chính, không dùng preset mặc định '
               'để thay thế yêu cầu cụ thể, không tự tạo mã hoặc bỏ qua biểu cảm/tư thế còn thiếu. '
               'Asset nhân vật mẫu phải ghi '
               'template_id bằng character.id và preset_id cho trạng thái mặc định. '

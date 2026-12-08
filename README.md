@@ -394,22 +394,36 @@ thẻ ở góc phải và có thể dùng đồng thời với nền.
 Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
 sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép hình.
 
-Bộ ảnh nhìn ngang từ `RUN_KIT/` đã được chuyển vào thư viện: đầu là
-`HEAD/variant_happy_side_left.png` và `HEAD/variant_happy_side_right.png`, thân áo
+Bộ ảnh nhìn ngang từ `RUN_KIT/` đã được chuyển vào thư viện: đầu vui vẻ là
+`HEAD/variant_happy_side_left.png` và `HEAD/variant_happy_side_right.png`;
+biến thể tập trung khi chạy sang phải là `HEAD/variant_focus_side_right.png`. Thân áo
 hoodie đỏ không dính tay là `SUIT/DEFAULT/torso_side_left.png` và
 `SUIT/DEFAULT/torso_side_right.png`, còn bốn tư thế tay mỗi hướng nằm trong
-`HAND/11_RUN/`. Bộ chân chạy giữ ở `LEG/03_RUN/`. Mở `run_kit_demo.html` trực tiếp
-trong trình duyệt để xem demo ghép các bộ phận từ đường dẫn mới. Bộ này chưa được
-tích hợp vào pipeline preset sinh PNG toàn thân.
+`HAND/11_RUN/`. Bộ chân chạy giữ ở `LEG/03_RUN/`; ảnh nhảy dùng dáng `02`
+trong `LEG/05_JUMP/` để mũi giày luôn hướng theo chiều di chuyển. Mở
+`run_kit_demo.html` trực tiếp trong trình duyệt để xem
+Xeko chạy lấy đà, nhảy qua vật cản rồi tiếp đất bằng các ảnh bộ phận có sẵn.
+Bộ này chưa được tích hợp vào pipeline preset sinh PNG toàn thân.
 
-Mục `kits` trong `config/character_presets.json` khai báo hai bộ `side_run_right`
-và `side_run_left`. Đường dẫn tính từ `skills/templates/character_rig/`; mỗi bộ có
+Mục `kits` trong `config/character_presets.json` khai báo hai bộ chạy `side_run_right`,
+`side_run_left` và hai bộ nhảy `side_jump_right`, `side_jump_left`. Đường dẫn tính từ
+`skills/templates/character_rig/`; mỗi bộ có
 đầu, thân, các tư thế tay dùng cho cả hai tay và các tư thế riêng của chân trái/phải.
 Các mảng `arm_poses`, `leg_L_poses`, `leg_R_poses` là danh sách ảnh có thể chọn,
 không phải thứ tự phát bắt buộc. Config không cố định tọa độ khớp, tỷ lệ, thứ tự lớp
-hay nhịp chạy; AI quyết định khi dựng. `kits` là danh mục bộ phận, còn `presets`
+hay nhịp chạy/nhảy; AI quyết định khi dựng. Bộ nhảy có thêm `stand_legs_pair` cho
+tư thế lấy đà hoặc tiếp đất. `kits` là danh mục bộ phận, còn `presets`
 tiếp tục phục vụ luồng sinh PNG toàn thân. Việc chọn kit trong kịch bản và cấp các
 ảnh rời cho Motion Canvas cần được tích hợp vào pipeline trước khi dùng trong Studio.
+
+Để lập kịch bản đường đua, `presets` có thêm các trạng thái nhìn ngang sang phải:
+`side_run_right`, `side_takeoff_right`, `side_jump_right`, `side_land_right`,
+`side_stand_right` và `side_celebrate_right`. Mô tả chạy bao gồm cả tăng tốc và
+nước rút; vật cản, biển 30m/20m/10m, dây đích và hiệu ứng là các asset riêng.
+Các preset này cấp ảnh tham chiếu khi Studio sinh PNG toàn thân. Bản dựng trực tiếp
+từ các ảnh bộ phận nằm trong `xeko_race_video.html`; MP4 có lời thuyết minh đã xuất
+ở `storage/exports/xeko_race.mp4` (22 giây, 1280×720). Nếu dịch vụ sinh kịch bản
+không phản hồi, `SCRIPT_API_TIMEOUT_SECONDS` giới hạn một lần gọi (mặc định 600 giây).
 
 Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
 thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong
