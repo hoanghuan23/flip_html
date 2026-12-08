@@ -104,7 +104,7 @@
   },
   "presets": {
     "side_run_right": {
-      "description": "Xeko nét mặt tập trung, nhìn ngang sang phải, áo hoodie đỏ và túi chéo giữ nguyên; dáng chạy tiến về bên phải, hai tay đánh đối nhịp với hai chân. Dùng cho chạy lấy đà, chạy đều, tăng tốc và chạy nước rút; tốc độ, độ nghiêng người và nhịp chân là chuyển động theo thời gian, không cần preset riêng cho mỗi tốc độ.",
+      "description": "nhân vật nét mặt tập trung, nhìn ngang sang phải, áo hoodie đỏ và túi chéo giữ nguyên; dáng chạy tiến về bên phải, hai tay đánh đối nhịp với hai chân. Dùng cho chạy lấy đà, chạy đều, tăng tốc và chạy nước rút; tốc độ, độ nghiêng người và nhịp chân là chuyển động theo thời gian, không cần preset riêng cho mỗi tốc độ.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
@@ -115,7 +115,7 @@
       }
     },
     "side_takeoff_right": {
-      "description": "Xeko nét mặt tập trung, nhìn ngang sang phải, hạ trọng tâm và khuỵu gối để lấy đà trước khi nhảy qua rào hoặc hố nước; tay đánh ra sau rồi hướng lên, vẫn giữ áo hoodie đỏ và túi chéo. Đây là tư thế chuẩn bị bật nhảy, không đổi hướng nhìn.",
+      "description": "nhân vật nét mặt tập trung, nhìn ngang sang phải, hạ trọng tâm và khuỵu gối để lấy đà trước khi nhảy qua rào hoặc hố nước; tay đánh ra sau rồi hướng lên, vẫn giữ áo hoodie đỏ và túi chéo. Đây là tư thế chuẩn bị bật nhảy, không đổi hướng nhìn.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
@@ -126,7 +126,7 @@
       }
     },
     "side_jump_right": {
-      "description": "Xeko nét mặt tập trung, nhìn ngang sang phải, đang bay qua rào chắn hoặc hố nước; thân nâng cao, hai chân co và mũi giày hướng sang phải, tay giữ thăng bằng. Dùng cho mọi độ cao và độ dài cú nhảy; quỹ đạo và khoảng hở với vật cản do hoạt ảnh quyết định, không cần preset riêng cho từng vật cản.",
+      "description": "nhân vật nét mặt tập trung, nhìn ngang sang phải, đang bay qua rào chắn hoặc hố nước; thân nâng cao, hai chân co và mũi giày hướng sang phải, tay giữ thăng bằng. Dùng cho mọi độ cao và độ dài cú nhảy; quỹ đạo và khoảng hở với vật cản do hoạt ảnh quyết định, không cần preset riêng cho từng vật cản.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
@@ -137,7 +137,7 @@
       }
     },
     "side_land_right": {
-      "description": "Xeko nét mặt tập trung, nhìn ngang sang phải, vừa tiếp đất sau cú nhảy; hai gối khuỵu nhẹ để hấp thụ lực, một chân chạm đường trước và tay giữ thăng bằng rồi chuyển liền mạch về dáng chạy. Áo hoodie đỏ và túi chéo không đổi.",
+      "description": "nhân vật nét mặt tập trung, nhìn ngang sang phải, vừa tiếp đất sau cú nhảy; hai gối khuỵu nhẹ để hấp thụ lực, một chân chạm đường trước và tay giữ thăng bằng rồi chuyển liền mạch về dáng chạy. Áo hoodie đỏ và túi chéo không đổi.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
@@ -148,23 +148,23 @@
       }
     },
     "side_stand_right": {
-      "description": "Xeko còn nét mặt tập trung, nhìn ngang sang phải, giảm tốc sau khi chạy, đứng vững trên đường đua và thả lỏng hai tay; giữ nguyên áo hoodie đỏ, túi chéo, tỷ lệ và nhận diện nhân vật. Sau đó chuyển sang preset ăn mừng vui vẻ.",
+      "description": "nhân vật nét mặt tập trung, nhìn ngang sang phải, giảm tốc sau khi chạy, đứng vững trên đường đua và thả lỏng hai tay; giữ nguyên áo hoodie đỏ, túi chéo, tỷ lệ và nhận diện nhân vật. Sau đó chuyển sang preset ăn mừng vui vẻ.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
         "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/03_facing_right.png",
-        "arm_R": "HAND/11_RUN/01_facing_right.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
+        "arm_R": "HAND/07_ARM/down_R.png",
         "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
       }
     },
     "side_celebrate_right": {
-      "description": "Xeko nhìn ngang sang phải, đã dừng sau vạch đích, mỉm cười vui vẻ và phấn khích, giơ cao một tay ăn mừng chiến thắng; tay còn lại hạ thấp, hai chân đứng vững. Ánh sáng, sao và chữ LEVEL UP! là đồ họa tách khỏi nhân vật.",
+      "description": "nhân vật nhìn ngang sang phải, đã dừng sau vạch đích, mỉm cười vui vẻ và phấn khích, giơ cao một tay ăn mừng chiến thắng; tay còn lại hạ thấp, hai chân đứng vững. Ánh sáng, sao và chữ LEVEL UP! là đồ họa tách khỏi nhân vật.",
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_happy_side_right.png",
         "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/03_facing_right.png",
+        "arm_L": "HAND/07_ARM/down_L.png",
         "arm_R": "HAND/07_ARM/up_R.png",
         "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
       }

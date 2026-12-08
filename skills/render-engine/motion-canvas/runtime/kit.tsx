@@ -1,5 +1,5 @@
 /** Supplied sprite parts with the calibrated run/jump gait from run_kit_demo.html. */
-import {Img, Node, NodeProps, Rect} from '@motion-canvas/2d';
+import {Img, Line, Node, NodeProps, Rect} from '@motion-canvas/2d';
 import {ThreadGenerator, tween} from '@motion-canvas/core';
 import {definitions, images} from '@flip/kit-data';
 
@@ -27,8 +27,13 @@ const degrees = (t: number) => t * 180 / Math.PI;
 export class KitCharacter extends Node {
   private readonly definition: CharacterDefinition;
   private readonly body = new Node({});
-  private readonly upper = new Node({});
+  // The hoodie covers both hip joints, including the near leg's shorts.
+  // Keep the whole upper-body group above the leg siblings; child zIndex
+  // values only order the arms, suit and head within this group.
+  private readonly upper = new Node({zIndex: 3});
   private readonly slots: Record<string, {node: Node; image: Img; clip?: Rect}> = {};
+  private readonly upperSleeves: Record<string, {outline: Line; fill: Line}> = {};
+  private readonly transitionForearms: Record<string, {outline: Line; fill: Line}> = {};
   private preset: string;
   private phase = 0;
   private unit: number;
@@ -48,12 +53,22 @@ export class KitCharacter extends Node {
     this.add(this.body);
     this.body.scale(this.unit);
     this.body.add(this.upper);
+    for (const side of ['L', 'R']) {
+      const outline = new Line({stroke:'#171313', lineWidth:31, lineCap:'round', zIndex:0});
+      const fill = new Line({stroke:'#ff1826', lineWidth:24, lineCap:'round', zIndex:0});
+      this.upper.add(outline);this.upper.add(fill);
+      this.upperSleeves[side] = {outline, fill};
+      const forearmOutline = new Line({stroke:'#171313', lineWidth:31, lineCap:'round', zIndex:2, opacity:0});
+      const forearmFill = new Line({stroke:'#ff1826', lineWidth:24, lineCap:'round', zIndex:2, opacity:0});
+      this.upper.add(forearmOutline);this.upper.add(forearmFill);
+      this.transitionForearms[side] = {outline:forearmOutline, fill:forearmFill};
+    }
     for (const [name, z] of [['leg_L', 0], ['legs_pair', 1], ['leg_R', 2],
-                           ['upper_arm_L', 0], ['upper_arm_R', 2],
+                           ['transition_hand_L', 2], ['transition_hand_R', 2],
                            ['arm_L', 0], ['suit', 1], ['arm_R', 2], ['head', 3]] as const) {
       const node = new Node({key: this.key + ':' + name, zIndex: z});
       const image = new Img({key: this.key + ':' + name + ':png'});
-      const clip = name.startsWith('upper_arm') ? new Rect({clip:true}) : undefined;
+      const clip = name.startsWith('transition_hand') ? new Rect({clip:true}) : undefined;
       if(clip) {clip.add(image);node.add(clip);} else node.add(image);
       (name.startsWith('leg') ? this.body : this.upper).add(node);
       this.slots[name] = {node, image, clip};
@@ -137,7 +152,8 @@ export class KitCharacter extends Node {
     const view=this.definition.presets[this.preset].view, left=view==='side_left';
     this.body.scale([this.unit*(left?-1:1),this.unit]);
     this.slots.legs_pair.node.opacity(0);
-    this.slots.upper_arm_L.node.opacity(0);this.slots.upper_arm_R.node.opacity(0);
+    this.hideArmTransition();
+    for(const {outline,fill} of Object.values(this.upperSleeves)) {outline.opacity(0);fill.opacity(0);}
     this.slots.arm_L.node.zIndex(0);this.slots.arm_R.node.zIndex(2);
     let near=this.leg(this.phase,'R'), far=this.leg(this.phase+.5,'L');
     const jumping=this.mode==='jump';
@@ -177,7 +193,7 @@ export class KitCharacter extends Node {
     this.upper.rotation(0);
     for(const {image} of Object.values(this.slots)) image.scale.x(1);
     this.slots.leg_L.node.opacity(0);this.slots.leg_R.node.opacity(0);
-    this.slots.upper_arm_L.node.opacity(0);this.slots.upper_arm_R.node.opacity(0);
+    this.hideArmTransition();
     const legs=parts.legs_pair as string,size=this.definition.images[legs].size;
     this.paint('legs_pair',{id:legs,pivot:[size[0]/2,8],scale:100/(size[1]-8)},[0,0]);
     this.paint('suit',this.suit(parts.suit as string,front),[0,front?10:0]);
@@ -186,22 +202,48 @@ export class KitCharacter extends Node {
       const id=parts['arm_'+side] as string, info=this.definition.images[id];
       const source=info.source, size=info.size;
       const up=source.includes('/up_')||source.includes('/diagonal_up_');
-      const pivot:Point=[size[0]*(side==='L'?.78:.22),up?size[1]*.88:size[1]*.17];
-      let socket:Point = [front?(side==='L'?-43:43):(side==='L'?-2:14),-86];
+      const shoulder:Point=this.poseShoulder(side,front);
+      this.slots['arm_'+side].node.zIndex(front?2:side==='L'?0:2);
       if(up) {
-        // The raised-hand sprite supplies the forearm. Reuse its painted sleeve
-        // for the upper arm, clipping away the hand without editing the PNG.
-        // Both segments stay attached to the shoulder/elbow, even beside a large head.
-        const item=this.slots['upper_arm_'+side], angle=side==='L'?-.8:.8;
-        const length=size[1]*.42*1.2;
-        item.node.opacity(1);item.node.position(socket);item.node.rotation(degrees(angle));item.node.scale(1.2);
-        item.clip!.size([size[0]*.8,size[1]*.49]);
-        item.clip!.position([0,-size[1]*.175]);
-        item.image.src(images[id]);item.image.size(size);item.image.position([0,-size[1]*.205]);
-        socket=[socket[0]+length*Math.sin(angle),socket[1]-length*Math.cos(angle)];
+        const pivot:Point=[size[0]*(side==='L'?.60:.43),size[1]*.79];
+        const socket:Point=front?[(side==='L'?-1:1)*88,-116]:[side==='L'?-35:35,-125];
+        this.paint('arm_'+side,{id,pivot,scale:front?.95:.8},socket,front?0:side==='L'?-.85:.85);
+      } else if(front) {
+        const curled=source.includes('/curl_front_');
+        const pivot:Point=curled?[size[0]*(side==='L'?.57:.38),size[1]*.20]:
+          [size[0]*(side==='L'?.78:.22),size[1]*.17];
+        this.paint('arm_'+side,{id,pivot,scale:.72},shoulder);
+      } else if(source.includes('/down_')) {
+        // These sprites contain the forearm and hand, with a flat elbow cut.
+        // Attach that cut to an elbow below the shoulder; do not rotate a
+        // bent running sprite into a hanging arm or move its shoulder sideways.
+        const elbow:Point=side==='L'?[44,-51]:[24,-43];
+        this.paint('arm_'+side,{id,pivot:[size[0]/2,4],scale:.72},elbow,side==='L'?-.15:.08);
+      } else {
+        const pivot:Point=[size[0]*(side==='L'?.78:.22),size[1]*.17];
+        this.paint('arm_'+side,{id,pivot,scale:.72},shoulder);
       }
-      this.slots['arm_'+side].node.zIndex(side==='L'?0:2);
-      this.paint('arm_'+side,{id,pivot,scale:up ? .95 : .72},socket);
+    }
+    this.connectPoseArms();
+  }
+  private poseShoulder(side:string,front:boolean):Point {
+    // In this right-facing torso the far shoulder projects toward the chest,
+    // behind the near arm. It is not a socket on the back/bag silhouette.
+    return front?[side==='L'?-40:40,-85]:[side==='L'?22:14,-86];
+  }
+  private connectPoseArms() {
+    // Follow the animated elbow every frame. Interpolating two independent
+    // sprite positions leaves a gap while cheer changes into the laugh pose.
+    const pose=this.definition.presets[this.preset],front=pose.view==='front';
+    for(const side of ['L','R']) {
+      const shoulder:Point=this.poseShoulder(side,front);
+      const elbow=this.slots['arm_'+side].node.position();
+      const visible=Math.hypot(elbow.x-shoulder[0],elbow.y-shoulder[1])>1;
+      for(const line of Object.values(this.upperSleeves[side])) {
+        line.points([shoulder,[elbow.x,elbow.y]]);line.opacity(visible?1:0);
+        line.zIndex(front||side==='R'?2:0);
+      }
+      this.upperSleeves[side].outline.lineWidth(31);this.upperSleeves[side].fill.lineWidth(24);
     }
   }
   public *run(duration:number,options:{cadence?:number;endCadence?:number;lean?:number}={}):ThreadGenerator {
@@ -224,6 +266,18 @@ export class KitCharacter extends Node {
     this.checkDuration(duration);this.requirePreset(preset);
     const view=this.definition.presets[preset].view, oldView=this.definition.presets[this.preset].view;
     if(view!==oldView) throw Error('Change camera/view with a scene cut and a new KitCharacter preset');
+    const from=this.definition.presets[this.preset].parts,to=this.definition.presets[preset].parts;
+    if(view==='side_right'&&this.preset==='side_stand_right'&&
+       this.definition.images[to.arm_R as string].source==='HAND/07_ARM/up_R.png') {
+      yield* this.raiseSideArm(preset,duration);
+      return;
+    }
+    if(view==='front'&&['L','R'].every(side=>
+      this.definition.images[from['arm_'+side] as string].source.includes('/up_')&&
+      this.definition.images[to['arm_'+side] as string].source.includes('/curl_front_'))) {
+      yield* this.lowerFrontArms(preset,duration);
+      return;
+    }
     const before=Object.fromEntries(Object.entries(this.slots).map(([name,{node}])=>[name,{position:node.position(),rotation:node.rotation()}]));
     const bodyY=this.body.y(),upperAngle=this.upper.rotation();
     this.preset=preset;this.mode='pose';this.applyPose(preset);
@@ -235,7 +289,122 @@ export class KitCharacter extends Node {
         const swing=name==='arm_L'?-20:name==='arm_R'?20:0;
         node.rotation(mix(before[name].rotation,after[name].rotation,u)+swing*Math.sin(Math.PI*t));
       }
+      this.connectPoseArms();
     });
+  }
+  private *lowerFrontArms(preset:string,duration:number):ThreadGenerator {
+    const from=this.definition.presets[this.preset].parts,to=this.definition.presets[preset].parts;
+    const arms=(['L','R'] as const).map(side=>{
+      const sourceId=from['arm_'+side] as string,targetId=to['arm_'+side] as string;
+      const size=this.definition.images[sourceId].size,targetSize=this.definition.images[targetId].size;
+      const shoulder:Point=[side==='L'?-40:40,-85];
+      const targetPivot:Point=[targetSize[0]*(side==='L'?.57:.38),targetSize[1]*.20];
+      // Landmarks on the supplied curled artwork: elbow outside the body,
+      // fist in front of the chest. Match these before handing over the PNG.
+      const landmark=(x:number,y:number):Point=>[
+        shoulder[0]+.72*(targetSize[0]*x-targetPivot[0]),
+        shoulder[1]+.72*(targetSize[1]*y-targetPivot[1])];
+      const endElbow=landmark(side==='L'?.28:.70,.64);
+      const endWrist=landmark(side==='L'?.65:.30,.72);
+      const pivot:Point=[size[0]*(side==='L'?.60:.43),size[1]*.79];
+      const wrist:Point=[size[0]*(side==='L'?.43:.59),size[1]*.21];
+      const node=this.slots['arm_'+side].node,start=node.position();
+      const startAngle=Math.atan2(start.y-shoulder[1],start.x-shoulder[0]);
+      const endAngle=Math.atan2(endElbow[1]-shoulder[1],endElbow[0]-shoulder[0]);
+      const delta=Math.atan2(Math.sin(endAngle-startAngle),Math.cos(endAngle-startAngle));
+      const dx=endWrist[0]-endElbow[0],dy=endWrist[1]-endElbow[1];
+      const forearmAngle=Math.atan2(dy,dx)-Math.atan2(wrist[1]-pivot[1],wrist[0]-pivot[0]);
+      const turn=Math.atan2(Math.sin(forearmAngle),Math.cos(forearmAngle));
+      // Keep the original fist at its own scale. Shortening the forearm must
+      // not shrink the fingers, nor reveal the complete curled arm too soon.
+      const hand=this.slots['transition_hand_'+side],cutHeight=46;
+      hand.clip!.size([size[0],cutHeight]);
+      hand.clip!.position([size[0]/2-wrist[0],cutHeight/2-wrist[1]]);
+      hand.image.src(images[sourceId]);hand.image.size(size);
+      hand.image.position([0,size[1]/2-cutHeight/2]);hand.node.opacity(1);
+      node.opacity(0);
+      return {side,node,shoulder,startAngle,delta,startRotation:node.rotation(),turn:degrees(turn),
+        startLength:Math.hypot(start.x-shoulder[0],start.y-shoulder[1]),
+        endLength:Math.hypot(endElbow[0]-shoulder[0],endElbow[1]-shoulder[1]),
+        hand:hand.node,startScale:node.scale.x(),
+        wristAngle:Math.atan2(wrist[1]-pivot[1],wrist[0]-pivot[0]),
+        startForearm:Math.hypot(wrist[0]-pivot[0],wrist[1]-pivot[1])*node.scale.x(),
+        endForearm:Math.hypot(dx,dy)};
+    });
+    this.preset=preset;this.mode='pose';
+    yield* tween(duration,t=>{
+      const u=smooth(t);
+      for(const arm of arms) {
+        const angle=arm.startAngle+arm.delta*u,length=mix(arm.startLength,arm.endLength,u);
+        const elbow:Point=[arm.shoulder[0]+Math.cos(angle)*length,arm.shoulder[1]+Math.sin(angle)*length];
+        const rotation=mix(arm.startRotation,arm.turn,u);
+        const forearmAngle=arm.wristAngle+rotation*Math.PI/180,forearmLength=mix(arm.startForearm,arm.endForearm,u);
+        const wrist:Point=[elbow[0]+Math.cos(forearmAngle)*forearmLength,elbow[1]+Math.sin(forearmAngle)*forearmLength];
+        arm.node.position(elbow);
+        arm.hand.position(wrist);arm.hand.rotation(rotation);arm.hand.scale(mix(arm.startScale,.72,u));
+        const sleeve=this.transitionForearms[arm.side];
+        for(const line of Object.values(sleeve)) {line.points([elbow,wrist]);line.opacity(1);}
+        sleeve.outline.lineWidth(mix(31,23,u));sleeve.fill.lineWidth(mix(24,17,u));
+      }
+      this.connectPoseArms();
+      for(const {outline,fill} of Object.values(this.upperSleeves)) {
+        outline.lineWidth(mix(31,23,u));fill.lineWidth(mix(24,17,u));
+      }
+      if(t>=.4) this.paint('head',this.head(to.head as string),[0,-112]);
+    });
+    this.applyPose(preset);
+  }
+  private *raiseSideArm(preset:string,duration:number):ThreadGenerator {
+    const from=this.definition.presets[this.preset].parts,to=this.definition.presets[preset].parts,arm=this.slots.arm_R.node;
+    const shoulder=this.poseShoulder('R',false),start=arm.position(),angle=arm.rotation()*Math.PI/180,scale=arm.scale.x();
+    const startSize=this.definition.images[from.arm_R as string].size;
+    const dx=0,dy=(startSize[1]*.78-4)*scale;
+    const startWrist:Point=[start.x+dx*Math.cos(angle)-dy*Math.sin(angle),start.y+dx*Math.sin(angle)+dy*Math.cos(angle)];
+    const startElbow:Point=[start.x,start.y];
+    const endElbow:Point=[35,-125];
+    const id=to.arm_R as string,size=this.definition.images[id].size;
+    const pivot:Point=[size[0]*.43,size[1]*.79],wrist:Point=[size[0]*.59,size[1]*.21];
+    const endScale=.8,endRotation=.85;
+    const endDx=(wrist[0]-pivot[0])*endScale,endDy=(wrist[1]-pivot[1])*endScale;
+    const endWrist:Point=[endElbow[0]+endDx*Math.cos(endRotation)-endDy*Math.sin(endRotation),
+      endElbow[1]+endDx*Math.sin(endRotation)+endDy*Math.cos(endRotation)];
+    const startUpperAngle=Math.atan2(startElbow[1]-shoulder[1],startElbow[0]-shoulder[0]);
+    const endUpperAngle=Math.atan2(endElbow[1]-shoulder[1],endElbow[0]-shoulder[0]);
+    const startLowerAngle=Math.atan2(startWrist[1]-startElbow[1],startWrist[0]-startElbow[0]);
+    const endLowerAngle=Math.atan2(endWrist[1]-endElbow[1],endWrist[0]-endElbow[0]);
+    const upperLength=(point:Point)=>Math.hypot(point[0]-shoulder[0],point[1]-shoulder[1]);
+    const startLowerLength=Math.hypot(startWrist[0]-startElbow[0],startWrist[1]-startElbow[1]);
+    const endLowerLength=Math.hypot(endWrist[0]-endElbow[0],endWrist[1]-endElbow[1]);
+    const hand=this.slots.transition_hand_R,cutHeight=46;
+    hand.clip!.size([size[0],cutHeight]);
+    hand.clip!.position([size[0]/2-wrist[0],cutHeight/2-wrist[1]]);
+    hand.image.src(images[id]);hand.image.size(size);hand.image.position([0,size[1]/2-cutHeight/2]);
+    hand.node.opacity(1);arm.opacity(0);this.preset=preset;this.mode='pose';
+    // The shoulder remains fixed. The elbow follows its upper-arm arc, then
+    // the forearm and original hand follow the elbow throughout the lift.
+    yield* tween(duration,t=>{
+      const u=smooth(t),upperAngle=mix(startUpperAngle,endUpperAngle,u);
+      const length=mix(upperLength(startElbow),upperLength(endElbow),u);
+      const elbow:Point=[shoulder[0]+Math.cos(upperAngle)*length,shoulder[1]+Math.sin(upperAngle)*length];
+      const lowerAngle=mix(startLowerAngle,endLowerAngle,u),forearmLength=mix(startLowerLength,endLowerLength,u);
+      const handPoint:Point=[elbow[0]+Math.cos(lowerAngle)*forearmLength,elbow[1]+Math.sin(lowerAngle)*forearmLength];
+      arm.position(elbow);
+      // The raised sprite points from elbow to wrist upwards. Rotate it to
+      // follow the forearm arc, preserving the fist's orientation and size.
+      hand.node.position(handPoint);hand.node.rotation(degrees(lowerAngle-endLowerAngle+endRotation));hand.node.scale(mix(scale,endScale,u));
+      this.connectPoseArms();
+      const sleeve=this.transitionForearms.R;
+      for(const line of Object.values(sleeve)) {line.points([elbow,handPoint]);line.opacity(1);}
+      sleeve.outline.lineWidth(31);sleeve.fill.lineWidth(24);
+      if(t>=.35) this.paint('head',this.head(to.head as string),[7,-112]);
+    });
+    this.applyPose(preset);
+  }
+  private hideArmTransition() {
+    for(const side of ['L','R']) {
+      this.slots['transition_hand_'+side].node.opacity(0);
+      for(const line of Object.values(this.transitionForearms[side])) line.opacity(0);
+    }
   }
   public *laugh(duration:number):ThreadGenerator {
     this.checkDuration(duration);

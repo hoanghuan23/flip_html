@@ -148,6 +148,7 @@ class SuppliedCharacterTests(unittest.TestCase):
                 report = json.loads((output / f'phase_{index}.check.json').read_text())
                 self.assertTrue(report['passed'], report)
             self.assertTrue(any(check.get('running') for check in motion_checks(normalized, 1)))
+
             # The same old failure (one short gait followed by a hold) is rejected.
             metadata = json.loads((output / 'png_assets.json').read_text())['assets']
             images = embedded_assets(output, metadata)
@@ -163,6 +164,89 @@ class SuppliedCharacterTests(unittest.TestCase):
             page = scene_page(normalized['phases'][0], compiled['bundle'], 'missing')
             with self.assertRaisesRegex(ValueError, 'verified KitCharacter'):
                 check_page(page, normalized['phases'][0], output, motion=motion_checks(normalized, 1))
+
+    def test_front_cheer_hands_do_not_snap_down_when_lowering_starts(self):
+        self.assert_hands_do_not_snap('front_cheer', 'front_laught')
+
+    def test_side_celebration_hand_does_not_detach_when_lifting_starts(self):
+        self.assert_hands_do_not_snap('side_stand_right', 'side_celebrate_right')
+
+    def test_side_rest_uses_lowered_forearms_instead_of_rotated_running_arms(self):
+        presets = load_render_context('character-cartoon')['character_library']['presets']['presets']
+        self.assertEqual(presets['side_stand_right']['parts']['arm_L'], 'HAND/07_ARM/down_L.png')
+        self.assertEqual(presets['side_stand_right']['parts']['arm_R'], 'HAND/07_ARM/down_R.png')
+        self.assertEqual(presets['side_celebrate_right']['parts']['arm_L'], 'HAND/07_ARM/down_L.png')
+
+    def assert_hands_do_not_snap(self, preset, target):
+        from PIL import Image
+
+        context = load_render_context('character-cartoon')
+        script = normalize_assets(kit_script(), context)
+        phase = script['phases'][-1]
+        # check_page's screenshot is at .43 * duration: one frame after lowering
+        # begins. Track the painted hands, so changing sleeve shading cannot
+        # hide a hand jumping from the resting position to the raised sprite.
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            library = PNGAssetLibrary(script, output, style_context=context).prepare()
+            definitions = load_characters(output, script, context, library.metadata)
+            images = embedded_assets(output, library.metadata)
+            screenshots = []
+            for name, actions in [
+                ('raised', 'yield* waitFor(2);'),
+                ('moving', 'yield* waitFor(.8); yield* actor().poseTo("' + target + '",1); yield* waitFor(.2);'),
+            ]:
+                compiled = compile_scene(scene(preset, actions), 2, output,
+                                         assets=images, characters=definitions)
+                page = scene_page(phase, compiled['bundle'], 'hands-' + name)
+                screenshot = output / (name + '.png')
+                check_page(page, phase, output, screenshot=screenshot)
+                with Image.open(screenshot) as picture:
+                    screenshots.append(picture.convert('RGB'))
+            raised, moving = screenshots
+
+            def hand_centres(picture):
+                # The fixture fixes the camera and ground point. Exclude the
+                # legs below this crop; the largest skin region is the face.
+                crop = picture.crop((720, 360, 1200, 760))
+                pixels = crop.load()
+
+                def is_skin(pixel):
+                    red, green, blue = pixel
+                    return (red > 170 and green > 130 and blue > 90
+                            and red - green > 10 and green - blue > 10)
+
+                skin = {(x, y) for y in range(crop.height) for x in range(crop.width)
+                        if is_skin(pixels[x, y])}
+                regions = []
+                while skin:
+                    pending = [skin.pop()]
+                    count = total_x = total_y = 0
+                    while pending:
+                        x, y = pending.pop()
+                        count += 1
+                        total_x += x
+                        total_y += y
+                        for neighbour in [(x-1, y), (x+1, y), (x, y-1), (x, y+1)]:
+                            if neighbour in skin:
+                                skin.remove(neighbour)
+                                pending.append(neighbour)
+                    if count >= 35:
+                        regions.append((count, total_x / count, total_y / count))
+                return sorted(regions, reverse=True)[1:]
+
+            before, after = hand_centres(raised), hand_centres(moving)
+            # Even in side view, the relaxed far hand must remain outside the
+            # hoodie/bag silhouette while the near hand starts celebrating.
+            hand_count = 2
+            self.assertGreaterEqual(len(before), hand_count)
+            self.assertGreaterEqual(len(after), hand_count)
+            if preset == 'side_stand_right':
+                for _, x, _ in before[:hand_count]:
+                    self.assertGreaterEqual(x, 240, 'A resting hand protrudes behind the back')
+            for _, x, y in before[:hand_count]:
+                distance = min(((x-new_x)**2 + (y-new_y)**2)**.5 for _, new_x, new_y in after)
+                self.assertLess(distance, 10, 'Hand jumps as the pose transition starts')
 
 
 if __name__ == '__main__':
