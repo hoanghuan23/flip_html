@@ -29,6 +29,40 @@ class ImageServiceError(ValueError):
         self.status, self.transient = status, transient
 
 
+def image_http_error(error, key, observe, *, references=False):
+    """Read a bounded JSON error once, preserving usage and safe diagnostics."""
+    payload = None
+    try:
+        raw = error.read(65537)
+        if len(raw) <= 65536:
+            payload = json.loads(raw)
+    except (OSError, ValueError):
+        pass
+    finally:
+        error.close()
+    observe(payload)
+    detail = payload.get('detail') if isinstance(payload, dict) else None
+    if isinstance(detail, str):
+        for secret in (key, config.API_KEY, os.getenv('IMAGE_API_KEY')):
+            if secret:
+                detail = detail.replace(secret, '[REDACTED]')
+        detail = ' '.join(detail.split())[:500]
+    else:
+        detail = ''
+    message = f'/generate-image trả HTTP {error.code}'
+    if error.code == 422 and references:
+        message += ('; server từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
+                    'tham chiếu; kiểm tra cấu hình server.')
+    elif error.code == 504:
+        message += ' (timeout ở phía dịch vụ). Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.'
+    elif not detail:
+        message += '; kiểm tra model, API key và server.'
+    if detail:
+        message += ': ' + detail
+    return ImageServiceError(message, status=error.code,
+                             transient=error.code in (429, 500, 502, 503))
+
+
 def atomic_write(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,22 +200,17 @@ class ImageAssetGenerator:
         try:
             started = time.monotonic()
             with usage_stage(self.usage_stage), track_request() as observe:
-                with urlopen(request, timeout=None) as response:
-                    # Base64 adds ~1/3 overhead. Bound the JSON response too.
-                    raw = response.read(MAX_BYTES * 2 + 1)
+                try:
+                    with urlopen(request, timeout=None) as response:
+                        # Base64 adds ~1/3 overhead. Bound the JSON response too.
+                        raw = response.read(MAX_BYTES * 2 + 1)
+                except HTTPError as error:
+                    raise image_http_error(error, self.config['key'], observe,
+                                           references=bool(references)) from error
                 if len(raw) > MAX_BYTES * 2:
                     raise ValueError("Response ảnh vượt giới hạn.")
                 payload = json.loads(raw)
                 observe(payload)
-        except HTTPError as error:
-            if references and error.code == 422:
-                raise ImageServiceError('/generate-image từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
-                                 'tham chiếu để ghép đủ đầu, thân, hai tay và chân; kiểm tra cấu hình server.', status=422) from error
-            if error.code == 504:
-                raise ImageServiceError('Dịch vụ /generate-image trả HTTP 504 (timeout ở phía dịch vụ). '
-                                 'Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.', status=504) from error
-            raise ImageServiceError(f"/generate-image trả HTTP {error.code}; kiểm tra model, API key và server.",
-                                    status=error.code, transient=error.code in (429,500,502,503)) from error
         except (URLError, TimeoutError) as error:
             raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
         try:

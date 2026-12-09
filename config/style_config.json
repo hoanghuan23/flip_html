@@ -10,7 +10,7 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "pixel-art"
+        "mo-phong-giai-phau-y-khoa"
       ]
     },
     {
@@ -19,8 +19,7 @@
       "allowed_styles": [
         "character-cartoon",
         "art-svg",
-        "data-visualization",
-        "pixel-art"
+        "data-visualization"
       ]
     }
   ],
@@ -55,19 +54,19 @@
       "style_path": "skills/styles/data-visualization/style.json"
     },
     {
-      "id": "pixel-art",
-      "name": "pixel art",
-      "description": "Phong cách pixel art cổ điển với khối màu vuông rõ nét, bảng màu rừng núi lạnh pha điểm nhấn rực rỡ, tạo cảm giác phiêu lưu ấm áp và giàu chiều sâu.",
+      "id": "mo-phong-giai-phau-y-khoa",
+      "name": "Mô phỏng giải phẫu y khoa",
+      "description": "Phong cách minh họa giải phẫu y khoa 3D bán trong suốt, kết hợp cơ thể người, nội tạng, hệ tuần hoàn và cận cảnh tế bào với ánh sáng phòng thí nghiệm xanh lạnh, vật liệu bóng sạch và độ chính xác trực quan cao.",
       "asset_mode": "mixed",
       "render_engine": "motion-canvas",
-      "skill_path": "skills/styles/pixel-art/SKILL.md",
-      "style_path": "skills/styles/pixel-art/style.json",
-      "preview_path": "skills/styles/pixel-art/preview_style.png",
+      "skill_path": "skills/styles/mo-phong-giai-phau-y-khoa/SKILL.md",
+      "style_path": "skills/styles/mo-phong-giai-phau-y-khoa/style.json",
+      "preview_path": "skills/styles/mo-phong-giai-phau-y-khoa/preview_style.png",
       "user_created": true,
-      "revision": 2,
-      "publication": "3a032c02468d49e4b23fe60fc7a2e8f6",
-      "saved_draft_id": "4b5e9ae979cb4f77873eda65e17ff864",
-      "saved_draft_revision": 2
+      "revision": 1,
+      "publication": "8757cd16144c46baa6a239a36d923ea0",
+      "saved_draft_id": "2d715649a1464b3299a173c77d13513e",
+      "saved_draft_revision": 1
     }
   ]
 }

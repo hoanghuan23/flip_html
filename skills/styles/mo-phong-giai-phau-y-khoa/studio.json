@@ -1,0 +1,139 @@
+{
+  "design": {
+    "description": "Phong cách minh họa giải phẫu y khoa 3D bán trong suốt, kết hợp cơ thể người, nội tạng, hệ tuần hoàn và cận cảnh tế bào với ánh sáng phòng thí nghiệm xanh lạnh, vật liệu bóng sạch và độ chính xác trực quan cao.",
+    "asset_mode": "mixed",
+    "reason": "Các tham chiếu thống nhất ở ngôn ngữ hình ảnh giải phẫu 3D: cơ thể bán trong suốt, nội tạng có chiều sâu, mạch máu nổi bật bằng đỏ/xanh và các lát cắt phóng đại để giải thích cấu trúc bên trong. Phong cách nên giữ tính khoa học, dễ đọc và có điểm nhấn thị giác rõ ràng, nhưng vẫn linh hoạt cho cảnh tĩnh, chuyển động, sơ đồ, chữ số và biểu đồ được dựng bằng phương pháp phù hợp.",
+    "background": "#061A2B",
+    "palette": [
+      {
+        "name": "Xanh nền sâu",
+        "hex": "#061A2B"
+      },
+      {
+        "name": "Xanh y khoa",
+        "hex": "#168DCC"
+      },
+      {
+        "name": "Xanh cyan phát sáng",
+        "hex": "#72E6FF"
+      },
+      {
+        "name": "Trắng mô sinh học",
+        "hex": "#F4F8F7"
+      },
+      {
+        "name": "Đỏ động mạch",
+        "hex": "#D9344B"
+      },
+      {
+        "name": "Đỏ hồng mô mềm",
+        "hex": "#F28B9A"
+      },
+      {
+        "name": "Xanh tĩnh mạch",
+        "hex": "#315C99"
+      },
+      {
+        "name": "Vàng cam điểm nhấn",
+        "hex": "#F6B94A"
+      }
+    ],
+    "traits": {
+      "chất_liệu": "3D bóng mịn, bán trong suốt, hơi ướt và có độ phản quang sinh học",
+      "ánh_sáng": "Ánh sáng viền cyan và ánh sáng thể tích xanh lạnh, điểm sáng trắng trên mô và mạch máu",
+      "độ_chính_xác": "Giải phẫu có cấu trúc rõ, phân lớp hợp lý, ưu tiên khả năng quan sát hơn sự siêu thực",
+      "tương_phản": "Nền xanh đậm tương phản mạnh với mô trắng, đỏ động mạch và xanh tĩnh mạch",
+      "điểm_nhấn": "Vùng đang giải thích được phát sáng, phóng đại hoặc có lát cắt trực quan",
+      "không_khí": "Lâm sàng, công nghệ cao, sạch, chuyên nghiệp và giàu tính giáo dục",
+      "chiều_sâu": "Tiền cảnh cận cảnh sắc nét, hậu cảnh mềm hơn với quầng sáng xanh",
+      "đường_nét": "Biên mềm tự nhiên, không viền hoạt hình; mạch và cấu trúc nhỏ vẫn có độ tách bạch"
+    },
+    "visual": {
+      "rendering": "Mô phỏng 3D giải phẫu với cơ thể bán trong suốt, nội tạng và mạch máu được dựng theo lớp",
+      "transparency": "Da và mô ngoài trong mờ như thủy tinh y khoa, cho phép nhìn xuyên nhưng vẫn giữ silhouette cơ thể",
+      "organs": "Nội tạng có màu tự nhiên được tinh chỉnh theo bảng màu, bề mặt hữu cơ, nếp gấp và độ ẩm chân thực",
+      "vessels": "Động mạch đỏ hồng, tĩnh mạch xanh tím; mạng mạch phân nhánh dày nhưng có thứ bậc thị giác",
+      "microscopy": "Cận cảnh tế bào, hồng cầu, cục máu hoặc thành mạch với vật liệu mềm, chi tiết và ánh sáng thể tích",
+      "highlight": "Dùng glow nhẹ, viền sáng, tương phản màu và vùng lấy nét để dẫn mắt đến cơ quan hoặc bệnh lý",
+      "typography": "Chữ, số, nhãn giải thích và biểu đồ dùng sans-serif rõ ràng, trắng hoặc cyan, bố trí gọn ngoài vùng giải phẫu"
+    },
+    "composition": {
+      "framing": "Góc nhìn cận hoặc bán thân, thường đặt chủ thể lệch nhẹ để chừa khoảng thở cho chú thích",
+      "hierarchy": "Silhouette cơ thể trước, cơ quan cần giải thích ở lớp giữa, cấu trúc vi mô hoặc lát cắt ở tiền cảnh",
+      "focus": "Một vùng bệnh lý hoặc cơ quan chính chiếm ưu thế; các vùng phụ giảm sáng và giảm độ bão hòa",
+      "scale": "Cho phép chuyển mạch mượt từ toàn thân sang cơ quan, mạch máu rồi tế bào",
+      "space": "Nền xanh đậm đơn giản, có gradient và quầng sáng dịu, không dùng họa tiết gây nhiễu"
+    },
+    "animation": {
+      "camera": "Ưu tiên dolly-in, orbit chậm, pan theo mạch máu và chuyển tiêu cự từ toàn thân đến vi mô",
+      "transitions": "Chuyển lớp bằng dissolve, cắt xuyên mô, mask giải phẫu và phóng đại liên tục",
+      "anatomy": "Mạch máu có thể đập nhẹ hoặc phát sáng theo dòng chảy; nội tạng chuyển động rất tiết chế và có tính sinh học",
+      "emphasis": "Vùng được giải thích sáng lên theo nhịp, kèm đường dẫn hoặc vòng đánh dấu tối giản",
+      "particles": "Có thể dùng hạt máu, luồng sáng hoặc bụi vi mô nhưng phải thưa, nhỏ và phục vụ hướng nhìn",
+      "text_motion": "Nhãn và số xuất hiện theo fade hoặc slide ngắn, bám ổn định vào cấu trúc được chỉ dẫn",
+      "tempo": "Nhịp chậm đến trung bình, ưu tiên cảm giác tin cậy, quan sát rõ và không gây quá tải"
+    },
+    "positive": [
+      "Cơ thể người bán trong suốt",
+      "Nội tạng 3D có chiều sâu",
+      "Mạng động mạch và tĩnh mạch phân biệt rõ",
+      "Màu xanh y khoa, trắng, đỏ và cyan",
+      "Ánh sáng thể tích sạch",
+      "Lát cắt và phóng đại giải phẫu",
+      "Chi tiết tế bào và hồng cầu",
+      "Highlight vùng cần giải thích",
+      "Bề mặt hữu cơ bóng nhẹ",
+      "Bố cục có khoảng thở",
+      "Tương phản nền xanh đậm",
+      "Chuyển tiếp từ toàn thân đến vi mô"
+    ],
+    "negative": [
+      "Phong cách hoạt hình phẳng",
+      "Màu neon quá gắt",
+      "Máu me kinh dị hoặc gore",
+      "Cơ thể biến dạng phi giải phẫu",
+      "Nền nhiều họa tiết",
+      "Mạch máu rối không có thứ bậc",
+      "Glow che mất chi tiết",
+      "Chữ nhỏ khó đọc",
+      "Nhãn đặt đè lên cơ quan",
+      "Chuyển động rung hoặc quá nhanh",
+      "Màu da ấm áp lấn át bảng màu y khoa",
+      "Hiệu ứng sci-fi không phục vụ giải thích"
+    ],
+    "sample_scene": "Một minh họa tĩnh 1920x1080 trên nền gradient xanh navy sang cyan: phần thân trên và đầu người nhìn chính diện, lớp da bán trong suốt để lộ não, tim, phổi và mạng động mạch–tĩnh mạch. Não và tim có sắc hồng đỏ nổi bật, mạch máu đỏ và xanh đan xen trên ngực, vai và cánh tay. Ở tiền cảnh phía dưới là một đoạn mạch máu được cắt mở và phóng đại, bên trong có hồng cầu đỏ, một vùng hẹp chứa cục máu và lớp lưới thành mạch sáng nhẹ. Ánh sáng cyan viền quanh silhouette, ánh trắng phản chiếu trên mô và quầng sáng tập trung tại não, tim cùng đoạn mạch phóng đại; không có chữ, nhãn hoặc điều khiển trình phát.",
+    "assistant_message": "Đã tạo một hướng hình ảnh giải phẫu 3D mang tính y khoa, trong suốt và giàu chiều sâu: cơ thể bán trong suốt làm nền, nội tạng và hệ tuần hoàn là lớp thông tin chính, còn cận cảnh tế bào và mạch máu giúp giải thích chi tiết. Bảng màu xanh y khoa, trắng, đỏ và cyan giữ cảm giác sạch, chuyên nghiệp; các quy tắc chuyển động được tách riêng để áp dụng linh hoạt cho từng chủ đề.",
+    "name": "Mô phỏng giải phẫu y khoa"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "Phong cách mới: Medical Anatomy – Mô phỏng giải phẫu y khoa\n- Cơ thể người bán trong suốt.\n- Nội tạng và hệ tuần hoàn 3D.\n- Phóng to tế bào, mạch máu, cơ quan.\n- Làm nổi bật vùng cơ thể đang được giải thích.\n- Màu xanh y khoa, trắng, đỏ.",
+      "images": [
+        {
+          "id": "11712b6864ec424b99ebdd6be98d29b1",
+          "filename": "đầu.jpeg"
+        },
+        {
+          "id": "1714485f256345b98a0da06ef0afc094",
+          "filename": "cơ thể .jpeg"
+        },
+        {
+          "id": "917172bbc10c4c87846e0f31e5b2bc9f",
+          "filename": "mạch máu.jpeg"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đã tạo một hướng hình ảnh giải phẫu 3D mang tính y khoa, trong suốt và giàu chiều sâu: cơ thể bán trong suốt làm nền, nội tạng và hệ tuần hoàn là lớp thông tin chính, còn cận cảnh tế bào và mạch máu giúp giải thích chi tiết. Bảng màu xanh y khoa, trắng, đỏ và cyan giữ cảm giác sạch, chuyên nghiệp; các quy tắc chuyển động được tách riêng để áp dụng linh hoạt cho từng chủ đề.",
+      "images": []
+    }
+  ],
+  "revision": 1
+}
