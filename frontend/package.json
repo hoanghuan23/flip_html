@@ -11,6 +11,7 @@
     "test:analysis": "node scripts/analysis-e2e.cjs",
     "test:graphics": "node scripts/graphics-e2e.cjs",
     "test:exports": "node scripts/exports-e2e.cjs",
+    "test:phase-edits": "node scripts/phase-edits-e2e.cjs",
     "test:styles": "node scripts/style-studio-e2e.cjs",
     "test:cancellation": "node scripts/cancellation-e2e.cjs"
   },

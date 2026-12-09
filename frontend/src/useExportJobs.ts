@@ -9,6 +9,7 @@ const finished = (job?: RenderJob) => !!job && ["succeeded", "failed", "cancelle
 export function exportBlockReason(project: ProjectDraft): string | undefined {
   const snapshot = project.snapshot;
   if (!snapshot) return "Tạo video để có bản preview trước khi xuất.";
+  if (project.phaseEditBusy) return "Chờ sửa phase hoàn tất trước khi xuất video.";
   if (snapshot.complete === false || !snapshot.phases.length || project.scriptJobId || project.graphicsJobId)
     return "Chờ bản preview hoàn tất trước khi xuất video.";
   if (snapshot.sourceSignature !== signature(project) ||
@@ -25,9 +26,9 @@ export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
   const [startingIds, setStartingIds] = useState<string[]>([]);
   const [jobs, setJobs] = useState<Record<string, RenderJob>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const pendingKey = JSON.stringify(state.projects
-    .filter((p) => p.jobId && p.jobId !== pipelineJob?.id && !finished(jobs[p.jobId]))
-    .map((p) => ({ projectId: p.id, jobId: p.jobId! })));
+  const pendingKey = JSON.stringify(state.projects.flatMap(p =>
+    [...new Set([p.jobId, p.lastSuccessfulExportId])].filter((id): id is string =>
+      !!id && id !== pipelineJob?.id && !finished(jobs[id])).map(jobId => ({ projectId: p.id, jobId }))));
 
   useEffect(() => {
     const pending: { projectId: string; jobId: string }[] = JSON.parse(pendingKey);
@@ -38,13 +39,18 @@ export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
       await Promise.all(pending.map(async ({ projectId, jobId }) => {
         try {
           const job = await getRenderJob(jobId);
-          if (stopped || stateRef.current.projects.find((p) => p.id === projectId)?.jobId !== jobId) return;
+          const project = stateRef.current.projects.find((p) => p.id === projectId);
+          if (stopped || !project || (project.jobId !== jobId && project.lastSuccessfulExportId !== jobId)) return;
           setJobs((values) => ({ ...values, [jobId]: job }));
           setErrors((values) => ({ ...values, [projectId]: "" }));
         } catch (error) {
-          if (stopped || stateRef.current.projects.find((p) => p.id === projectId)?.jobId !== jobId) return;
+          const project = stateRef.current.projects.find((p) => p.id === projectId);
+          if (stopped || !project || (project.jobId !== jobId && project.lastSuccessfulExportId !== jobId)) return;
           if (error instanceof ApiError && error.status === 404) {
-            dispatch({ type: "patch", id: projectId, patch: { jobId: undefined } });
+            dispatch({ type: "patch", id: projectId, patch: {
+              ...(project.jobId === jobId ? {jobId: undefined} : {}),
+              ...(project.lastSuccessfulExportId === jobId ? {lastSuccessfulExportId: undefined} : {}),
+            } });
             setErrors((values) => ({ ...values, [projectId]: error.message }));
           } else {
             setErrors((values) => ({ ...values, [projectId]: "Tạm mất kết nối. Đang tự kết nối lại để theo dõi xuất video…" }));
@@ -60,6 +66,12 @@ export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
   const currentJobId = current.jobId;
   const job = currentJobId === pipelineJob?.id ? pipelineJob : currentJobId ? jobs[currentJobId] : undefined;
   const busy = startingIds.includes(current.id) || (!!currentJobId && !finished(job));
+  const lastSuccessful = job?.status === "succeeded" ? job :
+    current.lastSuccessfulExportId === pipelineJob?.id ? pipelineJob : current.lastSuccessfulExportId ? jobs[current.lastSuccessfulExportId] : undefined;
+  useEffect(() => {
+    if (job?.status === "succeeded" && job.id !== current.lastSuccessfulExportId)
+      dispatch({ type: "patch", id: current.id, patch: { lastSuccessfulExportId: job.id } });
+  }, [current.id, current.lastSuccessfulExportId, job?.id, job?.status, dispatch]);
 
   async function create(config: ExportConfig) {
     const project = current;
@@ -81,5 +93,5 @@ export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
     }
   }
 
-  return { job, busy, starting: startingIds.includes(current.id), error: errors[current.id], create };
+  return { job, lastSuccessful, busy, starting: startingIds.includes(current.id), error: errors[current.id], create };
 }

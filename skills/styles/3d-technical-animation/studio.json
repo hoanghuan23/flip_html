@@ -1,0 +1,145 @@
+{
+  "design": {
+    "description": "Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết hợp cutaway, xuyên thấu và exploded view để giải thích cấu tạo máy móc trực quan, khoa học và hiện đại.",
+    "asset_mode": "mixed",
+    "reason": "Các hình tham khảo nổi bật ở mô hình cơ khí 3D có tỷ lệ thuyết phục, vật liệu kim loại mịn, ánh sáng tự nhiên và bố cục dễ quan sát. Phong cách nên giữ nền đơn giản, dùng màu vàng hoặc cam để nhấn mạnh bộ phận đang được giải thích, đồng thời hỗ trợ linh hoạt mô hình hóa, chữ, số liệu và sơ đồ bằng phương thức phù hợp.",
+    "background": "#A9C9D8",
+    "palette": [
+      {
+        "name": "Nền xanh trời nhạt",
+        "hex": "#A9C9D8"
+      },
+      {
+        "name": "Kim loại xám than",
+        "hex": "#3F4548"
+      },
+      {
+        "name": "Kim loại bạc",
+        "hex": "#B9BEC0"
+      },
+      {
+        "name": "Nâu đồng cơ khí",
+        "hex": "#765039"
+      },
+      {
+        "name": "Cam nhấn mạnh",
+        "hex": "#F28C28"
+      },
+      {
+        "name": "Vàng chỉ dẫn",
+        "hex": "#FFD34E"
+      },
+      {
+        "name": "Đỏ cảnh báo nhẹ",
+        "hex": "#E84C3D"
+      },
+      {
+        "name": "Trắng nhãn kỹ thuật",
+        "hex": "#F4F1E8"
+      }
+    ],
+    "traits": {
+      "độ chân thực": "Mô hình cơ khí có tỷ lệ, khe nối, bu-lông, bánh răng và kết cấu hợp lý; tránh chi tiết phi thực tế.",
+      "ngôn ngữ hình ảnh": "Hoạt hình 3D kỹ thuật, sạch, dễ hiểu, giàu chiều sâu nhưng không quá điện ảnh.",
+      "vật liệu": "Kim loại sơn, thép, cao su và đồng với độ nhám khác nhau, phản xạ mềm và mép cạnh rõ.",
+      "màu nhấn": "Bộ phận đang được thuyết minh dùng vàng hoặc cam; các cụm khác giữ sắc xám, nâu và bạc trung tính.",
+      "bối cảnh": "Không gian ngoài trời hoặc nền trung tính tối giản, chỉ bổ trợ tỷ lệ và chiều sâu cho mô hình.",
+      "tính nhất quán": "Giữ nguyên hình dáng, vật liệu, màu sắc và quan hệ lắp ráp của cùng một thiết bị qua mọi cảnh.",
+      "tính khoa học": "Chỉ thể hiện cấu tạo, thông số và quan hệ cơ khí có căn cứ từ tài liệu nguồn.",
+      "chữ kỹ thuật": "Chú thích tiếng Việt rõ ràng, sans-serif, tương phản cao, gắn với bộ phận bằng đường chỉ dẫn."
+    },
+    "visual": {
+      "phong_cach": "Mô hình 3D cơ khí bán hiện thực với đường nét bo nhẹ kiểu hoạt hình kỹ thuật, bề mặt mịn, chi tiết sắc nét và bóng đổ mềm.",
+      "goc_nhin": [
+        "Góc ngang để đọc cấu trúc tổng thể",
+        "Góc phối cảnh 3/4 để thấy chiều sâu",
+        "Cận cảnh cụm chi tiết, trục, bánh răng và cơ cấu truyền động"
+      ],
+      "ky_thuat_hien_thi": [
+        "Cutaway View để mở một phần vỏ ngoài",
+        "X-Ray View với lớp vỏ bán trong suốt",
+        "Exploded View với các cụm chi tiết tách theo trục lắp ráp"
+      ],
+      "anh_sang": "Ánh sáng tự nhiên ấm, key light lớn từ phía trên, fill nhẹ, ambient occlusion vừa phải và bóng đổ mềm dưới mô hình.",
+      "chi_tiet": "Ưu tiên các chi tiết có giá trị giải thích như trục, ổ bi, bánh răng, piston, khung chịu lực, dây dẫn và lớp vỏ bảo vệ.",
+      "chu_thich": "Đường chỉ dẫn mảnh màu vàng hoặc trắng, đầu chấm tròn, nhãn tiếng Việt ngắn gọn; số và biểu đồ dùng kiểu chữ kỹ thuật dễ đọc.",
+      "trong_suot": "Lớp vỏ khi chuyển sang trạng thái quan sát bên trong dùng độ trong suốt vừa phải, vẫn giữ viền và bóng để không mất nhận diện."
+    },
+    "composition": {
+      "khung_hinh": "Bố cục 16:9, mô hình chính chiếm phần lớn khung hình, chừa khoảng thở cho nhãn và đường chỉ dẫn.",
+      "phan_cap": "Thiết bị tổng thể là lớp thông tin đầu tiên; bộ phận nhấn màu là tiêu điểm; cấu tạo phụ và nền giữ vai trò hỗ trợ.",
+      "bo_tri": "Ưu tiên trục ngang hoặc đường phối cảnh dẫn mắt theo chiều dài thiết bị; tránh nền nhiều vật thể cạnh tranh.",
+      "cutaway": "Đặt vùng cắt ở mặt hướng về người xem, các lớp vỏ mở gọn theo mặt phẳng rõ ràng.",
+      "exploded": "Tách chi tiết theo trục lắp ráp, giữ khoảng cách vừa đủ để nhìn thấy quan hệ giữa các bộ phận.",
+      "nen": "Nền trời, mặt đất hoặc gradient trung tính ít chi tiết, có thể dùng bóng đổ và đường chân trời nhẹ để tạo tỷ lệ."
+    },
+    "animation": {
+      "nguyen_tac": "Chuyển động cơ khí mượt, có quán tính nhẹ và đúng quan hệ truyền động; camera di chuyển chậm, ổn định.",
+      "chuyen_canh": "Liền mạch từ toàn cảnh sang cận cảnh, từ vỏ kín sang cutaway hoặc X-Ray, rồi trở lại cấu hình tổng thể.",
+      "exploded_view": "Các cụm chi tiết tách ra theo trục lắp ráp với tốc độ đều, dừng rõ ở vị trí giải thích và không xuyên chồng sai hình học.",
+      "nhan_manh": "Bộ phận được thuyết minh sáng vàng hoặc cam theo nhịp xuất hiện của chú thích; phần còn lại giảm tương phản nhẹ.",
+      "camera": "Dùng pan, dolly và orbit 3D chậm; hạn chế rung, zoom gấp, méo góc rộng và chuyển động gây mất khả năng đọc chi tiết.",
+      "dong_bo": "Chuyển động của bánh xe, trục, piston hoặc bánh răng phải giữ đúng tỷ lệ quay và quan hệ truyền động đã được xác nhận.",
+      "chu_thich_dong": "Nhãn tiếng Việt xuất hiện gọn, đường chỉ dẫn bám ổn định vào bộ phận, không che khuất mô hình.",
+      "ket_thuc": "Kết thúc ở một trạng thái tổng thể sạch, cho phép người xem đối chiếu bộ phận vừa được giải thích với toàn hệ thống."
+    },
+    "positive": [
+      "Mô hình cơ khí 3D có tỷ lệ và cấu tạo hợp lý",
+      "Vật liệu kim loại, cao su và sơn được phân biệt bằng độ nhám",
+      "Cutaway và X-Ray rõ ràng, có mục đích giải thích",
+      "Exploded view giữ đúng quan hệ lắp ráp",
+      "Màu vàng hoặc cam chỉ dành cho bộ phận trọng tâm",
+      "Ánh sáng tự nhiên, bóng đổ mềm, độ tương phản vừa phải",
+      "Góc nhìn ngang và 3/4 dễ đọc",
+      "Chú thích tiếng Việt ngắn, chính xác và có đường chỉ dẫn",
+      "Nền tối giản, hỗ trợ cảm giác quy mô",
+      "Chuyển động cơ khí có tính quán tính và đồng bộ",
+      "Camera chậm, ổn định, chuyển cảnh liền mạch",
+      "Duy trì nhận diện nhất quán của thiết bị qua các cảnh"
+    ],
+    "negative": [
+      "Không tự bịa thông số hoặc cấu tạo chưa được xác nhận",
+      "Không dùng màu neon quá mạnh cho toàn bộ mô hình",
+      "Không làm nền rối hoặc có quá nhiều vật thể phụ",
+      "Không để lớp vỏ trong suốt mất hoàn toàn đường viền",
+      "Không tách chi tiết sai trục hoặc sai quan hệ lắp ráp",
+      "Không dùng phối cảnh méo quá mức",
+      "Không che khuất bộ phận đang được giải thích",
+      "Không dùng nhãn tiếng Anh khi yêu cầu chú thích tiếng Việt",
+      "Không làm chữ nhỏ, mờ hoặc thiếu tương phản",
+      "Không dùng ánh sáng gắt gây cháy vùng kim loại",
+      "Không tạo chuyển động giật, rung hoặc quay sai cơ học",
+      "Không thay đổi ngẫu nhiên màu sắc và hình dáng giữa các cảnh"
+    ],
+    "sample_scene": "Một minh họa tĩnh 1920x1080 về đầu máy xe lửa diesel nhìn ngang hơi lệch phối cảnh 3/4, đặt trên đường ray giữa nền cỏ thấp, bầu trời xanh nhạt và mây mềm. Phần thân đầu máy màu xám than và nâu đồng được mở một mảng cutaway lớn ở khu vực động cơ, để lộ các xi-lanh, ống dẫn, bánh đà, trục truyền động và khung đỡ bên trong. Một cụm bánh xe phía trước và phía sau được trình bày rõ với vành thép bạc, má phanh, lò xo và hộp truyền động; một vài chi tiết có độ trong suốt nhẹ để gợi trạng thái X-Ray. Cụm động cơ trung tâm dùng màu cam ấm và vàng làm điểm nhấn, trong khi vỏ ngoài, bánh xe và khung máy giữ sắc xám, nâu và bạc trung tính. Bề mặt có kim loại mịn, mép cạnh rõ, bu-lông và khe thông gió hợp lý; ánh sáng tự nhiên từ phía trên tạo bóng đổ mềm trên thân máy và mặt đất. Bố cục sạch, mô hình chiếm phần lớn khung hình, không có chữ, chú thích, giao diện hay điều khiển phát lại.",
+    "assistant_message": "Đã xây dựng một hệ phong cách minh họa kỹ thuật cơ khí 3D với mô hình bán hiện thực, cutaway, X-Ray và exploded view. Trọng tâm là khả năng giải thích rõ cấu tạo bằng vật liệu kim loại chân thực, nền tối giản, màu vàng/cam để nhấn bộ phận và quy tắc chuyển động cơ khí chính xác. Phong cách hỗ trợ linh hoạt cả mô hình, chữ, số liệu và sơ đồ trong các nội dung kỹ thuật khác nhau.",
+    "name": "3D Technical Animation"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "Tạo phong cách đồ họa hoạt hình mô phỏng kỹ thuật 3D (3D Technical Animation, Mechanical Engineering Visualization).\n\nYêu cầu về phong cách hình ảnh:\n\nMô hình 3D có hình dáng, tỷ lệ và kết cấu cơ khí chân thực.\n\nSử dụng kỹ thuật cắt bổ (Cutaway View), xuyên thấu (X-Ray View) và tách rời các cụm chi tiết (Exploded View) để minh họa cấu tạo bên trong của máy móc và phương tiện cơ giới.\n\nLớp vỏ bên ngoài có thể chuyển sang trạng thái bán trong suốt để quan sát các hệ thống bên trong.\n\nLàm nổi bật bộ phận đang được thuyết minh bằng màu vàng hoặc cam, các bộ phận còn lại sử dụng màu trung tính.\n\nVật liệu kim loại chân thực, bề mặt 3D mịn, ánh sáng tự nhiên, bóng đổ mềm.\n\nSử dụng góc nhìn ngang, góc nhìn phối cảnh 3/4 và góc nhìn cận cảnh chi tiết kỹ thuật.\n\nCó đường chỉ dẫn và chú thích tên các bộ phận bằng tiếng Việt.\n\nBối cảnh đơn giản, không gây phân tán sự chú ý khỏi mô hình chính.\n\nKhi tạo video, sử dụng chuyển động cơ khí mượt mà, camera di chuyển chậm, chuyển cảnh liền mạch giữa hình ảnh tổng thể và cấu tạo bên trong.\n\nDuy trì tính nhất quán về hình dáng, màu sắc và kết cấu mô hình trong tất cả các cảnh.\n\nChỉ minh họa những chi tiết kỹ thuật có căn cứ từ tài liệu nguồn, không tự ý sáng tạo thông số hoặc kết cấu chưa được xác nhận.\n\nPhong cách tổng thể giống video giáo dục kỹ thuật cơ khí 3D chuyên nghiệp trên YouTube, trực quan, khoa học, hiện đại và dễ hiểu.",
+      "images": [
+        {
+          "id": "c4df161843514924b32a0d87e85694cb",
+          "filename": "cau tao doan tau.png"
+        },
+        {
+          "id": "3b82c4ca14314faa947ddfc5ed092ae4",
+          "filename": "dong co.png"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đã xây dựng một hệ phong cách minh họa kỹ thuật cơ khí 3D với mô hình bán hiện thực, cutaway, X-Ray và exploded view. Trọng tâm là khả năng giải thích rõ cấu tạo bằng vật liệu kim loại chân thực, nền tối giản, màu vàng/cam để nhấn bộ phận và quy tắc chuyển động cơ khí chính xác. Phong cách hỗ trợ linh hoạt cả mô hình, chữ, số liệu và sơ đồ trong các nội dung kỹ thuật khác nhau.",
+      "images": []
+    }
+  ],
+  "revision": 1
+}

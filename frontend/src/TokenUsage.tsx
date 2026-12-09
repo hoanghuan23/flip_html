@@ -6,6 +6,7 @@ const stages = [
   ["graphics", "Preview phong cách đồ họa (cũ)"],
   ["images", "Sinh ảnh (PNG)"],
   ["animation", "Preview HTML animation"],
+  ["phase_edits", "Chỉnh sửa phase"],
 ] as const;
 const number = (value: number) => value.toLocaleString("vi-VN");
 
@@ -54,7 +55,7 @@ export function StageUsage({ label, usage, codeOnly = false }: { label: string; 
 }
 
 export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseId: string; label: string; usage?: PipelineUsage; codeOnly?: boolean }) {
-  const phaseStages = ([["graphics", "Preview cũ"], ["images", "Ảnh PNG"], ["animation", "Animation"]] as const)
+  const phaseStages = ([["graphics", "Preview cũ"], ["images", "Ảnh PNG"], ["animation", "Animation"], ["phase_edits", "Chỉnh sửa"]] as const)
     .filter(([key]) => !codeOnly || key !== "images");
   const rows = phaseStages.flatMap(([key]) => usage?.[key]?.phases?.[phaseId] ? [usage[key]!.phases![phaseId]] : []);
   const total = sumUsage(rows);
@@ -86,7 +87,7 @@ export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseI
 }
 
 export function TokenSummary({ usage, codeOnly = false, queued = false }: { usage?: PipelineUsage; codeOnly?: boolean; queued?: boolean }) {
-  const visibleStages = stages.filter(([key]) => (key !== "graphics" || usage?.graphics) && (!codeOnly || key !== "images"));
+  const visibleStages = stages.filter(([key]) => (key !== "graphics" || usage?.graphics) && (key !== "phase_edits" || usage?.phase_edits) && (!codeOnly || key !== "images"));
   const rows = visibleStages.flatMap(([key]) => usage?.[key] ? [usage[key]!] : []);
   const total = sumUsage(rows);
   const incomplete = !usage?.script || !usage?.animation || (!codeOnly && !(usage?.graphics || usage?.images)) || !!total?.unknown_requests;

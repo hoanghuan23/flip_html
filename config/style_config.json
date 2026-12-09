@@ -10,7 +10,8 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "mo-phong-giai-phau-y-khoa"
+        "mo-phong-giai-phau-y-khoa",
+        "3d-technical-animation"
       ]
     },
     {
@@ -66,6 +67,21 @@
       "revision": 1,
       "publication": "8757cd16144c46baa6a239a36d923ea0",
       "saved_draft_id": "2d715649a1464b3299a173c77d13513e",
+      "saved_draft_revision": 1
+    },
+    {
+      "id": "3d-technical-animation",
+      "name": "3D Technical Animation",
+      "description": "Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết hợp cutaway, xuyên thấu và exploded view để giải thích cấu tạo máy móc trực quan, khoa học và hiện đại.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/3d-technical-animation/SKILL.md",
+      "style_path": "skills/styles/3d-technical-animation/style.json",
+      "preview_path": "skills/styles/3d-technical-animation/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "f47bfaac0676439cb7cda16aba28c178",
+      "saved_draft_id": "5c05da5dce0f41ffa5aa11ee69192f0e",
       "saved_draft_revision": 1
     }
   ]

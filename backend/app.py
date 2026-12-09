@@ -42,10 +42,13 @@ def create_app(storage_root: Path | None = None):
 
     from .style_studio import StyleStudioManager
     from .style_routes import install_style_routes
+    from .phase_edits import PhaseEditManager
+    from .phase_edit_routes import install_phase_edit_routes
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.styles = StyleStudioManager(storage)
+        app.state.phase_edits = PhaseEditManager(storage)
         app.state.jobs = JobManager(storage)
         app.state.scripts = ScriptJobManager(storage)
         app.state.graphics = GraphicsJobManager(storage)
@@ -54,6 +57,7 @@ def create_app(storage_root: Path | None = None):
             yield
         finally:
             app.state.videos.close()
+            app.state.phase_edits.close()
             app.state.graphics.close()
             app.state.scripts.close()
             app.state.jobs.close()
@@ -61,6 +65,7 @@ def create_app(storage_root: Path | None = None):
 
     app = FastAPI(title='AI Video Studio', lifespan=lifespan)
     install_style_routes(app)
+    install_phase_edit_routes(app)
 
     def checked_id(value):
         if not re.fullmatch(r'[a-f0-9]{32}', value):

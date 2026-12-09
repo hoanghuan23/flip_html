@@ -52,7 +52,7 @@ export interface TokenUsage extends TokenCounts {
   phases?: Record<string, TokenCounts>;
   shared?: TokenCounts;
 }
-export type PipelineUsage = Partial<Record<"script" | "graphics" | "images" | "animation", TokenUsage>>;
+export type PipelineUsage = Partial<Record<"script" | "graphics" | "images" | "animation" | "phase_edits", TokenUsage>>;
 
 function validTokenCounts(value: unknown): value is TokenCounts {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -70,7 +70,7 @@ export function validTokenUsage(value: unknown): value is PipelineUsage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   return Object.entries(value).every(([key, value]) => {
     const row = value as TokenUsage;
-    return ["script", "graphics", "images", "animation"].includes(key) && validTokenCounts(value) &&
+    return ["script", "graphics", "images", "animation", "phase_edits"].includes(key) && validTokenCounts(value) &&
     (row.shared === undefined || validTokenCounts(row.shared)) &&
     (row.phases === undefined || (!!row.phases && typeof row.phases === "object" && !Array.isArray(row.phases) &&
       Object.keys(row.phases).length <= 100 && Object.entries(row.phases).every(([id, phase]) =>
@@ -93,6 +93,8 @@ export interface ChatMessage {
   text: string;
 }
 export interface PreviewSnapshot {
+  editSessionId?: string;
+  rootSnapshotId?: string;
   styleRevision?: number;
   assetMode?: "code" | "mixed";
   complete?: boolean;
@@ -172,6 +174,9 @@ export interface VideoJob {
   export?: RenderJob;
 }
 export interface ProjectDraft {
+  phaseEditSessionId?: string;
+  phaseEditBusy?: boolean;
+  lastSuccessfulExportId?: string;
   tokenUsage?: PipelineUsage;
   id: string;
   title: string;
@@ -333,6 +338,9 @@ export function parseDraft(value: unknown): ProjectDraft {
     scenes: p.scenes,
     scriptReview: p.scriptReview,
     tokenUsage: validTokenUsage(p.tokenUsage) ? p.tokenUsage : undefined,
+    phaseEditSessionId: typeof p.phaseEditSessionId === "string" && /^[a-f0-9]{32}$/.test(p.phaseEditSessionId) ? p.phaseEditSessionId : undefined,
+    phaseEditBusy: p.phaseEditBusy === true,
+    lastSuccessfulExportId: typeof p.lastSuccessfulExportId === "string" && /^[a-f0-9]{32}$/.test(p.lastSuccessfulExportId) ? p.lastSuccessfulExportId : undefined,
     messages: p.messages,
     updatedAt: new Date().toISOString(),
     sourceFilename:

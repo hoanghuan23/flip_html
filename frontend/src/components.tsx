@@ -200,6 +200,7 @@ export function StylePicker({
   referenceImages = [],
   usage,
   stopping = false,
+  locked = false,
 }: {
   projectId: string;
   categoryId: CategoryId;
@@ -208,6 +209,7 @@ export function StylePicker({
   onChange: (id: StyleId) => void;
   onGenerate: () => void;
   busy: boolean;
+  locked?: boolean;
   canGenerate: boolean;
   hasScript: boolean;
   status?: string;
@@ -243,7 +245,7 @@ export function StylePicker({
             <button
               key={item.id}
               className={`${s.categoryButton} ${item.id === categoryId ? s.activeCategory : ""}`}
-              disabled={busy}
+              disabled={busy || locked}
               aria-pressed={item.id === categoryId}
               onClick={() => onCategoryChange(item.id)}
             >
@@ -265,7 +267,7 @@ export function StylePicker({
                 key={style.id}
                 type="button"
                 className={`${s.styleCard} ${style.id === value ? s.selected : ""}`}
-                disabled={busy}
+                disabled={busy || locked}
                 aria-label={style.name}
                 aria-pressed={style.id === value}
                 onClick={() => onChange(style.id)}
@@ -277,11 +279,11 @@ export function StylePicker({
                 </span>
                 <span className={s.styleDescription}>{style.description}</span>
               </button>
-              {style.user_created && <button type="button" className={s.styleEditButton} disabled={busy}
+              {style.user_created && <button type="button" className={s.styleEditButton} disabled={busy || locked}
                 aria-label={`Chỉnh sửa phong cách ${style.name}`} onClick={() => { setEditingStyleId(style.id); setStudioOpen(true); }}>Chỉnh sửa</button>}
               </div>
             ))}
-            <button type="button" className={s.createStyleCard} disabled={busy}
+            <button type="button" className={s.createStyleCard} disabled={busy || locked}
               onClick={() => { setEditingStyleId(undefined); setStudioOpen(true); }} aria-haspopup="dialog">
               <Plus size={28} strokeWidth={1.7} aria-hidden="true" />
               <span>Tạo phong cách mới</span>
@@ -300,7 +302,7 @@ export function StylePicker({
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
           className={s.primary}
-          disabled={stopping || (!busy && (!canGenerate || !(category?.allowedStyles ?? []).includes(value)))}
+          disabled={locked || stopping || (!busy && (!canGenerate || !(category?.allowedStyles ?? []).includes(value)))}
           onClick={onGenerate}
           aria-busy={busy}
           title={busy ? "Dừng tác vụ tạo video đang chạy" : undefined}

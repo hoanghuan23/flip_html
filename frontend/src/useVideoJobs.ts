@@ -62,7 +62,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           const usage = videoUsage(project, job);
           if (usage) patch.tokenUsage = usage;
           if (job.graphics) patch.graphicsPreviewId = job.graphics.id;
-          if (job.graphics?.result) patch.snapshot = job.graphics.result;
+          if (job.graphics?.result && !project.phaseEditSessionId) patch.snapshot = job.graphics.result;
           // A manual export remains the latest result when this pipeline is polled again.
           if (job.export && (!project.jobId || project.jobId === job.export.id ||
               project.jobId === previousJob?.export?.id)) patch.jobId = job.export.id;
@@ -170,6 +170,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
         videoJobId: result.id, referenceImages: images, scriptId: undefined, scriptJobId: undefined,
         graphicsJobId: undefined, graphicsPreviewId: undefined, jobId: undefined,
         snapshot: undefined, scenes: [], scriptReview: undefined,
+        phaseEditSessionId: undefined, phaseEditBusy: false, lastSuccessfulExportId: undefined,
         tokenUsage: videoUsage({ ...project, videoJobId: result.id, tokenUsage: undefined, snapshot: undefined }, result) ?? {}, messages: [],
       } });
       if (stopping.current.has(project.id)) await stopJob(project.id, result.id);

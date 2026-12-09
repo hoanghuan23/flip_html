@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronDown, ChevronUp, Clock3, MessageSquare, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock3, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { SectionHeading } from "./components";
 import { safeSourceUrl, signature, type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
@@ -24,9 +24,6 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
         title="Dựng kịch bản từ câu chuyện của bạn"
         subtitle="Đọc nội dung và hình ảnh dự kiến của từng cảnh."
         action={<div className={s.scriptHeadingActions}>
-          <button className={s.secondary} disabled title={readonlyNote}>
-            <MessageSquare size={16} /> Chat với AI
-          </button>
           <button
             type="button"
             className={s.scriptToggle}

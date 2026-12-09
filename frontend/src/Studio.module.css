@@ -2775,6 +2775,36 @@
   font-weight: 600;
 }
 
+.playerWithChat { grid-template-columns: 145px minmax(0, 1fr) minmax(280px, 330px); }
+.playerWithChat .playerColumn { min-width: 0; }
+.phaseChat { min-width: 0; padding: 16px; border: 1px solid #e5dcf1; border-radius: 12px; background: #fcfaff; display: flex; flex-direction: column; gap: 12px; }
+.phaseChatHeading, .phaseComposerActions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.phaseChatHeading small { display: block; color: #87749b; margin-top: 4px; }
+.phaseChatHint { font-size: 12px; line-height: 1.6; color: #87749b; margin: 0; }
+.phaseConversation { max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.phaseConversation p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 4px 0; }
+.phaseUserMessage, .phaseAssistantMessage { padding: 10px; border-radius: 9px; background: white; }
+.phaseUserMessage { background: #eee7fa; }
+.phaseConversation img { max-width: 100%; max-height: 150px; object-fit: contain; border-radius: 6px; }
+.phaseConversation a { display: block; margin-top: 8px; }
+.phaseConversation a small { display: block; }
+.phaseChat form { display: flex; flex-direction: column; gap: 10px; }
+.phaseChat textarea { min-height: 100px; width: 100%; resize: vertical; padding: 10px; border: 1px solid #ded4ed; border-radius: 8px; font: inherit; font-size: 13px; box-sizing: border-box; }
+.phaseChatStatus { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #7352a1; }
+.phaseChatError { color: #ae3e53; font-size: 12px; overflow-wrap: anywhere; }
+.phaseAttachments { display: flex; flex-direction: column; gap: 8px; }
+.phaseAttachments > div { position: relative; padding: 8px; background: white; border-radius: 8px; }
+.phaseAttachments img { width: 80px; height: 65px; object-fit: contain; }
+.phaseAttachments button { position: absolute; right: 4px; top: 4px; }
+.phaseAttachments label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+@media (max-width: 1100px) {
+  .playerWithChat { grid-template-columns: 140px minmax(0, 1fr); }
+  .phaseChat { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .playerWithChat { grid-template-columns: minmax(0, 1fr); }
+}
+
 .styleCardGroup { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .styleCardGroup > .styleCard { width: 100%; flex: 1; }
 .styleEditButton { align-self: flex-end; margin-top: 5px; border: 0; background: transparent; color: #8065cb; font-size: 12px; padding: 4px 8px; }

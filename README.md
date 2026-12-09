@@ -19,6 +19,55 @@ Dữ liệu preview và video đã sinh trong các thư mục local không bị 
 
 ## Motion Canvas + PNG
 
+### Sửa từng phase bằng chat
+
+Sau lần xuất MP4 thành công đầu tiên, mở **Xem HTML animation theo cảnh**, chọn
+phase rồi bấm **Sửa phase này**. Mỗi phase có hội thoại riêng, có thể gửi mô tả
+và tối đa 5 ảnh JPG/PNG/WEBP mỗi lượt (5 MB và 32 triệu pixel mỗi ảnh). Ảnh mặc
+định là tham khảo; chọn **Dùng ảnh này trong phase** nếu muốn dùng chính ảnh đó.
+AI nhận cả ảnh chụp preview tại thời điểm đang xem. Dịch vụ văn bản phải hỗ trợ
+`reference_images`, giống chat tạo phong cách. Dịch vụ ảnh hiện tại được gọi khi
+cần tạo ảnh mới, có thể nhận ảnh đính kèm hoặc tài nguyên cũ làm tham khảo.
+
+Chỉnh sửa giữ nguyên lời đọc, audio, thời lượng và thứ tự các phase. Kết quả chỉ
+được áp dụng sau khi biên dịch và kiểm tra trình duyệt thành công; lỗi có tối đa
+ba lần sửa code. Mỗi bản sửa tạo snapshot mới, chỉ biên dịch phase mục tiêu và
+kiểm tra lại các phase với fingerprint mới. Bundle và audio của các phase khác
+được giữ nguyên. **Hoàn tác lần sửa gần nhất** chỉ khôi phục phase đang chọn.
+Kịch bản gốc và các MP4 đã xuất không bị ghi đè.
+
+Sau khi chỉnh xong, bấm **Xuất video** để lấy MP4 mới. Bản MP4 thành công gần
+nhất vẫn xem/tải được khi xuất lại hoặc nếu xuất lỗi. Preview thiếu source TSX
+hoặc tài nguyên hợp lệ cần bấm **Tạo** để có bản hỗ trợ sửa. Chat phong cách
+vẫn giữ nguyên; hai nút cũ **Tạo lại animation** và **Chat với AI** trong preview,
+cùng nút chat kịch bản, đã được thay bằng luồng sửa phase này.
+
+Hội thoại, ảnh gốc, ảnh tham khảo thu nhỏ, tác vụ và thống kê token nằm trong
+`storage/phase_edits/<id>/`; các snapshot mới nằm trong `storage/previews/`.
+Tải lại trang hoặc chuyển dự án không hủy worker. Tác vụ dang dở khi server
+khởi động lại được đánh dấu lỗi; preview tốt gần nhất vẫn được giữ. Mỗi phiên
+chỉ xử lý một yêu cầu và dùng revision cùng `requestId` để chống xung đột/gửi trùng.
+
+API: `POST /api/phase-edits` nhận `{projectId, snapshotId}` để mở phiên;
+`GET /api/phase-edits/<id>` lấy trạng thái, snapshot và hội thoại;
+`POST /api/phase-edits/<id>/phases/<phaseId>/messages` nhận
+`{revision, requestId, text, time, images: [{filename, dataUrl, useAs}]}`;
+`POST .../undo` nhận `{revision, requestId}`. Ảnh được phục vụ qua
+`GET /api/phase-edits/<id>/images/<imageId>`. Backend kiểm tra dự án sở hữu
+snapshot và lần xuất thành công trước khi mở phiên. Token chỉnh sửa được ghi
+riêng ở giai đoạn `phase_edits`, có phân bổ theo phase và tính cả lượt gọi lỗi.
+
+Kiểm thử bằng AI giả lập, có biên dịch/Chrome thật và không tốn token:
+
+```bash
+python3 -m unittest backend.test_phase_edits
+cd frontend
+npm test
+npm run build
+npm run test:phase-edits
+npm run test:exports
+```
+
 Mọi style dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
 Art Line và Data Visualization chỉ dùng node, path và text TypeScript/TSX của
 Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh hoặc nhúng ảnh.

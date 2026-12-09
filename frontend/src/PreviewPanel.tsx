@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, Film, RotateCcw, Pencil, MessageSquare,
+import { Play, Pause, Film, Pencil,
   CheckCircle2, AlertCircle, Trash2 } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
 import { signature, type ProjectDraft } from "./types";
@@ -8,14 +8,17 @@ import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
 import { styleRevision, useStyleCatalog } from "./styleConfig";
 import { exportBlockReason } from "./useExportJobs";
+import PhaseChat from "./PhaseChat";
+import type { PhaseEditing } from "./usePhaseEdits";
 
-export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false }: {
+export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false, editing }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
   exporting: ExportState;
   onExport?: () => void;
   queued?: boolean;
+  editing?: PhaseEditing;
 }) {
   useStyleCatalog();
   const snapshot = project.snapshot;
@@ -25,6 +28,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameError, setFrameError] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
@@ -35,10 +39,18 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
+  const editBlocked = previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
+    stale ? "Bấm “Tạo” để cập nhật preview trước khi sửa." : editing?.unavailable ||
+    (!editing?.session ? "Xuất video thành công để mở sửa phase." : undefined);
 
   useEffect(() => {
     setPlaying(false); setTime(0); setPhaseIndex(0);
-  }, [snapshot?.id, project.id]);
+    setChatOpen(false);
+  }, [project.id]);
+  useEffect(() => {
+    setPlaying(false); setTime(0);
+    setPhaseIndex(value => Math.min(value, Math.max(0, (snapshot?.phases.length || 1) - 1)));
+  }, [snapshot?.id]);
   useEffect(() => {
     setFrameLoaded(false); setFrameError(""); setPlaying(false); setTime(0);
     if (motionPreview && !previewOpen) return;
@@ -110,7 +122,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         </span>}
       />
       <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
-        disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
+        disabledReason={editing?.busy ? "Chờ sửa phase hoàn tất trước khi xuất video." : previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"}{!queued && " Phase nào hoàn tất sẽ hiển thị ngay tại đây."}</p>}
       {!codeOnly && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
@@ -124,7 +136,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <span className={s.outlineBadge}>HTML PREVIEW · 1920 × 1080</span>
       </div> : <details className={s.animationDetails} onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary>Xem HTML animation theo cảnh</summary>
-        <div className={s.playerLayout}>
+        <div className={`${s.playerLayout} ${chatOpen ? s.playerWithChat : ""}`}>
           <div className={s.phaseList} aria-label="Danh sách phase">
             {snapshot.phases.map((item, index) => <button key={item.id}
               className={`${s.phaseButton} ${phaseIndex === index ? s.activePhase : ""}`}
@@ -161,12 +173,13 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
               <output>{timeLabel(time)} <span>/ {timeLabel(phase?.duration || 0)}</span></output>
             </div>}
             {<div className={s.playerActions}>
-              <button className={s.secondarySmall} disabled title={readonlyNote}><Pencil size={14} /> Sửa phase này</button>
+              <button className={s.secondarySmall} disabled={!!editBlocked || editing?.busy} title={editBlocked}
+                onClick={() => { setPlaying(false); setChatOpen(true); }}><Pencil size={14} /> Sửa phase này</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Trash2 size={14} /> Xóa phase này</button>
-              <button className={s.secondarySmall} disabled title="Bấm Tạo ở mục 2."><RotateCcw size={14} /> Tạo lại animation</button>
-              <button className={s.secondarySmall} disabled title={readonlyNote}><MessageSquare size={14} /> Chat với AI</button>
             </div>}
           </div>
+          {chatOpen && phase && editing && <PhaseChat key={`${project.id}-${phase.id}`} phaseId={phase.id} phaseName={phase.name}
+            time={time} editing={editing} disabledReason={editBlocked} onClose={() => setChatOpen(false)} />}
         </div>
         <div className={s.previewDisclaimer}><Film size={14} />
           {aiPreview ? "Hình ảnh và animation được AI tạo từ kịch bản và phong cách đã chọn. " : "Preview từ phiên bản trước. "}

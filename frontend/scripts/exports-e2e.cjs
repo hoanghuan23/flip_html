@@ -19,6 +19,7 @@ const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     posts.push({pathname, body: JSON.parse(body)});
+    if (pathname === '/api/phase-edits') return json({detail: 'Preview fixture thiếu source để sửa.'}, 409);
     if (pathname !== '/api/exports') return json({detail: 'Unexpected generation request'}, 400);
     if (rejectNext) {rejectNext = false; return json({detail: 'Không thể lưu tác vụ xuất video.'}, 503);}
     const id = (posts.length + 10).toString(16).padStart(32, '0');
@@ -125,7 +126,7 @@ const server = http.createServer(async (req, res) => {
     await page.click(button);
     await page.waitForFunction(selector => document.querySelector(selector).disabled, {}, button);
     assert.deepEqual(posts.at(-1).body, {snapshotId, config: {filename: project.title, fps: 30, quality: 'delivery'}});
-    assert.ok(posts.every(post => post.pathname === '/api/exports'), 'Export must not regenerate AI assets');
+    assert.ok(posts.every(post => ['/api/exports', '/api/phase-edits'].includes(post.pathname)), 'Export must not regenerate AI assets');
     assert.deepEqual(errors, []);
     console.log('Manual export UI: eligibility, saved/default settings, progress, retries, reload recovery and latest MP4; no AI requests');
   } finally {if (browser) await browser.close(); server.close();}
