@@ -26,6 +26,7 @@ kichban/
 
 skills/render-engine/motion-canvas/toolchain/node_modules/
 skills/render-engine/motion-canvas/toolchain/.work/
+skills/render-engine/three-motion/.work/
 config/*.lock
 config/*.transaction.json
 skills/styles/.stage-*/

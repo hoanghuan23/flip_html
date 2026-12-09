@@ -91,11 +91,14 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
         raise ValueError('; '.join(errors))
     project_script(script)
     context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-    from motion_canvas_motion import VERSION, validate_published
+    from render_engines import engine_for_context
+    engine = engine_for_context(context)
+    VERSION, validate_published = engine.VERSION, engine.validate_published
     metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))
     if metadata.get('renderer') != VERSION:
-        raise ValueError('Preview cũ cần được tạo lại bằng Motion Canvas.')
-    restore_motion_canvas_pages(output, script, fingerprint, context, completed)
+        raise ValueError('Preview không khớp engine đã chọn. Hãy tạo lại đồ họa.')
+    if context.get('render_engine', 'motion-canvas') == 'motion-canvas':
+        restore_motion_canvas_pages(output, script, fingerprint, context, completed)
     validate_published(output, script, fingerprint, context, completed)
     partial = completed is not None
     if partial and not 1 <= completed <= len(script['phases']):
@@ -154,7 +157,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
                 'complete': not partial, 'totalPhases': len(script['phases']),
                 'width': 1920, 'height': 1080, 'phases': rows,
                 'styleRevision': context.get('style_revision', 1),
-                'assetMode': 'code' if code_only_script(script) else 'mixed',
+                'assetMode': 'model' if VERSION.startswith('three-motion-') else 'code' if code_only_script(script) else 'mixed',
                 **({'tokenUsage': usage} if usage is not None else {})}
     target = output / ('preview.json' if partial else 'snapshot.json')
     temporary = target.with_suffix('.tmp')
@@ -187,9 +190,14 @@ class GraphicsJobManager(ScriptJobManager):
         except (OSError, json.JSONDecodeError, KeyError) as error:
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = style_context if style_context is not None else load_render_context(request.styleId, request.categoryId)
-        from motion_canvas_motion import VERSION
+        from render_engines import engine_for_context
+        VERSION = engine_for_context(context).VERSION
         from png_assets import normalize_assets, image_specs
-        if not image_specs(normalize_assets(script, context)):
+        if context.get('render_engine') == 'three-motion':
+            if script.get('schema_version') != VERSION:
+                raise GraphicsInputError('Phong cách 3D cần kịch bản 3D mới. Bấm Tạo để lập lại kịch bản theo mô hình.')
+            request = request.model_copy(update={'previewOnly': False})
+        elif not image_specs(normalize_assets(script, context)):
             request = request.model_copy(update={'previewOnly': False})
         identity = {'config': config, 'script': hashlib.sha256(raw).hexdigest(),
                     'style': context, 'renderer': VERSION}
@@ -332,7 +340,8 @@ class GraphicsJobManager(ScriptJobManager):
                         self.update(job_id, stage=event['stage'], completed=event.get('completed', current.get('completed', 0)),
                                     total=event.get('total', current.get('total', 0)),
                                     **result,
-                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases') else {}))
+                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases')
+                                       and not job.get('renderer', '').startswith('three-motion-') else {}))
                     if event.get('status') in ('succeeded', 'failed'):
                         outcome = event
                 code = process.wait()

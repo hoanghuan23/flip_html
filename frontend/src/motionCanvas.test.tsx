@@ -19,6 +19,19 @@ it('loads the Data Visualization thumbnail', () => {
   expect(getStyle('data-visualization').previewUrl).toBeTruthy();
 });
 
+it('shows a Three.js player without PNG generation accounting for model snapshots', () => {
+  const project = newProject();
+  project.styleId = '3d-technical-animation';
+  project.snapshot = {id: 'a'.repeat(32), projectId: project.id, revision: 'b'.repeat(64), sourceSignature: '', duration: 8,
+    width: 1920, height: 1080, renderer: 'three-motion-v1', assetMode: 'model',
+    phases: [{id: '1', name: 'Đầu máy 3D', duration: 8, url: '/api/previews/fixture/phase_1.html'}]};
+  const html = renderToStaticMarkup(<PreviewPanel project={project} previewBusy={false} exporting={{busy: false}}/>);
+  expect(html).toContain('THREE.JS');
+  expect(html).toContain('Tua preview');
+  expect(html).not.toContain('Sinh ảnh PNG');
+  expect(html).not.toContain('<iframe');
+});
+
 it.each(['art-svg', 'data-visualization'])('%s keeps references and supports PNG assets', (style) => {
   const image = {id: 'image-1', name: 'image_1', number: 1, dataUrl: 'data:image/png;base64,YQ=='};
   const images = [image];

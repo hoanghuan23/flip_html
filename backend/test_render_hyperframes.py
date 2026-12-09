@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import render_hyperframes as render
 
@@ -56,6 +57,25 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertEqual([s.duration for s in all_scenes], [1.25, 2.5])
         selected = render.collect_scenes([root / "phase_2.html", root / "phase_1.html"])
         self.assertEqual([s.duration for s in selected], [2.5, 1.25])
+
+    def test_three_export_uses_one_worker_and_keeps_2d_default(self):
+        root = self.html_preview()
+        for three in (False, True):
+            with self.subTest(three=three):
+                scene = root / 'phase_1.html'
+                if three:
+                    scene.write_text('<html><body><script type="application/json" id="scene-data">'
+                                     '{"renderer":"three-motion-v1","phase":{"duration":1.25}}'
+                                     '</script><script>window.renderAt=function(t){};</script></body></html>')
+                with patch.object(render, 'run') as run, patch.object(render, 'verify_video'), \
+                        patch.object(render.shutil, 'which', return_value='/bin/tool'), contextlib.redirect_stdout(io.StringIO()):
+                    result = render.main(['--input', str(scene), '--output', str(self.root / f'video-{three}.mp4'),
+                                          '--hyperframes-command', 'fixture-cli'])
+                self.assertEqual(result, 0)
+                command = run.call_args_list[-1].args[0]
+                self.assertEqual('--workers' in command, three)
+                if three:
+                    self.assertEqual(command[command.index('--workers') + 1], '1')
 
     def test_missing_phase_fails_instead_of_silently_shortening_video(self):
         root = self.html_preview()

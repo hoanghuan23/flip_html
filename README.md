@@ -17,6 +17,60 @@ bản nháp cũ được giữ để không làm mất liên kết với preview
 config không xuất hiện trong lựa chọn mới. Trong `skills/templates/` chỉ còn nguyên bộ asset `character_rig`.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
+## Three.js: video kỹ thuật 3D
+
+Phong cách **3D Technical Animation** (revision 3) dùng engine `three-motion`.
+Nhập chủ đề về đầu máy diesel-điện và bấm **Tạo** để chạy cùng luồng kịch bản →
+audio → preview → MP4. Nhánh này lấy mô hình GLB trong thư viện, không sinh PNG
+cho các bộ phận. Các phong cách 2D tiếp tục dùng Motion Canvas. Preview cũ giữ
+engine và cấu hình đã chụp; bấm **Tạo** để chuyển một kịch bản/preview cũ sang 3D.
+
+Cài dependency qua `cd frontend && npm ci`. Runtime Three.js được bundle cục bộ,
+nhúng mô hình và font, không tải CDN hoặc decoder từ mạng khi preview/export.
+Máy chạy preview/render cần Chrome và WebGL 2. Thiếu WebGL hoặc lỗi tải mô hình
+được báo trên preview, không xuất khung hình trống thay thế.
+
+Thư viện đầu tiên nằm ở `assets/models/diesel-electric/`: GLB gốc CC0 của
+tevy.dev, GLB đã chuẩn hóa và `catalog.json` ghi hash, nguồn, quyền sử dụng,
+đơn vị mét, điểm neo, trục quay và hướng tháo rời của 22 cụm/bộ phận. Nội thất
+được bổ sung là mô hình giải thích giản lược, không phải bản sao CAD của một
+đầu máy cụ thể. Xem README trong thư mục mô hình để dựng lại. Hiện thư viện chỉ
+có đầu máy diesel-điện; chủ đề khác cần bổ sung mô hình và catalog phù hợp.
+
+Kịch bản 3D có `schema_version: "three-motion-v1"`. Camera dùng tọa độ lệch từ
+điểm neo của bộ phận; action là dữ liệu `drive`, `explode`, `rotate`, `brake`,
+`section`, `highlight`. Runtime tin cậy xử lý hình học và tính frame từ thời gian
+tuyệt đối. Cue highlight phải là một cụm từ xuất hiện duy nhất trong lời đọc.
+VieNeu tổng hợp/ghép audio ở ranh giới cue để lấy mốc chính xác. Chỉnh phase
+giữ audio bất biến và chỉ dùng các mốc cue đã có; có thể đổi bộ phận được nhấn,
+nhãn, camera và chuyển động, sau đó hoàn tác riêng phase.
+
+Snapshot chứa bản sao GLB, catalog, bundle và kế hoạch của mỗi phase, đều được
+kiểm tra hash. Sửa phase tạo snapshot mới. Bộ xuất đợi `motion-rendered` sau
+mỗi frame WebGL, dùng cùng bundle và kế hoạch như preview.
+Video có cảnh Three.js dùng một worker xuất để tránh khởi tạo đồng thời nhiều
+context WebGL; video 2D giữ cơ chế chọn worker hiện tại.
+
+Khung cảnh `rural-rail-v2` có ray thép định hình, tà vẹt, đá ballast rời,
+cỏ khô lay theo thời gian, cây tán rộng, đồng ruộng, silo, cột điện, dây võng,
+hàng rào và mây khối. Hình học và texture được tạo cục bộ theo seed cố định;
+đá/cỏ/cây dùng instancing để giảm draw call. `environment.js` nằm trong hash
+runtime, nên sửa cảnh nền sẽ tạo phiên bản mới. Preview đã lưu vẫn giữ bundle
+cũ; bấm **Tạo** để dùng khung cảnh mới.
+
+Demo sáu cảnh không gọi API văn bản/ảnh:
+
+```bash
+python3 diesel_demo.py --output storage/previews/diesel-demo --no-narration
+# Bỏ --no-narration để tạo lời đọc thật bằng VieNeu.
+python3 render_hyperframes.py --input storage/previews/diesel-demo --output videos/diesel-demo.mp4
+python3 -m unittest backend.test_three_motion
+```
+
+`index.html` trong output là playlist preview độc lập. Demo gồm tàu chạy, mở
+vỏ/mái, cận cảnh động cơ/máy phát, truyền lực, phanh và lắp lại. Kiểm thử dùng
+GLB/Three.js/Chrome thật, audio giả lập và AI giả lập; không tốn token API.
+
 ## Motion Canvas + PNG
 
 ### Sửa từng phase bằng chat
@@ -68,7 +122,7 @@ npm run test:phase-edits
 npm run test:exports
 ```
 
-Mọi style dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
+Các style 2D dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
 Art Line và Data Visualization chỉ dùng node, path và text TypeScript/TSX của
 Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh hoặc nhúng ảnh.
 Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
@@ -188,7 +242,8 @@ phong cách đồ họa**:
 
 - `categories`: ID, nhãn hiển thị và `allowed_styles` của từng nhóm chủ đề.
 - `styles`: ID, tên, mô tả và đường dẫn tới `SKILL.md` / `style.json` của phong cách.
-  `render_engine: "motion-canvas"` cho phép một style riêng dùng engine Motion Canvas.
+  `render_engine: "motion-canvas"` dùng engine 2D; `"three-motion"` dùng mô hình
+  GLB và schema 3D trong thư viện. Tên/phong cách ảnh không tự đổi engine.
   `preview_path` trỏ tới ảnh `preview_*.png` trong thư mục phong cách để hiển thị trên thẻ.
   Các đường dẫn tính từ thư mục gốc repository; `character-cartoon` trỏ tới
   `skills/styles/character-cartoon/`.

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import motion_canvas_motion as mc
 import plant_kurzge as planner
-from .phase_edits import read_json, write_json
+from .phase_edits import read_json, write_json, validate_edit_source
 
 
 class AssetChange(BaseModel):
@@ -178,7 +178,10 @@ def execute(directory, emit, request=None):
     source = storage / 'previews' / operation['baseSnapshotId']
     script = read_json(source / 'kich_ban.json')
     context = read_json(source / 'render_config.json')
-    mc.validate_published(source, script, session['snapshot']['revision'], context)
+    if context.get('render_engine') == 'three-motion':
+        from .three_phase_edits import execute_three
+        return execute_three(directory, emit, request)
+    validate_edit_source(source, session['snapshot'])
     index = next(i for i, phase in enumerate(script['phases'], 1) if str(phase['id']) == operation['phaseId'])
     phase = script['phases'][index - 1]
     thread = session['threads'][operation['phaseId']]

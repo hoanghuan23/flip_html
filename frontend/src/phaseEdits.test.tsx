@@ -37,6 +37,14 @@ it("shows phase-local history, uploaded images and undo", () => {
   expect(other).not.toContain("Sửa nền"); expect(other).not.toContain('src="/ref.png"');
 });
 
+it("shows why editing is unavailable without requiring a tooltip", () => {
+  const reason = "Preview này thiếu source hoặc tài nguyên hợp lệ.";
+  const html = renderToStaticMarkup(<PreviewPanel project={project} previewBusy={false} exporting={{busy: false}}
+    editing={{ ...editing, session: undefined, unavailable: reason }}/>);
+  expect(html).toContain(`role="status">${reason}</p>`);
+  expect(editButton(html)).toContain("disabled");
+});
+
 it("preserves the last successful video during a failed re-export and marks pending changes", () => {
   const previous: RenderJob = { id: "e".repeat(32), snapshotId: "f".repeat(32), status: "succeeded", stage: "complete",
     createdAt: "2026-12-09", config: { filename: "old.mp4", fps: 30, quality: "delivery" }, duration: 2, width: 1920, height: 1080,

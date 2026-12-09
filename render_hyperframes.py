@@ -217,7 +217,7 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
     (() => {{
       const iframe = document.getElementById("{scene_id}-preview");
       const duration = {number(scene.duration)};
-      const motionCanvas = {str(scene.kind == 'motion-canvas').lower()};
+      const motionCanvas = {str(scene.kind in ('motion-canvas', 'three')).lower()};
       let requestId = 0;
       const requests = new Map();
       if (motionCanvas) window.addEventListener("message", event => {{
@@ -317,7 +317,7 @@ def export_source(source: str) -> str:
     """Chỉ thay bố cục bản sao xuất video, giữ runtime và preview gốc."""
     metadata = MetadataParser(source)
     data = metadata.data('scene-data')
-    if isinstance(data, dict) and data.get('renderer', '').startswith('motion-canvas-'):
+    if isinstance(data, dict) and data.get('renderer', '').startswith(('motion-canvas-', 'three-motion-')):
         # Motion Canvas measures shapes/text in an off-screen DOM tree outside #stage.
         # Hiding those nodes collapses every filled shape and text to zero size.
         # Its trusted page is already a full-frame canvas without playback UI.
@@ -543,8 +543,11 @@ def main(argv=None) -> int:
         midpoints = ",".join(number(s["start"] + s["duration"] / 2) for s in manifest["scenes"])
         run(command + ["snapshot", "--at", midpoints], project)
         output.parent.mkdir(parents=True, exist_ok=True)
+        # Each scene owns a WebGL context. Loading the complete composition in
+        # multiple browsers concurrently can exhaust GPU initialization resources.
+        workers = ["--workers", "1"] if any(scene.kind == 'three' for scene in scenes) else []
         run(command + ["render", "--fps", str(args.fps), "--quality", args.quality,
-                       "--output", str(output)], project)
+                       *workers, "--output", str(output)], project)
         print("Xác minh MP4…", flush=True)
         verify_video(output, manifest["duration"], args.fps, manifest["width"], manifest["height"],
                      expected_audio=manifest['audio'] == 'voiceover')

@@ -1,0 +1,465 @@
+{
+  "version": 1,
+  "id": "diesel-electric",
+  "name": "Đầu máy diesel-điện — mô hình giải thích",
+  "file": "assets/models/diesel-electric/diesel-electric.glb",
+  "sha256": "abdf31f5882ec72bd60186894ac681976380949e4cf7cbdb0faefe0e3eaa896c",
+  "source": {
+    "url": "https://tevy.dev/models/diesel-locomotive",
+    "download": "https://tevy.dev/models/diesel-locomotive/v1/lod0.glb",
+    "sha256": "cce406b8158e43b4d91edf6f1782a65004e3b600bb0588d118b234824312b69e",
+    "license": "CC0-1.0",
+    "author": "tevy.dev"
+  },
+  "adaptation": "Source exterior partitioned; textures removed. Simplified teaching internals authored in prepare-diesel-model.mjs; not an engineering replica.",
+  "units": "meters",
+  "up": "Y",
+  "forward": "Z",
+  "wheelRadius": 0.565,
+  "sourceBounds": [
+    [
+      -1.689559817314148,
+      0.8157853484153748,
+      -9.950000762939453
+    ],
+    [
+      1.689559817314148,
+      5.266214370727539,
+      9.950000762939453
+    ]
+  ],
+  "capabilities": [
+    "drive",
+    "explode",
+    "section",
+    "highlight",
+    "rotate",
+    "brake"
+  ],
+  "parts": {
+    "CHASSIS": {
+      "label": "Khung gầm",
+      "node": "CHASSIS",
+      "anchor": [
+        0,
+        2,
+        0
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "CABIN": {
+      "label": "Buồng lái",
+      "node": "CABIN",
+      "anchor": [
+        0,
+        3.5,
+        5.6
+      ],
+      "explode": [
+        0,
+        1,
+        3
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "ROOF": {
+      "label": "Mái khoang máy",
+      "node": "ROOF",
+      "anchor": [
+        0,
+        4.3,
+        -2
+      ],
+      "explode": [
+        0,
+        3.2,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "SHELL_LEFT": {
+      "label": "Vỏ trái",
+      "node": "SHELL_LEFT",
+      "anchor": [
+        -1.5,
+        3.3,
+        -1
+      ],
+      "explode": [
+        -3.5,
+        0.3,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "SHELL_RIGHT": {
+      "label": "Vỏ phải",
+      "node": "SHELL_RIGHT",
+      "anchor": [
+        1.5,
+        3.3,
+        -1
+      ],
+      "explode": [
+        3.5,
+        0.3,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "BOGIE_1": {
+      "label": "Bogie 1",
+      "node": "BOGIE_1",
+      "anchor": [
+        0,
+        1.5,
+        6
+      ],
+      "explode": [
+        0,
+        -0.3,
+        1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "WHEELSET_1": {
+      "label": "Trục bánh 1",
+      "node": "WHEELSET_1",
+      "anchor": [
+        0,
+        1.171,
+        7.9
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "WHEELSET_2": {
+      "label": "Trục bánh 2",
+      "node": "WHEELSET_2",
+      "anchor": [
+        0,
+        1.171,
+        6
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "WHEELSET_3": {
+      "label": "Trục bánh 3",
+      "node": "WHEELSET_3",
+      "anchor": [
+        0,
+        1.171,
+        4.1000000000000005
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "BOGIE_2": {
+      "label": "Bogie 2",
+      "node": "BOGIE_2",
+      "anchor": [
+        0,
+        1.5,
+        -6
+      ],
+      "explode": [
+        0,
+        -0.3,
+        -1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "WHEELSET_4": {
+      "label": "Trục bánh 4",
+      "node": "WHEELSET_4",
+      "anchor": [
+        0,
+        1.171,
+        -4.1
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "WHEELSET_5": {
+      "label": "Trục bánh 5",
+      "node": "WHEELSET_5",
+      "anchor": [
+        0,
+        1.171,
+        -6
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "WHEELSET_6": {
+      "label": "Trục bánh 6",
+      "node": "WHEELSET_6",
+      "anchor": [
+        0,
+        1.171,
+        -7.8999999999999995
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "radius": 0.565
+    },
+    "DIESEL_ENGINE": {
+      "label": "Động cơ diesel",
+      "node": "DIESEL_ENGINE",
+      "anchor": [
+        0,
+        3.25,
+        -1
+      ],
+      "explode": [
+        0,
+        1.4,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "CRANKSHAFT": {
+      "label": "Trục động cơ",
+      "node": "CRANKSHAFT",
+      "anchor": [
+        0,
+        2.65,
+        -1
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ]
+    },
+    "GENERATOR": {
+      "label": "Máy phát điện",
+      "node": "GENERATOR",
+      "anchor": [
+        0,
+        3.1,
+        2.4
+      ],
+      "explode": [
+        0,
+        1.3,
+        1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "COOLING": {
+      "label": "Hệ thống làm mát",
+      "node": "COOLING",
+      "anchor": [
+        0,
+        3.4,
+        -6
+      ],
+      "explode": [
+        0,
+        1.5,
+        -1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "TRACTION_MOTORS": {
+      "label": "Động cơ kéo",
+      "node": "TRACTION_MOTORS",
+      "anchor": [
+        0,
+        1.25,
+        6
+      ],
+      "explode": [
+        2,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "GEARBOX": {
+      "label": "Hộp số",
+      "node": "GEARBOX",
+      "anchor": [
+        0.7,
+        1.2,
+        6
+      ],
+      "explode": [
+        2.7,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "BRAKES": {
+      "label": "Cơ cấu phanh",
+      "node": "BRAKES",
+      "anchor": [
+        1.15,
+        1.2,
+        6
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "FUEL_TANK": {
+      "label": "Thùng nhiên liệu",
+      "node": "FUEL_TANK",
+      "anchor": [
+        0,
+        1.3,
+        0
+      ],
+      "explode": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "ELECTRICAL": {
+      "label": "Tủ điều khiển điện",
+      "node": "ELECTRICAL",
+      "anchor": [
+        0,
+        3.1,
+        4
+      ],
+      "explode": [
+        0,
+        1,
+        1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    }
+  }
+}

@@ -23,7 +23,7 @@ from backend.app import create_app
 from backend.graphics import completed_snapshot
 from backend.jobs import JobManager
 from backend.models import ExportRequest
-from backend.phase_edits import PhaseEditManager, EditMessage, EditRevision, OpenEdit, read_json, write_json
+from backend.phase_edits import PhaseEditManager, EditMessage, EditRevision, OpenEdit, read_json, write_json, validate_edit_source
 from backend.phase_edit_worker import execute
 from backend.test_motion_canvas import CODE, fake_compile, short_script
 from render_style import load_render_context
@@ -128,6 +128,40 @@ class PhaseEditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
             self.manager.submit(self.session['id'], '1', request.model_copy(update={'requestId': uuid.uuid4().hex}))
         self.assertEqual(len(self.manager.read(self.session['id'])['threads']['1']['messages']), 1)
+
+    def test_open_and_edit_checked_snapshot_after_runtime_update(self):
+        output = self.storage / 'previews' / self.snapshot['id']
+        original_source = (output / 'phase_1.tsx').read_bytes()
+        (self.directory / 'job.json').unlink()
+        with patch.object(mc, 'runtime_fingerprint', return_value='f' * 64):
+            with self.assertRaisesRegex(ValueError, 'runtime đã thay đổi'):
+                mc.validate_published(output, read_json(output / 'kich_ban.json'), self.snapshot['revision'],
+                                      read_json(output / 'render_config.json'))
+            self.session = self.manager.open(OpenEdit(projectId='project-one', snapshotId=self.snapshot['id']))
+            self.directory = self.manager.root / self.session['id']
+            self.message()
+            result = self.process(iter([{'intent': 'edit', 'message': 'Đã sửa.'}, {'code': CODE + '\n// runtime update'}]))
+            revised = self.storage / 'previews' / result['snapshot']['id']
+            mc.validate_published(revised, read_json(revised / 'kich_ban.json'), result['snapshot']['revision'],
+                                 read_json(revised / 'render_config.json'))
+        self.assertEqual((output / 'phase_1.tsx').read_bytes(), original_source)
+        self.assertNotEqual(result['snapshot']['id'], self.snapshot['id'])
+
+    def test_runtime_compatibility_still_rejects_modified_source_bundle_and_audio(self):
+        output = self.storage / 'previews' / self.snapshot['id']
+        bundle = read_json(output / 'phase_1.scene.json')['bundle']
+        audio = read_json(output / 'kich_ban.json')['phases'][0]['audio']['src']
+        with patch.object(mc, 'runtime_fingerprint', return_value='f' * 64):
+            for filename in ('phase_1.tsx', bundle, audio):
+                with self.subTest(filename=filename):
+                    path = output / filename
+                    original = path.read_bytes()
+                    path.write_bytes(original + b'changed')
+                    try:
+                        with self.assertRaises(ValueError):
+                            validate_edit_source(output, self.snapshot)
+                    finally:
+                        path.write_bytes(original)
 
     def test_all_images_validated_before_chat_is_changed(self):
         with self.assertRaises(ValueError):

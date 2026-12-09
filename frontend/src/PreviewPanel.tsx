@@ -35,8 +35,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const stale = !!snapshot && (snapshot.sourceSignature !== signature(project) ||
     (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId));
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
-  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
-  const codeOnly = snapshot?.assetMode === "code";
+  const threePreview = snapshot?.renderer?.startsWith("three-motion-");
+  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-") || threePreview;
+  const codeOnly = snapshot?.assetMode === "code" || snapshot?.assetMode === "model";
   const aiPreview = motionPreview;
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
   const editBlocked = previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
@@ -121,8 +122,6 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           {stale ? "Cần cập nhật preview" : `${snapshot.phases.length}/${snapshot.totalPhases ?? snapshot.phases.length} phase sẵn sàng`}
         </span>}
       />
-      <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
-        disabledReason={editing?.busy ? "Chờ sửa phase hoàn tất trước khi xuất video." : previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
       {previewBusy && <p className={s.scriptStatus} role="status">{status || "Đang tạo đồ họa…"}{!queued && " Phase nào hoàn tất sẽ hiển thị ngay tại đây."}</p>}
       {!codeOnly && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
@@ -155,7 +154,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
                 }}
                 onError={() => setFrameError("Không tải được animation. Hãy tạo lại đồ họa ở mục 2.")} />}
               {frameError && <div className={s.playerError}>{frameError}</div>}
-              <span className={s.playerBadge}>{motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
+              <span className={s.playerBadge}>{threePreview ? "3D · THREE.JS" : motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
             </div>
             {phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
               onCanPlay={() => setAudioReady(true)} onError={() => {
@@ -177,6 +176,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
                 onClick={() => { setPlaying(false); setChatOpen(true); }}><Pencil size={14} /> Sửa phase này</button>
               <button className={s.secondarySmall} disabled title={readonlyNote}><Trash2 size={14} /> Xóa phase này</button>
             </div>}
+            {editBlocked && <p className={s.phaseChatHint} role="status">{editBlocked}</p>}
           </div>
           {chatOpen && phase && editing && <PhaseChat key={`${project.id}-${phase.id}`} phaseId={phase.id} phaseName={phase.name}
             time={time} editing={editing} disabledReason={editBlocked} onClose={() => setChatOpen(false)} />}
@@ -186,6 +186,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           <>HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}</>
         </div>
       </details>}
+      <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
+        disabledReason={editing?.busy ? "Chờ sửa phase hoàn tất trước khi xuất video." : previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
       {snapshot && phase ? <PhaseUsage phaseId={phase.id} label={`Phase ${phaseIndex + 1} — ${phase.name}`}
         codeOnly={codeOnly} usage={stale ? snapshot.tokenUsage : { ...snapshot.tokenUsage, ...project.tokenUsage }} /> :
         <StageUsage label="Preview HTML animation" usage={project.tokenUsage?.animation} codeOnly={codeOnly} />}

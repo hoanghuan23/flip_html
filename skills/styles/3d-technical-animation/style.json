@@ -59,7 +59,7 @@
     "bo_tri": "Ưu tiên trục ngang hoặc đường phối cảnh dẫn mắt theo chiều dài thiết bị; tránh nền nhiều vật thể cạnh tranh.",
     "cutaway": "Đặt vùng cắt ở mặt hướng về người xem, các lớp vỏ mở gọn theo mặt phẳng rõ ràng.",
     "exploded": "Tách chi tiết theo trục lắp ráp, giữ khoảng cách vừa đủ để nhìn thấy quan hệ giữa các bộ phận.",
-    "nen": "Nền trời, mặt đất hoặc gradient trung tính ít chi tiết, có thể dùng bóng đổ và đường chân trời nhẹ để tạo tỷ lệ."
+    "nen": "Khung cảnh đường sắt nông thôn 3D có chiều sâu: đá ballast, cỏ khô ven ray, cây tán rộng, đồng ruộng, silo, cột điện và mây khối; dùng ánh sáng tự nhiên và bóng đổ."
   },
   "animation": {
     "nguyen_tac": "Chuyển động cơ khí mượt, có quán tính nhẹ và đúng quan hệ truyền động; camera di chuyển chậm, ổn định.",
@@ -72,7 +72,7 @@
     "ket_thuc": "Kết thúc ở một trạng thái tổng thể sạch, cho phép người xem đối chiếu bộ phận vừa được giải thích với toàn hệ thống."
   },
   "id": "3d-technical-animation",
-  "version": "1",
+  "version": "3",
   "character_policy": {
     "preserve_identity": true,
     "use_template_references": false
@@ -87,7 +87,7 @@
       "Ánh sáng tự nhiên, bóng đổ mềm, độ tương phản vừa phải",
       "Góc nhìn ngang và 3/4 dễ đọc",
       "Chú thích tiếng Việt ngắn, chính xác và có đường chỉ dẫn",
-      "Nền tối giản, hỗ trợ cảm giác quy mô",
+      "Khung cảnh đường sắt nông thôn 3D có chiều sâu, cỏ khô, đá ballast, cây tán rộng và mây khối",
       "Chuyển động cơ khí có tính quán tính và đồng bộ",
       "Camera chậm, ổn định, chuyển cảnh liền mạch",
       "Duy trì nhận diện nhất quán của thiết bị qua các cảnh"
@@ -106,5 +106,6 @@
       "Không tạo chuyển động giật, rung hoặc quay sai cơ học",
       "Không thay đổi ngẫu nhiên màu sắc và hình dáng giữa các cảnh"
     ]
-  }
+  },
+  "render_engine": "three-motion"
 }

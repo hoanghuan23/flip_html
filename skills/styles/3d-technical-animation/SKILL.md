@@ -26,7 +26,7 @@ Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết
   "trong_suot": "Lớp vỏ khi chuyển sang trạng thái quan sát bên trong dùng độ trong suốt vừa phải, vẫn giữ viền và bóng để không mất nhận diện."
 }
 
-## Motion Canvas animation adaptation
+## Three.js animation
 {
   "nguyen_tac": "Chuyển động cơ khí mượt, có quán tính nhẹ và đúng quan hệ truyền động; camera di chuyển chậm, ổn định.",
   "chuyen_canh": "Liền mạch từ toàn cảnh sang cận cảnh, từ vỏ kín sang cutaway hoặc X-Ray, rồi trở lại cấu hình tổng thể.",
@@ -39,3 +39,16 @@ Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết
 }
 
 Apply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.
+
+
+Renderer: `three-motion`. Use the prepared model catalog and versioned JSON scene schema. Never flatten mechanical subjects to PNG. The initial library supports only the diesel-electric teaching assembly.
+
+## Rural railway setting
+
+Đặt đầu máy trong khung cảnh đường sắt nông thôn 3D: ray thép và tà vẹt,
+đá ballast có hình khối, cỏ khô ven đường, cây tán rộng, đồng ruộng, hàng rào,
+cột điện với dây võng, silo và tháp chứa ngũ cốc ở xa. Trời xanh chuyển sắc,
+mây khối trắng, ánh nắng tự nhiên và bóng đổ giúp tạo chiều sâu.
+Toàn cảnh dùng camera 3/4 thấp vừa đủ thấy đường chân trời; cận cảnh giữ chi
+tiết đá và cỏ bên ray để người xem nhận biết quy mô. Khung cảnh dùng preset
+có sẵn trong runtime, không yêu cầu AI sinh ảnh nền hoặc mã dựng cảnh riêng.

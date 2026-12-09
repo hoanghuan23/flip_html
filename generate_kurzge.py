@@ -47,7 +47,7 @@ var phases=JSON.parse(document.getElementById("data").textContent);
 var total=phases.reduce(function(s,p){return s+p.duration},0);
 var stage=document.getElementById("stage"),btn=document.getElementById("play"),seek=document.getElementById("seek"),
 clock=document.getElementById("clock");
-var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox",p.renderer==="motion-canvas-v1"?"allow-scripts":"allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
+var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox",/^(motion-canvas|three-motion)-/.test(p.renderer||"")?"allow-scripts":"allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
 var t=0,playing=!phases.some(function(p){return p.audio}),last=performance.now(),shown=-1,shownStart=0,visible=-1;
 var audios=phases.map(function(p){if(!p.audio)return null;var a=new Audio(p.audio.src);a.preload="auto";return a});
 btn.textContent=playing?"Tạm dừng":"Phát";
@@ -100,8 +100,9 @@ def write_index(script, output, fingerprint=None):
                 continue
             entries.append({"src": f"phase_{index}.html", "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
-                            **({'renderer': 'motion-canvas-v1'} if 'data-renderer="motion-canvas-v1"' in page_source else {}),
-                            **({'waitForReady': True} if any(f'data-renderer="{kind}"' in page_source for kind in ('map-motion-v1', 'motion-canvas-v1')) else {}),
+                            **next(({'renderer': kind, 'waitForReady': True} for kind in
+                                    ('motion-canvas-v1', 'three-motion-v1', 'map-motion-v1')
+                                    if f'data-renderer="{kind}"' in page_source), {}),
                             **({'audio': phase['audio']} if phase.get('audio') else {})})
     if not entries:
         return None
@@ -117,13 +118,15 @@ def write_index(script, output, fingerprint=None):
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, renderer="auto"):
-    """Every visual style is composed and animated by Motion Canvas."""
-    from motion_canvas_motion import build_preview as build_motion_canvas
+    """Dispatch using the captured style, including old snapshot contexts."""
+    from render_engines import engine_for_context
     from render_style import load_render_context
-    if renderer not in ('auto', 'ai', 'motion-canvas'):
-        raise ValueError('Chỉ hỗ trợ renderer Motion Canvas.')
+    if renderer not in ('auto', 'ai', 'motion-canvas', 'three-motion'):
+        raise ValueError('Renderer không hỗ trợ.')
     context = style_context or load_render_context('character-cartoon')
-    return build_motion_canvas(script, Path(output), request, style_context=context,
+    if renderer in ('motion-canvas', 'three-motion') and renderer != context.get('render_engine', 'motion-canvas'):
+        raise ValueError('Renderer không khớp phong cách đã chọn.')
+    return engine_for_context(context).build_preview(script, Path(output), request, style_context=context,
                               on_progress=on_progress, resume=resume, redo=redo,
                               phase_number=phase_number, plan_only=plan_only)
 
@@ -134,7 +137,7 @@ def main(argv=None):
     sources.add_argument("--script", type=Path, help="File kịch bản JSON đã lưu từ plant_kurzge.py.")
     sources.add_argument("--input", type=Path,
                          help="File nội dung: gọi AI sinh kịch bản và tự chọn thời lượng, sau đó dựng preview.")
-    parser.add_argument("--renderer", choices=("auto", "ai", "motion-canvas"), default="auto",
+    parser.add_argument("--renderer", choices=("auto", "ai", "motion-canvas", "three-motion"), default="auto",
                         help="PNG + Motion Canvas: sinh ảnh và diễn hoạt bằng TypeScript.")
     parser.add_argument("--style", help="ID lựa chọn trong config/style_config.json; bỏ qua để giữ cách chạy hiện có.")
     parser.add_argument("--plan-only", action="store_true", help="Chỉ lưu prompt ảnh và dàn cảnh, chưa gọi API.")

@@ -25,6 +25,12 @@ def render_engine_for_style(style_id):
 
 def script_planning_rules(style_id):
     context = style_id if isinstance(style_id, dict) else None
+    if (context or {}).get('render_engine') == 'three-motion' or (context is None and render_engine_for_style(style_id) == 'three-motion'):
+        from three_schema import planning_rules
+        context = context or load_render_style(style_id)
+        return (planning_rules(context['model_catalog'])
+                + '\nRENDERER CAPABILITIES AND CAMERA GUIDANCE:\n'
+                + context.get('engine_skill', ''))
     if (context or {}).get('render_engine') == 'motion-canvas' or (context is None and render_engine_for_style(style_id) == 'motion-canvas'):
         from motion_canvas_motion import SCRIPT_RULES
         from motion_policy import MOTION_RULES
@@ -73,6 +79,13 @@ def _load_render_style(style_id):
         context['runtime_revision'] = runtime_fingerprint()
         context['engine_skill'] = (ENGINES_ROOT / 'motion-canvas/SKILL.md').read_text(encoding='utf-8')
         context['references'] = {'contract.md': (ENGINES_ROOT / 'motion-canvas/references/contract.md').read_text(encoding='utf-8')}
+    elif entry.get('render_engine') == 'three-motion':
+        from three_motion import runtime_fingerprint
+        from three_schema import catalog_snapshot
+        context.update(render_engine='three-motion', runtime_revision=runtime_fingerprint(),
+                       model_catalog=catalog_snapshot(),
+                       engine_skill=(ENGINES_ROOT / 'three-motion/SKILL.md').read_text(encoding='utf-8'),
+                       references={})
     if style_id == 'data-visualization':
         context['references']['charts.md'] = (STYLES_ROOT / style_id / 'references/charts.md').read_text(encoding='utf-8')
         context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')

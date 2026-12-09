@@ -368,7 +368,7 @@ class StyleStudioManager(ScriptJobManager):
                 write_json(staged / 'studio.json', {'design': design, 'messages': draft['messages'], 'revision': draft['revision']})
                 base = target.relative_to(ROOT).as_posix()
                 published = {'id': source_id, 'name': request.name, 'description': design['description'],
-                             'asset_mode': 'mixed', 'render_engine': 'motion-canvas',
+                             'asset_mode': 'mixed', 'render_engine': (entry or {}).get('render_engine', 'motion-canvas'),
                              'skill_path': base + '/SKILL.md', 'style_path': base + '/style.json',
                              'preview_path': base + '/preview_style.png', 'user_created': True,
                              'revision': revision, 'publication': token,

@@ -225,7 +225,7 @@ def create_app(storage_root: Path | None = None):
         root = snapshot_path(snapshot_id) / 'assets'
         path = (root / asset_path).resolve()
         if (not path.is_relative_to(root.resolve()) or not path.is_file()
-                or path.suffix.lower() not in {'.js', '.css', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.wav', '.png', '.jpeg', '.jpg', '.webp'}):
+                or path.suffix.lower() not in {'.js', '.css', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.wav', '.png', '.jpeg', '.jpg', '.webp', '.glb'}):
             raise HTTPException(404, 'Không tìm thấy tài nguyên preview.')
         return FileResponse(path, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
 
@@ -235,6 +235,8 @@ def create_app(storage_root: Path | None = None):
             return app.state.jobs.create(request)
         except PreviewNotFoundError:
             raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
+        except (ValueError, KeyError) as error:
+            raise HTTPException(409, 'Snapshot không hợp lệ. Hãy tạo lại preview trước khi xuất video.') from error
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể tạo hoặc lưu tác vụ xuất video. Hãy kiểm tra thư mục lưu trữ trên máy chủ và thử lại.')
 

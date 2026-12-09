@@ -156,6 +156,12 @@ def prepare_narration(script, output, cache, on_progress=None):
             on_progress('narration', index, len(phases))
         events = phase.get('illustration_events', [])
         cues = [event['cue'] for event in events if event['operation'] != 'hide']
+        three = script.get('schema_version') == 'three-motion-v1'
+        if three:
+            cues += [item['cue'] for key in ('actions', 'annotations') for item in phase.get(key, []) if item.get('cue')]
+            cues = list(dict.fromkeys(cues))
+            if any(phase['voiceover'].count(cue) != 1 for cue in cues):
+                raise ValueError('Cue 3D phải xuất hiện đúng một lần trong lời đọc.')
         audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
                         synthesize(phase['voiceover'], cache))
         duration = math.ceil(saved['duration'] * 30) / 30
@@ -169,9 +175,17 @@ def prepare_narration(script, output, cache, on_progress=None):
         metadata.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
         old = phase['duration']
         for action in phase['actions']:
-            start = cue_time(saved['alignment'], action.get('cue'))
+            start = (saved.get('cue_times', {}).get(action.get('cue')) if three else
+                     cue_time(saved['alignment'], action.get('cue')))
+            old_window = action['end'] - action['start']
             action['start'] = start if start is not None else action['start'] / old * duration
-            action['end'] = min(duration, max(action['start'] + 1 / 30, action['end'] / old * duration))
+            action['end'] = min(duration, max(action['start'] + 1 / 30,
+                                            action['start'] + old_window / old * duration if three and start is not None
+                                            else action['end'] / old * duration))
+            if three and action['end'] <= action['start']:
+                raise ValueError('Cue quá sát cuối lời đọc; hãy chia lại hành động.')
+        if three:
+            phase['cue_times'] = saved.get('cue_times', {})
         for event in events:
             if event['operation'] == 'hide':
                 event['time'] = event.get('fraction', 0) * duration

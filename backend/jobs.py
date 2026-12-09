@@ -79,6 +79,11 @@ class JobManager:
                 snapshot = json.loads((snapshot_root / 'snapshot.json').read_text(encoding='utf-8'))
             except FileNotFoundError as error:
                 raise PreviewNotFoundError(request.snapshotId) from error
+            if snapshot.get('renderer', '').startswith('three-motion-'):
+                import three_motion
+                three_motion.validate_published(snapshot_root,
+                    json.loads((snapshot_root / 'kich_ban.json').read_text(encoding='utf-8')), snapshot['revision'],
+                    json.loads((snapshot_root / 'render_config.json').read_text(encoding='utf-8')))
             config = request.config.model_dump()
             for path in self.jobs.glob('*/job.json'):
                 job = json.loads(path.read_text(encoding='utf-8'))

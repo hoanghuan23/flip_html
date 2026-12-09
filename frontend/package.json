@@ -16,6 +16,7 @@
     "test:cancellation": "node scripts/cancellation-e2e.cjs"
   },
   "dependencies": {
+    "three": "0.185.0",
     "gsap": "3.15.0",
     "lucide-react": "^0.468.0",
     "mammoth": "^1.9.0",

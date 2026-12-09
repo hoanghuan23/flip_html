@@ -83,6 +83,47 @@ def prepare_images(uploads):
     return prepared
 
 
+def validate_edit_source(output, snapshot):
+    """Check saved artifacts, independently of today's generation-cache identity.
+
+    An engine update invalidates generation caches, but does not invalidate a
+    self-contained, previously checked bundle. New edits are still compiled and
+    checked against the current runtime before a new snapshot is published.
+    """
+    from render_engines import engine_for_context
+    context = read_json(output / 'render_config.json')
+    script = read_json(output / 'kich_ban.json')
+    engine = engine_for_context(context)
+    if context.get('render_engine', 'motion-canvas') != 'motion-canvas':
+        engine.validate_published(output, script, snapshot['revision'], context)
+        return
+    if snapshot.get('renderer') != engine.VERSION or snapshot.get('complete') is False:
+        raise ValueError('Preview không phải bản Motion Canvas hoàn chỉnh.')
+    phases = script['phases']
+    published = snapshot['phases']
+    if not phases or len(phases) != len(published):
+        raise ValueError('Danh sách phase không khớp snapshot.')
+    from png_assets import embedded_assets
+    from character_kits import load_characters
+    from character_rigs import load_rigs
+    assets = engine.load_assets(output)
+    embedded_assets(output, assets)
+    load_characters(output, script, context, assets)
+    if any(asset.get('animation_mode') == 'rigged_png' for asset in script['assets']):
+        load_rigs(output, expected=assets)
+    for index, (phase, row) in enumerate(zip(phases, published), 1):
+        if (row['id'] != str(phase['id']) or row['duration'] != phase['duration']
+                or row['name'] != phase['name']):
+            raise ValueError('Phase không khớp snapshot.')
+        engine.validate_phase(output, index, phase, snapshot['revision'])
+        if phase.get('audio'):
+            audio = phase['audio']
+            path = (output / audio['src']).resolve()
+            if (not path.is_relative_to((output / 'assets/audio').resolve())
+                    or hashlib.sha256(path.read_bytes()).hexdigest() != audio['sha256']):
+                raise ValueError('Audio đã thay đổi sau khi dựng cảnh.')
+
+
 class PhaseEditManager(ScriptJobManager):
     def __init__(self, storage):
         super().__init__(storage, kind='phase_edits', label='chỉnh sửa phase')
@@ -102,10 +143,8 @@ class PhaseEditManager(ScriptJobManager):
             if not succeeded:
                 raise EditConflict('Xuất video thành công trước khi sửa phase.')
             try:
-                from motion_canvas_motion import validate_published
                 output = self.storage / 'previews' / request.snapshotId
-                validate_published(output, read_json(output / 'kich_ban.json'), snapshot['revision'],
-                                   read_json(output / 'render_config.json'))
+                validate_edit_source(output, snapshot)
                 if snapshot.get('complete') is False:
                     raise ValueError('Preview chưa hoàn tất.')
             except (OSError, ValueError, KeyError, TypeError) as error:

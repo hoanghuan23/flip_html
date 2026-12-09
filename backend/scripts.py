@@ -34,7 +34,7 @@ def project_script(script):
                  'duration': phase['duration']}
         # Preserve upload membership even when AI descriptions omit @image_N.
         # The source is phase-local; never infer it from the whole screenplay.
-        visual = phase.get('source', {}).get('animation', phase.get('description', ''))
+        visual = (phase.get('source') or {}).get('animation', phase.get('description', ''))
         numbers = {int(match[1]) for match in MENTION.finditer(visual)}
         numbers.update(event['number'] for event in phase.get('illustration_events', [])
                        if event.get('operation') != 'hide')

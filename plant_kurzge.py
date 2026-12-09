@@ -472,6 +472,9 @@ def is_number(value):
 
 def validate(script):
     """Trả về danh sách lỗi; rỗng nghĩa là kịch bản hợp lệ."""
+    if isinstance(script, dict) and 'schema_version' in script:
+        from three_schema import validate_script
+        return validate_script(script)
     errors = []
     if not isinstance(script, dict):
         return ["Kịch bản phải là một đối tượng JSON."]
@@ -564,6 +567,8 @@ def validate(script):
 
 def validate_generated(script):
     """Kiểm tra bản mới, giữ validate() tương thích với kịch bản cũ."""
+    if isinstance(script, dict) and 'schema_version' in script:
+        return validate(script)
     errors = validate(script)
     if not isinstance(script, dict):
         return errors
@@ -824,6 +829,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         prompt += ('\nTOPIC: Tự chia phase và viết audio, hoạt ảnh, chú giải theo nghiên cứu sau. '
                    'Không bịa dữ kiện. Nếu không đủ kiến thức chắc chắn để tiếp tục, chỉ trả '
                    '{"rejection_reason":"Thông tin cần bổ sung"}.\n' + json.dumps(research, ensure_ascii=False))
+    # Renderer-specific schemas take precedence over the legacy 2D screenplay.
+    if 'THREE-MOTION CONTRACT' in prompt_suffix:
+        prompt += prompt_suffix
     stage('generating')
     problems = []
     for _ in range(min(retries, 2) + 1):
@@ -834,6 +842,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                 raise ValueError('Kịch bản phải là một đối tượng JSON.')
             if isinstance(script.get('rejection_reason'), str) and script['rejection_reason'].strip():
                 raise InputRejectedError(script['rejection_reason'])
+            if 'THREE-MOTION CONTRACT' in prompt_suffix and script.get('schema_version') != 'three-motion-v1':
+                raise ValueError('Phong cách Three.js cần schema_version="three-motion-v1", không dùng schema 2D.')
             phases = script.get('phases')
             if not isinstance(phases, list) or not phases or not all(isinstance(p, dict) for p in phases):
                 raise ValueError('Thiếu danh sách phases hợp lệ.')
@@ -870,7 +880,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                 if kind in ('general_script', 'topic', 'detailed_script') or 'duration_status' in phase:
                     phase['duration_status'] = 'estimated'
             normalize_annotation_actions(script)
-            normalize_cues(script)
+            if script.get('schema_version') != 'three-motion-v1':
+                normalize_cues(script)
             errors = validate_generated(script)
             if not errors and not sources:
                 for label in requested_labels(visual):
