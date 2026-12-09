@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import { StylePicker } from "./components";
 import { phaseGalleryImages } from "./phaseImages";
 import type { ReferenceImage } from "./referenceImages";
-import { newProject, parseDraft, type PhaseImage, type Scene } from "./types";
+import { type PhaseImage, type Scene } from "./types";
 
 const scene: Scene = { id: "1", name: "Giới thiệu", narration: "", description: "Xeko đứng bên trái.",
   duration: 5, illustrationNumbers: [1, 2, 10] };
@@ -39,23 +37,11 @@ describe("phase gallery uploads", () => {
     expect(assets).toHaveLength(6);
   });
 
-  it("shows phase-local illustrations before graphics generation without marking PNGs ready", () => {
-    const project = parseDraft({ ...newProject(), referenceImages: references,
-      scenes: [scene, { ...scene, id: "2", name: "Cơ chế bệnh", illustrationNumbers: [] }] });
-    const html = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
-      onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-      busy={false} canGenerate hasScript
-      scenes={project.scenes} referenceImages={project.referenceImages} />);
-    const first = html.slice(html.indexOf('aria-label="Phase 1:'), html.indexOf('aria-label="Phase 2:'));
-    const second = html.slice(html.indexOf('aria-label="Phase 2:'));
-    expect(first).toContain('aria-label="Phóng to @image_1 · Phase 1"');
-    expect(first).toContain('aria-label="Phóng to @image_10 · Phase 1"');
-    expect(first).toContain("Chú giải");
-    expect(first).toContain("Ảnh tải lên");
-    expect(first).not.toContain("@image_2");
-    expect(first).not.toContain("@image_3");
-    expect(second).not.toContain("<img");
-    expect(html).toContain("0/2 phase đủ ảnh");
+  it("selects phase-local illustrations before graphics generation", () => {
+    const images = phaseGalleryImages(scene, [], references);
+    expect(images.map((image) => image.name)).toEqual(["@image_1", "@image_10"]);
+    expect(images.every((image) => image.category === "illustration" && image.uploaded)).toBe(true);
+    expect(phaseGalleryImages({ ...scene, id: "2", illustrationNumbers: [] }, [], references)).toEqual([]);
   });
 
   it("keeps generated images and shows an uploaded background only once", () => {

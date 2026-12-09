@@ -7,7 +7,7 @@ import {newProject} from './types';
 
 const counts = {input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, total_tokens: 0, requests: 0, unknown_requests: 0};
 const props = { projectId: "test-project",categoryId: 'all_styles', onCategoryChange() {}, value: 'data-visualization', onChange() {},
-  onGenerate() {}, busy: false, canGenerate: true, hasScript: true, scenes: [], usage: counts};
+  onGenerate() {}, busy: false, canGenerate: true, hasScript: true, usage: counts};
 
 it('offers visual styles without a Motion Canvas style card', () => {
   const html = renderToStaticMarkup(<StylePicker {...props}/>);
@@ -32,15 +32,11 @@ it('shows a Three.js player without PNG generation accounting for model snapshot
   expect(html).not.toContain('<iframe');
 });
 
-it.each(['art-svg', 'data-visualization'])('%s keeps references and supports PNG assets', (style) => {
-  const image = {id: 'image-1', name: 'image_1', number: 1, dataUrl: 'data:image/png;base64,YQ=='};
-  const images = [image];
-  const html = renderToStaticMarkup(<StylePicker {...props} value={style} referenceImages={images}
-    scenes={[{id: '1', name: 'Cảnh', narration: '', description: '', duration: 2}]}/>);
+it.each(['art-svg', 'data-visualization'])('%s supports PNG assets', (style) => {
+  const html = renderToStaticMarkup(<StylePicker {...props} value={style}/>);
   expect(html).not.toContain('Hãy bỏ ảnh đính kèm');
   expect(html).not.toMatch(/disabled=""[^>]*aria-busy="false"/);
   expect(html).toContain('Ảnh PNG thành phần');
-  expect(images).toEqual([image]);
   const ready = renderToStaticMarkup(<StylePicker {...props}/>);
   expect(ready).not.toMatch(/disabled=""[^>]*aria-busy="false"/);
   expect(ready).not.toContain('Hãy bỏ ảnh đính kèm');

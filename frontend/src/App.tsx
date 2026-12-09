@@ -233,9 +233,6 @@ export default function App() {
           hasScript={!!project.scriptId}
           status={video.status}
           statusError={video.error}
-          scenes={project.scenes}
-          graphicsJob={video.graphics}
-          referenceImages={project.referenceImages}
           usage={video.tokenUsage?.images ?? video.tokenUsage?.graphics}
           onGenerate={() => void video.toggle()}
         />

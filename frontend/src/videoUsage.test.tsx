@@ -50,7 +50,7 @@ it("explains why queued jobs have no token data and allows stopping them", () =>
     .not.toContain("chưa phát sinh lượt gọi AI");
   const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-    busy canGenerate hasScript={false} scenes={[]} />);
+    busy canGenerate hasScript={false} />);
   const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
   expect(stopButton).toContain("Dừng");
   expect(stopButton).not.toContain("disabled");
@@ -59,7 +59,7 @@ it("explains why queued jobs have no token data and allows stopping them", () =>
 it("keeps Stop available while busy even if generation inputs are unavailable", () => {
   const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-    busy canGenerate={false} hasScript={false} scenes={[]} />);
+    busy canGenerate={false} hasScript={false} />);
   const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
   expect(stopButton).toContain("Dừng");
   expect(stopButton).not.toContain("disabled");
@@ -68,7 +68,7 @@ it("keeps Stop available while busy even if generation inputs are unavailable", 
 it("disables repeated clicks while cancellation is pending", () => {
   const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-    busy stopping canGenerate hasScript={false} scenes={[]} />);
+    busy stopping canGenerate hasScript={false} />);
   const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
   expect(stopButton).toContain("Đang dừng…");
   expect(stopButton).toContain("disabled");

@@ -4,11 +4,6 @@ import { numberReferenceImages, readReferenceImage, type ReferenceImage } from "
 import { uploadImage } from "./services";
 import s from "./Studio.module.css";
 
-const imageTabs = [
-  { id: "reference", label: "Ảnh tham chiếu" },
-  { id: "illustration", label: "Ảnh minh họa" },
-] as const;
-
 export default function ReferenceImages({ projectId, images, lastNumber, onChange, notify, disabled }: {
   projectId: string;
   images: ReferenceImage[];
@@ -22,12 +17,10 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
   const active = useRef(true);
   const [reading, setReading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [tab, setTab] = useState<"reference" | "illustration">("reference");
   const dragDepth = useRef(0);
   const locked = disabled || reading;
   const numberedImages = numberReferenceImages(images);
-  const visibleImages = numberedImages.filter((image) => (image.kind ?? "reference") === tab);
-  const imageLabel = tab === "reference" ? "tham chiếu" : "minh họa";
+  const visibleImages = numberedImages.filter((image) => image.kind === "illustration");
   const latestNumber = Math.max(lastNumber, ...numberedImages.map((image) => image.number));
   useEffect(() => {
     active.current = true;
@@ -43,7 +36,7 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
     try {
       for (const file of files) {
         try {
-          const preview = { ...await readReferenceImage(file), kind: tab,
+          const preview = { ...await readReferenceImage(file), kind: "illustration" as const,
             number: latestNumber + added.length + 1 };
           const original = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -77,42 +70,10 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
 
   return (
     <div className={s.referenceInput}>
-      <div
-        className={s.imageTabs}
-        role="tablist"
-        aria-label="Loại ảnh đầu vào"
-        onKeyDown={(event) => {
-          if (reading || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault();
-          let next: typeof tab = tab === "reference" ? "illustration" : "reference";
-          if (event.key === "Home") next = "reference";
-          if (event.key === "End") next = "illustration";
-          setTab(next);
-          document.getElementById(`image-tab-${next}`)?.focus();
-        }}
-      >
-        {imageTabs.map((item) => (
-          <button
-            key={item.id}
-            id={`image-tab-${item.id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            aria-controls="image-input-panel"
-            tabIndex={tab === item.id ? 0 : -1}
-            disabled={reading}
-            className={tab === item.id ? s.imageTabActive : ""}
-            onClick={() => { setTab(item.id); setDragging(false); dragDepth.current = 0; }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
       <section
         id="image-input-panel"
-        role="tabpanel"
         className={`${s.referenceImages} ${dragging && !locked ? s.referenceDragging : ""}`}
-        aria-labelledby={`image-tab-${tab}`}
+        aria-labelledby="reference-images-title"
         aria-busy={reading}
         onDragEnter={(event) => {
           drag(event);
@@ -134,9 +95,9 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
         <div className={s.referenceIntro}>
           <span className={s.referenceIcon}><ImagePlus size={21} strokeWidth={1.7} /></span>
           <div>
-            <h3 id="reference-images-title">Thêm ảnh {imageLabel} <span>(tùy chọn)</span></h3>
+            <h3 id="reference-images-title">Thêm ảnh minh họa <span>(tùy chọn)</span></h3>
             <small id="reference-images-help">JPG, PNG, WEBP · tối đa 5 MB/ảnh · có thể kéo thả</small>
-            {tab === "illustration" && <small>Để dùng làm nền, ghi trong Hoạt ảnh: “ảnh @image_1 dùng làm nền” (thay bằng mã ảnh đã tải).</small>}
+            <small>Để dùng làm nền, ghi trong Hoạt ảnh: “ảnh @image_1 dùng làm nền” (thay bằng mã ảnh đã tải).</small>
           </div>
         </div>
         <div className={s.referenceGallery}>
@@ -160,7 +121,7 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
             multiple
             hidden
             disabled={locked}
-            aria-label={`Chọn ảnh ${imageLabel}`}
+            aria-label="Chọn ảnh minh họa"
             aria-describedby="reference-images-help"
             onChange={(event) => {
               const files = Array.from(event.target.files || []);
@@ -180,7 +141,7 @@ export default function ReferenceImages({ projectId, images, lastNumber, onChang
           </button>
         </div>
         <span className={s.referenceAnnouncement} role="status">
-          {reading ? `Đang đọc ảnh ${imageLabel}` : `Đã thêm ${visibleImages.length} ảnh ${imageLabel}`}
+          {reading ? "Đang đọc ảnh minh họa" : `Đã thêm ${visibleImages.length} ảnh minh họa`}
         </span>
       </section>
     </div>
