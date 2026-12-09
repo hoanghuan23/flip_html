@@ -1,0 +1,132 @@
+.panel {
+  margin-top: 24px;
+  padding: 24px 0;
+  border-top: 1px solid #eeeaf5;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 960px;
+}
+.card {
+  min-width: 0;
+  padding: 7px 7px 12px;
+  border: 1px solid #e6e2ee;
+  border-radius: 11px;
+  background: #fff;
+}
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 12 / 5;
+  min-height: 76px;
+  border-radius: 7px;
+  color: #29243c;
+}
+.doctor {
+  background: #fff3d6;
+}
+.patients {
+  gap: 0;
+  background: #ffe3e1;
+}
+.medical {
+  background: #e2edff;
+}
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 0 5px;
+}
+.card h4 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #272438;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.renameButton {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #94899f;
+}
+.renameButton:hover {
+  background: #f0ebfb;
+  color: #7962cf;
+}
+.nameInput {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 3px 6px;
+  border: 1px solid #c4b3f5;
+  border-radius: 5px;
+  background: #fff;
+  color: #272438;
+  font-size: 13px;
+}
+.card p {
+  margin-top: 3px;
+  padding: 0 5px;
+  color: #827b92;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.createCard:disabled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 154px;
+  padding: 20px 14px;
+  border: 1px dashed #c4b3f5;
+  border-radius: 11px;
+  background: #faf8ff;
+  color: #8b6dd6;
+  text-align: center;
+  opacity: 1;
+  cursor: default;
+}
+.createCard span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.createCard p {
+  max-width: 155px;
+  color: #827b92;
+  font-size: 12px;
+  line-height: 1.5;
+}
+@media (max-width: 700px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

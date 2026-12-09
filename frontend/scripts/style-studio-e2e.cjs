@@ -84,7 +84,30 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     fs.copyFileSync(path.join(root, 'skills/styles/art-svg/preview_svg.png'), upload);
     await (await page.$('dialog input[type="file"]')).uploadFile(upload);
     await page.waitForSelector('dialog img[alt="reference.png"]');
-    await page.type('textarea[aria-label="Yêu cầu chỉnh sửa phong cách"]', 'watercolor theo ảnh tham khảo');
+    await browser.defaultBrowserContext().overridePermissions(url, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+    await page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+      await navigator.clipboard.write([new ClipboardItem({'image/png': new Blob([bytes], {type: 'image/png'})})]);
+    }, fs.readFileSync(upload).toString('base64'));
+    await page.click('textarea[aria-label="Yêu cầu chỉnh sửa phong cách"]');
+    await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+    await page.waitForSelector('form img[alt="image.png"]');
+    assert.equal(await page.$$eval('form img', nodes => nodes.length), 2);
+    assert.equal(await page.$eval('textarea[aria-label="Yêu cầu chỉnh sửa phong cách"]', node => node.value), '');
+    assert.equal(await page.$eval('[aria-label="Gửi yêu cầu chỉnh sửa"]', node => node.disabled), false);
+    // Pasted images share the existing attachment limit and do not replace accepted images.
+    await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      for (let index = 0; index < 4; index++)
+        clipboardData.items.add(new File(['image'], `extra-${index}.png`, {type: 'image/png'}));
+      document.querySelector('textarea[aria-label="Yêu cầu chỉnh sửa phong cách"]')
+        .dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}));
+    });
+    await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent.includes('tối đa 5 ảnh'));
+    assert.equal(await page.$$eval('form img', nodes => nodes.length), 2);
+    await page.evaluate(() => navigator.clipboard.writeText('watercolor theo ảnh tham khảo'));
+    await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+    assert.equal(await page.$eval('textarea[aria-label="Yêu cầu chỉnh sửa phong cách"]', node => node.value), 'watercolor theo ảnh tham khảo');
     await page.click('[aria-label="Gửi yêu cầu chỉnh sửa"]');
     await waitPreview();
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), '');
@@ -93,6 +116,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await waitSave();
     assert.ok((await page.$eval('dialog', node => node.innerText)).includes('AI chọn ảnh hoặc code cho từng vật thể'));
     assert.equal(await page.$$eval('[role="log"] img[alt="reference.png"]', nodes => nodes.length), 1);
+    assert.equal(await page.$$eval('[role="log"] img[alt="image.png"]', nodes => nodes.length), 1);
+    assert.equal(await page.$eval('[role="log"] img[alt="image.png"]', node => node.complete && node.naturalWidth > 0), true);
+    assert.equal(await page.$$eval('form img', nodes => nodes.length), 0);
     await waitPreview();
     await page.screenshot({path: path.join(screenshots, 'hybrid.png')});
     await clickText('Tạo lại'); await waitSave();
@@ -102,7 +128,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.$$eval('[role="log"] > div', nodes => nodes.length), 1);
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), '');
     assert.deepEqual(errors, []);
-    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, reference image, per-asset rendering, regenerate and fresh draft. Screenshots: ' + screenshots);
+    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, upload and Ctrl+V reference images, attachment limit, text paste, per-asset rendering, regenerate and fresh draft. Screenshots: ' + screenshots);
   } catch (error) { if (page) await page.screenshot({path: path.join(screenshots, 'failure.png')}).catch(() => {}); throw new Error(error.stack + '\nBackend: ' + logs); }
   finally { if (browser) await browser.close(); child.kill('SIGTERM'); await new Promise(resolve => child.once('exit', resolve)); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

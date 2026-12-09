@@ -11,6 +11,7 @@ import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
 import { categories, useStyleCatalog } from "./styleConfig";
 import StyleStudio from "./StyleStudio";
+import CharacterKitPanel from "./CharacterKitPanel";
 import s from "./Studio.module.css";
 
 export function SectionHeading({
@@ -200,6 +201,7 @@ export function StylePicker({
           </div>
         </div>
       </div>
+      <CharacterKitPanel />
       {studioOpen && <StyleStudio projectId={projectId} categoryId={categoryId} sourceStyleId={editingStyleId}
         onClose={() => setStudioOpen(false)}
         onSave={(styleId) => { onChange(styleId); setStudioOpen(false); }} />}

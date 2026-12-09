@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { ArrowUp, ImagePlus, MessageCircle, RefreshCw, Save, Sparkles, X, Plus } from "lucide-react";
 import { applyStyleConfig } from "./styleConfig";
 import { errorText } from "./components";
@@ -83,8 +83,18 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
       return value;
     });
   }
-  async function attach(files: FileList | null) {
-    if (!files?.length || busy) return;
+  function paste(event: ClipboardEvent<HTMLFormElement>) {
+    const files = Array.from(event.clipboardData.items)
+      .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+      .map(item => item.getAsFile()).filter((file): file is File => file !== null);
+    if (!files.length)
+      files.push(...Array.from(event.clipboardData.files).filter(file => file.type.startsWith("image/")));
+    if (!files.length) return;
+    event.preventDefault();
+    void attach(files);
+  }
+  async function attach(files: FileList | File[] | null) {
+    if (!files?.length || busy || !draft) return;
     setReadingImages(true); setNotice("");
     try {
       const existing = draft?.messages.reduce((count, message) => count + message.images.length, 0) ?? 0;
@@ -136,8 +146,8 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
         </div>
         {(notice || draft?.error) && <p className={s.studioNotice} role="alert">{notice || draft?.error}</p>}
         {!draft && !loading && <button type="button" onClick={() => void action(() => openStyleDraft(projectId, categoryId, sourceStyleId))}>Thử mở lại</button>}
-        <form className={s.studioComposer} onSubmit={send}>
-          <textarea aria-label="Yêu cầu chỉnh sửa phong cách" placeholder="Mô tả phong cách hoặc yêu cầu chỉnh sửa…"
+        <form className={s.studioComposer} onSubmit={send} onPaste={paste}>
+          <textarea aria-label="Yêu cầu chỉnh sửa phong cách" placeholder="Mô tả phong cách, yêu cầu chỉnh sửa hoặc dán ảnh (Ctrl+V)…"
             maxLength={4000} value={input} onChange={event => setInput(event.target.value)}
             onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(event); } }} />
           {!!images.length && <div className={s.studioAttachments}>{images.map((image, index) => <span key={index}>

@@ -70,7 +70,6 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           if (stateRef.current.activeId === projectId && previousStatus !== job.status) {
             if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo để thử lại.", true);
             if (job.status === "succeeded") {
-              notify("Video MP4 đã sẵn sàng.");
               document.getElementById("xem-truoc")?.scrollIntoView({ behavior: "smooth", block: "start" });
             }
           }
@@ -115,7 +114,6 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     ? `${graphicsStages[graphics?.stage || "queued"] || "Đang hoàn tất đồ họa…"}${progress}`
     : job?.stage === "export" ? "Đang xuất video MP4…"
     : scriptStages[job?.script?.stage || "queued"] || "Đang tạo kịch bản…"
-    : job?.status === "succeeded" ? "Video MP4 đã sẵn sàng."
     : job?.status === "cancelled" ? "Đã dừng tạo video. Bấm Tạo để bắt đầu lại." : "");
 
   function clearStopping(projectId: string) {
