@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
-import xml.etree.ElementTree as ET
 
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
@@ -225,7 +224,7 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertEqual(list(old.parent.iterdir()), [old])
         self.assertEqual(old.read_bytes(), self.png)
 
-    def test_morph_uses_each_selected_preset_and_phase_reference_follows_expression(self):
+    def test_morph_uses_each_selected_preset_in_png_library(self):
         excited = {slot: 'excited_' + slot + '.png' for slot in PARTS}
         source = self.root / 'rig'
         for filename in excited.values():
@@ -250,19 +249,20 @@ class CharacterPipelineTests(unittest.TestCase):
                 generated.write_bytes(png)
                 return generated, {'size': [32, 32]}
 
-        characters = CharacterAssets(self.context, output)
-        characters.prepare(self.script, Generator(), lambda *args: None)
+        library = PNGAssetLibrary(self.script, output, style_context=self.context)
+        with patch('png_assets.ImageAssetGenerator', return_value=Generator()):
+            library.prepare()
         self.assertEqual([p['description'] for p in image_specs(self.script)[0]['poses']],
                          ['đứng vui vẻ', 'hào hứng giơ tay'])
         self.assertEqual([names[0] for _, names in calls],
                          ['head.png', 'excited_head.png'])
         self.assertTrue(all(len(names) == 5 for _, names in calls))
         self.assertIn('front_excited: Phấn khích', calls[-1][0])
-        first = characters.phase_references(self.script, self.script['phases'][0])
-        second = characters.phase_references(self.script, self.script['phases'][1])
-        self.assertTrue(first[0].is_file())
-        self.assertTrue(second[0].is_file())
-        self.assertNotEqual(first, second)
+        rows = {row['id']: row for row in library.metadata}
+        standing, excited_pose = image_specs(self.script)[0]['poses']
+        self.assertEqual(rows['CLOUD']['file'], rows[standing['id']]['file'])
+        self.assertNotEqual(rows['CLOUD']['file'], rows[excited_pose['id']]['file'])
+        self.assertTrue(all((output / row['file']).is_file() for row in rows.values()))
 
     def repeated_preset_script(self):
         presets = self.context['character_library']['presets']['presets']
@@ -303,30 +303,6 @@ class CharacterPipelineTests(unittest.TestCase):
             self.assertEqual(row['file'], expected)
             self.assertTrue((output / row['file']).is_file())
         self.assertNotEqual(by_preset['front_happy'], by_preset['front_wave_right'])
-
-    def test_character_references_reuse_a_preset_described_differently_in_later_phases(self):
-        from image_asset_generator import ImageAssetGenerator
-        self.repeated_preset_script()
-        output = self.root / 'repeated-references'
-        characters = CharacterAssets(self.context, output)
-        generator = ImageAssetGenerator(output / 'generated', configuration={
-            'url': 'http://localhost/generate-image', 'model': 'fixture',
-            'key': 'test-only', 'quality': 'medium'})
-        progress = []
-        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as request:
-            characters.prepare(self.script, generator, lambda *args: progress.append(args))
-        self.assertEqual(request.call_count, 2)
-        self.assertEqual(progress[-1], ('images', 2, 2))
-        first, second = [characters.phase_references(self.script, p) for p in self.script['phases']]
-        self.assertEqual(len(first), 1)
-        self.assertEqual(first, second)
-        spec = image_specs(self.script)[0]
-        for variant in spec['poses']:
-            reference = characters.generated[('CLOUD', variant['description'])]
-            if variant['preset_id'] == 'front_happy':
-                self.assertEqual(reference, characters.generated[('CLOUD', spec['base_pose'])])
-            else:
-                self.assertEqual(reference[0], first[0])
 
     def test_legacy_poses_without_explicit_presets_are_not_merged_with_the_base(self):
         self.repeated_preset_script()

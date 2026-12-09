@@ -43,10 +43,6 @@ def pose_asset(asset, pose):
     return asset
 
 
-def phase_has_template_character(script, phase):
-    return any(is_template_character(a) for a in phase_assets(script, phase))
-
-
 def phase_assets(script, phase):
     text = json.dumps(phase, ensure_ascii=False)
     return [a for a in script['assets'] if a.get('category') == 'character'
@@ -68,7 +64,6 @@ class CharacterAssets:
         self.enabled = bool(self.context.get('preset', {}).get('character_policy', {}).get('use_template_references'))
         self.output = Path(output).resolve()
         self.root = self.output / 'assets/characters'
-        self.generated = {}
         self.snapshot = self.context.get('character_library') or (catalog_snapshot() if self.enabled else {})
         if self.enabled:
             for relative, expected in self.snapshot['files'].items():
@@ -120,61 +115,3 @@ class CharacterAssets:
                 return (asset['id'], 'preset', preset_id)
         # An unspecified preset must not inherit the base pose's artwork.
         return (asset['id'], 'pose', pose)
-
-    def prepare(self, script, generator, on_progress, *, preview_only=False):
-        if not self.enabled:
-            return
-        from png_assets import image_specs, asset_prompt
-        specs = [a for a in image_specs(script) if a['category'] == 'character']
-        total = sum(1 if preview_only else len({self.image_key(a, pose)
-                    for pose in [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
-        completed = 0
-        if total:
-            on_progress('images', 0, total)
-        for asset in specs:
-            identity_reference = []
-            generated = {}
-            poses = ([asset['base_pose']] if preview_only else
-                     dict.fromkeys([asset['base_pose'], *(p['description'] for p in asset['poses'])]))
-            for pose in poses:
-                key = self.image_key(asset, pose)
-                if key not in generated:
-                    selected = pose_asset(asset, pose)
-                    refs = self.references(selected) if is_template_character(selected) else identity_reference
-                    prompt = asset_prompt(script, selected, pose, self.context) + reference_prompt(refs, self.output)
-                    prompt += self.assembly_prompt(selected)
-                    # Legacy recipes can contain props baked into the character.
-                    path, _ = generator.generate(prompt, transparent=True,
-                                                 requested_size=[asset['width'], asset['height']], reference_images=refs,
-                                                 legacy_prompts=[])
-                    generated[key] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
-                    identity_reference = identity_reference or [path]
-                    completed += 1
-                    on_progress('images', completed, total)
-                self.generated[(asset['id'], pose)] = generated[key]
-
-    def phase_references(self, script, phase, *, fallback_to_base=False):
-        from png_assets import image_specs
-        ids = {a['id'] for a in phase_assets(script, phase)}
-        refs = []
-        for asset in image_specs(script):
-            if asset['id'] not in ids:
-                continue
-            pose = asset['base_pose']
-            for scene in script['phases']:
-                morphs = sorted((action for action in scene['actions']
-                                 if action['type'] == 'morph' and action['target'] == asset['id']
-                                 and action['to'].get('pose')), key=lambda action: action['end'])
-                if morphs:
-                    pose = morphs[-1]['to']['pose']
-                if scene is phase or scene['id'] == phase['id']:
-                    break
-            generated = self.generated.get((asset['id'], pose))
-            if generated is None and fallback_to_base:
-                generated = self.generated.get((asset['id'], asset['base_pose']))
-            if generated:
-                reference, digest = generated
-                if not reference.is_file() or hashlib.sha256(reference.read_bytes()).hexdigest() != digest:
-                    raise ValueError('Ảnh nhân vật của tác vụ đã thay đổi hoặc bị thiếu.')
-                refs.append(reference)
-        return refs[:4]

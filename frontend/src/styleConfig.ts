@@ -55,12 +55,6 @@ export function useStyleCatalog() {
     () => version, () => version);
 }
 export const styleRevision = (id: StyleId) => styles.find(style => style.id === id)?.revision ?? 1;
-export function renderEngineForStyle(styleId: StyleId): string {
-  return styles.find(style => style.id === styleId)?.render_engine ?? (styles.some(style => style.id === styleId) ? "motion-canvas" : styleId);
-}
-export function isCategoryId(value: unknown): value is CategoryId {
-  return categories.some(category => category.id === value);
-}
 function savedId(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-zA-Z0-9_-]*$/.test(value) ? value : undefined;
 }

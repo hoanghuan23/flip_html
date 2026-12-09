@@ -58,10 +58,8 @@ def get_tts():
         raise ValueError('Không khởi tạo được VieNeu. Hãy kiểm tra model và cấu hình máy chủ.') from error
 
 
-def synthesize(text, cache, *, previous_text='', next_text=''):
+def synthesize(text, cache):
     config = tts_config()
-    # VieNeu infer() takes only this scene's text; neighboring scenes do not
-    # affect the audio and therefore do not belong in the cache identity.
     identity = {'text': text, **config}
     digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     cache.mkdir(parents=True, exist_ok=True)
@@ -159,9 +157,7 @@ def prepare_narration(script, output, cache, on_progress=None):
         events = phase.get('illustration_events', [])
         cues = [event['cue'] for event in events if event['operation'] != 'hide']
         audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
-                        synthesize(phase['voiceover'], cache,
-                                   previous_text=phases[index - 1].get('voiceover', '') if index else '',
-                                   next_text=phases[index + 1].get('voiceover', '') if index + 1 < len(phases) else ''))
+                        synthesize(phase['voiceover'], cache))
         duration = math.ceil(saved['duration'] * 30) / 30
         if duration > 120:
             raise ValueError(f"Lời đọc cảnh {index + 1} dài hơn 120 giây. Hãy chia thành các cảnh ngắn hơn.")

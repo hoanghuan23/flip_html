@@ -216,7 +216,6 @@ export function StylePicker({
   graphicsJob?: GraphicsJob;
   referenceImages?: ReferenceImage[];
   usage?: TokenUsage;
-  queued?: boolean;
   stopping?: boolean;
 }) {
   const [studioOpen, setStudioOpen] = useState(false);

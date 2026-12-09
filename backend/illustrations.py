@@ -1,12 +1,11 @@
 """Style-independent illustration cues and exact uploaded image overlays."""
-import base64
 import hashlib
 import json
 from pathlib import Path
 import re
 import io
 import math
-from PIL import Image, ImageOps, ImageDraw, ImageFont
+from PIL import Image, ImageOps
 
 
 MENTION = re.compile(r'@image_([1-9][0-9]*)\b')
@@ -173,49 +172,3 @@ def validate_events(script, references):
                     or not 0 <= bounds[0] < bounds[0] + bounds[2] <= 1920
                     or not 0 <= bounds[1] < bounds[1] + bounds[3] <= 1080):
                 raise ValueError(f'Phase {index}: vị trí ảnh minh họa không hợp lệ.')
-
-
-def reference_data(output, references):
-    data = {}
-    for item in references:
-        if item['kind'] != 'illustration':
-            continue
-        raw = (output / item['src']).read_bytes()
-        mime = {'jpg': 'jpeg', 'png': 'png', 'webp': 'webp'}[item['src'].rsplit('.', 1)[-1]]
-        data[item['number']] = 'data:image/' + mime + ';base64,' + base64.b64encode(raw).decode()
-    return data
-
-
-def still_with_illustration(data, phase, output, manifest):
-    events = phase.get('illustration_events', [])
-    if not events:
-        return data
-    moment = .55 * phase['duration']
-    shown = None
-    for event in events:
-        if event['operation'] == 'hide':
-            at = event.get('time', event.get('fraction', 0) * phase['duration'])
-        else:
-            at = event.get('time', phase['duration'] * phase['voiceover'].index(event['cue']) / len(phase['voiceover']))
-        if at <= moment:
-            shown = None if event['operation'] == 'hide' else event
-    if not shown:
-        return data
-    item = next((r for r in manifest if r['number'] == shown['number']), None)
-    if not item:
-        raise ValueError(f'Ảnh @image_{shown["number"]} không còn trong preview.')
-    with Image.open(io.BytesIO(data)) as base_source, Image.open(output / item['src']) as photo_source:
-        base = base_source.convert('RGB')
-        width, height = base.size
-        card_width, photo_height = int(width * .29), int(height * .43)
-        x, y = width - card_width - int(width * .03), int(height * .06)
-        draw = ImageDraw.Draw(base)
-        draw.rounded_rectangle((x-12, y-12, x+card_width+12, y+photo_height+78),
-                               radius=18, fill='white', outline='#D71920', width=4)
-        photo = ImageOps.fit(photo_source.convert('RGB'), (card_width, photo_height))
-        base.paste(photo, (x, y))
-        font = ImageFont.truetype('arial.ttf', 29) if __import__('os').name == 'nt' else ImageFont.truetype('DejaVuSans.ttf', 29)
-        draw.text((x+4, y+photo_height+19), shown.get('caption', ''), fill='#222222', font=font)
-        target = io.BytesIO()
-        base.save(target, format='PNG')
-        return target.getvalue()

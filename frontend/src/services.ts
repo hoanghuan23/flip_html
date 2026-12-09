@@ -1,12 +1,9 @@
 import type {
   ProjectDraft,
-  ScriptJob,
-  GraphicsJob,
   ExportConfig,
   RenderJob,
   VideoJob,
 } from "./types";
-import { previewInput } from "./types";
 import type { ReferenceImage } from "./referenceImages";
 
 export class ApiError extends Error {
@@ -54,13 +51,6 @@ export const uploadImage = (projectId: string, image: ReferenceImage, dataUrl: s
   api<{ id: string; number: number; kind: string; sha256: string }>("/api/images", {
     projectId, number: image.number, kind: image.kind || "reference", filename: image.name, dataUrl,
   });
-export const createScriptJob = (projectId: string, content: string, images: ReferenceImage[] = []) =>
-  api<ScriptJob>("/api/scripts", { projectId, content,
-    ...(images.length ? { images: images.map((image) => ({
-      number: image.number, kind: image.kind || "reference", imageId: image.serverId,
-    })) } : {}),
-  });
-export const getScriptJob = (id: string) => api<ScriptJob>(`/api/scripts/${id}`);
 export const createVideoJob = (p: ProjectDraft, images: ReferenceImage[]) =>
   api<VideoJob>("/api/videos", {
     projectId: p.id, content: p.sourceContent, categoryId: p.categoryId, styleId: p.styleId,
@@ -77,10 +67,6 @@ export const scriptStages: Record<string, string> = {
   normalizing: "Đang chuẩn hóa chú giải và ước tính thời lượng…",
   saving: "Đang lưu kịch bản…",
 };
-export const createGraphicsJob = (p: ProjectDraft) =>
-  api<GraphicsJob>("/api/graphics", { ...previewInput(p), previewOnly: true });
-export const getGraphicsJob = (id: string) => api<GraphicsJob>(`/api/graphics/${id}`);
-export const confirmGraphicsJob = (id: string) => api<GraphicsJob>(`/api/graphics/${id}/confirm`, {});
 export const exportVideo = (snapshotId: string, config: ExportConfig) =>
   api<RenderJob>("/api/exports", { snapshotId, config });
 export const getRenderJob = (id: string) => api<RenderJob>(`/api/exports/${id}`);

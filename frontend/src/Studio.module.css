@@ -77,7 +77,6 @@
 }
 .primary,
 .secondary,
-.primarySmall,
 .secondarySmall {
   border-radius: 9px;
   display: inline-flex;
@@ -90,15 +89,13 @@
   padding: 0 16px;
   white-space: nowrap;
 }
-.primary,
-.primarySmall {
+.primary {
   background: #4939c9;
   border: 1px solid #4939c9;
   color: #fff;
   box-shadow: 0 3px 5px #4338ca13;
 }
-.primary:hover,
-.primarySmall:hover {
+.primary:hover {
   background: #392bb2;
 }
 .secondary,
@@ -112,7 +109,6 @@
   border-color: #aaa1de;
   background: #faf9ff;
 }
-.primarySmall,
 .secondarySmall {
   min-height: 34px;
   padding: 0 11px;
@@ -731,7 +727,6 @@
   align-self: flex-start;
 }
 .styleLayout {
-  --style-sample-height: clamp(400px, 65dvh, 680px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 27px;
@@ -914,18 +909,6 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-}
-.phaseStillPlaceholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 8px;
-  height: 100%;
-  color: #9486ae;
-}
-.phaseStillPlaceholder small {
-  font-size: 13px;
 }
 .phaseStillExpand {
   position: absolute;
@@ -1239,16 +1222,6 @@
   color: #242228;
   background: #fff;
 }
-.studioPreviewImage {
-  display: block;
-  width: 100%;
-  aspect-ratio: 1.8;
-  margin-top: 9px;
-  object-fit: cover;
-  border-radius: 16px;
-  background: #f2ecdd;
-  transition: filter .25s;
-}
 .studioPreviewCaption {
   display: flex;
   align-items: center;
@@ -1366,36 +1339,6 @@
     margin-left: auto;
   }
 }
-.stylePreview {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.styleSample {
-  width: 100%;
-  min-width: 0;
-  height: var(--style-sample-height);
-  min-height: 0;
-  background: #f5f5f8;
-  overflow: hidden;
-}
-.styleSample iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-.previewLabel {
-  flex-shrink: 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 5px;
-  align-items: center;
-  font-size: 8px;
-  letter-spacing: 0.6px;
-  color: #8b8499;
-}
-.selectedBadge,
 .successBadge,
 .warningBadge {
   display: inline-flex;
@@ -1418,13 +1361,6 @@
   background: #fff6e2;
   color: #a17a29;
 }
-.stylePreview > p {
-  flex-shrink: 0;
-  font-size: 10px;
-  line-height: 1.8;
-  color: #96909f;
-  min-height: 30px;
-}
 .sectionFooter {
   border-top: 1px solid #eeeef3;
   margin-top: 24px;
@@ -1433,11 +1369,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-}
-.muted {
-  font-size: 10px;
-  color: #a09cab;
-  line-height: 1.65;
 }
 .demoNote {
   display: flex;
@@ -1455,10 +1386,6 @@
 .demoNote strong {
   font-weight: 550;
 }
-.empty {
-  padding: 42px 16px 50px;
-  text-align: center;
-}
 .emptyIcon {
   height: 57px;
   width: 57px;
@@ -1469,13 +1396,11 @@
   place-items: center;
   margin: 0 auto 19px;
 }
-.empty h3,
 .emptyPreview h3 {
   font-size: 14px;
   font-weight: 550;
   color: #797186;
 }
-.empty p,
 .emptyPreview p {
   font-size: 11px;
   color: #a4a0ae;
@@ -1484,11 +1409,6 @@
 }
 .scriptLayout {
   display: block;
-}
-.chatVisible {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 285px;
-  gap: 20px;
 }
 .sceneList {
   border: 1px solid #e6e5ed;
@@ -1637,25 +1557,6 @@
   font-size: 9px;
   color: #aaa0b6;
 }
-.sceneFields {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  grid-column: 2/-1;
-}
-.sceneFields label,
-.exportForm label {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: 10px;
-  font-weight: 550;
-  color: #83788e;
-}
-.sceneFields input,
-.sceneFields textarea,
-.exportForm input,
-.exportForm select,
 .renameForm input {
   width: 100%;
   padding: 10px 11px;
@@ -1665,123 +1566,10 @@
   font-size: 11px;
   color: #62566d;
 }
-.sceneFields textarea {
-  min-height: 75px;
-  resize: vertical;
-  line-height: 1.7;
-}
-.sceneFields ~ .duration,
-.sceneFields ~ .rowActions {
-  display: none;
-}
 .buttonRow {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.chatPanel {
-  border: 1px solid #e5dfef;
-  border-radius: 10px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  min-height: 450px;
-  max-height: 640px;
-  background: #fff;
-  position: sticky;
-  top: 110px;
-}
-.chatHead {
-  display: flex;
-  align-items: center;
-  padding: 15px 12px;
-  gap: 9px;
-  border-bottom: 1px solid #eee9f3;
-}
-.aiIcon {
-  display: grid;
-  place-items: center;
-  background: #f1ebfc;
-  color: #8c76bc;
-  border-radius: 9px;
-  height: 34px;
-  width: 34px;
-}
-.chatHead strong {
-  font-size: 11px;
-  font-weight: 600;
-}
-.chatHead small {
-  display: block;
-  font-size: 8px;
-  color: #afa3bb;
-  margin-top: 4px;
-  max-width: 165px;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.chatHead > .iconButton {
-  margin-left: auto;
-}
-.messages {
-  padding: 15px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow: auto;
-  flex: 1;
-}
-.assistantMessage,
-.userMessage {
-  font-size: 10px;
-  line-height: 1.9;
-  padding: 11px 12px;
-  max-width: 92%;
-  border-radius: 10px 10px 10px 2px;
-  background: #f5f2f8;
-  color: #8b7b9a;
-  overflow-wrap: anywhere;
-}
-.userMessage {
-  align-self: flex-end;
-  background: #7963ba;
-  color: white;
-  border-radius: 10px 10px 2px 10px;
-}
-.chatForm {
-  display: flex;
-  gap: 6px;
-  padding: 12px;
-  border-top: 1px solid #eee8f5;
-}
-.chatForm > input {
-  min-width: 0;
-  flex: 1;
-  border: 1px solid #e4ddeb;
-  border-radius: 7px;
-  padding: 8px;
-  font-size: 9px;
-}
-.chatForm > button {
-  padding: 0 9px;
-}
-.chatSuggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 8px 12px;
-}
-.chatSuggestions > button {
-  background: #fff;
-  border: 1px solid #e8e1ef;
-  border-radius: 12px;
-  padding: 5px 8px;
-  font-size: 8px;
-  color: #9c8aae;
-}
-.chatBackdrop {
-  display: none;
 }
 .emptyPreview {
   padding: 45px 16px;
@@ -2051,21 +1839,6 @@
   margin-top: 5px;
   overflow-wrap: anywhere;
 }
-.stageDots {
-  display: flex;
-  gap: 4px;
-  margin-top: 12px;
-  max-width: 300px;
-}
-.stageDots > span {
-  height: 3px;
-  flex: 1;
-  background: #e8e2f1;
-  border-radius: 2px;
-}
-.stageDots > .stageDone {
-  background: #a28bc1;
-}
 .result {
   margin: 0 0 28px;
   padding: 22px;
@@ -2168,90 +1941,6 @@
   font-size: 18px;
   letter-spacing: -0.5px;
   font-weight: 600;
-}
-.modalFooter {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 24px;
-  padding-top: 19px;
-  border-top: 1px solid #eee8f3;
-}
-.confirmCopy {
-  line-height: 1.9;
-  font-size: 12px;
-  color: #a18da9;
-}
-.exportForm {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.exportIntro {
-  display: flex;
-  gap: 13px;
-  align-items: center;
-  padding: 15px;
-  background: #f9f6fd;
-  border-radius: 9px;
-}
-.exportIntro p {
-  font-size: 11px;
-  line-height: 1.8;
-  color: #a08bac;
-}
-.exportIntro strong {
-  font-size: 10px;
-  font-weight: 550;
-  color: #b7a2bf;
-}
-.exportForm input,
-.exportForm select {
-  font-size: 13px;
-  min-height: 43px;
-}
-.exportForm label {
-  font-size: 11px;
-}
-.exportForm label > small {
-  font-weight: 400;
-  font-size: 9px;
-  color: #b8a8bf;
-}
-.configGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-.configSummary {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  background: #fbf9fd;
-  border: 1px solid #eee7f4;
-  border-radius: 8px;
-  padding: 15px;
-}
-.configSummary > span {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 10px;
-  color: #af9db9;
-}
-.configSummary strong {
-  font-weight: 550;
-  color: #97819e;
-}
-.configHint {
-  display: flex;
-  gap: 8px;
-  font-size: 10px;
-  line-height: 1.8;
-  color: #b8a1be;
-}
-.exportForm .modalFooter {
-  margin-top: 0;
 }
 .drawer {
   position: fixed;
@@ -2397,10 +2086,6 @@
   .card {
     padding: 24px 23px 0;
   }
-  .chatVisible {
-    grid-template-columns: minmax(0, 1fr) 255px;
-    gap: 15px;
-  }
   .sceneRow,
   .tableHeading {
     grid-template-columns: 32px minmax(0, 1fr) 32px 52px;
@@ -2440,70 +2125,11 @@
   .styleLayout {
     grid-template-columns: 1fr;
   }
-  .stylePreview {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    align-items: stretch;
-  }
   .styleGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .previewLabel {
-    grid-column: 1/-1;
-  }
-  .stylePreview > p {
-    padding: 0;
-    font-size: 11px;
-  }
-  .chatVisible {
-    display: block;
-  }
-  .chatPanel {
-    position: fixed;
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border-radius: 18px 18px 0 0;
-    height: 75dvh;
-    max-height: 75dvh;
-    z-index: 45;
-    min-height: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .chatBackdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: #21152d55;
-    border: 0;
-    z-index: 44;
-  }
-  .chatHead strong {
-    font-size: 14px;
-  }
-  .chatHead small {
-    font-size: 11px;
-    max-width: 80vw;
-  }
-  .assistantMessage,
-  .userMessage {
-    font-size: 12px;
-    max-width: 85%;
-  }
-  .chatSuggestions > button {
-    font-size: 10px;
-  }
-  .chatForm > input {
-    font-size: 12px;
-    min-height: 40px;
-  }
   .pageFooter > span:last-child {
     display: none;
-  }
-  .sectionFooter > .muted {
-    max-width: 45%;
   }
   .playerLayout {
     grid-template-columns: 1fr;
@@ -2695,27 +2321,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  .stylePreview {
-    display: flex;
-    gap: 12px;
-  }
-  .stylePreview > p {
-    font-size: 10px;
-    padding: 0;
-  }
-  .previewLabel {
-    font-size: 7px;
-  }
   .sectionFooter {
     flex-direction: column;
     align-items: stretch;
     margin-top: 20px;
     gap: 13px;
     padding: 17px 0;
-  }
-  .sectionFooter > .muted {
-    max-width: none;
-    font-size: 9px;
   }
   .sectionFooter > .primary {
     font-size: 11px;
@@ -2728,15 +2339,10 @@
     align-items: flex-start;
     font-size: 9px;
   }
-  .empty {
-    padding: 33px 2px;
-  }
-  .empty h3,
   .emptyPreview h3 {
     font-size: 12px;
     line-height: 1.7;
   }
-  .empty p,
   .emptyPreview p {
     font-size: 10px;
   }
@@ -2775,9 +2381,6 @@
   }
   .duration {
     font-size: 9px;
-  }
-  .sceneFields {
-    grid-column: 2/-1;
   }
   .tableFooter {
     padding: 11px 10px;
@@ -2874,12 +2477,6 @@
   .modalHead h2 {
     font-size: 16px;
   }
-  .configGrid {
-    gap: 10px;
-  }
-  .configSummary {
-    padding: 13px;
-  }
   .toast {
     bottom: 14px;
     font-size: 11px;
@@ -2930,18 +2527,6 @@
 .textInput > .textButton {
   font-size: 11px;
 }
-.stylePreview > p {
-  font-size: 12px;
-  color: #81758b;
-}
-.previewLabel {
-  font-size: 10px;
-  color: #7b6e86;
-}
-.muted {
-  font-size: 11px;
-  color: #83778f;
-}
 .demoNote {
   font-size: 11px;
   color: #7e6b91;
@@ -2978,17 +2563,14 @@
   font-size: 13px;
   min-height: 42px;
 }
-.primarySmall,
 .secondarySmall {
   font-size: 12px;
   min-height: 36px;
 }
-.empty h3,
 .emptyPreview h3 {
   font-size: 15px;
   color: #766383;
 }
-.empty p,
 .emptyPreview p {
   font-size: 12px;
   color: #8d7c9b;
@@ -3044,24 +2626,6 @@
   font-size: 12px;
   min-width: 84px;
 }
-.chatHead strong {
-  font-size: 13px;
-}
-.chatHead small {
-  font-size: 10px;
-  color: #92779f;
-}
-.assistantMessage,
-.userMessage {
-  font-size: 12px;
-}
-.chatForm > input {
-  font-size: 11px;
-}
-.chatSuggestions > button {
-  font-size: 10px;
-  color: #91729f;
-}
 .renderBar {
   width: 100%;
   height: 5px;
@@ -3090,21 +2654,6 @@
 .warningBadge {
   font-size: 11px;
 }
-.exportForm label {
-  font-size: 12px;
-  color: #7e648d;
-}
-.configSummary > span {
-  font-size: 12px;
-  color: #91769f;
-}
-.configSummary strong {
-  color: #7e618d;
-}
-.configHint {
-  font-size: 11px;
-  color: #92779f;
-}
 .projectOpen > strong {
   font-size: 13px;
   color: #7b528c;
@@ -3125,9 +2674,6 @@
   }
   .styleGrid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .previewLabel {
-    font-size: 9px;
   }
   .saveStatus {
     font-size: 9px;
@@ -3160,11 +2706,9 @@
   .demoNote {
     font-size: 11px;
   }
-  .empty h3,
   .emptyPreview h3 {
     font-size: 14px;
   }
-  .empty p,
   .emptyPreview p {
     font-size: 12px;
   }
@@ -3185,9 +2729,6 @@
   }
   .previewDisclaimer {
     font-size: 10px;
-  }
-  .sectionFooter > .muted {
-    font-size: 11px;
   }
 }
 

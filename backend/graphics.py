@@ -46,7 +46,7 @@ def retry_after_runtime_fix(storage, job, identity):
 
 def restore_motion_canvas_pages(output, script, fingerprint, context, completed=None):
     """Rebuild edited HTML wrappers only from artifacts already checked together."""
-    from motion_canvas_motion import VERSION, artifact_hash, scene_fingerprint, load_assets, scene_page
+    from motion_canvas_motion import artifact_hash, scene_fingerprint, load_assets, scene_page
     if fingerprint != scene_fingerprint(script, context, load_assets(output)):
         return []
     restored = []

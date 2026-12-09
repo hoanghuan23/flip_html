@@ -45,7 +45,7 @@ class NarrationTests(unittest.TestCase):
     def test_tts_cache_and_invalid_cache_regeneration(self):
         with self.engine() as factory:
             path, metadata = synthesize('Độ cao 550 km.', self.root)
-            synthesize('Độ cao 550 km.', self.root, previous_text='Cảnh trước.', next_text='Cảnh sau.')
+            synthesize('Độ cao 550 km.', self.root)
             tts = factory.return_value
             tts.infer.assert_called_once_with(text='Độ cao 550 km.', voice='Hải Đăng')
             self.assertEqual(factory.call_count, 1)

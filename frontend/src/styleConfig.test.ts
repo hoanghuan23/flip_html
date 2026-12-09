@@ -1,11 +1,9 @@
 import { expect, it } from "vitest";
-import { categories, defaultCategoryId, defaultStyleId, isCategoryId, restoreStyle, styleForCategory, styles } from "./styleConfig";
+import { categories, defaultCategoryId, defaultStyleId, restoreStyle, styleForCategory, styles } from "./styleConfig";
 import { getStyle } from "./styleCatalog";
 import { newProject, parseDraft } from "./types";
 
 it("loads the character cartoon choice and skill paths from the shared config", () => {
-  expect(isCategoryId(defaultCategoryId)).toBe(true);
-  expect(isCategoryId("unknown")).toBe(false);
   expect(defaultStyleId).toBe("character-cartoon");
   expect(categories.find((category) => category.id === defaultCategoryId)?.allowedStyles)
     .toContain(defaultStyleId);

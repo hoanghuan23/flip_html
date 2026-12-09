@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newProject, parseDraft, sceneValid, signature } from "./types";
-import { api, createGraphicsJob, getGraphicsJob, createScriptJob, getScriptJob } from "./services";
+import { api, createVideoJob, getVideoJob } from "./services";
 import { afterEach, vi } from "vitest";
 import { defaultCategoryId, defaultStyleId, restoreStyle, styleForCategory } from "./styleConfig";
 
@@ -111,22 +111,27 @@ describe("category style configuration", () => {
     expect(parseDraft({ ...p, categoryId: "all_styles", styleId: "flat" }).styleId).toBe("flat");
   });
 });
-describe("AI script API boundary", () => {
+describe("video API boundary", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("posts user content to the Python backend and polls its job", async () => {
-    const job = { id: "a".repeat(32), projectId: "p", status: "queued", stage: "queued", result: null, error: null };
+    const project = { ...newProject(), sourceContent: "Ý tưởng của tôi" };
+    const job = { id: "a".repeat(32), projectId: project.id, status: "queued", stage: "script", error: null };
     const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(job)));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await createScriptJob("p", "Ý tưởng của tôi")).toEqual(job);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ projectId: "p", content: "Ý tưởng của tôi" });
-    expect(await getScriptJob(job.id)).toEqual(job);
-    expect(fetchMock.mock.calls[1][0]).toBe(`/api/scripts/${job.id}`);
+    expect(await createVideoJob(project, [])).toEqual(job);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/videos");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      projectId: project.id, content: project.sourceContent, categoryId: project.categoryId,
+      styleId: project.styleId, images: [],
+    });
+    expect(await getVideoJob(job.id)).toEqual(job);
+    expect(fetchMock.mock.calls[1][0]).toBe(`/api/videos/${job.id}`);
   });
   it("reports a missing job and a network failure without demo fallback", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Không tìm thấy tác vụ" }), { status: 404 })));
-    await expect(getScriptJob("a".repeat(32))).rejects.toThrow("Không tìm thấy tác vụ");
+    await expect(getVideoJob("a".repeat(32))).rejects.toThrow("Không tìm thấy tác vụ");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    await expect(api("/api/scripts")).rejects.toThrow("Không kết nối được máy chủ");
+    await expect(api("/api/videos")).rejects.toThrow("Không kết nối được máy chủ");
   });
   it("keeps safe canonical references but never resumes imported pending jobs", () => {
     const p = newProject();
@@ -137,22 +142,21 @@ describe("AI script API boundary", () => {
   });
 });
 
-describe("graphics generation contract", () => {
+describe("video generation contract", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("submits only canonical script and selected style references", async () => {
+  it("submits uploaded image IDs without local image data or a stale script", async () => {
     const project = { ...newProject(), scriptId: "c".repeat(32), referenceImages: [
-      {id: "local-photo", name: "photo.png", number: 1, dataUrl: "data:image/png;base64,aGVsbG8="},
+      {id: "local-photo", name: "photo.png", number: 1, serverId: "e".repeat(32), dataUrl: "data:image/png;base64,aGVsbG8="},
     ] };
-    const job = { id: "d".repeat(32), projectId: project.id, status: "queued", stage: "queued", completed: 0, total: 0, error: null, result: null };
+    const job = { id: "d".repeat(32), projectId: project.id, status: "queued", stage: "script", error: null };
     const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(job)));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await createGraphicsJob(project)).toEqual(job);
+    expect(await createVideoJob(project, project.referenceImages)).toEqual(job);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      projectId: project.id, scriptId: project.scriptId, categoryId: project.categoryId, styleId: project.styleId, previewOnly: true,
+      projectId: project.id, content: project.sourceContent, categoryId: project.categoryId, styleId: project.styleId,
+      images: [{ number: 1, kind: "reference", imageId: project.referenceImages[0].serverId }],
     });
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/graphics");
-    expect(await getGraphicsJob(job.id)).toEqual(job);
-    expect(fetchMock.mock.calls[1][0]).toBe(`/api/graphics/${job.id}`);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/videos");
   });
   it("does not resume graphics tasks supplied by imported draft JSON", () => {
     const project = { ...newProject(), graphicsJobId: "a".repeat(32), graphicsPreviewId: "b".repeat(32) };

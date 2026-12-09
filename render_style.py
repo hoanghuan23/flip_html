@@ -1,12 +1,10 @@
 """Style and render-engine inputs shared by CLI and generation prompts."""
 import json
 from pathlib import Path
-import re
 import hashlib
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
 ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
-TEMPLATES_ROOT = Path(__file__).resolve().parent / 'skills' / 'templates'
 
 
 def code_only_script(script):
@@ -121,43 +119,3 @@ def image_style_prompt(context=None):
     return ('ILLUSTRATION SKILL: ' + context.get('id', 'custom') + '\n'
             + (json.dumps(visual, ensure_ascii=False, separators=(',', ':'))
                if visual else context.get('skill', '')))
-
-
-def animation_style_prompt(context=None):
-    """Style for composing existing sprites, without image-generation workflows."""
-    context = context if context is not None else load_render_style('character-cartoon')
-    preset = context.get('preset', {})
-    fields = ('visual', 'palette', 'composition', 'character_policy', 'prompt')
-    settings = {key: preset[key] for key in fields if key in preset}
-    name = preset.get('name', context['id'])
-    adaptation = re.search(r'(?ms)^## (?:HTML|Motion Canvas) animation adaptation\s*\n(.*?)(?=^## |\Z)',
-                           context.get('skill', ''))
-    return (f'SELECTED ILLUSTRATION STYLE: {name} Style ({context["id"]})\n'
-            + (json.dumps(settings, ensure_ascii=False, separators=(',', ':'))
-               if settings else context.get('skill', ''))
-            + ('\n' + adaptation.group(1).strip() if settings and adaptation else '')
-            + '\nPreserve supplied sprite identity, proportions and colors. '
-              'The phase controls subjects, camera, actions and timing.\n')
-
-
-def caption_colors(context):
-    preset = context.get('preset', {})
-    valid = lambda color: isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color)
-    background = preset.get('background', '#ffffff')
-    if not valid(background):
-        background = '#ffffff'
-
-    def luminance(color):
-        values = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
-        return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
-
-    def contrast(color):
-        low, high = sorted((luminance(color), luminance(background)))
-        return (high + .05) / (low + .05)
-
-    colors = [c.get('hex') for c in preset.get('palette', []) if isinstance(c, dict) and valid(c.get('hex'))]
-    ink = max(colors, key=contrast) if colors else '#111111'
-    if contrast(ink) < 4.5:
-        ink = max(('#111111', '#ffffff'), key=contrast)
-    return background, ink

@@ -50,7 +50,7 @@ it("explains why queued jobs have no token data and allows stopping them", () =>
     .not.toContain("chưa phát sinh lượt gọi AI");
   const picker = renderToStaticMarkup(<StylePicker projectId={project.id} categoryId={project.categoryId} value={project.styleId}
     onCategoryChange={() => {}} onChange={() => {}} onGenerate={() => {}}
-    busy queued canGenerate hasScript={false} scenes={[]} />);
+    busy canGenerate hasScript={false} scenes={[]} />);
   const stopButton = picker.match(/<button[^>]*title="Dừng tác vụ tạo video đang chạy"[^>]*>[\s\S]*?<\/button>/)?.[0];
   expect(stopButton).toContain("Dừng");
   expect(stopButton).not.toContain("disabled");

@@ -13,7 +13,6 @@ import argparse
 import html
 import json
 from pathlib import Path
-import re
 from urllib.error import HTTPError, URLError
 from plant_kurzge import ROOT, generate_script, request_text, validate
 
