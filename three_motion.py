@@ -8,14 +8,25 @@ import re
 import shutil
 import subprocess
 
-from three_schema import ROOT, VERSION, catalog_snapshot, digest, validate_script
+from three_schema import ROOT, VERSION, catalog_snapshot, digest, validate_script as validate_legacy_script
+
+
+def validate_script(script, catalog=None):
+    if script.get('schema_version') == 'three-motion-v2':
+        from three_v2_schema import validate_script as validate_v2
+        return validate_v2(script, catalog)
+    return validate_legacy_script(script, catalog)
 
 
 def runtime_fingerprint():
     paths = [ROOT / p for p in ('three_motion.py', 'three_schema.py',
              'skills/render-engine/three-motion/runtime.js', 'skills/render-engine/three-motion/environment.js',
              'frontend/scripts/build-three-motion.mjs',
-             'frontend/scripts/check-three-motion.cjs', 'frontend/package-lock.json')]
+             'frontend/scripts/check-three-motion.cjs', 'frontend/package-lock.json',
+             'three_v2_schema.py', 'three_planner.py', 'three_highlights.py', 'three_cues.py',
+             'skills/render-engine/three-motion/v2/geometry.js',
+             'skills/render-engine/three-motion/v2/runtime.js',
+             'frontend/scripts/prepare-procedural-model.mjs')]
     return hashlib.sha256(b''.join(p.read_bytes() for p in paths)).hexdigest()
 
 
@@ -34,14 +45,34 @@ def run_tool(command, *, payload=None, timeout=120):
 
 
 def scene_fingerprint(script, context, assets=None):
-    return digest({'script': script, 'context': context, 'model': assets or context['model_catalog'], 'renderer': VERSION})
+    return digest({'script': script, 'context': context, 'model': assets or context['model_catalog'], 'renderer': script.get('schema_version', VERSION)})
 
 
 def load_assets(output):
     return json.loads((output / 'model_assets.json').read_text(encoding='utf-8'))
 
 
-def prepare_assets(output, context):
+def prepare_assets(output, context, script=None):
+    if script and script.get('schema_version') == 'three-motion-v2':
+        assembly = script['assembly']
+        identity = digest(assembly)
+        try:
+            catalog = load_assets(output)
+            path = output / catalog['file']
+            if (catalog.get('assembly_sha256') == identity
+                    and re.fullmatch(r'assets/model-[a-f0-9]{64}\.glb', catalog['file'])
+                    and hashlib.sha256(path.read_bytes()).hexdigest() == catalog['sha256']):
+                write_json(output / 'assembly.json', assembly)
+                context['model_catalog'] = copy.deepcopy(catalog)
+                return catalog
+        except (OSError, ValueError, KeyError):
+            pass
+        catalog = run_tool(['node', str(ROOT / 'frontend/scripts/prepare-procedural-model.mjs')], payload={
+            'assembly': assembly, 'assembly_sha256': identity, 'output': str(output.resolve())})
+        write_json(output / 'assembly.json', assembly)
+        write_json(output / 'model_assets.json', catalog)
+        context['model_catalog'] = copy.deepcopy(catalog)
+        return catalog
     catalog = copy.deepcopy(context['model_catalog'])
     filename = f"assets/model-{catalog['sha256']}.glb"
     destination = output / filename
@@ -67,7 +98,8 @@ def write_json(path, value):
 
 
 def scene_page(phase, bundle, fingerprint, catalog):
-    data = json.dumps({'phase': phase, 'catalog': catalog, 'renderer': VERSION, 'fingerprint': fingerprint},
+    version = catalog.get('schema_version', VERSION)
+    data = json.dumps({'phase': phase, 'catalog': catalog, 'renderer': version, 'fingerprint': fingerprint},
                       ensure_ascii=False, allow_nan=False).replace('<', '\\u003c')
     import base64
     fonts = ''
@@ -81,9 +113,9 @@ def scene_page(phase, bundle, fingerprint, catalog):
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; '
             'style-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; img-src data:; media-src \'none\';">'
             '<title>' + html.escape(phase['name']) + '</title><style>' + fonts
-            + 'html,body,#stage{margin:0;width:100%;height:100%;overflow:hidden;background:#b5d4e1}</style>'
+            + 'html,body,#stage{margin:0;width:100%;height:100%;overflow:hidden;background:' + ('#ffffff' if version == 'three-motion-v2' else '#b5d4e1') + '}</style>'
             '<script type="application/json" id="scene-data">' + data + '</script></head><body>'
-            '<div id="stage" data-renderer="' + VERSION + '" data-fingerprint="' + fingerprint + '"></div>'
+            '<div id="stage" data-renderer="' + version + '" data-fingerprint="' + fingerprint + '"></div>'
             '<script>window.__threeScene=JSON.parse(document.getElementById("scene-data").textContent);'
             'window.previewReady=new Promise((resolve,reject)=>{window.__threeResolve=resolve;window.__threeReject=reject});'
             'window.renderAt=function(t){return window.previewReady.then(()=>window.renderAt(t))};'
@@ -97,8 +129,11 @@ def artifact_hash(output, page, plan, bundle):
 
 
 def check_page(page, phase, output, *, screenshot=None, screenshot_time=None):
+    catalog = load_assets(output)
     report = run_tool(['node', str(ROOT / 'frontend/scripts/check-three-motion.cjs')], payload={
         'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
+        'expectedParts': list(catalog['parts']), 'renderer': catalog.get('schema_version', VERSION),
+        'captureOnly': bool(screenshot),
         'actions': phase['actions'], **({'screenshot': str(screenshot)} if screenshot else {}),
         **({'screenshotTime': screenshot_time} if screenshot_time is not None else {})}, timeout=180)
     if not report.get('passed'):
@@ -129,6 +164,10 @@ def validate_published(output, script, fingerprint, context, completed=None):
         raise ValueError('Catalog không khớp mô hình của snapshot.')
     if hashlib.sha256((output / catalog['file']).read_bytes()).hexdigest() != catalog['sha256']:
         raise ValueError('Mô hình snapshot đã thay đổi.')
+    if script.get('schema_version') == 'three-motion-v2':
+        assembly = json.loads((output / 'assembly.json').read_text(encoding='utf-8'))
+        if assembly != script['assembly'] or digest(assembly) != catalog.get('assembly_sha256'):
+            raise ValueError('Bản thiết kế snapshot đã thay đổi.')
     errors = validate_script(script, catalog)
     if errors:
         raise ValueError('; '.join(errors))
@@ -158,7 +197,7 @@ def publish_phases(script, output, context, *, bundle, on_progress=None, changed
         raise ValueError('; '.join(errors))
     fingerprint = scene_fingerprint(script, context, catalog)
     write_json(output / 'kich_ban.json', script)
-    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': VERSION})
+    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': script.get('schema_version', VERSION)})
     for index, phase in enumerate(script['phases'], 1):
         if selected is not None and index not in selected:
             continue
@@ -192,22 +231,28 @@ def publish_phases(script, output, context, *, bundle, on_progress=None, changed
 def build_preview(script, output, request, *, style_context, on_progress=None, resume=True,
                   redo=False, phase_number=None, plan_only=False, **kwargs):
     from backend.narration import prepare_narration
-    from three_schema import Screenplay
+    if script.get('schema_version') == 'three-motion-v2':
+        from three_v2_schema import Screenplay
+    else:
+        from three_schema import Screenplay
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    context = style_context
+    context = copy.deepcopy(style_context)
+    if script.get('schema_version') != context.get('schema_version', VERSION):
+        raise ValueError('Kịch bản không khớp phiên bản phong cách 3D. Hãy tạo lại kịch bản.')
     if phase_number is not None and (type(phase_number) is not int or not 1 <= phase_number <= len(script.get('phases', []))):
         raise ValueError('Số phase không hợp lệ.')
-    errors = validate_script(script, context['model_catalog'])
+    errors = validate_script(script, context.get('model_catalog'))
     if errors:
         raise ValueError('; '.join(errors))
     # Materialize defaults once; pages and checks share exactly this plan.
-    script = Screenplay.model_validate(script).model_dump(by_alias=True, exclude_none=True)
+    script = Screenplay.model_validate(script).model_dump(mode='json', by_alias=True, exclude_none=True)
     write_json(output / 'render_config.json', context)
     if plan_only:
         write_json(output / 'kich_ban.json', script)
         return None
-    catalog = prepare_assets(output, context)
+    catalog = prepare_assets(output, context, script)
+    write_json(output / 'render_config.json', context)
     cache_root = output.parent.parent if output.parent.name == 'previews' else output.parent
     prepare_narration(script, output, cache_root / 'audio_cache', on_progress)
     fingerprint = scene_fingerprint(script, context, catalog)
@@ -218,6 +263,7 @@ def build_preview(script, output, request, *, style_context, on_progress=None, r
         except (OSError, ValueError, KeyError):
             pass
     compiled = run_tool(['node', str(ROOT / 'frontend/scripts/build-three-motion.mjs')], payload={
-        'model': str((output / catalog['file']).resolve()), 'output': str((output / 'assets').resolve())})
+        'model': str((output / catalog['file']).resolve()), 'output': str((output / 'assets').resolve()),
+        'renderer': script.get('schema_version', VERSION)})
     return publish_phases(script, output, context, bundle=compiled['bundle'], on_progress=on_progress,
                           selected={phase_number} if phase_number is not None else None)

@@ -10,7 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import plant_kurzge as planner
 import three_motion as three
-from three_schema import Action, Camera, validate_script
+from three_schema import Action, Camera
+from three_motion import validate_script
+from three_v2_schema import Action as V2Action, Camera as V2Camera, PartState
+from three_cues import cue_key
 from .phase_edits import read_json, write_json
 
 
@@ -22,6 +25,12 @@ class ThreeEditPlan(BaseModel):
     camera: Camera | None = None
     initial: dict[str, float] | None = None
     actions: list[Action] | None = Field(default=None, min_length=1, max_length=100)
+
+
+class ThreeEditPlanV2(ThreeEditPlan):
+    camera: V2Camera | None = None
+    initial: dict[str, PartState] | None = None
+    actions: list[V2Action] | None = Field(default=None, min_length=1, max_length=100)
 
 
 RULES = '''Edit ONE mechanical 3D video phase. Speak Vietnamese in message.
@@ -44,6 +53,7 @@ def execute_three(directory, emit, request):
     storage = directory.parent.parent
     source = storage / 'previews' / operation['baseSnapshotId']
     script = read_json(source / 'kich_ban.json')
+    plan_model = ThreeEditPlanV2 if script.get('schema_version') == 'three-motion-v2' else ThreeEditPlan
     context = read_json(source / 'render_config.json')
     three.validate_published(source, script, session['snapshot']['revision'], context)
     index = next(i for i, p in enumerate(script['phases'], 1) if str(p['id']) == operation['phaseId'])
@@ -62,24 +72,31 @@ def execute_three(directory, emit, request):
         images = [image for message in thread['messages'] for image in message.get('images', [])][-5:]
         attachments += ['data:image/png;base64,' + base64.b64encode(
             (directory / 'images' / image['id'] / 'reference.png').read_bytes()).decode() for image in images]
-        prompt = (RULES + '\nSCHEMA:\n' + json.dumps(ThreeEditPlan.model_json_schema()) + '\nCONTEXT:\n'
+        v2_rules = ('\nWhite studio is fixed. Geometry is immutable; requests to change construction require regenerating the main script. '
+                    'relative camera offsets scale by the assembly radius; absolute offsets use model units. '
+                    'Use the V2 action units: operate=mechanism seconds, rotate=radians, translate=axis distance; '
+                    'section/explode/opacity/visibility=0..1. Highlight glows bright yellow on exact speech cues.\n'
+                    'Preserve cue_offset on existing highlights. It points inside a unique cue phrase to a repeated spoken name; '
+                    'nonzero offsets use cue_times keys of cue + U+241F + decimal offset. Never put this timing key into spoken cue text.\n'
+                    if plan_model is ThreeEditPlanV2 else '')
+        prompt = (RULES + v2_rules + '\nSCHEMA:\n' + json.dumps(plan_model.model_json_schema()) + '\nCONTEXT:\n'
                   + json.dumps({'phase': phase, 'catalog': three.load_assets(source),
                                 'conversation': thread['messages'], 'attachedImageOrder': ['current-preview', *[i['id'] for i in images]]},
                                ensure_ascii=False))
         feedback = ''
         for attempt in range(3):
             try:
-                plan = ThreeEditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
+                plan = plan_model.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
                 if plan.intent == 'answer':
                     write_json(work / 'result.json', {'message': plan.message})
                     return
                 candidate = copy.deepcopy(script)
-                changes = plan.model_dump(by_alias=True, exclude_none=True, exclude={'intent', 'message'})
+                changes = plan.model_dump(mode='json', by_alias=True, exclude_none=True, exclude={'intent', 'message'})
                 edited = candidate['phases'][index - 1]
                 edited.update(changes)
                 for action in edited['actions']:
                     if action.get('cue'):
-                        cue = action['cue']
+                        cue = cue_key(action) if plan_model is ThreeEditPlanV2 else action['cue']
                         if cue not in phase.get('cue_times', {}):
                             raise ValueError('Cue mới chưa có trong audio bất biến; chọn cue_times đã cung cấp.')
                         window = action['end'] - action['start']

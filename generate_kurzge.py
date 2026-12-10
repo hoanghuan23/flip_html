@@ -101,7 +101,7 @@ def write_index(script, output, fingerprint=None):
             entries.append({"src": f"phase_{index}.html", "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
                             **next(({'renderer': kind, 'waitForReady': True} for kind in
-                                    ('motion-canvas-v1', 'three-motion-v1', 'map-motion-v1')
+                                    ('motion-canvas-v1', 'three-motion-v1', 'three-motion-v2', 'map-motion-v1')
                                     if f'data-renderer="{kind}"' in page_source), {}),
                             **({'audio': phase['audio']} if phase.get('audio') else {})})
     if not entries:
@@ -166,12 +166,12 @@ def main(argv=None):
     from render_style import load_render_context
     config_path = output / 'render_config.json'
     style_context = (load_render_context(args.style) if args.style else
-                     load_render_context(json.loads(config_path.read_text(encoding='utf-8'))['id']) if config_path.is_file() else load_render_context('character-cartoon'))
+                     json.loads(config_path.read_text(encoding='utf-8')) if config_path.is_file() else load_render_context('character-cartoon'))
     content = source.read_text(encoding="utf-8")
     if args.input:
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)
         from render_style import script_planning_rules
-        rules = script_planning_rules(style_context.get('id'))
+        rules = script_planning_rules(style_context)
         if rules:
             script = generate_script(content, prompt_suffix=rules)
         else:

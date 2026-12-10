@@ -72,14 +72,14 @@
     {
       "id": "3d-technical-animation",
       "name": "3D Technical Animation",
-      "description": "Hoạt hình cơ khí 3D trong khung cảnh đường sắt nông thôn: đá ballast, cỏ, cây, đồng ruộng, silo, mây và ánh sáng tự nhiên; bóc vỏ và highlight đồng bộ lời đọc.",
+      "description": "AI thiết kế mô hình và cấu tạo 3D trên nền studio trắng; cắt vỏ, tách/lắp, vận hành và phát sáng vàng theo lời đọc.",
       "asset_mode": "mixed",
       "render_engine": "three-motion",
       "skill_path": "skills/styles/3d-technical-animation/SKILL.md",
       "style_path": "skills/styles/3d-technical-animation/style.json",
       "preview_path": "skills/styles/3d-technical-animation/preview_style.png",
       "user_created": true,
-      "revision": 3,
+      "revision": 4,
       "publication": "f47bfaac0676439cb7cda16aba28c178",
       "saved_draft_id": "5c05da5dce0f41ffa5aa11ee69192f0e",
       "saved_draft_revision": 1

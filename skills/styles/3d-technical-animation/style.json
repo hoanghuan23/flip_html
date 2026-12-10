@@ -1,7 +1,7 @@
 {
   "name": "3D Technical Animation",
-  "description": "Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết hợp cutaway, xuyên thấu và exploded view để giải thích cấu tạo máy móc trực quan, khoa học và hiện đại.",
-  "background": "#A9C9D8",
+  "description": "Minh họa kỹ thuật 3D trên nền studio trắng; AI thiết kế cấu tạo, cắt vỏ, tách/lắp và phát sáng vàng theo lời đọc.",
+  "background": "#FFFFFF",
   "visual": {
     "phong_cach": "Mô hình 3D cơ khí bán hiện thực với đường nét bo nhẹ kiểu hoạt hình kỹ thuật, bề mặt mịn, chi tiết sắc nét và bóng đổ mềm.",
     "goc_nhin": [
@@ -14,15 +14,15 @@
       "X-Ray View với lớp vỏ bán trong suốt",
       "Exploded View với các cụm chi tiết tách theo trục lắp ráp"
     ],
-    "anh_sang": "Ánh sáng tự nhiên ấm, key light lớn từ phía trên, fill nhẹ, ambient occlusion vừa phải và bóng đổ mềm dưới mô hình.",
+    "anh_sang": "Studio trắng với key light ấm nhẹ, fill dịu, kim loại và sơn rõ vật liệu, bóng đổ mềm.",
     "chi_tiet": "Ưu tiên các chi tiết có giá trị giải thích như trục, ổ bi, bánh răng, piston, khung chịu lực, dây dẫn và lớp vỏ bảo vệ.",
     "chu_thich": "Đường chỉ dẫn mảnh màu vàng hoặc trắng, đầu chấm tròn, nhãn tiếng Việt ngắn gọn; số và biểu đồ dùng kiểu chữ kỹ thuật dễ đọc.",
     "trong_suot": "Lớp vỏ khi chuyển sang trạng thái quan sát bên trong dùng độ trong suốt vừa phải, vẫn giữ viền và bóng để không mất nhận diện."
   },
   "palette": [
     {
-      "name": "Nền xanh trời nhạt",
-      "hex": "#A9C9D8"
+      "name": "Nền studio trắng",
+      "hex": "#FFFFFF"
     },
     {
       "name": "Kim loại xám than",
@@ -59,20 +59,20 @@
     "bo_tri": "Ưu tiên trục ngang hoặc đường phối cảnh dẫn mắt theo chiều dài thiết bị; tránh nền nhiều vật thể cạnh tranh.",
     "cutaway": "Đặt vùng cắt ở mặt hướng về người xem, các lớp vỏ mở gọn theo mặt phẳng rõ ràng.",
     "exploded": "Tách chi tiết theo trục lắp ráp, giữ khoảng cách vừa đủ để nhìn thấy quan hệ giữa các bộ phận.",
-    "nen": "Khung cảnh đường sắt nông thôn 3D có chiều sâu: đá ballast, cỏ khô ven ray, cây tán rộng, đồng ruộng, silo, cột điện và mây khối; dùng ánh sáng tự nhiên và bóng đổ."
+    "nen": "Nền studio trắng dựng sẵn, chỉ có mặt sàn nhận bóng. Không dựng cảnh vật, phong cảnh hay ảnh nền."
   },
   "animation": {
     "nguyen_tac": "Chuyển động cơ khí mượt, có quán tính nhẹ và đúng quan hệ truyền động; camera di chuyển chậm, ổn định.",
     "chuyen_canh": "Liền mạch từ toàn cảnh sang cận cảnh, từ vỏ kín sang cutaway hoặc X-Ray, rồi trở lại cấu hình tổng thể.",
     "exploded_view": "Các cụm chi tiết tách ra theo trục lắp ráp với tốc độ đều, dừng rõ ở vị trí giải thích và không xuyên chồng sai hình học.",
-    "nhan_manh": "Bộ phận được thuyết minh sáng vàng hoặc cam theo nhịp xuất hiện của chú thích; phần còn lại giảm tương phản nhẹ.",
+    "nhan_manh": "Bộ phận được nhắc đến phát sáng vàng rõ ràng bằng emissive và quầng sáng nhẹ theo cue lời đọc, sau đó phục hồi vật liệu gốc.",
     "camera": "Dùng pan, dolly và orbit 3D chậm; hạn chế rung, zoom gấp, méo góc rộng và chuyển động gây mất khả năng đọc chi tiết.",
     "dong_bo": "Chuyển động của bánh xe, trục, piston hoặc bánh răng phải giữ đúng tỷ lệ quay và quan hệ truyền động đã được xác nhận.",
     "chu_thich_dong": "Nhãn tiếng Việt xuất hiện gọn, đường chỉ dẫn bám ổn định vào bộ phận, không che khuất mô hình.",
     "ket_thuc": "Kết thúc ở một trạng thái tổng thể sạch, cho phép người xem đối chiếu bộ phận vừa được giải thích với toàn hệ thống."
   },
   "id": "3d-technical-animation",
-  "version": "3",
+  "version": "4",
   "character_policy": {
     "preserve_identity": true,
     "use_template_references": false
@@ -87,10 +87,11 @@
       "Ánh sáng tự nhiên, bóng đổ mềm, độ tương phản vừa phải",
       "Góc nhìn ngang và 3/4 dễ đọc",
       "Chú thích tiếng Việt ngắn, chính xác và có đường chỉ dẫn",
-      "Khung cảnh đường sắt nông thôn 3D có chiều sâu, cỏ khô, đá ballast, cây tán rộng và mây khối",
       "Chuyển động cơ khí có tính quán tính và đồng bộ",
       "Camera chậm, ổn định, chuyển cảnh liền mạch",
-      "Duy trì nhận diện nhất quán của thiết bị qua các cảnh"
+      "Duy trì nhận diện nhất quán của thiết bị qua các cảnh",
+      "Nền studio trắng cố định, bóng đổ mềm",
+      "Phát sáng vàng rõ bộ phận đang được nhắc trong lời đọc"
     ],
     "negative": [
       "Không tự bịa thông số hoặc cấu tạo chưa được xác nhận",

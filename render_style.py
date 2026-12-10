@@ -26,8 +26,11 @@ def render_engine_for_style(style_id):
 def script_planning_rules(style_id):
     context = style_id if isinstance(style_id, dict) else None
     if (context or {}).get('render_engine') == 'three-motion' or (context is None and render_engine_for_style(style_id) == 'three-motion'):
-        from three_schema import planning_rules
         context = context or load_render_style(style_id)
+        if context.get('schema_version') == 'three-motion-v2':
+            from three_v2_schema import planning_rules
+            return planning_rules() + '\nSTYLE:\n' + context.get('engine_skill', '')
+        from three_schema import planning_rules
         return (planning_rules(context['model_catalog'])
                 + '\nRENDERER CAPABILITIES AND CAMERA GUIDANCE:\n'
                 + context.get('engine_skill', ''))
@@ -81,9 +84,8 @@ def _load_render_style(style_id):
         context['references'] = {'contract.md': (ENGINES_ROOT / 'motion-canvas/references/contract.md').read_text(encoding='utf-8')}
     elif entry.get('render_engine') == 'three-motion':
         from three_motion import runtime_fingerprint
-        from three_schema import catalog_snapshot
         context.update(render_engine='three-motion', runtime_revision=runtime_fingerprint(),
-                       model_catalog=catalog_snapshot(),
+                       schema_version='three-motion-v2',
                        engine_skill=(ENGINES_ROOT / 'three-motion/SKILL.md').read_text(encoding='utf-8'),
                        references={})
     if style_id == 'data-visualization':

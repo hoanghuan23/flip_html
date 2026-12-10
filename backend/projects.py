@@ -1,0 +1,126 @@
+"""Rebuild the project library from persisted pipeline results, without running jobs."""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+
+from .scripts import project_script
+
+
+def read_json(path):
+    try:
+        value = json.loads(path.read_text(encoding='utf-8'))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def records(storage, kind):
+    for path in (storage / kind).glob('*/job.json'):
+        if re.fullmatch(r'[a-f0-9]{32}', path.parent.name):
+            data = read_json(path)
+            if data.get('id') == path.parent.name:
+                yield data
+
+
+def list_projects(storage: Path):
+    scripts = {job['id']: job for job in records(storage, 'scripts')}
+    graphics = {job['id']: job for job in records(storage, 'graphics')}
+    videos = list(records(storage, 'videos'))
+    projects = {}
+    snapshots = {}
+    preview_metadata = {}
+    for directory in (storage / 'previews').glob('*'):
+        snapshot = read_json(directory / 'snapshot.json') or read_json(directory / 'preview.json')
+        if isinstance(snapshot.get('id'), str):
+            preview_metadata[snapshot['id']] = snapshot
+
+    def ensure(project_id, updated_at='', style_id=None, category_id=None):
+        if not isinstance(project_id, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', project_id):
+            return None
+        if project_id not in projects:
+            projects[project_id] = {
+                'id': project_id, 'title': 'Dự án chưa đặt tên', 'sourceContent': '',
+                'categoryId': category_id or 'all_styles',
+                'styleId': style_id or 'character-cartoon',
+                'scenes': [], 'messages': [], 'updatedAt': updated_at,
+            }
+        project = projects[project_id]
+        project['updatedAt'] = max(project['updatedAt'], updated_at)
+        return project
+
+    def screenplay(project, script_id, directory=None):
+        job = scripts.get(script_id, {})
+        # Preview-local screenplays include measured durations and later edits.
+        source = read_json(directory / 'kich_ban.json') if directory else {}
+        try:
+            result = project_script(source) if source else job.get('result')
+        except (ValueError, KeyError, TypeError):
+            result = job.get('result')
+        if isinstance(result, dict) and result.get('scenes') and result.get('title'):
+            project.update(title=result['title'], scenes=result['scenes'])
+            project['scriptReview'] = {key: result[key] for key in ('input_type', 'research', 'warnings') if key in result}
+        if job:
+            project['scriptId'] = script_id
+            try:
+                project['sourceContent'] = (storage / 'scripts' / script_id / 'input.txt').read_text(encoding='utf-8')
+            except OSError:
+                pass
+            if job.get('tokenUsage'):
+                project['tokenUsage'] = job['tokenUsage']
+
+    for job in sorted(scripts.values(), key=lambda row: row.get('updatedAt', '')):
+        if job.get('status') != 'succeeded' or not job.get('result'):
+            continue
+        project = ensure(job.get('projectId'), job.get('updatedAt', ''), job.get('styleId'))
+        if project is not None:
+            screenplay(project, job['id'])
+
+    # Named development copies cannot be served through the preview API.
+    directories = [path for path in (storage / 'previews').glob('*')
+                   if path.is_dir() and re.fullmatch(r'[a-f0-9]{32}', path.name)]
+    for directory in sorted(directories, key=lambda path: path.stat().st_mtime):
+        manifest = directory / 'snapshot.json'
+        if not manifest.is_file():
+            manifest = directory / 'preview.json'
+        snapshot = read_json(manifest)
+        if snapshot.get('id') != directory.name or not snapshot.get('phases'):
+            continue
+        project_id = snapshot.get('projectId') or graphics.get(directory.name, {}).get('projectId')
+        updated_at = datetime.fromtimestamp(manifest.stat().st_mtime, timezone.utc).isoformat()
+        project = ensure(project_id, updated_at, snapshot.get('styleId'), snapshot.get('categoryId'))
+        if project is None:
+            continue
+        snapshots[directory.name] = project['id']
+        for key in ('styleId', 'categoryId', 'scriptId'):
+            if snapshot.get(key):
+                project[key] = snapshot[key]
+        screenplay(project, snapshot.get('scriptId'), directory)
+        project['snapshot'] = snapshot
+        if directory.name in graphics:
+            project['graphicsPreviewId'] = directory.name
+        if snapshot.get('tokenUsage'):
+            project['tokenUsage'] = {**project.get('tokenUsage', {}), **snapshot['tokenUsage']}
+
+    export_owners = {video['exportJobId']: video for video in videos if video.get('exportJobId')}
+    for job in sorted(records(storage, 'exports'), key=lambda row: row.get('updatedAt', '')):
+        if job.get('status') != 'succeeded' or not (storage / 'exports' / job['id'] / 'video.mp4').is_file():
+            continue
+        owner = export_owners.get(job['id'], {})
+        snapshot_id = job.get('snapshotId', '')
+        metadata = preview_metadata.get(snapshot_id, {})
+        project_id = (snapshots.get(snapshot_id) or owner.get('projectId') or
+                      graphics.get(snapshot_id, {}).get('projectId') or metadata.get('projectId'))
+        # Even an export whose source preview was removed remains watchable.
+        project = ensure(project_id or f'recovered-{snapshot_id}', job.get('updatedAt', ''),
+                         owner.get('styleId') or metadata.get('styleId'),
+                         owner.get('categoryId') or metadata.get('categoryId'))
+        if project is None:
+            continue
+        if not project['scenes']:
+            screenplay(project, owner.get('scriptJobId') or metadata.get('scriptId'))
+        if project['title'] == 'Dự án chưa đặt tên':
+            project['title'] = Path(job.get('config', {}).get('filename', 'Video đã xuất')).stem[:160]
+        project.update(jobId=job['id'], lastSuccessfulExportId=job['id'], lastExportConfig=job.get('config'))
+
+    return sorted(projects.values(), key=lambda project: project['updatedAt'], reverse=True)

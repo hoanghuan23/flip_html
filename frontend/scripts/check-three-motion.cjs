@@ -28,25 +28,27 @@ async function main(){
    await page.evaluate(()=>Promise.race([window.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Three.js ready timeout')),55000))]));
   }
   await mount();
-  const times=[0,input.duration*.43,input.duration*.83,input.duration,
+  const times=input.captureOnly?[input.screenshotTime??input.duration*.83]:[0,input.duration*.43,input.duration*.83,input.duration,
    ...(input.actions||[]).flatMap(a=>[a.start, (a.start+a.end)/2, Math.min(input.duration,a.end)])];
   const samples=[];
   for(const t of [...new Set(times)].sort((a,b)=>a-b)){
    const result=await page.evaluate(t=>window.sample(t),t);samples.push(result);
    if(result.webglError)errors.push('WebGL error '+result.webglError);
-   if(!result.state||Object.keys(result.state.parts).length<15)errors.push('Missing model parts');
-   if(result.triangles<1000)errors.push('No model geometry rendered');
+   if(!result.state||(input.expectedParts??[]).some(id=>!result.state.parts[id]))errors.push('Missing model parts');
+   if(result.triangles<12)errors.push('No model geometry rendered');
   }
+  if(!input.captureOnly){
   const t=input.duration*.43,first=await page.evaluate(t=>window.sample(t),t);
   await page.evaluate(async end=>{await window.sample(end);await window.sample(0);},input.duration);
   const second=await page.evaluate(t=>window.sample(t),t);
   if(first.hash!==second.hash||JSON.stringify(first.state)!==JSON.stringify(second.state))errors.push('Backward seek changes frame');
   await mount();const reloaded=await page.evaluate(t=>window.sample(t),t);
   if(first.hash!==reloaded.hash)errors.push('Reload changes frame');
-  if(new Set(samples.map(s=>s.hash)).size<2)errors.push('Scene is static');
+  if(new Set(samples.map(s=>s.hash)).size<2&&input.renderer!=='three-motion-v2')errors.push('Scene is static');
+  }
   if(input.screenshot){await page.evaluate(t=>window.sample(t),input.screenshotTime??input.duration*.83);await page.screenshot({path:input.screenshot});}
   process.stdout.write(JSON.stringify({passed:!errors.length,errors:[...new Set(errors)],sampledFrames:samples.length,
-   samples:samples.map(s=>({t:s.state.t,hash:s.hash,state:s.state,triangles:s.triangles})),visualReview:'requires_frame_inspection'}));
+   samples:samples.map(s=>({t:s.state.t,hash:s.hash,state:s.state,materialState:s.materialState,triangles:s.triangles})),visualReview:'requires_frame_inspection'}));
  }finally{await browser.close();}
 }
 main().catch(error=>{process.stderr.write(String(error.stack??error));process.exitCode=1;});

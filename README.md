@@ -19,57 +19,64 @@ Dữ liệu preview và video đã sinh trong các thư mục local không bị 
 
 ## Three.js: video kỹ thuật 3D
 
-Phong cách **3D Technical Animation** (revision 3) dùng engine `three-motion`.
-Nhập chủ đề về đầu máy diesel-điện và bấm **Tạo** để chạy cùng luồng kịch bản →
-audio → preview → MP4. Nhánh này lấy mô hình GLB trong thư viện, không sinh PNG
-cho các bộ phận. Các phong cách 2D tiếp tục dùng Motion Canvas. Preview cũ giữ
-engine và cấu hình đã chụp; bấm **Tạo** để chuyển một kịch bản/preview cũ sang 3D.
+Phong cách **3D Technical Animation** (revision 4) dùng `three-motion-v2` cho video
+mới. Nhập chủ đề hoặc kịch bản từng cảnh, chọn phong cách và bấm **Tạo**: nghiên
+cứu → thiết kế mô hình và kịch bản → tạo GLB cục bộ → audio → preview → MP4.
+Không cần thêm mô hình vào thư viện cho từng chủ đề. Bộ dựng nhận dữ liệu hình
+học có giới hạn, không thực thi mã do AI sinh và không sinh PNG cho bộ phận.
 
-Cài dependency qua `cd frontend && npm ci`. Runtime Three.js được bundle cục bộ,
-nhúng mô hình và font, không tải CDN hoặc decoder từ mạng khi preview/export.
-Máy chạy preview/render cần Chrome và WebGL 2. Thiếu WebGL hoặc lỗi tải mô hình
-được báo trên preview, không xuất khung hình trống thay thế.
+Tất cả mô hình dùng **studio trắng** dựng sẵn, ánh sáng mềm, vật liệu kim loại,
+sơn, đồng và bóng đổ. Không tạo ray, cây, cỏ, nhà hoặc phong cảnh. Bộ phận được
+nhắc trong lời đọc phát sáng vàng rõ bằng emissive và bloom rồi trở lại vật liệu
+gốc. Highlight có cue nguyên văn; nhãn và tên gọi trong `speech_names` giúp bổ sung
+những lượt nhắc bị thiếu. VieNeu ghép audio ở các ranh giới cue để có mốc chính xác.
+Khi câu giống nhau lặp lại, `cue_offset` giữ mốc ngay tại tên bộ phận bên trong
+cụm từ đã phân biệt. Runtime tạm làm trong những lớp chắn giữa camera và bộ
+phận đang highlight, rồi trả lại trạng thái gốc khi hết lượt nhắc.
 
-Thư viện đầu tiên nằm ở `assets/models/diesel-electric/`: GLB gốc CC0 của
-tevy.dev, GLB đã chuẩn hóa và `catalog.json` ghi hash, nguồn, quyền sử dụng,
-đơn vị mét, điểm neo, trục quay và hướng tháo rời của 22 cụm/bộ phận. Nội thất
-được bổ sung là mô hình giải thích giản lược, không phải bản sao CAD của một
-đầu máy cụ thể. Xem README trong thư mục mô hình để dựng lại. Hiện thư viện chỉ
-có đầu máy diesel-điện; chủ đề khác cần bổ sung mô hình và catalog phù hợp.
+AI nghiên cứu cấu tạo, bộ phận và nguyên lý cho cả chủ đề ngắn và kịch bản chi
+tiết. Công cụ web phụ thuộc dịch vụ văn bản đã cấu hình: có tra cứu thì lưu nguồn;
+không có thì đánh dấu `unverified`, không coi là dữ kiện đã được kiểm chứng.
+Kịch bản chi tiết giữ nguyên số cảnh, tên và lời đọc gốc.
 
-Kịch bản 3D có `schema_version: "three-motion-v1"`. Camera dùng tọa độ lệch từ
-điểm neo của bộ phận; action là dữ liệu `drive`, `explode`, `rotate`, `brake`,
-`section`, `highlight`. Runtime tin cậy xử lý hình học và tính frame từ thời gian
-tuyệt đối. Cue highlight phải là một cụm từ xuất hiện duy nhất trong lời đọc.
-VieNeu tổng hợp/ghép audio ở ranh giới cue để lấy mốc chính xác. Chỉnh phase
-giữ audio bất biến và chỉ dùng các mốc cue đã có; có thể đổi bộ phận được nhấn,
-nhãn, camera và chuyển động, sau đó hoàn tác riêng phase.
+`assembly` chứa bộ phận có ID ổn định, vật liệu, phân cấp, điểm neo, trục chuyển
+động và hướng tách. Bộ dựng hỗ trợ box, cylinder, cone, sphere, torus, capsule,
+annular sector, tube, extrude, lathe và sao chép theo hàng/vòng. Chuyển động gồm
+quay, tịnh tiến, dao động, quan hệ driver/tỷ số và hành trình piston slider-crank
+(riêng hành trình, chưa giải hướng thanh truyền). AI nhận lỗi schema và lỗi biên
+dịch hình học để sửa tối đa hai lần. Giới hạn: 64 bộ phận logic, 1500 mesh,
+600.000 tam giác và 32 MB GLB. Đây là mô hình giáo dục, chưa phải CAD hoặc mô
+phỏng lực, điện từ, lưu chất, nhiệt hay biến dạng. Những chi tiết đơn giản hóa
+được lưu trong `assembly.limitations`.
 
-Snapshot chứa bản sao GLB, catalog, bundle và kế hoạch của mỗi phase, đều được
-kiểm tra hash. Sửa phase tạo snapshot mới. Bộ xuất đợi `motion-rendered` sau
-mỗi frame WebGL, dùng cùng bundle và kế hoạch như preview.
-Video có cảnh Three.js dùng một worker xuất để tránh khởi tạo đồng thời nhiều
-context WebGL; video 2D giữ cơ chế chọn worker hiện tại.
+Camera có tọa độ tương đối theo bán kính mô hình hoặc tọa độ tuyệt đối cho cận
+cảnh. Hành động gồm `operate`, `rotate`, `translate`, `explode`, `section`,
+`opacity`, `visibility`, `highlight`. Trạng thái tính từ thời gian tuyệt đối,
+không phụ thuộc thứ tự render. Toàn bộ cảnh dùng chung một mô hình.
 
-Khung cảnh `rural-rail-v2` có ray thép định hình, tà vẹt, đá ballast rời,
-cỏ khô lay theo thời gian, cây tán rộng, đồng ruộng, silo, cột điện, dây võng,
-hàng rào và mây khối. Hình học và texture được tạo cục bộ theo seed cố định;
-đá/cỏ/cây dùng instancing để giảm draw call. `environment.js` nằm trong hash
-runtime, nên sửa cảnh nền sẽ tạo phiên bản mới. Preview đã lưu vẫn giữ bundle
-cũ; bấm **Tạo** để dùng khung cảnh mới.
+Snapshot lưu `assembly.json`, GLB, catalog, bundle và kế hoạch từng cảnh, được
+kiểm tra hash. Preview và MP4 dùng cùng tài nguyên. Chỉnh cảnh cho phép đổi camera,
+chuyển động, trạng thái nhìn thấy và highlight với cue audio đã có; giữ lời đọc,
+audio và hình học bất biến. Muốn đổi cấu tạo thì tạo lại kịch bản bằng luồng chính.
+Sửa và hoàn tác cảnh tạo snapshot mới.
 
-Demo sáu cảnh không gọi API văn bản/ảnh:
+Cài dependency qua `cd frontend && npm ci`. Máy chạy preview/render cần Chrome
+và WebGL 2. Runtime, mô hình và font được nhúng cục bộ; preview/export không tải
+CDN. Xuất Three.js dùng một worker để giảm số context WebGL đồng thời.
+
+CLI dùng chung luồng với web:
 
 ```bash
-python3 diesel_demo.py --output storage/previews/diesel-demo --no-narration
-# Bỏ --no-narration để tạo lời đọc thật bằng VieNeu.
-python3 render_hyperframes.py --input storage/previews/diesel-demo --output videos/diesel-demo.mp4
-python3 -m unittest backend.test_three_motion
+python3 generate_kurzge.py --input noi_dung.txt --style 3d-technical-animation --output storage/previews/technical-moi
+python3 render_hyperframes.py --input storage/previews/technical-moi --output videos/technical-moi.mp4
+python3 -m unittest backend.test_three_v2 backend.test_three_motion
 ```
 
-`index.html` trong output là playlist preview độc lập. Demo gồm tàu chạy, mở
-vỏ/mái, cận cảnh động cơ/máy phát, truyền lực, phanh và lắp lại. Kiểm thử dùng
-GLB/Three.js/Chrome thật, audio giả lập và AI giả lập; không tốn token API.
+Preview `three-motion-v1` cũ vẫn dùng runtime và mô hình đầu máy đã lưu, bao gồm
+khung cảnh đường sắt cũ. Thư viện diesel ở `assets/models/diesel-electric/` và
+`diesel_demo.py` được giữ để kiểm tra tương thích; chúng không giới hạn chủ đề
+của nhánh mới. Khi đổi từ kịch bản 2D/v1 sang phong cách hiện tại, bấm **Tạo** để
+lập lại mô hình và kịch bản v2.
 
 ## Motion Canvas + PNG
 

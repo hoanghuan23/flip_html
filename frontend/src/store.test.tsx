@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StudioProvider, useStudio } from "./store";
-import { newProject } from "./types";
+import { StudioProvider, useStudio, reducer, restoreProject, type State } from "./store";
+import { newProject, type PreviewSnapshot } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,5 +30,53 @@ describe("saved narration", () => {
     const html = renderToStaticMarkup(<StudioProvider><RestoredAudio /></StudioProvider>);
     expect(html).toContain(`/api/previews/${snapshotId}/assets/audio/${filename}`);
     expect(html).not.toContain("old.example");
+  });
+});
+
+describe("server project recovery", () => {
+  const scriptId = "a".repeat(32), exportId = "b".repeat(32);
+  const snapshot = { id: "c".repeat(32), phases: [] } as unknown as PreviewSnapshot;
+  const saved = () => ({ ...newProject(), id: "old-project", scriptId,
+    snapshot, jobId: exportId, lastSuccessfulExportId: exportId });
+  const stateFor = (project = newProject()): State => ({ projects: [project], activeId: project.id, deletedIds: [] });
+
+  it("adds missing projects once and keeps the currently open draft", () => {
+    const state = stateFor();
+    const recovered = reducer(state, { type: "recover", projects: [saved()] });
+    expect(recovered.projects).toHaveLength(2);
+    expect(recovered.activeId).toBe(state.activeId);
+    expect(reducer(recovered, { type: "recover", projects: [saved()] }).projects).toHaveLength(2);
+  });
+
+  it("preserves browser edits while reconnecting matching preview and video", () => {
+    const local = { ...saved(), title: "Tên đang sửa", sourceContent: "Nội dung mới",
+      snapshot: undefined, jobId: undefined, lastSuccessfulExportId: undefined };
+    const recovered = reducer(stateFor(local), { type: "recover", projects: [saved()] }).projects[0];
+    expect(recovered.title).toBe(local.title);
+    expect(recovered.sourceContent).toBe(local.sourceContent);
+    expect(recovered.updatedAt).toBe(local.updatedAt);
+    expect(recovered.snapshot).toEqual(snapshot);
+    expect(recovered.jobId).toBe(exportId);
+  });
+
+  it("does not attach an old preview to a newer screenplay or overwrite a new export", () => {
+    const local = { ...saved(), scriptId: "d".repeat(32), snapshot: undefined, jobId: "e".repeat(32) };
+    const recovered = reducer(stateFor(local), { type: "recover", projects: [saved()] }).projects[0];
+    expect(recovered.snapshot).toBeUndefined();
+    expect(recovered.jobId).toBe(local.jobId);
+  });
+
+  it("keeps deleted projects hidden after reload and recovery", () => {
+    const deleted = reducer(stateFor(saved()), { type: "delete", id: "old-project" });
+    const reloaded = JSON.parse(JSON.stringify(deleted));
+    const recovered = reducer(reloaded, { type: "recover", projects: [saved()] });
+    expect(recovered.projects.some(p => p.id === "old-project")).toBe(false);
+    expect(recovered.deletedIds).toContain("old-project");
+  });
+
+  it("restores the server export link and original timestamp", () => {
+    const project = { ...saved(), updatedAt: "2026-12-01T00:00:00Z" };
+    expect(restoreProject(project).lastSuccessfulExportId).toBe(exportId);
+    expect(restoreProject(project).updatedAt).toBe(project.updatedAt);
   });
 });

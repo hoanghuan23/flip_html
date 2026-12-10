@@ -15,6 +15,7 @@ from .scripts import ScriptJobManager
 from .image_store import ImageUpload, save_image
 from .graphics import GraphicsInputError, GraphicsJobManager
 from .videos import VideoJobManager
+from .projects import list_projects
 
 
 def chrome_available():
@@ -96,6 +97,10 @@ def create_app(storage_root: Path | None = None):
         dependencies = {name: bool(shutil.which(name)) for name in ('node', 'npx', 'ffmpeg', 'ffprobe')}
         dependencies['chrome'] = chrome_available()
         return {'ready': all(dependencies.values()), 'dependencies': dependencies}
+
+    @app.get('/api/projects')
+    def projects():
+        return {'projects': list_projects(storage)}
 
     @app.post('/api/previews', status_code=202)
     @app.post('/api/graphics', status_code=202)

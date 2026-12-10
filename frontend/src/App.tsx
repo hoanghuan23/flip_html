@@ -35,7 +35,7 @@ import { usePhaseEdits } from "./usePhaseEdits";
 
 export default function App() {
   useStyleCatalog();
-  const { state, dispatch, saveStatus } = useStudio();
+  const { state, dispatch, saveStatus, recoveryStatus, refreshProjects } = useStudio();
   const project = state.projects.find((p) => p.id === state.activeId)!;
   const [toast, setToast] = useState<{ text: string; error: boolean }>();
   const notify = useCallback(
@@ -139,7 +139,10 @@ export default function App() {
             </a>
           ))}
         </nav>
-        <button className={s.secondary} onClick={() => setProjectsOpen(true)}>
+        <button className={s.secondary} onClick={() => {
+          setProjectsOpen(true);
+          void refreshProjects();
+        }}>
           <FolderOpen size={16} /> Dự án của tôi
         </button>
       </header>
@@ -286,8 +289,13 @@ export default function App() {
           <p className={s.drawerSub}>
             Những câu chuyện đang chờ bạn kể tiếp.
             <br />
-            Bản nháp được lưu trên trình duyệt này.
+            Bản nháp trên trình duyệt và kết quả đã lưu trên máy chủ.
           </p>
+          {recoveryStatus === "loading" && <p role="status" className={s.drawerSub}>Đang tìm các kết quả đã lưu…</p>}
+          {recoveryStatus === "error" && <p role="status" className={s.drawerSub}>
+            Chưa tải được kết quả trên máy chủ.{" "}
+            <button className={s.textButton} onClick={() => void refreshProjects()}>Thử lại</button>
+          </p>}
           <button
             className={`${s.primary} ${s.fullWidth}`}
             onClick={() => {
@@ -350,6 +358,7 @@ export default function App() {
                     <small>
                       {p.scenes.length} cảnh ·{" "}
                       {new Date(p.updatedAt).toLocaleDateString("vi-VN")}
+                      {p.lastSuccessfulExportId ? " · Đã xuất video" : p.snapshot ? " · Có preview" : ""}
                       {p.id === project.id ? " · Đang mở" : ""}
                     </small>
                   </button>

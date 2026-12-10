@@ -5,7 +5,8 @@ import {build} from 'esbuild';
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const root=path.resolve(import.meta.dirname,'../..');
 const model=fs.readFileSync(input.model);
-const result=await build({entryPoints:[path.join(root,'skills/render-engine/three-motion/runtime.js')],
+const entry=input.renderer==='three-motion-v2'?'skills/render-engine/three-motion/v2/runtime.js':'skills/render-engine/three-motion/runtime.js';
+const result=await build({entryPoints:[path.join(root,entry)],
  absWorkingDir:path.join(root,'frontend'),nodePaths:[path.join(root,'frontend/node_modules')],
  bundle:true,write:false,format:'iife',platform:'browser',target:'chrome110',minify:true,
  define:{MODEL_DATA:JSON.stringify(model.toString('base64'))},logLevel:'silent'});

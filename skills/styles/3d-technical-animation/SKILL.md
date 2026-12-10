@@ -31,7 +31,7 @@ Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết
   "nguyen_tac": "Chuyển động cơ khí mượt, có quán tính nhẹ và đúng quan hệ truyền động; camera di chuyển chậm, ổn định.",
   "chuyen_canh": "Liền mạch từ toàn cảnh sang cận cảnh, từ vỏ kín sang cutaway hoặc X-Ray, rồi trở lại cấu hình tổng thể.",
   "exploded_view": "Các cụm chi tiết tách ra theo trục lắp ráp với tốc độ đều, dừng rõ ở vị trí giải thích và không xuyên chồng sai hình học.",
-  "nhan_manh": "Bộ phận được thuyết minh sáng vàng hoặc cam theo nhịp xuất hiện của chú thích; phần còn lại giảm tương phản nhẹ.",
+  "nhan_manh": "Bộ phận được thuyết minh phát sáng vàng rõ ràng theo nhịp xuất hiện của chú thích; phần còn lại giảm tương phản nhẹ.",
   "camera": "Dùng pan, dolly và orbit 3D chậm; hạn chế rung, zoom gấp, méo góc rộng và chuyển động gây mất khả năng đọc chi tiết.",
   "dong_bo": "Chuyển động của bánh xe, trục, piston hoặc bánh răng phải giữ đúng tỷ lệ quay và quan hệ truyền động đã được xác nhận.",
   "chu_thich_dong": "Nhãn tiếng Việt xuất hiện gọn, đường chỉ dẫn bám ổn định vào bộ phận, không che khuất mô hình.",
@@ -41,14 +41,16 @@ Phong cách minh họa kỹ thuật cơ khí 3D hoạt hình chân thực, kết
 Apply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.
 
 
-Renderer: `three-motion`. Use the prepared model catalog and versioned JSON scene schema. Never flatten mechanical subjects to PNG. The initial library supports only the diesel-electric teaching assembly.
+Renderer: `three-motion`, schema `three-motion-v2` for new videos. AI designs one shared procedural assembly from the user's subject and research. Use the geometry tools in the schema, including repeated meshes, profiles, tubes and rotational/linear motion. Do not restrict subjects to locomotives or copy the Studio sample model. Save the assembly for reuse across phases and exports.
 
-## Rural railway setting
+## White studio
 
-Đặt đầu máy trong khung cảnh đường sắt nông thôn 3D: ray thép và tà vẹt,
-đá ballast có hình khối, cỏ khô ven đường, cây tán rộng, đồng ruộng, hàng rào,
-cột điện với dây võng, silo và tháp chứa ngũ cốc ở xa. Trời xanh chuyển sắc,
-mây khối trắng, ánh nắng tự nhiên và bóng đổ giúp tạo chiều sâu.
-Toàn cảnh dùng camera 3/4 thấp vừa đủ thấy đường chân trời; cận cảnh giữ chi
-tiết đá và cỏ bên ray để người xem nhận biết quy mô. Khung cảnh dùng preset
-có sẵn trong runtime, không yêu cầu AI sinh ảnh nền hoặc mã dựng cảnh riêng.
+Tất cả chủ thể dùng nền studio trắng dựng sẵn: ánh sáng mềm, vật liệu kim loại/sơn phân biệt rõ và bóng đổ dưới mô hình. Không tạo cây, cỏ, ray, mây, nhà hoặc các vật thể làm cảnh. Không sinh ảnh nền hoặc mã môi trường cho mỗi video.
+
+## Narrated highlights
+
+Khi lời đọc nhắc đến một bộ phận để giải thích, khai báo highlight trên đúng ID và cue nguyên văn xuất hiện duy nhất trong voiceover. Runtime làm bộ phận phát sáng vàng mạnh, có quầng sáng nhẹ, rồi trả về vật liệu gốc. Không chỉ đổi màu nhẹ. Mở hoặc cắt lớp vỏ trước nếu nó che bộ phận cần quan sát.
+
+## Evidence and limits
+
+Nghiên cứu cấu tạo và nguyên lý bằng công cụ web nếu dịch vụ AI có hỗ trợ; ghi nguồn hoặc đánh dấu chưa kiểm chứng. Phân biệt cấu tạo có nguồn với tỷ lệ hình học minh họa. Không tự nhận là CAD, mô phỏng điện từ, lưu chất hoặc kiểm chứng lực. Không sinh/chạy mã tùy ý. Các snapshot v1 cũ tiếp tục dùng mô hình và runtime đã lưu.

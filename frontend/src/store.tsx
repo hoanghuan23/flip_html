@@ -4,19 +4,45 @@ import {
   useEffect,
   useReducer,
   useState,
+  useCallback,
+  useRef,
   type ReactNode,
 } from "react";
 import { newProject, parseDraft, type ProjectDraft } from "./types";
+import { api } from "./services";
 
 const KEY = "ai-video-studio:v1";
-interface State {
+export interface State {
   projects: ProjectDraft[];
   activeId: string;
+  deletedIds: string[];
 }
 type Action =
   | { type: "patch"; id: string; patch: Partial<ProjectDraft> }
   | { type: "add"; project: ProjectDraft }
+  | { type: "recover"; projects: ProjectDraft[] }
   | { type: "open" | "delete"; id: string };
+export function restoreProject(p: ProjectDraft): ProjectDraft {
+  const validated = parseDraft(p);
+  const validId = (id?: string) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id) ? id : undefined;
+  return {
+    ...validated,
+    updatedAt: typeof p.updatedAt === "string" && Number.isFinite(Date.parse(p.updatedAt)) ? p.updatedAt : validated.updatedAt,
+    videoJobId: validId(p.videoJobId), scriptJobId: validId(p.scriptJobId),
+    graphicsJobId: validId(p.graphicsJobId), graphicsPreviewId: validId(p.graphicsPreviewId),
+    jobId: validId(p.jobId),
+    snapshot: p.snapshot && validId(p.snapshot.id) && Array.isArray(p.snapshot.phases) ? {
+      ...p.snapshot,
+      phases: p.snapshot.phases.map((phase, i) => ({
+        ...phase,
+        url: `/api/previews/${p.snapshot!.id}/phase_${i + 1}.html`,
+        audio: phase.audio && /\/assets\/audio\/[a-f0-9]{64}\.(?:mp3|wav)$/.test(phase.audio.url)
+          ? { ...phase.audio, url: `/api/previews/${p.snapshot!.id}/assets/audio/${phase.audio.url.split("/").pop()}` }
+          : undefined,
+      })),
+    } : undefined,
+  };
+}
 function initial(): State {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) || "null");
@@ -25,43 +51,13 @@ function initial(): State {
       Array.isArray(stored.projects) &&
       stored.projects.length
     ) {
-      const projects = stored.projects.map((p: ProjectDraft) => {
-        const validated = parseDraft(p);
-        const snapshot =
-          p.snapshot && /^[a-f0-9]{32}$/.test(p.snapshot.id)
-            ? {
-                ...p.snapshot,
-                phases: p.snapshot.phases.map((phase, i) => ({
-                  ...phase,
-                  url: `/api/previews/${p.snapshot!.id}/phase_${i + 1}.html`,
-                  audio: phase.audio && /\/assets\/audio\/[a-f0-9]{64}\.(?:mp3|wav)$/.test(phase.audio.url)
-                    ? {...phase.audio, url: `/api/previews/${p.snapshot!.id}/assets/audio/${phase.audio.url.split("/").pop()}`}
-                    : undefined,
-                })),
-              }
-            : undefined;
-        return {
-          ...validated,
-          updatedAt: p.updatedAt,
-          videoJobId:
-            typeof p.videoJobId === "string" && /^[a-f0-9]{32}$/.test(p.videoJobId)
-              ? p.videoJobId : undefined,
-          scriptJobId:
-            typeof p.scriptJobId === "string" && /^[a-f0-9]{32}$/.test(p.scriptJobId)
-              ? p.scriptJobId : undefined,
-          graphicsJobId:
-            typeof p.graphicsJobId === "string" && /^[a-f0-9]{32}$/.test(p.graphicsJobId)
-              ? p.graphicsJobId : undefined,
-          graphicsPreviewId:
-            typeof p.graphicsPreviewId === "string" && /^[a-f0-9]{32}$/.test(p.graphicsPreviewId)
-              ? p.graphicsPreviewId : undefined,
-          snapshot,
-          jobId:
-            p.jobId && /^[a-f0-9]{32}$/.test(p.jobId) ? p.jobId : undefined,
-        };
+      const projects = stored.projects.flatMap((p: ProjectDraft) => {
+        try { return [restoreProject(p)]; } catch { return []; }
       });
+      if (!projects.length) projects.push(newProject());
       return {
         projects,
+        deletedIds: Array.isArray(stored.deletedIds) ? stored.deletedIds.filter((id: unknown) => typeof id === "string") : [],
         activeId: projects.some((p: ProjectDraft) => p.id === stored.activeId)
           ? stored.activeId
           : projects[0].id,
@@ -71,9 +67,29 @@ function initial(): State {
     /* Invalid or inaccessible browser storage starts a new project. */
   }
   const project = newProject();
-  return { projects: [project], activeId: project.id };
+  return { projects: [project], activeId: project.id, deletedIds: [] };
 }
-function reducer(state: State, action: Action): State {
+export function reducer(state: State, action: Action): State {
+  if (action.type === "recover") {
+    const projects = [...state.projects];
+    for (const recovered of action.projects) {
+      if (state.deletedIds.includes(recovered.id)) continue;
+      const index = projects.findIndex(p => p.id === recovered.id);
+      if (index === -1) { projects.push(recovered); continue; }
+      const local = projects[index];
+      // Preserve browser edits and current selection; only reconnect missing results.
+      projects[index] = {
+        ...local,
+        ...(!local.jobId && recovered.jobId ? { jobId: recovered.jobId } : {}),
+        ...(!local.lastSuccessfulExportId && recovered.lastSuccessfulExportId
+          ? { lastSuccessfulExportId: recovered.lastSuccessfulExportId } : {}),
+        ...(!local.snapshot && local.scriptId === recovered.scriptId && local.scriptId &&
+          local.styleId === recovered.styleId && local.categoryId === recovered.categoryId
+          ? { snapshot: recovered.snapshot, graphicsPreviewId: local.graphicsPreviewId || recovered.graphicsPreviewId } : {}),
+      };
+    }
+    return { ...state, projects };
+  }
   if (action.type === "patch")
     return {
       ...state,
@@ -85,17 +101,21 @@ function reducer(state: State, action: Action): State {
     };
   if (action.type === "add")
     return {
+      ...state,
       projects: [action.project, ...state.projects],
       activeId: action.project.id,
+      deletedIds: state.deletedIds.filter(id => id !== action.project.id),
     };
   if (action.type === "open") return { ...state, activeId: action.id };
   const projects = state.projects.filter((p) => p.id !== action.id);
+  const deletedIds = [...new Set([...state.deletedIds, action.id])];
   if (!projects.length) {
     const p = newProject();
-    return { projects: [p], activeId: p.id };
+    return { projects: [p], activeId: p.id, deletedIds };
   }
   return {
     projects,
+    deletedIds,
     activeId: state.activeId === action.id ? projects[0].id : state.activeId,
   };
 }
@@ -103,10 +123,36 @@ const Context = createContext<null | {
   state: State;
   dispatch: React.Dispatch<Action>;
   saveStatus: string;
+  recoveryStatus: "loading" | "ready" | "error";
+  refreshProjects: () => Promise<void>;
 }>(null);
 export function StudioProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, initial);
   const [saveStatus, setSaveStatus] = useState("Đang mở bản nháp");
+  const [recoveryStatus, setRecoveryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const refreshing = useRef(false);
+  const refreshProjects = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    setRecoveryStatus("loading");
+    try {
+      const data = await api<{ projects: ProjectDraft[] }>("/api/projects");
+      if (!Array.isArray(data.projects)) throw new Error("Invalid project library");
+      const projects = data.projects.flatMap(p => {
+        try { return [restoreProject(p)]; } catch { return []; }
+      });
+      dispatch({ type: "recover", projects });
+      setRecoveryStatus("ready");
+    } catch {
+      setRecoveryStatus("error");
+    } finally { refreshing.current = false; }
+  }, []);
+  useEffect(() => {
+    void refreshProjects();
+    const refresh = () => { void refreshProjects(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refreshProjects]);
   useEffect(() => {
     setSaveStatus("Đang lưu…");
     const persist = () => {
@@ -122,7 +168,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => { clearTimeout(timer); window.removeEventListener("pagehide", persist); };
   }, [state]);
   return (
-    <Context.Provider value={{ state, dispatch, saveStatus }}>
+    <Context.Provider value={{ state, dispatch, saveStatus, recoveryStatus, refreshProjects }}>
       {children}
     </Context.Provider>
   );

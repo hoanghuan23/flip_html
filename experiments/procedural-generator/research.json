@@ -1,0 +1,32 @@
+{
+  "subject": "Máy phát điện nam châm vĩnh cửu — mô hình giáo dục",
+  "researched_on": "2026-12-10",
+  "scope": "Thử nghiệm AI nghiên cứu và thiết kế một mô hình mới trong phiên làm việc này. Chưa tích hợp bước tự nghiên cứu/sinh hình học vào nút Tạo của ứng dụng.",
+  "sources": [
+    {
+      "title": "ABB — Permanent magnet generators",
+      "url": "https://www.abb.com/global/en/areas/motion/motors-generators/generators/generators-for-renewables/permanent-magnet-generators",
+      "supports": "Máy phát đồng bộ nam châm vĩnh cửu dùng nam châm thay cuộn kích từ trên rotor."
+    },
+    {
+      "title": "EIA — How electricity is generated",
+      "url": "https://www.eia.gov/energyexplained/electricity/how-electricity-is-generated.php",
+      "supports": "Vai trò rotor quay và stator mang cuộn dây đứng yên trong máy phát; chuyển đổi cơ năng thành điện năng."
+    },
+    {
+      "title": "OpenStax — Electric Generators and Back Emf",
+      "url": "https://openstax.org/books/university-physics-volume-2/pages/13-6-electric-generators-and-back-emf",
+      "supports": "Định luật Faraday và dạng điện áp hình sin trong mô hình cảm ứng lý tưởng."
+    }
+  ],
+  "design_decisions": [
+    "Chọn bố cục hướng kính: rotor ở trong, stator ở ngoài; trục dọc Z.",
+    "Bốn cực nam châm xen kẽ N/S và mười hai cuộn dây minh họa; đây là lựa chọn thiết kế của bản thử, không phải thông số lấy từ một sản phẩm ABB.",
+    "Kích thước dùng đơn vị tỷ lệ minh họa. Khe hở giữa rotor và răng stator được giữ dương.",
+    "Đường dây nối pha và đầu cực, cách điện chi tiết, tổn hao, tải, lực và nhiệt chưa được mô phỏng.",
+    "Mặt cắt là thao tác quan sát: ẩn nửa trên vỏ, lõi và các cuộn bị cắt; không phải bộ phận bị thiếu trong cấu tạo.",
+    "Đồ thị là điện áp một cuộn lý tưởng chuẩn hóa theo góc rotor, không phải kết quả giải trường điện từ của hình học này.",
+    "Tách cụm là sơ đồ giải thích; không biểu diễn quy trình tháo máy thực tế."
+  ],
+  "geometry_provenance": "Tất cả hình học do code cục bộ tạo từ blueprint.json; không dùng GLB, ảnh hay texture tải xuống."
+}

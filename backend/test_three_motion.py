@@ -29,6 +29,13 @@ from render_style import load_render_context, script_planning_rules
 from render_hyperframes import collect_scenes, prepare_project
 
 
+def legacy_context():
+    context = load_render_context('3d-technical-animation')
+    context.pop('schema_version', None)
+    context['model_catalog'] = catalog_snapshot()
+    return context
+
+
 def short_script():
     script = demo_script(False)
     script['phases'] = script['phases'][:2]
@@ -62,7 +69,8 @@ class ThreeSchemaTests(unittest.TestCase):
         from backend.test_scripts import screenplay
         self.assertEqual(planner.validate(screenplay()), [])
         self.assertEqual(engine_for_context(load_render_context('data-visualization')).VERSION, 'motion-canvas-v1')
-        self.assertEqual(engine_for_context(load_render_context('3d-technical-animation')).VERSION, VERSION)
+        self.assertEqual(engine_for_context(legacy_context()).VERSION, VERSION)
+        self.assertEqual(engine_for_context(load_render_context('3d-technical-animation')).VERSION, 'three-motion-v2')
 
     def test_invalid_targets_geometry_and_timing_are_rejected(self):
         for changes in ({'target': 'STEAM_BOILER'}, {'type': 'drive', 'target': 'ROOF'},
@@ -87,7 +95,7 @@ class ThreeSchemaTests(unittest.TestCase):
 
     def test_planner_receives_catalog_and_repairs_legacy_schema_for_3d(self):
         from backend.test_scripts import screenplay
-        rules = script_planning_rules(load_render_context('3d-technical-animation'))
+        rules = script_planning_rules(legacy_context())
         responses = iter([screenplay(), demo_script()])
         prompts = []
         def request(prompt):
@@ -131,7 +139,7 @@ class ThreePipelineTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.storage = Path(self.temp.name)
-        self.context = load_render_context('3d-technical-animation')
+        self.context = legacy_context()
         self.output = self.storage / 'previews' / ('a' * 32)
         self.output.mkdir(parents=True)
         def compile_tool(command, *, payload=None, **kwargs):
@@ -229,7 +237,7 @@ class ThreeBrowserTests(unittest.TestCase):
     def test_real_webgl_cutaway_wheels_reassembly_and_seek(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            context = load_render_context('3d-technical-animation')
+            context = legacy_context()
             script = demo_script(False)
             # Three critical views in one checked, real production bundle.
             script['phases'] = [script['phases'][1]]

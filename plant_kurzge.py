@@ -473,6 +473,9 @@ def is_number(value):
 def validate(script):
     """Trả về danh sách lỗi; rỗng nghĩa là kịch bản hợp lệ."""
     if isinstance(script, dict) and 'schema_version' in script:
+        if script['schema_version'] == 'three-motion-v2':
+            from three_v2_schema import validate_script
+            return validate_script(script)
         from three_schema import validate_script
         return validate_script(script)
     errors = []
@@ -597,7 +600,7 @@ def character_preset_prompt():
     return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
             + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. '
               'Khán giả hoặc đám đông nền không mặc nhiên là nhân vật mẫu; không gán '
-              'template_id/preset_id của Xeko cho họ nếu nguồn không yêu cầu nhiều Xeko. '
+              'template_id/preset_id của nhân vật mẫu cho họ nếu nguồn không yêu cầu nhiều nhân vật mẫu. '
               'Khán đài đông người nên là ảnh PNG đầy đủ khán giả trong nền hoặc một lớp '
               'PNG đám đông riêng khi chỉ cần pan; không thay bằng vài bản sao nhân vật mẫu. '
               'Chỉ tách nhân vật khán giả có hành động khớp riêng được nguồn yêu cầu. '
@@ -722,22 +725,37 @@ QUY TẮC CHO NHÁNH MỚI (thay thế quy tắc video không giọng đọc ph�
 """
 
 
-def research_topic(text):
-    try:
-        value = extract_json(request_text(RESEARCH_PROMPT + text))
-    except (HTTPError, URLError, TimeoutError):
-        return {'status': 'unverified', 'sources': [], 'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
-    if (not isinstance(value, dict) or type(value.get('sufficient')) is not bool
-            or not isinstance(value.get('reason'), str) or not isinstance(value.get('summary'), str)
-            or value.get('status') not in ('sources_reported', 'unverified')):
-        raise ValueError('Kết quả nghiên cứu không đúng cấu trúc.')
-    if not value['sufficient']:
-        raise InputRejectedError(value['reason'].strip() or 'Cần bổ sung dữ kiện để nghiên cứu chủ đề.')
-    result = {key: value[key] for key in ('status', 'sources', 'summary') if key in value}
-    errors = review_errors({'research': result})
-    if errors:
-        raise ValueError('\n'.join(errors))
-    return result
+def research_topic(text, *, retries=0, structured_summary=False):
+    feedback = ''
+    for _ in range(min(retries, 2) + 1):
+        try:
+            value = extract_json(request_text(RESEARCH_PROMPT + text + feedback))
+        except (HTTPError, URLError, TimeoutError):
+            return {'status': 'unverified', 'sources': [], 'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
+        except ValueError as error:
+            value = None
+        if structured_summary and isinstance(value, dict) and isinstance(value.get('summary'), (dict, list)):
+            # Some providers return a more useful structured anatomy note.
+            # Preserve it as text instead of paying for another full research.
+            value['summary'] = json.dumps(value['summary'], ensure_ascii=False)
+        if (not isinstance(value, dict) or type(value.get('sufficient')) is not bool
+                or not isinstance(value.get('reason'), str) or not isinstance(value.get('summary'), str)
+                or value.get('status') not in ('sources_reported', 'unverified')):
+            error_text = 'Kết quả nghiên cứu không đúng cấu trúc.'
+        else:
+            if not value['sufficient']:
+                raise InputRejectedError(value['reason'].strip() or 'Cần bổ sung dữ kiện để nghiên cứu chủ đề.')
+            result = {key: value[key] for key in ('status', 'sources', 'summary') if key in value}
+            errors = review_errors({'research': result})
+            if not errors:
+                return result
+            error_text = '\n'.join(errors)
+        feedback = ('\nREPAIR RESEARCH JSON ONLY: ' + error_text
+                    + '\nRequired: {"sufficient":true,"reason":"","summary":"...",'
+                      '"status":"unverified","sources":[]} or sources_reported with actual sources.'
+                    + '\nDo not return a screenplay, assembly or nested research object. '
+                      'summary must be a string. Sources need title, url, claims:[strings].')
+    raise ValueError(error_text)
 
 
 def mode_prompt(kind, text):
@@ -764,6 +782,10 @@ def mode_prompt(kind, text):
 
 
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None):
+    if 'THREE-MOTION V2 CONTRACT' in prompt_suffix:
+        from three_planner import generate_script as generate_three
+        return generate_three(text, retries, on_stage=on_stage, extra_validate=extra_validate,
+                              prompt_suffix=prompt_suffix, validation_text=validation_text)
     def stage(name):
         if on_stage:
             on_stage(name)

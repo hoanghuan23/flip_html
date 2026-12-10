@@ -71,6 +71,9 @@ def main():
     from generate_kurzge import build_preview
     script = demo_script(not args.no_narration)
     context = load_render_context('3d-technical-animation')
+    from three_schema import catalog_snapshot
+    context.pop('schema_version', None)
+    context['model_catalog'] = catalog_snapshot()
     fingerprint = build_preview(script, args.output, None, style_context=context,
                                 on_progress=lambda stage, done, total: print(stage, done, total, flush=True))
     print(json.dumps({'preview': str(args.output / 'index.html'), 'revision': fingerprint}, ensure_ascii=False))

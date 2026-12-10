@@ -63,6 +63,7 @@ export const scriptStages: Record<string, string> = {
   validating: "AI đang kiểm tra nội dung…",
   classifying: "AI đang phân loại văn bản…",
   researching: "AI đang nghiên cứu chủ đề và tổng hợp nguồn…",
+  designing: "AI đang thiết kế cấu tạo và chuyển động 3D…",
   generating: "AI đang tạo kịch bản…",
   normalizing: "Đang chuẩn hóa chú giải và ước tính thời lượng…",
   saving: "Đang lưu kịch bản…",
