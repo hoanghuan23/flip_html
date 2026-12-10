@@ -7,7 +7,7 @@ import PreviewPanel from "./PreviewPanel";
 import { sendStyleMessage, type StyleDraft } from "./styleStudioApi";
 import seed from "../../config/style_config.json";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 const custom = { id: "my-style", name: "Phong cách mới", description: "Nét mảnh", asset_mode: "code" as const,
   preview_path: "skills/styles/my-style/preview_style.png", skill_path: "skills/styles/my-style/SKILL.md",
   style_path: "skills/styles/my-style/style.json", render_engine: "motion-canvas", user_created: true, revision: 1 };
@@ -22,6 +22,38 @@ it("loads saved styles and thumbnail URLs from the running backend without a reb
   expect(styles.some(style => style.id === custom.id)).toBe(true);
   expect(categories.every(category => category.allowedStyles.includes(custom.id))).toBe(true);
   expect(getStyle(custom.id).previewUrl).toBe("/api/styles/my-style/preview?revision=1");
+});
+
+it("times out an unresponsive catalog request, aborts it and allows retry", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValueOnce({ ok: true, json: async () => config() });
+  vi.stubGlobal("fetch", fetch);
+  const first = refreshStyleConfig();
+  expect(refreshStyleConfig()).toBe(first);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const failed = expect(first).rejects.toThrow("Máy chủ không phản hồi sau 10 giây");
+  await vi.advanceTimersByTimeAsync(10_000);
+  await failed;
+  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  await refreshStyleConfig();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(styles.some(style => style.id === custom.id)).toBe(true);
+});
+
+it("includes a stalled response body in the catalog timeout and ignores late results", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: StyleConfig) => void;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true,
+    json: () => new Promise<StyleConfig>(resolve => { finish = resolve; }) }));
+  const failed = expect(refreshStyleConfig()).rejects.toThrow("Máy chủ không phản hồi sau 10 giây");
+  await vi.advanceTimersByTimeAsync(10_000);
+  await failed;
+  const previousRevision = styleRevision(custom.id);
+  finish(config(previousRevision + 10));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(styleRevision(custom.id)).toBe(previousRevision);
 });
 
 it("does not hide image usage based on a legacy code-only style", () => {

@@ -62,6 +62,6 @@ if __name__ == '__main__':
         models.STYLE_CONFIG_PATH = temp / 'config/style_config.json'
         render_style.STYLES_ROOT = temp / 'skills/styles'
         style_studio.ROOT = style_routes.ROOT = temp
-        app = create_app(temp / 'storage')
+        app = create_app(temp / 'storage', templates_root=temp / 'skills/templates')
         uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), log_level='warning')
     server.shutdown()

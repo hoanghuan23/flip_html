@@ -86,6 +86,59 @@ class V2SchemaTests(unittest.TestCase):
         self.assertEqual(request.call_count,2);research.assert_called_once();self.assertTrue(s['warnings'])
         self.assertEqual(validate_script(s),[])
 
+    def test_missing_material_errors_identify_every_mesh_and_declared_id(self):
+        script=sample_script()
+        script['assembly']['parts'][0]['id']='mainShaft'
+        script['assembly']['parts'][0]['meshes'][0]['material']='Steel'
+        script['assembly']['parts'][2]['meshes'][0]['material']='copper'
+        errors='; '.join(validate_script(script))
+        self.assertIn("assembly.parts[0] (mainShaft).meshes[0].material='Steel'",errors)
+        self.assertIn("assembly.parts[2] (rotor).meshes[0].material='copper'",errors)
+        self.assertIn('assembly.materials: steel, paint',errors)
+
+    def test_planner_repairs_materials_using_previous_complete_candidate(self):
+        bad=sample_script(True)
+        bad['assembly']['parts'][0]['id']='mainShaft'
+        bad['assembly']['parts'][0]['meshes'][0]['material']='Steel'
+        bad['assembly']['parts'][2]['meshes'][0]['material']='copper'
+        def respond(prompt):
+            if 'PREVIOUS CANDIDATE:' not in prompt:
+                return json.dumps(bad)
+            candidate,diagnostic=prompt.split('PREVIOUS CANDIDATE:\n',1)[1].split('\nVALIDATION ERROR:\n')
+            repaired=json.loads(candidate)
+            self.assertEqual(repaired['assembly'],json.loads(json.dumps(bad['assembly'])))
+            self.assertIn("(mainShaft).meshes[0].material='Steel'",diagnostic)
+            self.assertIn("(rotor).meshes[0].material='copper'",diagnostic)
+            self.assertIn('assembly.materials: steel, paint',diagnostic)
+            repaired['assembly']['parts'][0]['meshes'][0]['material']='steel'
+            repaired['assembly']['materials']['copper']={'color':'#b87333'}
+            return json.dumps(repaired)
+        with patch.object(planner,'validate_input',return_value={'valid':True,'input_type':'topic'}), \
+             patch.object(planner,'research_topic',return_value={'status':'unverified','sources':[],'summary':''}), \
+             patch.object(planner,'request_text',side_effect=respond) as request:
+            script=planner.generate_script('cấu tạo của máy phát điện',
+                prompt_suffix=script_planning_rules(load_render_context('3d-technical-animation')))
+        self.assertEqual(request.call_count,2)
+        self.assertEqual(validate_script(script),[])
+        self.assertEqual(script['assembly']['parts'][0]['meshes'][0]['material'],'steel')
+        self.assertEqual(script['assembly']['materials']['copper']['color'],'#b87333')
+
+    def test_failed_material_repair_reports_only_actionable_error_and_attempt_count(self):
+        bad=sample_script();bad['assembly']['parts'][0]['meshes'][0]['material']='missing'
+        with patch.object(planner,'validate_input',return_value={'valid':True,'input_type':'topic'}), \
+             patch.object(planner,'research_topic',return_value={'status':'unverified','sources':[],'summary':''}), \
+             patch.object(planner,'request_text',return_value=json.dumps(bad)) as request:
+            with self.assertRaises(ValueError) as caught:
+                planner.generate_script('cấu tạo của máy phát điện',retries=1,
+                    prompt_suffix=script_planning_rules(load_render_context('3d-technical-animation')))
+        message=str(caught.exception)
+        self.assertEqual(request.call_count,2)
+        self.assertIn('sau 2 lần',message)
+        self.assertIn("material='missing'",message)
+        self.assertNotIn('PREVIOUS CANDIDATE',message)
+        self.assertNotIn('REPAIR THE COMPLETE JSON',message)
+        self.assertNotIn('errors.pydantic.dev',message)
+
     def test_audio_cues_are_pinned_for_v2(self):
         script=sample_script(True)
         def synthesize(text,cache):

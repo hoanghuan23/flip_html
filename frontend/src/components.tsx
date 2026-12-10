@@ -201,7 +201,7 @@ export function StylePicker({
           </div>
         </div>
       </div>
-      <CharacterKitPanel />
+      <CharacterKitPanel key={value} styleId={value} styleName={getStyle(value).name} />
       {studioOpen && <StyleStudio projectId={projectId} categoryId={categoryId} sourceStyleId={editingStyleId}
         onClose={() => setStudioOpen(false)}
         onSave={(styleId) => { onChange(styleId); setStudioOpen(false); }} />}

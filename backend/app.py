@@ -38,11 +38,13 @@ def chrome_available():
         '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'))
 
 
-def create_app(storage_root: Path | None = None):
+def create_app(storage_root: Path | None = None, *, templates_root: Path | None = None):
     storage = (storage_root or Path(os.environ.get('VIDEO_STORAGE_DIR', ROOT / 'storage'))).resolve()
+    templates = (templates_root or ROOT / 'skills' / 'templates').resolve()
 
     from .style_studio import StyleStudioManager
     from .style_routes import install_style_routes
+    from .style_kits import install_style_kit_routes
     from .phase_edits import PhaseEditManager
     from .phase_edit_routes import install_phase_edit_routes
 
@@ -66,6 +68,7 @@ def create_app(storage_root: Path | None = None):
 
     app = FastAPI(title='AI Video Studio', lifespan=lifespan)
     install_style_routes(app)
+    install_style_kit_routes(app, templates)
     install_phase_edit_routes(app)
 
     def checked_id(value):

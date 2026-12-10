@@ -44,10 +44,29 @@ export function applyStyleConfig(config: StyleConfig) {
 }
 let pending: Promise<void> | undefined;
 export function refreshStyleConfig(): Promise<void> {
-  if (!pending) pending = fetch("/api/style-config").then(async response => {
-    if (!response.ok) throw new Error("Không tải được danh sách phong cách từ máy chủ.");
-    applyStyleConfig(await response.json());
-  }).finally(() => { pending = undefined; });
+  if (!pending) pending = (async () => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const config = await Promise.race([
+        fetch("/api/style-config", { signal: controller.signal }).then(async response => {
+          if (!response.ok) throw new Error("Không tải được danh sách phong cách từ máy chủ.");
+          return await response.json() as StyleConfig;
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error("Máy chủ không phản hồi sau 10 giây. Hãy thử kết nối lại."));
+            controller.abort();
+          }, 10_000);
+        }),
+      ]);
+      applyStyleConfig(config);
+    } catch (error) {
+      if (error instanceof TypeError)
+        throw new Error("Không kết nối được máy chủ. Hãy kiểm tra API Python đang chạy và thử lại.");
+      throw error;
+    } finally { clearTimeout(timer); }
+  })().finally(() => { pending = undefined; });
   return pending;
 }
 export function useStyleCatalog() {

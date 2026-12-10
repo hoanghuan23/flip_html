@@ -31,16 +31,28 @@
   min-height: 76px;
   border-radius: 7px;
   color: #29243c;
+  overflow: hidden;
+  background-color: #faf8ff;
+  background-image: conic-gradient(#eeeaf5 25%, transparent 0 50%, #eeeaf5 0 75%, transparent 0);
+  background-size: 16px 16px;
 }
-.doctor {
-  background: #fff3d6;
+.preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
-.patients {
-  gap: 0;
-  background: #ffe3e1;
+.fileInput {
+  display: none;
 }
-.medical {
-  background: #e2edff;
+.message {
+  margin: 12px 0;
+  color: #827b92;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+.error {
+  color: #b42318;
 }
 .nameRow {
   display: flex;
@@ -93,7 +105,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.createCard:disabled {
+.createCard {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -107,6 +119,14 @@
   color: #8b6dd6;
   text-align: center;
   opacity: 1;
+  cursor: pointer;
+}
+.createCard:hover:enabled {
+  border-color: #8b6dd6;
+  background: #f0ebfb;
+}
+.createCard:disabled {
+  opacity: .6;
   cursor: default;
 }
 .createCard span {

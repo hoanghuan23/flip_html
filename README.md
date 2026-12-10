@@ -328,6 +328,25 @@ Kịch bản `test:styles` chạy backend/config/thư mục style trong vùng t�
 vào catalog thật và không gọi AI trả phí. Nó kiểm tra chat, đóng/mở trong lúc dựng,
 playback, lưu/chọn/tải lại/chỉnh sửa, gửi ảnh, Hybrid, tạo lại và bắt đầu bản nháp mới.
 
+### Bộ kit nhân vật & đồ vật
+
+Mỗi phong cách có một bộ kit riêng, dùng chung giữa các dự án và giữ lại sau khi tải
+lại trang hoặc khởi động lại máy chủ. Người dùng có thể tải nhiều ảnh PNG, JPG, SVG,
+WEBP (tối đa 5 MB/ảnh), xem ảnh và đổi tên. Hiện chỉ có mục **Tất cả**.
+Ảnh lưu tại `skills/templates/style_kits/<style_id>/<kit_id>/`, gồm ảnh gốc
+`original.<định dạng>` và thông tin `image.json`. Vị trí này độc lập với `VIDEO_STORAGE_DIR`.
+SVG được kiểm tra để loại mã thực thi và phục vụ với chính sách nội dung hạn chế.
+Bộ kit hiện chỉ lưu ảnh, **chưa được dùng khi phân tích kịch bản hoặc sinh đồ họa**.
+
+- `GET /api/styles/<style_id>/kits`: danh sách ảnh của phong cách.
+- `POST /api/styles/<style_id>/kits`: tải một ảnh bằng `{filename, dataUrl}`.
+- `POST /api/styles/<style_id>/kits/<kit_id>/name`: đổi tên bằng `{name}`.
+- `GET /api/styles/<style_id>/kits/<kit_id>/image`: xem ảnh.
+
+Kiểm thử API: `python3 -m unittest backend.test_style_kits`. Kiểm thử tải ảnh,
+đổi tên, lưu lại, tách phong cách và giao diện di động: `cd frontend && npm run test:kits`
+(cần build frontend và Chrome, không gọi AI).
+
 ## Từ kịch bản đến PNG thành phần và HTML animation
 
 ### Quy trình chung cho mọi style

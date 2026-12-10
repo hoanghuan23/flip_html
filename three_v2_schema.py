@@ -147,7 +147,8 @@ class Assembly(StrictModel):
         if len(parts)!=len(self.parts) or any(k in {'ASSEMBLY','constructor','prototype'} for k in parts):
             raise ValueError('ID bộ phận trùng hoặc là ID dành riêng.')
         count=0;estimated=0
-        for part in self.parts:
+        missing_materials=[]
+        for part_index,part in enumerate(self.parts):
             for edge in ('parent','driver'):
                 seen={part.id};node=part
                 while True:
@@ -156,8 +157,10 @@ class Assembly(StrictModel):
                     if target not in parts or target in seen:raise ValueError(f'{part.id}: tham chiếu {edge} không hợp lệ hoặc tạo vòng lặp.')
                     if edge=='driver' and not parts[target].motion:raise ValueError(f'{target}: driver cần motion.')
                     seen.add(target);node=parts[target]
-            for mesh in part.meshes:
-                if mesh.material not in self.materials:raise ValueError(f'{part.id}: vật liệu không tồn tại.')
+            for mesh_index,mesh in enumerate(part.meshes):
+                if mesh.material not in self.materials:
+                    missing_materials.append(
+                        f'assembly.parts[{part_index}] ({part.id}).meshes[{mesh_index}].material={mesh.material!r}')
                 n=mesh.repeat.count if mesh.repeat else 1
                 count+=n
                 g=mesh.geometry
@@ -165,6 +168,10 @@ class Assembly(StrictModel):
                     'sphere':g.segments*g.segments*2,'torus':g.segments*16,'capsule':g.segments*32,
                     'annular_sector':g.segments*16,'tube':max(48,len(g.points or [])*2)*12,
                     'extrude':len(g.profile or [])*8,'lathe':len(g.profile or [])*g.segments*2}[g.type])
+        if missing_materials:
+            raise ValueError('Vật liệu không tồn tại: '+'; '.join(missing_materials)+
+                '. Các ID đã khai báo trong assembly.materials: '+', '.join(self.materials)+
+                '. Sửa material cho khớp chính xác một ID đã khai báo hoặc khai báo vật liệu còn thiếu.')
         if count<1 or count>1500 or estimated>600000:
             raise ValueError(f'Ngân sách hình học: {count} mesh, khoảng {estimated} tam giác; tối đa 1500 mesh / 600000 tam giác.')
         return self
@@ -276,6 +283,9 @@ Design new 3D subjects with bounded procedural geometry; no train template or do
 Use the provided schema. JSON only, no executable code, URLs in geometry, or external assets.
 The environment is ALWAYS a built-in WHITE STUDIO with soft lighting/shadows. Never design scenery.
 Technical style: distinguish painted metal, steel, copper, rubber by color/roughness, smooth curved surfaces.
+Declare every material in assembly.materials, a dictionary keyed by material ID, before referencing it.
+Every parts[].meshes[].material must match one of those keys EXACTLY (case-sensitive), not a color or label.
+For example: "materials":{"steel":{"color":"#7c939c"}} and a mesh with "material":"steel".
 Geometry conventions: cylinder/cone/capsule and lathe run along Y; annular_sector/extrude depth runs along Z;
 angles are radians. tube follows points. extrude profile is a closed XY polygon; lathe profile is [radius,Y].
 For a hollow cylindrical cover or stator, use annular_sector (rotate X by PI/2 for a Y-axis shell),
