@@ -68,14 +68,14 @@
       ground: 560, start: 150, finish: 1150, scale: 0.94,
       jumpStart: 495, jumpEnd: 775, jumpHeight: 142,
       stride: 100, lean: 0.075,
-      suit: {file: 'skills/templates/character_rig/SUIT/DEFAULT/torso_side_right.png', pivot: [82, 211], scale: 0.66},
+      suit: {file: 'skills/templates/character_rig/SUIT/torso_side_right.png', pivot: [82, 211], scale: 0.66},
       head: {file: 'skills/templates/character_rig/HEAD/variant_happy_side_right.png', pivot: [88, 172], scale: 0.84},
       sockets: {neck: [7, -112], farShoulder: [-2, -86], nearShoulder: [14, -84], farHip: [-7, -2], nearHip: [7, 0]},
       arms: [
-        {file: 'skills/templates/character_rig/HAND/11_RUN/01_facing_right.png', pivot: [24, 99], wrist: [113, 39], scale: 0.64},
-        {file: 'skills/templates/character_rig/HAND/11_RUN/02_facing_right.png', pivot: [27, 29], wrist: [120, 64], scale: 0.64},
-        {file: 'skills/templates/character_rig/HAND/11_RUN/03_facing_right.png', pivot: [51, 24], wrist: [45, 106], scale: 0.72},
-        {file: 'skills/templates/character_rig/HAND/11_RUN/04_facing_right.png', pivot: [29, 29], wrist: [132, 60], scale: 0.64}
+        {file: 'skills/templates/character_rig/HAND/01_facing_right.png', pivot: [24, 99], wrist: [113, 39], scale: 0.64},
+        {file: 'skills/templates/character_rig/HAND/02_facing_right.png', pivot: [27, 29], wrist: [120, 64], scale: 0.64},
+        {file: 'skills/templates/character_rig/HAND/03_facing_right.png', pivot: [51, 24], wrist: [45, 106], scale: 0.72},
+        {file: 'skills/templates/character_rig/HAND/04_facing_right.png', pivot: [29, 29], wrist: [132, 60], scale: 0.64}
       ],
       // Toe/heel record the actual shoe heading, which differs between source poses.
       // Mirror the folded recovery silhouette so its knee bends behind the runner.
@@ -85,8 +85,8 @@
         {pivot: [36, 19], foot: [87, 119], heel: [87, 108], toe: [122, 82], sole: [[73, 108], [87, 119], [112, 100], [137, 80]]},
         {pivot: [34, 19], foot: [98, 113], heel: [111, 54], toe: [101, 101], sole: [[73, 86], [98, 113], [109, 98], [121, 63]]}
       ],
-      legRoot: 'skills/templates/character_rig/LEG/03_RUN/',
-      jumpLegRoot: 'skills/templates/character_rig/LEG/05_JUMP/',
+      legPrefix: 'skills/templates/character_rig/LEG/run_',
+      jumpLegPrefix: 'skills/templates/character_rig/LEG/jump_',
       jumpLeg: {pivot: [40, 18], scale: 0.78, sole: [[62, 105], [90, 111], [112, 91]]},
       // Each leg touches down at phase 0. Its opposite leg is half a cycle ahead.
       // Change sprites during recovery; keep one stable silhouette through ground contact.
@@ -117,11 +117,11 @@
       // These fixed scales preserve each PNG's aspect ratio throughout the animation.
       const scale = Math.hypot(51, 100) * 0.79 / Math.hypot(dx, dy);
       const rotation = Math.atan2(100, 51) - Math.atan2(dy, dx);
-      return {...frame, scale, rotation, file: `${RIG.legRoot}${side}_0${index + 1}_facing_right.png`};
+      return {...frame, scale, rotation, file: `${RIG.legPrefix}${side}_0${index + 1}_facing_right.png`};
     }
 
     function jumpLegAsset(side) {
-      return {...RIG.jumpLeg, file: `${RIG.jumpLegRoot}${side}_02_facing_right.png`};
+      return {...RIG.jumpLeg, file: `${RIG.jumpLegPrefix}${side}_02_facing_right.png`};
     }
 
     function loadImage(file) {

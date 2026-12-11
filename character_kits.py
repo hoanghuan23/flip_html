@@ -33,7 +33,9 @@ def supplied_character(script, asset, context):
     return bool(choices) and all(
         preset in config['presets']
         and config['presets'][preset]['view'] in ('front', 'side_right', 'side_left')
-        and config['presets'][preset]['parts']['suit'].startswith('SUIT/DEFAULT/')
+        and (config['presets'][preset]['parts']['suit'].startswith('SUIT/DEFAULT/')
+             or config['presets'][preset]['parts']['suit'] in (
+                 'SUIT/torso_front.png', 'SUIT/torso_side_left.png', 'SUIT/torso_side_right.png'))
         for preset in choices)
 
 

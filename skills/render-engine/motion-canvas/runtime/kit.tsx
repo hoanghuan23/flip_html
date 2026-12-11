@@ -268,7 +268,7 @@ export class KitCharacter extends Node {
     if(view!==oldView) throw Error('Change camera/view with a scene cut and a new KitCharacter preset');
     const from=this.definition.presets[this.preset].parts,to=this.definition.presets[preset].parts;
     if(view==='side_right'&&this.preset==='side_stand_right'&&
-       this.definition.images[to.arm_R as string].source==='HAND/07_ARM/up_R.png') {
+       ['HAND/up_R.png','HAND/07_ARM/up_R.png'].includes(this.definition.images[to.arm_R as string].source)) {
       yield* this.raiseSideArm(preset,duration);
       return;
     }

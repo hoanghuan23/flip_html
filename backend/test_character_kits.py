@@ -173,9 +173,9 @@ class SuppliedCharacterTests(unittest.TestCase):
 
     def test_side_rest_uses_lowered_forearms_instead_of_rotated_running_arms(self):
         presets = load_render_context('character-cartoon')['character_library']['presets']['presets']
-        self.assertEqual(presets['side_stand_right']['parts']['arm_L'], 'HAND/07_ARM/down_L.png')
-        self.assertEqual(presets['side_stand_right']['parts']['arm_R'], 'HAND/07_ARM/down_R.png')
-        self.assertEqual(presets['side_celebrate_right']['parts']['arm_L'], 'HAND/07_ARM/down_L.png')
+        self.assertEqual(presets['side_stand_right']['parts']['arm_L'], 'HAND/down_L.png')
+        self.assertEqual(presets['side_stand_right']['parts']['arm_R'], 'HAND/down_R.png')
+        self.assertEqual(presets['side_celebrate_right']['parts']['arm_L'], 'HAND/down_L.png')
 
     def test_stopping_commits_the_complete_standing_pose_after_an_overlapping_run(self):
         from PIL import Image, ImageChops

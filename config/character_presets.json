@@ -12,24 +12,24 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
+        "suit": "SUIT/torso_side_right.png",
         "arm_poses": [
-          "HAND/11_RUN/01_facing_right.png",
-          "HAND/11_RUN/02_facing_right.png",
-          "HAND/11_RUN/03_facing_right.png",
-          "HAND/11_RUN/04_facing_right.png"
+          "HAND/01_facing_right.png",
+          "HAND/02_facing_right.png",
+          "HAND/03_facing_right.png",
+          "HAND/04_facing_right.png"
         ],
         "leg_L_poses": [
-          "LEG/03_RUN/L_01_facing_right.png",
-          "LEG/03_RUN/L_02_facing_right.png",
-          "LEG/03_RUN/L_03_facing_right.png",
-          "LEG/03_RUN/L_04_facing_right.png"
+          "LEG/run_L_01_facing_right.png",
+          "LEG/run_L_02_facing_right.png",
+          "LEG/run_L_03_facing_right.png",
+          "LEG/run_L_04_facing_right.png"
         ],
         "leg_R_poses": [
-          "LEG/03_RUN/R_01_facing_right.png",
-          "LEG/03_RUN/R_02_facing_right.png",
-          "LEG/03_RUN/R_03_facing_right.png",
-          "LEG/03_RUN/R_04_facing_right.png"
+          "LEG/run_R_01_facing_right.png",
+          "LEG/run_R_02_facing_right.png",
+          "LEG/run_R_03_facing_right.png",
+          "LEG/run_R_04_facing_right.png"
         ]
       }
     },
@@ -38,24 +38,24 @@
       "view": "side_left",
       "parts": {
         "head": "HEAD/variant_happy_side_left.png",
-        "suit": "SUIT/DEFAULT/torso_side_left.png",
+        "suit": "SUIT/torso_side_left.png",
         "arm_poses": [
-          "HAND/11_RUN/01_facing_left.png",
-          "HAND/11_RUN/02_facing_left.png",
-          "HAND/11_RUN/03_facing_left.png",
-          "HAND/11_RUN/04_facing_left.png"
+          "HAND/01_facing_left.png",
+          "HAND/02_facing_left.png",
+          "HAND/03_facing_left.png",
+          "HAND/04_facing_left.png"
         ],
         "leg_L_poses": [
-          "LEG/03_RUN/L_01_facing_left.png",
-          "LEG/03_RUN/L_02_facing_left.png",
-          "LEG/03_RUN/L_03_facing_left.png",
-          "LEG/03_RUN/L_04_facing_left.png"
+          "LEG/run_L_01_facing_left.png",
+          "LEG/run_L_02_facing_left.png",
+          "LEG/run_L_03_facing_left.png",
+          "LEG/run_L_04_facing_left.png"
         ],
         "leg_R_poses": [
-          "LEG/03_RUN/R_01_facing_left.png",
-          "LEG/03_RUN/R_02_facing_left.png",
-          "LEG/03_RUN/R_03_facing_left.png",
-          "LEG/03_RUN/R_04_facing_left.png"
+          "LEG/run_R_01_facing_left.png",
+          "LEG/run_R_02_facing_left.png",
+          "LEG/run_R_03_facing_left.png",
+          "LEG/run_R_04_facing_left.png"
         ]
       }
     },
@@ -64,19 +64,19 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "stand_legs_pair": "LEG/01_PAIRS/stand_side_right.png",
+        "suit": "SUIT/torso_side_right.png",
+        "stand_legs_pair": "LEG/stand_side_right.png",
         "arm_poses": [
-          "HAND/11_RUN/01_facing_right.png",
-          "HAND/11_RUN/02_facing_right.png",
-          "HAND/11_RUN/03_facing_right.png",
-          "HAND/11_RUN/04_facing_right.png"
+          "HAND/01_facing_right.png",
+          "HAND/02_facing_right.png",
+          "HAND/03_facing_right.png",
+          "HAND/04_facing_right.png"
         ],
         "leg_L_poses": [
-          "LEG/05_JUMP/L_02_facing_right.png"
+          "LEG/jump_L_02_facing_right.png"
         ],
         "leg_R_poses": [
-          "LEG/05_JUMP/R_02_facing_right.png"
+          "LEG/jump_R_02_facing_right.png"
         ]
       }
     },
@@ -85,19 +85,19 @@
       "view": "side_left",
       "parts": {
         "head": "HEAD/variant_happy_side_left.png",
-        "suit": "SUIT/DEFAULT/torso_side_left.png",
-        "stand_legs_pair": "LEG/01_PAIRS/stand_side_left.png",
+        "suit": "SUIT/torso_side_left.png",
+        "stand_legs_pair": "LEG/stand_side_left.png",
         "arm_poses": [
-          "HAND/11_RUN/01_facing_left.png",
-          "HAND/11_RUN/02_facing_left.png",
-          "HAND/11_RUN/03_facing_left.png",
-          "HAND/11_RUN/04_facing_left.png"
+          "HAND/01_facing_left.png",
+          "HAND/02_facing_left.png",
+          "HAND/03_facing_left.png",
+          "HAND/04_facing_left.png"
         ],
         "leg_L_poses": [
-          "LEG/05_JUMP/L_02_facing_left.png"
+          "LEG/jump_L_02_facing_left.png"
         ],
         "leg_R_poses": [
-          "LEG/05_JUMP/R_02_facing_left.png"
+          "LEG/jump_R_02_facing_left.png"
         ]
       }
     }
@@ -108,10 +108,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/01_facing_right.png",
-        "arm_R": "HAND/11_RUN/03_facing_right.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/01_facing_right.png",
+        "arm_R": "HAND/03_facing_right.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "side_takeoff_right": {
@@ -119,10 +119,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/03_facing_right.png",
-        "arm_R": "HAND/11_RUN/02_facing_right.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/03_facing_right.png",
+        "arm_R": "HAND/02_facing_right.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "side_jump_right": {
@@ -130,10 +130,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/02_facing_right.png",
-        "arm_R": "HAND/11_RUN/04_facing_right.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/02_facing_right.png",
+        "arm_R": "HAND/04_facing_right.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "side_land_right": {
@@ -141,10 +141,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/11_RUN/03_facing_right.png",
-        "arm_R": "HAND/11_RUN/01_facing_right.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/03_facing_right.png",
+        "arm_R": "HAND/01_facing_right.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "side_stand_right": {
@@ -152,10 +152,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_focus_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "side_celebrate_right": {
@@ -163,10 +163,10 @@
       "view": "side_right",
       "parts": {
         "head": "HEAD/variant_happy_side_right.png",
-        "suit": "SUIT/DEFAULT/torso_side_right.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_side_right.png"
+        "suit": "SUIT/torso_side_right.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/up_R.png",
+        "legs_pair": "LEG/stand_side_right.png"
       }
     },
     "front_prof_research": {
@@ -174,10 +174,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/prof_head_focus.png",
-        "suit": "SUIT/10_PROF_RESEARCH/prof_body.png",
-        "arm_L": "HAND/10_PROF_RESEARCH/prof_arm_L_magnifier.png",
-        "arm_R": "HAND/10_PROF_RESEARCH/prof_arm_R_book.png",
-        "legs_pair": "LEG/01_PAIRS/prof_leg_stand.png"
+        "suit": "SUIT/prof_body.png",
+        "arm_L": "HAND/prof_arm_L_magnifier.png",
+        "arm_R": "HAND/prof_arm_R_book.png",
+        "legs_pair": "LEG/prof_leg_stand.png"
       }
     },
     "front_ghost": {
@@ -185,10 +185,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/ghost_head.png",
-        "suit": "SUIT/09_GHOST/ghost_body.png",
-        "arm_L": "HAND/09_GHOST/ghost_arm_L.png",
-        "arm_R": "HAND/09_GHOST/ghost_arm_R.png",
-        "legs_pair": "LEG/01_PAIRS/ghost_leg_tail.png"
+        "suit": "SUIT/ghost_body.png",
+        "arm_L": "HAND/ghost_arm_L.png",
+        "arm_R": "HAND/ghost_arm_R.png",
+        "legs_pair": "LEG/ghost_leg_tail.png"
       }
     },
     "front_doctor_point": {
@@ -196,10 +196,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/doc_head_neutral.png",
-        "suit": "SUIT/08_DOCTOR/doc_body_default.png",
-        "arm_L": "HAND/08_DOCTOR/doc_arm_L_clipboard.png",
-        "arm_R": "HAND/08_DOCTOR/doc_arm_R_point.png",
-        "legs_pair": "LEG/01_PAIRS/doc_leg_stand.png"
+        "suit": "SUIT/doc_body_default.png",
+        "arm_L": "HAND/doc_arm_L_clipboard.png",
+        "arm_R": "HAND/doc_arm_R_point.png",
+        "legs_pair": "LEG/doc_leg_stand.png"
       }
     },
     "front_excited": {
@@ -207,10 +207,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_excited.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/diagonal_up_L.png",
-        "arm_R": "HAND/07_ARM/diagonal_up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/diagonal_up_L.png",
+        "arm_R": "HAND/diagonal_up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_think": {
@@ -218,10 +218,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_think.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/think_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/think_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_happy": {
@@ -229,10 +229,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_cry": {
@@ -240,10 +240,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_cry.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/up_L.png",
-        "arm_R": "HAND/07_ARM/up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/up_L.png",
+        "arm_R": "HAND/up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_laught": {
@@ -251,10 +251,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_laugh.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/curl_front_L.png",
-        "arm_R": "HAND/07_ARM/curl_front_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/curl_front_L.png",
+        "arm_R": "HAND/curl_front_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_neutral": {
@@ -262,10 +262,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_neutral.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_sad": {
@@ -273,10 +273,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_sad.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_angry": {
@@ -284,10 +284,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_angry.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/01_BASIC/fist_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/fist_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_furious": {
@@ -295,10 +295,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_furious.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/01_BASIC/fist_L.png",
-        "arm_R": "HAND/01_BASIC/fist_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/fist_L.png",
+        "arm_R": "HAND/fist_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_anxious": {
@@ -306,10 +306,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_anxious.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/curl_front_L.png",
-        "arm_R": "HAND/07_ARM/curl_front_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/curl_front_L.png",
+        "arm_R": "HAND/curl_front_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_worried": {
@@ -317,10 +317,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_worried.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/forehead_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/forehead_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_surprised": {
@@ -328,10 +328,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_surprised.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/cover_mouth_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_astonished": {
@@ -339,10 +339,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_astonished.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_shock": {
@@ -350,10 +350,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_shock.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/up_L.png",
-        "arm_R": "HAND/07_ARM/up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/up_L.png",
+        "arm_R": "HAND/up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_shocked": {
@@ -361,10 +361,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_shocked.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/cover_mouth_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_awkward": {
@@ -372,10 +372,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_awkward.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_embarrassed": {
@@ -383,10 +383,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_embarrassed.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/cover_mouth_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_blush": {
@@ -394,10 +394,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_blush.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/cover_mouth_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/cover_mouth_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_shy": {
@@ -405,10 +405,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_shy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/06_EXPRESSION/hug_L.png",
-        "arm_R": "HAND/06_EXPRESSION/hug_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/hug_L.png",
+        "arm_R": "HAND/hug_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_focus": {
@@ -416,10 +416,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_focus.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/diagonal_down_L.png",
-        "arm_R": "HAND/07_ARM/diagonal_down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/diagonal_down_L.png",
+        "arm_R": "HAND/diagonal_down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_cool": {
@@ -427,10 +427,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_cool.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_proud": {
@@ -438,10 +438,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_proud.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/thumb_up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_cheer": {
@@ -449,10 +449,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_cheer.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/up_L.png",
-        "arm_R": "HAND/07_ARM/up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/up_L.png",
+        "arm_R": "HAND/up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_happy_closed": {
@@ -460,10 +460,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy_closed.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_wink": {
@@ -471,10 +471,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_wink.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/thumb_up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_love": {
@@ -482,10 +482,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_love.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/06_EXPRESSION/hug_L.png",
-        "arm_R": "HAND/06_EXPRESSION/hug_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/hug_L.png",
+        "arm_R": "HAND/hug_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_kiss": {
@@ -493,10 +493,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_kiss.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_mischief": {
@@ -504,10 +504,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_mischief.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_sick": {
@@ -515,10 +515,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_sick.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/forehead_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/forehead_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_sleep": {
@@ -526,10 +526,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_sleep.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_sleepy": {
@@ -537,10 +537,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_sleepy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/head_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/head_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_tired": {
@@ -548,10 +548,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_tired.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_yummy": {
@@ -559,10 +559,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_yummy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/06_EXPRESSION/chin_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/chin_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_point_right": {
@@ -570,10 +570,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/point_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/point_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_wave_right": {
@@ -581,10 +581,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/wave_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/wave_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_thumb_up_right": {
@@ -592,10 +592,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/thumb_up_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/thumb_up_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_ok_right": {
@@ -603,10 +603,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/02_GESTURE/ok_R.png",
-        "legs_pair": "LEG/01_PAIRS/stand_front.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/ok_R.png",
+        "legs_pair": "LEG/stand_front.png"
       }
     },
     "front_tiptoe": {
@@ -614,10 +614,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/diagonal_up_L.png",
-        "arm_R": "HAND/07_ARM/diagonal_up_R.png",
-        "legs_pair": "LEG/01_PAIRS/tiptoe.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/diagonal_up_L.png",
+        "arm_R": "HAND/diagonal_up_R.png",
+        "legs_pair": "LEG/tiptoe.png"
       }
     },
     "front_sit": {
@@ -625,10 +625,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_neutral.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/sit.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/sit.png"
       }
     },
     "front_squat": {
@@ -636,10 +636,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_happy.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/bend_L.png",
-        "arm_R": "HAND/07_ARM/bend_R.png",
-        "legs_pair": "LEG/01_PAIRS/squat.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/bend_L.png",
+        "arm_R": "HAND/bend_R.png",
+        "legs_pair": "LEG/squat.png"
       }
     },
     "front_kneel": {
@@ -647,10 +647,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_neutral.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/down_L.png",
-        "arm_R": "HAND/07_ARM/down_R.png",
-        "legs_pair": "LEG/01_PAIRS/kneel_one.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/down_L.png",
+        "arm_R": "HAND/down_R.png",
+        "legs_pair": "LEG/kneel_one.png"
       }
     },
     "front_jump": {
@@ -658,10 +658,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_excited.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/up_L.png",
-        "arm_R": "HAND/07_ARM/up_R.png",
-        "legs_pair": "LEG/01_PAIRS/jump.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/up_L.png",
+        "arm_R": "HAND/up_R.png",
+        "legs_pair": "LEG/jump.png"
       }
     },
     "front_land": {
@@ -669,10 +669,10 @@
       "view": "front",
       "parts": {
         "head": "HEAD/variant_excited.png",
-        "suit": "SUIT/DEFAULT/torso_front.png",
-        "arm_L": "HAND/07_ARM/diagonal_down_L.png",
-        "arm_R": "HAND/07_ARM/diagonal_down_R.png",
-        "legs_pair": "LEG/01_PAIRS/land.png"
+        "suit": "SUIT/torso_front.png",
+        "arm_L": "HAND/diagonal_down_L.png",
+        "arm_R": "HAND/diagonal_down_R.png",
+        "legs_pair": "LEG/land.png"
       }
     }
   }

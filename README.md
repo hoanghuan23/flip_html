@@ -530,14 +530,17 @@ thẻ ở góc phải và có thể dùng đồng thời với nền.
 `config/character_presets.json` chọn ảnh đầu, thân, hai tay và chân cho từng tư thế.
 Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
 sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép hình.
+Ảnh bộ phận nằm trực tiếp trong `HAND/`, `LEG/` và `SUIT/`, không chia thư mục con.
+Ảnh chân theo động tác có tiền tố `walk_`, `run_`, `kick_`, `jump_`, `slide_`, `step_`;
+ảnh trang phục có tên chung thêm tiền tố `casual_`, `school_`, `sport_`, `sleepwear_`, `formal_`, `winter_` để tránh trùng tên.
 
 Bộ ảnh nhìn ngang từ `RUN_KIT/` đã được chuyển vào thư viện: đầu vui vẻ là
 `HEAD/variant_happy_side_left.png` và `HEAD/variant_happy_side_right.png`;
 biến thể tập trung khi chạy sang phải là `HEAD/variant_focus_side_right.png`. Thân áo
-hoodie đỏ không dính tay là `SUIT/DEFAULT/torso_side_left.png` và
-`SUIT/DEFAULT/torso_side_right.png`, còn bốn tư thế tay mỗi hướng nằm trong
-`HAND/11_RUN/`. Bộ chân chạy giữ ở `LEG/03_RUN/`; ảnh nhảy dùng dáng `02`
-trong `LEG/05_JUMP/` để mũi giày luôn hướng theo chiều di chuyển. Mở
+hoodie đỏ không dính tay là `SUIT/torso_side_left.png` và
+`SUIT/torso_side_right.png`, còn bốn tư thế tay mỗi hướng nằm trong
+`HAND/`. Bộ chân chạy trong `LEG/` có tiền tố `run_`; ảnh nhảy dùng dáng `02`
+với tiền tố `jump_` để mũi giày luôn hướng theo chiều di chuyển. Mở
 `run_kit_demo.html` trực tiếp trong trình duyệt để xem
 Xeko chạy lấy đà, nhảy qua vật cản rồi tiếp đất bằng các ảnh bộ phận có sẵn.
 Bộ này chưa được tích hợp vào pipeline preset sinh PNG toàn thân.
@@ -563,19 +566,19 @@ từ các ảnh bộ phận nằm trong `xeko_race_video.html`; MP4 có lời th
 không phản hồi, `SCRIPT_API_TIMEOUT_SECONDS` giới hạn một lần gọi (mặc định 600 giây).
 
 Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
-thân trong `SUIT/08_DOCTOR/`, hai tay trong `HAND/08_DOCTOR/` và chân trong
-`LEG/01_PAIRS/` (giữ nguyên tên file `doc_*.png`). Preset `front_doctor_point`
+thân trong `SUIT/`, hai tay trong `HAND/` và chân trong
+`LEG/` (giữ nguyên tên file `doc_*.png`). Preset `front_doctor_point`
 chọn đủ năm ảnh cho Xeko mặc trang phục bác sĩ, tay trái cầm bảng hồ sơ và tay
 phải giơ ngón trỏ để giải thích.
 
 Bộ ảnh ghost được lưu theo cùng cấu trúc: đầu trong `HEAD/`, thân
-trong `SUIT/09_GHOST/`, hai tay trong `HAND/09_GHOST/` và đuôi ma trong
-`LEG/01_PAIRS/` (giữ nguyên tên file `ghost_*.png`). Preset `front_ghost` chọn
+trong `SUIT/`, hai tay trong `HAND/` và đuôi ma trong
+`LEG/` (giữ nguyên tên file `ghost_*.png`). Preset `front_ghost` chọn
 đủ năm ảnh cho Xeko cosplay ghost (hóa trang ma), với đuôi ma thay cho chân.
 
 Bộ ảnh giáo sư nghiên cứu được lưu với đầu trong `HEAD/`, thân trong
-`SUIT/10_PROF_RESEARCH/`, hai tay trong `HAND/10_PROF_RESEARCH/` và chân trong
-`LEG/01_PAIRS/` (giữ nguyên tên file `prof_*.png`). Preset `front_prof_research`
+`SUIT/`, hai tay trong `HAND/` và chân trong
+`LEG/` (giữ nguyên tên file `prof_*.png`). Preset `front_prof_research`
 chọn đủ năm ảnh cho nhân vật mặc trang phục giáo sư nghiên cứu, nét mặt tập
 trung, tay trái cầm kính lúp và tay phải cầm sách. Hai thư mục nhập ảnh ban đầu
 `ghost_rig/` và `prof_research/` đã được xóa sau khi kiểm tra bản sao trong thư viện.
