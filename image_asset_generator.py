@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from token_usage import track_request, usage_stage
+from token_usage import image_generation_usage, track_request, usage_stage
 
 from PIL import Image, ImageOps
 
@@ -197,49 +197,50 @@ class ImageAssetGenerator:
         request = Request(self.config["url"], method="POST",
                           data=json.dumps(body).encode(),
                           headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
-        try:
-            started = time.monotonic()
-            with usage_stage(self.usage_stage), track_request() as observe:
-                try:
-                    with urlopen(request, timeout=None) as response:
-                        # Base64 adds ~1/3 overhead. Bound the JSON response too.
-                        raw = response.read(MAX_BYTES * 2 + 1)
-                except HTTPError as error:
-                    raise image_http_error(error, self.config['key'], observe,
-                                           references=bool(references)) from error
-                if len(raw) > MAX_BYTES * 2:
-                    raise ValueError("Response ảnh vượt giới hạn.")
-                payload = json.loads(raw)
-                observe(payload)
-        except (URLError, TimeoutError) as error:
-            raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
-        try:
-            if not isinstance(payload, dict):
-                raise ValueError("/generate-image phải trả một JSON object.")
-            if payload.get("success") is False:
-                raise ValueError("/generate-image báo sinh ảnh thất bại.")
-            data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
-        except (KeyError, IndexError, TypeError, binascii.Error) as error:
-            raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            info = validate_png(data, transparent=transparent)
-        except ValueError:
-            # Keep the rejected response for diagnosis.
-            (self.output_dir / f"{key}.rejected.png").write_bytes(data)
-            raise
-        original = data
-        data = normalize_png(data, requested_size, transparent=transparent)
-        info = validate_png(data, transparent=transparent, expected_size=requested_size)
-        # Keep a source only when local resizing actually changes the response.
-        source_path = path.with_suffix('.source.png')
-        if original != data:
-            atomic_write(source_path, original)
-        else:
-            source_path.unlink(missing_ok=True)
-        atomic_write(path, data)
-        atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
-                    "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
-                    'elapsed_seconds': round(time.monotonic() - started, 3)},
-                    ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
-        return path, {**info, "request_key": key, 'resumed': False}
+        with usage_stage(self.usage_stage), image_generation_usage():
+            try:
+                started = time.monotonic()
+                with track_request() as observe:
+                    try:
+                        with urlopen(request, timeout=None) as response:
+                            # Base64 adds ~1/3 overhead. Bound the JSON response too.
+                            raw = response.read(MAX_BYTES * 2 + 1)
+                    except HTTPError as error:
+                        raise image_http_error(error, self.config['key'], observe,
+                                               references=bool(references)) from error
+                    if len(raw) > MAX_BYTES * 2:
+                        raise ValueError("Response ảnh vượt giới hạn.")
+                    payload = json.loads(raw)
+                    observe(payload)
+            except (URLError, TimeoutError) as error:
+                raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
+            try:
+                if not isinstance(payload, dict):
+                    raise ValueError("/generate-image phải trả một JSON object.")
+                if payload.get("success") is False:
+                    raise ValueError("/generate-image báo sinh ảnh thất bại.")
+                data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
+            except (KeyError, IndexError, TypeError, binascii.Error) as error:
+                raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                info = validate_png(data, transparent=transparent)
+            except ValueError:
+                # Keep the rejected response for diagnosis.
+                (self.output_dir / f"{key}.rejected.png").write_bytes(data)
+                raise
+            original = data
+            data = normalize_png(data, requested_size, transparent=transparent)
+            info = validate_png(data, transparent=transparent, expected_size=requested_size)
+            # Keep a source only when local resizing actually changes the response.
+            source_path = path.with_suffix('.source.png')
+            if original != data:
+                atomic_write(source_path, original)
+            else:
+                source_path.unlink(missing_ok=True)
+            atomic_write(path, data)
+            atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
+                        "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
+                        'elapsed_seconds': round(time.monotonic() - started, 3)},
+                        ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
+            return path, {**info, "request_key": key, 'resumed': False}

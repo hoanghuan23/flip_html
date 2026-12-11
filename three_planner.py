@@ -1,6 +1,6 @@
 """Plan shared procedural geometry and narrated scenes without the 2D prompt."""
 import json
-`from pydantic import ValidationError
+from pydantic import ValidationError
 from script_analysis import (parse_detailed, check_source_limits, split_input,
                              normalize_timing, limit_errors, UNVERIFIED_WARNING)
 from three_v2_schema import Screenplay, validate_script

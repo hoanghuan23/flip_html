@@ -1,0 +1,102 @@
+# Character Kit Lab
+
+Giao diện cục bộ để tạo tư thế và chuyển động từ ảnh nhân vật. Luồng tạo mới dùng **ảnh nhân vật hoàn chỉnh**, không tách đầu, thân, tay, chân hoặc đo điểm gắn.
+
+## Chạy giao diện
+
+Từ root repository:
+
+```bash
+python3 experiments/character_kit_lab/serve.py
+```
+
+Mở **http://127.0.0.1:8766**. Có thể dùng `--port 8767 --runs /tmp/character-kit-tests` để chạy một bộ dữ liệu riêng. Giao diện dùng FastAPI/Uvicorn và JavaScript thuần, không cần build frontend.
+
+Tải tối đa bốn ảnh của cùng một nhân vật: trước (bắt buộc), sau, trái và phải (tùy chọn). PNG/JPG/WEBP tĩnh, tối đa 5 MB/ảnh. Các ảnh bổ sung giúp giữ nhận diện và trang phục; đầu ra giữ góc nhìn yêu cầu, không ghép các góc thành nhiều nhân vật.
+
+Prompt phân tích, tạo dáng và tạo chu kỳ dùng ảnh gốc làm chuẩn cho vóc dáng: tỷ lệ đầu–thân, chiều dài và độ đầy của thân, hông, chiều dài và độ dày tay chân. Khi đổi sang góc nghiêng, giữ thể tích ngực/bụng/lưng theo cùng cơ thể; dùng ảnh ngang nếu có, hoặc suy ra thận trọng từ vóc dáng gốc. Bước kiểm tra đối chiếu với ảnh gốc để báo lỗi nếu thân bị thu nhỏ hoặc gầy đi ngoài yêu cầu, kể cả khi các khung chạy nhất quán với nhau. Đây là ràng buộc prompt và đánh giá thị giác, không phải phép đo hay bảo đảm hình học.
+
+## Quy trình
+
+**Tạo nhân vật:** phân tích nhận diện/trang phục rồi sinh dáng chuẩn. Tối đa **1 lượt phân tích + 1 lượt sinh ảnh** khi chưa có cache. Sau đó mô tả yêu cầu trong chat.
+
+**Tạo hoặc chỉnh một tư thế:** lập kế hoạch → sinh một ảnh hoàn chỉnh → kiểm tra kết quả. Tối đa **3 lượt gọi AI**, gồm một lượt sinh ảnh. Chọn một tư thế hoặc khung chạy làm tham chiếu để chỉnh tiếp. Các ảnh trước đó được giữ nguyên.
+
+**Đạo cụ và trang phục:** yêu cầu trực tiếp trong chat, ví dụ “nhân vật mặt cười, tay trái cầm sách, tay phải cầm kính lúp” hoặc “đổi sang áo blouse trắng, giữ tư thế hiện tại”. Trái/phải là của nhân vật. AI vẽ đạo cụ và trang phục trong cùng ảnh hoàn chỉnh, rồi kiểm tra đủ vật dụng, đúng tay và đúng trang phục. Chọn ảnh đã tạo trong **Dựa trên** để chỉnh tiếp, thêm/bỏ đạo cụ hay thay đồ; các chi tiết không được yêu cầu đổi sẽ được giữ theo ảnh này. Áp dụng cả khi tạo chu kỳ chạy, không thêm lượt gọi AI.
+
+**Tạo chu kỳ chạy:** lập kế hoạch các pha → sinh một sprite sheet → Python cắt các ô → kiểm tra cả chu kỳ → phát lặp. Mặc định 6 khung, hỗ trợ 4–12 khung theo yêu cầu. Tối đa **3 lượt gọi AI**, gồm một lượt sinh sheet. Không gọi AI cho từng khung hay từng bộ phận.
+
+Các khung được cắt theo cùng canvas, giữ nguyên tỉ lệ, vị trí gốc và đường nền. Sprite phát đúng các khung đã được kiểm tra. Kiểm tra cục bộ phát hiện khung rỗng, cắt cụt và khung giống hệt nhau; AI kiểm tra nhận diện, trang phục, nhịp chạy và đoạn nối cuối về đầu. Kết quả có lỗi vẫn xem được nhưng mang trạng thái **Cần chỉnh sửa**.
+
+Đây là đánh giá ảnh và chuỗi khung, không bảo đảm chất lượng hoạt hình chỉ từ việc API trả thành công.
+
+## Chạy tiếp và cache
+
+Nếu một lượt bị gián đoạn, bấm **Chạy tiếp** để dùng lại kế hoạch và ảnh đã lưu của chính lượt đó. Ảnh tư thế hoặc sprite sheet đã có sẽ được tái sử dụng; phần kiểm tra chưa xong được thực hiện tiếp. Gửi một tin nhắn mới tạo lượt mới với cache riêng.
+
+Kết quả chỉ được đăng ký vào danh sách tư thế sau khi hoàn tất kiểm tra. Mỗi lượt lưu một kết quả riêng và không ghi đè ảnh cũ. Token usage được lưu theo số liệu dịch vụ trả về; trường không đủ dữ liệu được ghi là null.
+
+## Token cho từng yêu cầu
+
+`kit/_internal/token_usage.json` chỉ giữ một dòng thống kê cho mỗi request:
+
+- `character_kit_lab.master`: lượt tạo dáng chuẩn.
+- `character_chat.<turn-id>`: từng yêu cầu chat; đối chiếu nội dung ở `chat_requests/<turn-id>.json` bên ngoài kit.
+
+Mỗi request chỉ có sáu trường:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `input_tokens` | Tổng token đầu vào, đã bao gồm cache |
+| `output_tokens` | Tổng token đầu ra |
+| `cached_input_tokens` | Phần input được cache |
+| `generation_attempts` | Số lần thực sự gửi yêu cầu sinh ảnh |
+| `generation_failures` | Số lần sinh ảnh lỗi API, phản hồi hoặc PNG không hợp lệ |
+| `generation_retries` | Số lần tạo thêm sau lần đầu: `max(generation_attempts - 1, 0)` |
+
+Token bao gồm các bước lập kế hoạch, sinh ảnh và kiểm tra, kể cả request lỗi nếu dịch vụ trả usage. Dùng lại cache không tăng token hoặc số lần tạo. Một sheet sáu khung tính là một lần tạo ảnh. Kết quả bị đánh giá `needs_revision` không tự tính là lỗi sinh ảnh; chỉ đếm lỗi khiến bước sinh ảnh không hoàn tất.
+
+`null` nghĩa là thiếu dữ liệu, không phải bằng 0. Với dữ liệu cũ chưa tách từng lượt, tổng được giữ dưới `unattributed`; bộ đếm lỗi không suy ra được sẽ là `null`. Khi chạy tiếp cùng request, các số liệu mới được cộng dồn. Nếu một request không có usage, các trường token của lượt đó là `null` vì không xác định được tổng chính xác.
+
+## Dữ liệu
+
+```text
+runs/web/<job-id>/
+├── input.png                    # Ảnh chính chuẩn hóa
+├── inputs/                      # Các góc ảnh đầu vào nếu có
+├── job.json
+├── chat.json
+├── chat_requests/
+└── kit/
+    ├── source.png
+    ├── master.png
+    ├── previews/                # Ảnh tư thế và các khung chạy
+    │   └── animations/<turn>/   # sprites.png, contact_sheet.png, animation.json
+    ├── character_presets.json
+    ├── report.json
+    └── _internal/               # Kế hoạch, sheet nguồn, cache, prompt, phản hồi, usage
+```
+
+Preset mới có `kind: "image"`, `image` trỏ tới PNG hoàn chỉnh và `parts: {}` để tương thích schema cũ. Manifest chuyển động lưu thứ tự khung, pha, thời lượng, fps, kích thước ô và đường dẫn sprite.
+
+Bộ kit cũ vẫn đọc được để xem kết quả và làm ảnh tham chiếu. Đọc ảnh ráp cũ không sinh hoặc tách thêm bộ phận. Các công cụ chuyển cấu trúc dữ liệu cũ còn trong `part_storage.py`; không dùng chúng để tạo ảnh mới.
+
+## CLI tạo dáng chuẩn
+
+```bash
+python3 experiments/character_kit_lab/run.py \
+  --image /duong/dan/nhan-vat.png \
+  --output experiments/character_kit_lab/runs/demo \
+  --id nhan-vat-demo --name "Nhân vật demo"
+```
+
+Dùng `--resume` để tận dụng cache; `--regenerate master` hoặc `--regenerate identity` để tạo lại bước tương ứng. Các tham số `--pack` và `--stage all` được nhận để tương thích lệnh cũ, nhưng không tạo bộ phận. Mô tả tư thế và chuyển động qua giao diện chat.
+
+## Kiểm tra không gọi AI thật
+
+```bash
+python3 -m unittest discover -s experiments/character_kit_lab -t . -q
+node experiments/character_kit_lab/browser_test.cjs
+```
+
+Các fixture kiểm tra số lượt gọi, cắt khung đúng pixel, sprite playback, chỉnh ảnh tiếp, chạy tiếp từ sheet có sẵn, lỗi kiểm tra, dữ liệu cũ, API và giao diện desktop/mobile. Chúng không chứng minh model thật giữ được nhận diện hoặc tạo chuyển động đẹp.

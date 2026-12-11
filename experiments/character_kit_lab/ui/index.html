@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Character Kit Lab · Tạo tư thế và chuyển động</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%237c55df'/%3E%3Ctext x='11' y='29' fill='white' font-size='27' font-family='sans-serif'%3EK%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/ui/style.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/" aria-label="Character Kit Lab"><span class="brand-mark">K</span> Character Kit <strong>Lab</strong></a><span class="local-badge">Bản thử nghiệm</span></header>
+  <main>
+    <div class="intro"><div><p class="eyebrow">MỘT NHÂN VẬT, NHIỀU CÁCH THỂ HIỆN</p><h1>Tạo tư thế và chuyển động từ ảnh.</h1><p>Tải tối đa 4 ảnh trước, sau, trái, phải để giữ nhận diện và trang phục nhân vật.</p></div><div class="flow" aria-label="Quy trình"><span>Ảnh gốc</span><span class="flow-line"></span><span>Tư thế</span><span class="flow-line"></span><span>Chuyển động</span></div></div>
+    <div id="global-error" class="notice error" role="alert" hidden></div>
+    <div class="workspace">
+      <aside>
+        <section class="panel upload-panel" aria-labelledby="upload-heading">
+          <div class="section-heading"><h2 id="upload-heading">Tạo nhân vật</h2><span class="small-tag">PNG · JPG · WEBP</span></div>
+          <form id="upload-form">
+            <p class="upload-hint">Tối đa 4 ảnh cùng một nhân vật · 5 MB/ảnh. Bấm vào ảnh để thay.</p>
+            <div class="view-inputs">
+              <div class="view-slot" data-view="front">
+                <div class="view-heading"><strong>Trước</strong><span>Bắt buộc</span></div>
+                <label id="drop-zone" class="drop-zone" for="image-input" tabindex="0" role="button" aria-label="Chọn ảnh nhân vật · Góc trước">
+                  <input id="image-input" data-view="front" name="front" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="sr-only">
+                  <div class="upload-empty"><span class="view-upload-icon" aria-hidden="true">＋</span><strong>Chọn ảnh</strong><span>hoặc kéo vào đây</span></div>
+                  <img class="input-preview" alt="Ảnh góc trước đã chọn" hidden>
+                </label>
+                <div class="file-info" hidden><span class="file-name"></span><button type="button" class="text-button remove-file" aria-label="Xóa ảnh góc trước">Xóa</button></div>
+              </div>
+              <div class="view-slot" data-view="back">
+                <div class="view-heading"><strong>Sau</strong><span>Tùy chọn</span></div>
+                <label id="drop-zone-back" class="drop-zone" for="image-input-back" tabindex="0" role="button" aria-label="Chọn ảnh nhân vật · Góc sau">
+                  <input id="image-input-back" data-view="back" name="back" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="sr-only">
+                  <div class="upload-empty"><span class="view-upload-icon" aria-hidden="true">＋</span><strong>Chọn ảnh</strong><span>hoặc kéo vào đây</span></div>
+                  <img class="input-preview" alt="Ảnh góc sau đã chọn" hidden>
+                </label>
+                <div class="file-info" hidden><span class="file-name"></span><button type="button" class="text-button remove-file" aria-label="Xóa ảnh góc sau">Xóa</button></div>
+              </div>
+              <div class="view-slot" data-view="left">
+                <div class="view-heading"><strong>Trái</strong><span>Tùy chọn</span></div>
+                <label id="drop-zone-left" class="drop-zone" for="image-input-left" tabindex="0" role="button" aria-label="Chọn ảnh nhân vật · Góc trái">
+                  <input id="image-input-left" data-view="left" name="left" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="sr-only">
+                  <div class="upload-empty"><span class="view-upload-icon" aria-hidden="true">＋</span><strong>Chọn ảnh</strong><span>hoặc kéo vào đây</span></div>
+                  <img class="input-preview" alt="Ảnh góc trái đã chọn" hidden>
+                </label>
+                <div class="file-info" hidden><span class="file-name"></span><button type="button" class="text-button remove-file" aria-label="Xóa ảnh góc trái">Xóa</button></div>
+              </div>
+              <div class="view-slot" data-view="right">
+                <div class="view-heading"><strong>Phải</strong><span>Tùy chọn</span></div>
+                <label id="drop-zone-right" class="drop-zone" for="image-input-right" tabindex="0" role="button" aria-label="Chọn ảnh nhân vật · Góc phải">
+                  <input id="image-input-right" data-view="right" name="right" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" class="sr-only">
+                  <div class="upload-empty"><span class="view-upload-icon" aria-hidden="true">＋</span><strong>Chọn ảnh</strong><span>hoặc kéo vào đây</span></div>
+                  <img class="input-preview" alt="Ảnh góc phải đã chọn" hidden>
+                </label>
+                <div class="file-info" hidden><span class="file-name"></span><button type="button" class="text-button remove-file" aria-label="Xóa ảnh góc phải">Xóa</button></div>
+              </div>
+            </div>
+            <div id="upload-error" class="notice error" role="alert" hidden></div>
+            <label class="field-label" for="character-name">Tên nhân vật</label>
+            <input id="character-name" name="name" type="text" maxlength="80" placeholder="Ví dụ: Linh – nhà thám hiểm" required>
+            <p id="request-estimate" class="estimate">Tạo dáng chuẩn trước, sau đó mô tả tư thế hoặc chuyển động trong chat.</p>
+            <button id="submit-button" class="primary wide" type="submit" disabled>Tạo dáng chuẩn</button>
+          </form>
+        </section>
+        <section class="panel history-panel" aria-labelledby="history-heading"><div class="section-heading"><h2 id="history-heading">Các lượt thử</h2><button type="button" id="refresh-history" class="text-button">Làm mới</button></div><div id="history-error" class="notice error" role="alert" hidden></div><div id="history"><p class="muted">Đang tải…</p></div></section>
+      </aside>
+      <div class="results-column">
+        <section id="empty-state" class="panel empty-state">
+          <span class="small-tag purple-tag">KHÔNG GIAN XEM THỬ</span>
+          <p class="small-tag purple-tag">ẢNH → TƯ THẾ → CHUYỂN ĐỘNG</p>
+          <h2>Nhân vật của bạn, sẵn sàng diễn xuất.</h2><p>Bắt đầu bằng một ảnh toàn thân rõ nét.<br>Tạo ảnh tư thế hoặc chu kỳ chuyển động ngay trong chat.</p>
+          <div class="tips"><strong>Một ảnh đầu vào tốt</strong><span>Thấy rõ đầu, tay và chân</span><span>Chỉ có một nhân vật hoạt hình</span><span>Trang phục và phụ kiện rõ ràng</span></div>
+        </section>
+        <section id="job-panel" class="panel" aria-labelledby="job-title" hidden>
+          <div class="job-header"><div><p class="eyebrow" id="job-subtitle"></p><h2 id="job-title"></h2></div><span id="job-status" class="status-badge"></span></div>
+          <div id="progress-section"><ol id="progress-steps" class="progress-steps"></ol><p id="current-event" class="current-event" role="status" aria-live="polite"></p></div>
+          <div id="job-error" class="notice error" role="alert" hidden></div>
+          <div id="job-notice" class="notice" hidden></div>
+          <div id="job-actions" class="job-actions"></div>
+          <div class="tabs" role="tablist" aria-label="Xem kết quả"><button type="button" role="tab" data-tab="master" id="tab-master" aria-controls="result-content" aria-selected="true">Dáng chuẩn</button><button type="button" role="tab" data-tab="presets" id="tab-presets" aria-controls="result-content" aria-selected="false" tabindex="-1">Preset</button><button type="button" role="tab" data-tab="report" id="tab-report" aria-controls="result-content" aria-selected="false" tabindex="-1">Báo cáo</button></div>
+          <div id="result-content" class="result-content" role="tabpanel" aria-labelledby="tab-master" tabindex="0"></div>
+        </section>
+        <section id="chat-panel" class="panel chat-panel" aria-labelledby="chat-heading" hidden>
+          <div class="chat-header"><div><p class="eyebrow">TẠO THEO MÔ TẢ</p><h2 id="chat-heading">Chat với AI</h2></div><span class="chat-ai-badge">AI</span></div>
+          <p class="chat-description" id="chat-description">Mô tả biểu cảm, tư thế, đạo cụ hoặc trang phục. AI giữ nhận diện và những chi tiết bạn không yêu cầu đổi.</p>
+          <div id="chat-messages" class="chat-messages" role="log" aria-label="Cuộc trò chuyện với AI" aria-live="polite" aria-relevant="additions text"></div>
+          <div id="chat-suggestions" class="chat-suggestions"><button type="button" data-suggestion="Tạo dáng chạy cho nhân vật, giữ góc nhìn ảnh gốc">Tạo chu kỳ chạy</button><button type="button" data-suggestion="Cho nhân vật mỉm cười và vẫy tay phải chào">Mỉm cười, vẫy chào</button><button type="button" data-suggestion="Nhân vật mặt cười, tay trái cầm sách, tay phải cầm kính lúp">Cầm sách, kính lúp</button><button type="button" data-suggestion="Đổi sang áo blouse trắng, giữ khuôn mặt và tư thế hiện tại">Đổi trang phục</button></div>
+          <div id="chat-error" class="notice error" role="alert" hidden></div>
+          <form id="chat-form" class="chat-form">
+            <label for="chat-base" class="chat-base-label">Dựa trên</label><select id="chat-base"><option value="">Tự chọn theo cuộc trò chuyện</option></select>
+            <label for="chat-input" class="sr-only">Mô tả biểu cảm, hành động, đạo cụ hoặc trang phục</label>
+            <textarea id="chat-input" rows="3" maxlength="4000" placeholder="Ví dụ: Mặt cười, mặc áo blouse trắng, tay trái cầm sách, tay phải cầm kính lúp…" required></textarea>
+            <div class="chat-compose-footer"><p id="chat-hint">Tạo tư thế, thêm đạo cụ, đổi trang phục hoặc tạo chu kỳ chạy. Enter để gửi, Shift + Enter để xuống dòng.</p><button type="submit" id="chat-send" class="primary" disabled>Gửi mô tả</button></div>
+          </form>
+        </section>
+      </div>
+    </div>
+    <footer>Character Kit Lab <span>·</span> Giữ nhận diện, trang phục và tỷ lệ từ ảnh tham chiếu.</footer>
+  </main>
+</body>
+</html>
