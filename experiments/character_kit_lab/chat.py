@@ -113,7 +113,8 @@ def image_result(request, preset_id, name, description, view, image, status, rep
     return {'operation': 'create', 'presetId': preset_id, 'turnId': request['id'],
             'name': name, 'createdAt': request['createdAt'], 'status': status,
             'message': f'Đã tạo “{name}”.' if status == 'review_passed' else f'Đã tạo bản thử cần chỉnh sửa: “{name}”.',
-            'preset': {'kind': 'image', 'view': view, 'description': description, 'image': image, 'parts': {}},
+            'preset': {'kind': 'image', 'view': view, 'description': description, 'image': image,
+                       'status': status, 'parts': {}},
             'parts': {}, 'report': report, 'image': image}
 
 
@@ -236,7 +237,8 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         sprite.alpha_composite(image, (index % columns * CANVAS[0], index // columns * CANVAS[1]))
     sprite_path = output / 'sprites.png'
     write_bytes(sprite_path, png_bytes(sprite))
-    animation = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'name': plan['name'], 'view': view,
+    animation = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'name': plan['name'],
+                 'description': plan['description'], 'view': view,
                  'fps': 10, 'loop': loop, 'frameCount': count, 'canvas': list(CANVAS),
                  'columns': columns, 'rows': rows, 'status': status,
                  'sprite': sprite_path.relative_to(root).as_posix(),

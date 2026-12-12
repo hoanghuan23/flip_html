@@ -15,6 +15,8 @@ const base = (styleId: string) => `/api/styles/${encodeURIComponent(styleId)}/ki
 export const listKits = (styleId: string) => api<{ kits: KitImage[] }>(base(styleId));
 export const renameKit = (styleId: string, kitId: string, name: string) =>
   api<KitImage>(`${base(styleId)}/${encodeURIComponent(kitId)}/name`, { name });
+export const deleteKit = (styleId: string, kitId: string) =>
+  api<{ id: string }>(`${base(styleId)}/${encodeURIComponent(kitId)}/delete`, {});
 
 const formats: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", svg: "image/svg+xml",

@@ -138,6 +138,46 @@ class StyleKitTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.url).json(), {'kits': []})
         self.assertEqual(list((self.templates / 'style_kits' / 'character-cartoon').iterdir()), [])
 
+    def test_delete_removes_original_image_metadata_and_directory_permanently(self):
+        kept = self.upload(filename='keep.png').json()
+        for fmt, extension, mime in [('PNG', 'png', 'image/png'), ('JPEG', 'jpg', 'image/jpeg'),
+                                     ('WEBP', 'webp', 'image/webp'), (None, 'svg', 'image/svg+xml')]:
+            with self.subTest(extension=extension):
+                kit = self.upload(SVG if fmt is None else raster(fmt), f'delete.{extension}', mime).json()
+                directory = self.templates / 'style_kits' / kit['styleId'] / kit['id']
+                response = self.client.post(self.url + '/' + kit['id'] + '/delete')
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), {'id': kit['id']})
+                self.assertFalse(directory.exists())
+                self.assertEqual(self.client.get(kit['imageUrl']).status_code, 404)
+                self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'gone'}).status_code, 404)
+        with TestClient(create_app(self.storage, templates_root=self.templates)) as restarted:
+            self.assertEqual(restarted.get(self.url).json()['kits'], [kept])
+            self.assertEqual(restarted.get(kept['imageUrl']).status_code, 200)
+
+    def test_delete_is_isolated_by_style_and_rejects_missing_or_invalid_ids(self):
+        kit = self.upload().json()
+        other_url = '/api/styles/art-svg/kits'
+        other = self.upload(url=other_url).json()
+        for url in [other_url + '/' + kit['id'] + '/delete',
+                    '/api/styles/unknown-style/kits/' + kit['id'] + '/delete',
+                    self.url + '/not-an-id/delete', self.url + '/' + '0' * 32 + '/delete']:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.post(url).status_code, 404)
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 200)
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 404)
+        self.assertEqual(self.client.get(other_url).json()['kits'], [other])
+        self.assertEqual(self.client.get(other['imageUrl']).status_code, 200)
+
+    def test_delete_storage_error_is_reported_and_can_be_retried(self):
+        kit = self.upload().json()
+        url = self.url + '/' + kit['id'] + '/delete'
+        with patch('backend.style_kits.shutil.rmtree', side_effect=OSError('permission denied')):
+            self.assertEqual(self.client.post(url).status_code, 503)
+        self.assertEqual(self.client.get(self.url).json()['kits'], [kit])
+        self.assertEqual(self.client.get(kit['imageUrl']).status_code, 200)
+        self.assertEqual(self.client.post(url).status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

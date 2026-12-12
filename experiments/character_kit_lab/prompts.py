@@ -289,6 +289,13 @@ For every create plan, set view to front, back, side_left or side_right. Honor
 an explicit view request; otherwise preserve the selected previous pose's view,
 falling back to the ORIGINAL view when no previous pose is selected.
 Return ONLY JSON matching SCHEMA, with Vietnamese names and descriptions.
+Write a self-contained Vietnamese description for the complete pose or action,
+and for each motion frame. Include expression, view, arm/leg pose, relevant props
+and clothing, based on USER REQUEST and the selected reference. Resolve follow-up
+edits into the resulting appearance rather than describing only the change.
+Do not invent details that contradict the references or user request. The parent
+description of a motion describes the entire action; each PoseSpec description
+describes its own phase. These descriptions will be used to find reusable assets.
 
 For questions or unsupported/unclear requests: operation=reply; answer or ask one
 concise clarification. Use name='', description='', mode=new_pose,

@@ -148,6 +148,14 @@ def install_style_kit_routes(app, templates: Path):
             return item
         return perform(rename)
 
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/delete')
+    def delete_kit(style_id: str, kit_id: str):
+        def delete():
+            metadata, _ = read_item(style_id, kit_id)
+            shutil.rmtree(metadata.parent)
+            return {'id': kit_id}
+        return perform(delete)
+
     @app.get('/api/styles/{style_id}/kits/{kit_id}/image')
     def kit_image(style_id: str, kit_id: str):
         def image():

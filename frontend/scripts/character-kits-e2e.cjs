@@ -100,8 +100,53 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     await page.$eval(inputSelector, node => node.closest('section').scrollIntoView({behavior: 'instant', block: 'start'}));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile layout fits viewport');
     await (await page.$('section:has(> input[aria-label="Chọn ảnh cho bộ kit"])')).screenshot({path: path.join(temporary, 'mobile.png')});
+
+    const saved = (await (await fetch(url + '/api/styles/character-cartoon/kits')).json()).kits;
+    const firstKit = saved.find(kit => kit.name === 'Bình chữa cháy');
+    const directory = kit => path.join(temporary, 'skills/templates/style_kits/character-cartoon', kit.id);
+    let failDelete = true;
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      if (failDelete && request.url().endsWith('/' + firstKit.id + '/delete')) {
+        failDelete = false;
+        void request.respond({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'Không thể xóa ảnh. Hãy thử lại.'})});
+      } else void request.continue();
+    });
+    const deleteButton = '[aria-label="Xóa kit Bình chữa cháy"]';
+    await page.click(deleteButton);
+    await waitReady();
+    await waitCount(5);
+    assert.ok(await page.$eval('#phong-cach [role="alert"]', node => node.textContent.includes('Không thể xóa ảnh')));
+    assert.ok(fs.existsSync(path.join(directory(firstKit), 'image.json')), 'Failed delete keeps metadata');
+    await page.click(deleteButton);
+    await waitReady();
+    await waitCount(4);
+    assert.ok(!fs.existsSync(directory(firstKit)), 'Delete removes original image and image.json');
+    assert.equal((await fetch(url + firstKit.imageUrl)).status, 404);
+
+    const chatImageUrl = await page.$eval('[aria-label="Hội thoại bộ kit"] img', node => new URL(node.src).pathname);
+    const chatKit = saved.find(kit => kit.imageUrl === chatImageUrl);
+    await page.click(`#phong-cach article:has(img[src="${chatKit.imageUrl}"]) button[aria-label^="Xóa kit "]`);
+    await waitReady();
+    await waitCount(3);
+    assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] img', nodes => nodes.length), 0, 'Deleted image is removed from chat');
+    assert.ok(!fs.existsSync(directory(chatKit)));
+    await page.reload({waitUntil: 'networkidle0'});
+    await waitReady();
+    await waitCount(3);
+    assert.equal(await page.$(deleteButton), null, 'Deleted image stays removed after reload');
+    for (const count of [2, 1, 0]) {
+      await page.click('#phong-cach article button[aria-label^="Xóa kit "]');
+      await waitReady();
+      await waitCount(count);
+    }
+    assert.equal(fs.readdirSync(path.join(temporary, 'skills/templates/style_kits/character-cartoon')).length, 0);
+    assert.ok(await page.$eval('#phong-cach', node => node.textContent.includes('Chưa có ảnh trong bộ kit.')));
+    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await waitReady();
+    await waitCount(1);
     assert.deepEqual(errors, []);
-    console.log('Character kits E2E passed: PNG/JPG/SVG/WEBP previews, batch upload, rename, reload, style isolation, partial failure, mobile layout. Screenshot: ' + path.join(temporary, 'mobile.png'));
+    console.log('Character kits E2E passed: PNG/JPG/SVG/WEBP previews, batch upload, rename, reload, style isolation, partial failure, mobile layout, delete with metadata cleanup, delete failure/retry, chat cleanup, delete all. Screenshot: ' + path.join(temporary, 'mobile.png'));
   } catch (error) {
     if (page) await page.screenshot({path: path.join(temporary, 'failure.png')}).catch(() => {});
     throw Error(error.stack + '\nBackend: ' + logs + '\nArtifacts: ' + temporary);
