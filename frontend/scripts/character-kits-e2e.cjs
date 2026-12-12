@@ -50,10 +50,14 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     await page.setViewport({width: 1440, height: 1100});
     await page.goto(url, {waitUntil: 'networkidle0'});
     const inputSelector = '[aria-label="Chọn ảnh cho bộ kit"]';
-    const waitReady = () => page.waitForFunction(selector => {
-      const input = document.querySelector(selector);
-      return input && !input.disabled;
-    }, {}, inputSelector);
+    const waitReady = async () => {
+      await page.waitForSelector('[role="tab"][data-mode="upload"]');
+      await page.$eval('[role="tab"][data-mode="upload"]', node => { if (node.getAttribute('aria-selected') !== 'true') node.click(); });
+      await page.waitForFunction(selector => {
+        const input = document.querySelector(selector);
+        return input && !input.disabled;
+      }, {}, inputSelector);
+    };
     const waitCount = count => page.waitForFunction(count => document.querySelectorAll('#phong-cach article').length === count, {}, count);
     const upload = async names => {
       await waitReady();

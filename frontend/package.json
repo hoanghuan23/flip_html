@@ -15,6 +15,7 @@
     "test:phase-edits": "node scripts/phase-edits-e2e.cjs",
     "test:styles": "node scripts/style-studio-e2e.cjs",
     "test:kits": "node scripts/character-kits-e2e.cjs",
+    "test:kit-ai": "node scripts/character-kit-ai-e2e.cjs",
     "test:cancellation": "node scripts/cancellation-e2e.cjs"
   },
   "dependencies": {

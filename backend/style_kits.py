@@ -1,11 +1,10 @@
-"""User supplied kit images, shared across projects and isolated by style.
-
-This library deliberately has no connection to script analysis or generation yet.
-"""
+"""Uploaded assets and AI character kits, shared across projects by style."""
 import base64
+from contextlib import nullcontext
 import io
 import json
 from pathlib import Path
+from typing import Literal
 import re
 import shutil
 import uuid
@@ -19,6 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import models
 from .image_store import MAX_IMAGE_BYTES, MIME, decode_image
 from .jobs import now
+from .character_kit_studio import KitChat
 from image_asset_generator import atomic_write
 
 
@@ -89,13 +89,28 @@ def install_style_kit_routes(app, templates: Path):
         if (not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', style_id)
                 or not any(row['id'] == style_id for row in models.load_style_config()['styles'])):
             raise HTTPException(404, 'Không tìm thấy phong cách.')
-        return templates / 'style_kits' / style_id
+        path = templates / 'style_kits' / style_id
+        if path.is_symlink() or not path.resolve().is_relative_to(templates.resolve()):
+            raise HTTPException(404, 'Không tìm thấy phong cách.')
+        return path
 
     def read_item(style_id, kit_id):
         if not re.fullmatch(r'[a-f0-9]{32}', kit_id):
             raise FileNotFoundError
         path = directory(style_id) / kit_id / 'image.json'
+        if path.parent.is_symlink() or not path.resolve().is_relative_to(directory(style_id).resolve()):
+            raise FileNotFoundError
+        if not path.is_file():
+            path = path.parent / 'ai.json'
+        if not path.is_file():
+            manager = getattr(app.state, 'character_kits', None)
+            if manager:
+                path = manager.directory(style_id, kit_id) / 'image.json'
         return path, json.loads(path.read_text(encoding='utf-8'))
+
+    def studio(style_id, kit_id):
+        read_item(style_id, kit_id)
+        return app.state.character_kits
 
     def perform(action):
         try:
@@ -108,13 +123,32 @@ def install_style_kit_routes(app, templates: Path):
             raise HTTPException(503, 'Không thể đọc hoặc lưu bộ kit trên máy chủ. Hãy thử lại.')
 
     @app.get('/api/styles/{style_id}/kits')
-    def list_kits(style_id: str):
+    def list_kits(style_id: str, origin: Literal['upload', 'ai'] = 'upload'):
         def read():
+            manager = getattr(app.state, 'character_kits', None)
+            directory(style_id)
+            if manager:
+                manager.rebuild_index(style_id)
+                if origin == 'ai':
+                    return {'kits': manager.generated_items(style_id)}
+            if origin == 'ai':
+                return {'kits': [json.loads(path.read_text(encoding='utf-8'))
+                                 for path in sorted(directory(style_id).glob('*/ai.json'))]}
             items = [json.loads(path.read_text(encoding='utf-8'))
                      for path in sorted(directory(style_id).glob('*/image.json'))]
             items.sort(key=lambda item: (item['createdAt'], item['id']))
             return {'kits': items}
         return perform(read)
+
+    @app.post('/api/styles/{style_id}/kit-references', status_code=201)
+    def upload_reference(style_id: str, request: KitUpload):
+        def save():
+            directory(style_id)
+            raw, extension = decode_kit_image(request)
+            if extension == 'svg':
+                raise ValueError('Ảnh tham chiếu AI nhận PNG, JPG hoặc WEBP tĩnh.')
+            return app.state.character_kits.create_reference(style_id, request.filename, raw)
+        return perform(save)
 
     @app.post('/api/styles/{style_id}/kits', status_code=201)
     def upload_kit(style_id: str, request: KitUpload):
@@ -142,29 +176,82 @@ def install_style_kit_routes(app, templates: Path):
     @app.post('/api/styles/{style_id}/kits/{kit_id}/name')
     def rename_kit(style_id: str, kit_id: str, request: KitName):
         def rename():
-            path, item = read_item(style_id, kit_id)
-            item['name'] = request.name
-            write_metadata(path, item)
-            return item
+            manager = getattr(app.state, 'character_kits', None)
+            with manager.lock if manager else nullcontext():
+                path, item = read_item(style_id, kit_id)
+                if manager:
+                    manager.idle(manager.directory(style_id, kit_id))
+                item['name'] = request.name
+                write_metadata(path, item)
+                if manager:
+                    ai_path = directory(style_id) / kit_id / 'ai.json'
+                    if ai_path.exists() and ai_path != path:
+                        ai = json.loads(ai_path.read_text(encoding='utf-8'))
+                        ai['name'] = request.name
+                        write_metadata(ai_path, ai)
+                    manager.sync_name(style_id, kit_id)
+                return item
         return perform(rename)
 
     @app.post('/api/styles/{style_id}/kits/{kit_id}/delete')
     def delete_kit(style_id: str, kit_id: str):
         def delete():
-            metadata, _ = read_item(style_id, kit_id)
-            shutil.rmtree(metadata.parent)
-            return {'id': kit_id}
+            manager = getattr(app.state, 'character_kits', None)
+            with manager.lock if manager else nullcontext():
+                metadata, _ = read_item(style_id, kit_id)
+                if manager:
+                    manager.idle(manager.directory(style_id, kit_id))
+                shutil.rmtree(metadata.parent)
+                if manager:
+                    manager.remove_workspace(style_id, kit_id)
+                    manager.rebuild_index(style_id)
+                return {'id': kit_id}
         return perform(delete)
+
+    @app.get('/api/styles/{style_id}/kits/{kit_id}')
+    def kit_detail(style_id: str, kit_id: str):
+        return perform(lambda: studio(style_id, kit_id).view(style_id, kit_id))
+
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/name')
+    def rename_output(style_id: str, kit_id: str, output_id: str, request: KitName):
+        return perform(lambda: studio(style_id, kit_id).update_output(style_id, kit_id, output_id, name=request.name))
+
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/delete')
+    def delete_output(style_id: str, kit_id: str, output_id: str):
+        def remove():
+            studio(style_id, kit_id).update_output(style_id, kit_id, output_id, hidden=True)
+            return {'id': kit_id, 'outputId': output_id}
+        return perform(remove)
+
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/chat', status_code=202)
+    def chat_kit(style_id: str, kit_id: str, request: KitChat):
+        return perform(lambda: studio(style_id, kit_id).chat(style_id, kit_id, request))
+
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/resume', status_code=202)
+    def resume_kit(style_id: str, kit_id: str):
+        return perform(lambda: studio(style_id, kit_id).resume(style_id, kit_id))
+
+    @app.get('/api/styles/{style_id}/kits/{kit_id}/files/{relative:path}')
+    def kit_file(style_id: str, kit_id: str, relative: str):
+        def serve():
+            path = studio(style_id, kit_id).file(style_id, kit_id, relative)
+            return FileResponse(path, headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+        return perform(serve)
 
     @app.get('/api/styles/{style_id}/kits/{kit_id}/image')
     def kit_image(style_id: str, kit_id: str):
         def image():
             metadata, item = read_item(style_id, kit_id)
             extension = item['format']
-            media_type = {**MIME, 'svg': 'image/svg+xml'}.get(extension)
+            media_type = {**MIME, 'svg': 'image/svg+xml', 'gif': 'image/gif'}.get(extension)
             if media_type is None:
                 raise FileNotFoundError
-            path = metadata.parent / ('original.' + extension)
+            if item.get('origin') == 'ai':
+                path = app.state.character_kits.file(style_id, kit_id, item['preview'])
+            elif item.get('origin') == 'reference':
+                path = app.state.character_kits.file(style_id, kit_id, 'source.png')
+            else:
+                path = metadata.parent / ('original.' + extension)
             if not path.is_file():
                 raise FileNotFoundError
             return FileResponse(path, media_type=media_type, headers={

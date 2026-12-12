@@ -1,0 +1,533 @@
+"""Main-server direct-reference workflow, using real processing and offline AI."""
+import base64
+import io
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend.app import create_app
+from backend.character_kit_studio import CharacterKitStudio
+from experiments.character_kit_lab.pipeline import run, write_json
+from experiments.character_kit_lab.chat import run_chat
+from experiments.character_kit_lab.models import Identity
+from experiments.character_kit_lab.test_pipeline import FixtureService, fixture_image
+from experiments.character_kit_lab.test_chat import (ChatFixtureService, CycleFixtureService,
+                                                     motion_plan, new_plan, run_plan)
+
+DESCRIPTION = 'Nhân vật mỉm cười nhẹ, nhìn chính diện, đứng thẳng với hai tay buông tự nhiên dọc thân.'
+
+
+class DirectIdentityMixin:
+    def vision(self, label, prompt, references, schema):
+        if schema is Identity:
+            return FixtureService.vision(self, label, prompt, references, schema)
+        return super().vision(label, prompt, references, schema)
+
+
+class DirectPoseService(DirectIdentityMixin, ChatFixtureService):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.plan = new_plan(name='Cười mỉm chính diện', description=DESCRIPTION,
+                             view='front', pose_instruction=DESCRIPTION)
+
+
+class DirectCycleService(DirectIdentityMixin, CycleFixtureService):
+    pass
+
+
+def offline_pose(*args, **kwargs):
+    return run_chat(*args, **kwargs, service_factory=DirectPoseService, reference_only=True)
+
+
+def offline_motion(*args, loop=True, **kwargs):
+    def factory(*args, **kwargs):
+        service = DirectCycleService(*args, **kwargs)
+        service.plan = run_plan() if loop else motion_plan('Nhảy một lần', ['Chuẩn bị', 'Bật lên', 'Trên không', 'Tiếp đất'])
+        return service
+    return run_chat(*args, **kwargs, service_factory=factory, reference_only=True)
+
+
+class CharacterKitStudioTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.templates = self.root / 'templates'
+        self.app = create_app(self.root / 'storage', templates_root=self.templates)
+        self.client = TestClient(self.app).__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.manager = self.app.state.character_kits
+        self.manager.chat_runner = offline_pose
+        self.style = 'character-cartoon'
+        self.url = f'/api/styles/{self.style}/kits'
+        self.image = fixture_image('master')
+
+    def upload(self, style=None):
+        response = self.client.post(f'/api/styles/{style or self.style}/kits', json={
+            'filename': 'Nhân vật.png', 'dataUrl': 'data:image/png;base64,' + base64.b64encode(self.image).decode()})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def wait(self, kit):
+        url = self.url + '/' + kit['id']
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+            view = response.json()
+            if view['status'] not in ('queued', 'running'):
+                return view
+            time.sleep(.02)
+        self.fail('Character kit job did not finish')
+
+    def path(self, kit):
+        return self.templates / 'style_kits' / kit['styleId'] / kit['id']
+
+    def chat(self, kit, text=DESCRIPTION, **values):
+        response = self.client.post(self.url + '/' + kit['id'] + '/chat', json={'text': text, **values})
+        self.assertEqual(response.status_code, 202, response.text)
+        return self.wait(kit)
+
+    def test_direct_static_followup_config_and_index_without_master_generation(self):
+        kit = self.upload()
+        initial = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertTrue(initial['canChat'])
+        self.assertEqual(initial['presets'], [])
+        service = DirectPoseService(self.path(kit) / 'kit')
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        view = self.chat(kit)
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        self.assertEqual(service.calls, [('identity', 1), ('chat_plan', 1), ('chat_pose', 1), ('chat_review', 2)])
+        self.assertFalse((self.path(kit) / 'kit/master.png').exists(), 'No intermediate reference image is generated')
+        self.assertEqual(len(view['presets']), 1)
+        preset = view['presets'][0]
+        self.assertEqual(preset['description'], DESCRIPTION)
+        self.assertEqual(preset['status'], 'review_passed')
+        self.assertEqual(self.client.get(preset['imageUrl']).status_code, 200)
+        config = self.client.get(view['configUrl']).json()
+        self.assertEqual(config['default_preset'], preset['id'])
+        self.assertNotIn('master', config['presets'])
+        self.assertFalse(config['presets'][preset['id']]['image'].startswith('/'))
+        service.calls.clear()
+        followup = self.chat(kit, 'Giữ tư thế, thêm sách ở tay trái.', basePresetId=preset['id'])
+        self.assertEqual(service.calls, [('chat_plan', 2), ('chat_pose', 2), ('chat_review', 3)])
+        self.assertEqual(len(followup['presets']), 2)
+        turn = followup['chat'][-1]['turnId']
+        context = json.loads((self.path(kit) / f'kit/_internal/chat/{turn}/context.json').read_text())
+        self.assertEqual(context['selected_preset_id'], preset['id'])
+        image_prompt, references = service.requests['chat_pose']
+        self.assertIn('There is no separate MASTER image', image_prompt)
+        self.assertEqual([path.name for path in references], ['source.png', 'selected_reference.png'])
+        review_prompt = service.requests['chat_review'][0]
+        self.assertIn('Reference 3 is the selected previous pose', review_prompt)
+        index = json.loads((self.path(kit).parent / 'index.json').read_text())
+        self.assertEqual(index['characters'][0]['config'], kit['id'] + '/kit/character_presets.json')
+        self.assertEqual(len(followup['chat']), 4)
+        self.assertTrue(followup['chat'][1]['image'].startswith(self.url))
+        renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'Tên mới'})
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(self.client.get(view['configUrl']).json()['character']['name'], 'Tên mới')
+        (self.path(kit).parent / 'index.json').unlink()
+        self.client.get(self.url)
+        self.assertEqual(json.loads((self.path(kit).parent / 'index.json').read_text())['characters'][0]['name'], 'Tên mới')
+
+    def test_direct_motion_descriptions_loop_one_shot_and_revision_statuses(self):
+        for loop, revision in [(True, False), (False, True)]:
+            kit = self.upload()
+            plan = motion_plan('Vẫy tay' if loop else 'Nhảy', ['Chuẩn bị', 'Thực hiện', 'Kết thúc'], loop=loop)
+            service = DirectCycleService(self.path(kit) / 'kit')
+            service.plan = plan
+            if revision:
+                service.review = {'passed': False, 'summary': 'Tay chưa đúng.', 'issues': []}
+            self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+            view = self.chat(kit, plan['name'])
+            expected = 'needs_revision' if revision else 'review_passed'
+            self.assertEqual(view['status'], expected, view.get('error'))
+            self.assertEqual(service.calls, [('identity', 1), ('chat_plan', 1), ('chat_cycle_sheet', 1), ('chat_set_review', 3)])
+            self.assertFalse((self.path(kit) / 'kit/master.png').exists())
+            message = view['chat'][-1]
+            self.assertIsNone(message.get('animation'))
+            self.assertTrue(message['image'].endswith('/animation.gif'))
+            response = self.client.get(message['image'])
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['content-type'], 'image/gif')
+            with Image.open(io.BytesIO(response.content)) as gif:
+                self.assertEqual(gif.n_frames, 3)
+                self.assertEqual(gif.size, (768, 1024))
+                self.assertEqual(gif.info.get('loop'), 0 if loop else None)
+                for index in range(gif.n_frames):
+                    gif.seek(index)
+                    self.assertEqual(gif.info['duration'], 100)
+                    self.assertEqual(gif.convert('RGBA').getpixel((0, 0))[3], 0)
+            self.assertEqual(view['kit']['format'], 'gif')
+            self.assertEqual(self.client.get(view['kit']['imageUrl']).content, response.content)
+            animation = view['animations'][-1]
+            self.assertEqual(animation['loop'], loop)
+            self.assertEqual(animation['description'], plan['description'])
+            self.assertEqual(self.client.get(animation['sprite']).status_code, 200)
+            self.assertEqual(self.client.get(animation['manifest']).json()['description'], plan['description'])
+            config = self.client.get(view['configUrl']).json()
+            turn = view['chat'][-1]['turnId']
+            self.assertEqual(config['animations'][turn]['status'], expected)
+            self.assertTrue(config['animations'][turn]['gif'].endswith('/animation.gif'))
+            for frame, spec in zip(animation['frames'], plan['pose_set']):
+                saved = config['presets'][frame['presetId']]
+                self.assertEqual(saved['description'], spec['description'])
+                self.assertEqual(saved['status'], expected)
+
+    def test_gif_retry_uses_cached_frames_without_another_generation(self):
+        kit = self.reference()
+        service = DirectCycleService(self.root)
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        with patch('backend.character_kit_studio.export_motion_gif', side_effect=OSError('GIF export interrupted')):
+            failed = self.chat(kit, 'Chạy liên tục')
+        self.assertEqual(failed['status'], 'failed')
+        calls = service.calls.copy()
+        self.client.post(self.url + '/' + kit['id'] + '/resume')
+        resumed = self.wait(kit)
+        self.assertEqual(resumed['status'], 'review_passed', resumed.get('error'))
+        self.assertEqual(service.calls, calls)
+        self.assertTrue(resumed['chat'][-1]['image'].endswith('/animation.gif'))
+        self.assertEqual(resumed['chat'][-1]['turnId'], failed['chat'][-1]['turnId'])
+
+    def test_motion_gif_survives_cache_removal_and_supports_followup(self):
+        import shutil
+        kit = self.reference()
+        self.manager.chat_runner = offline_motion
+        view = self.chat(kit, 'Chạy liên tục')
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        original = self.client.get(view['chat'][-1]['image']).content
+        image_response = self.client.get(self.url + '/' + kit['id'] + '/image')
+        self.assertEqual(image_response.headers['content-type'], 'image/gif')
+        self.assertEqual(image_response.content, original)
+        shutil.rmtree(self.manager.directory(self.style, kit['id']))
+        reloaded = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(self.client.get(reloaded['kit']['imageUrl']).content, original)
+        self.assertEqual(reloaded['kit']['format'], 'gif')
+        self.manager.chat_runner = offline_pose
+        edited = self.chat(kit, 'Thêm sách ở tay trái')
+        self.assertEqual(edited['status'], 'review_passed', edited.get('error'))
+        self.assertEqual(len(edited['presets']), 7)
+
+    def test_library_has_one_card_per_static_or_motion_result(self):
+        import shutil
+        kit = self.reference()
+        first = self.chat(kit)
+        self.manager.chat_runner = offline_motion
+        second = self.chat(kit, 'Chạy liên tục')
+        self.manager.chat_runner = offline_pose
+        third = self.chat(kit, 'Cười thêm một chút')
+        turns = [view['chat'][-1]['turnId'] for view in (first, second, third)]
+        def outputs():
+            items = self.client.get(self.url + '?origin=ai').json()['kits']
+            self.assertEqual(len(items), 1)
+            return items[0]['outputs']
+        cards = outputs()
+        self.assertEqual([card['outputId'] for card in cards], turns)
+        self.assertEqual([card['format'] for card in cards], ['png', 'gif', 'png'])
+        self.assertEqual(len({card['imageUrl'] for card in cards}), 3)
+        self.assertTrue(all(card['id'] == kit['id'] for card in cards))
+        for card in cards:
+            self.assertEqual(self.client.get(card['imageUrl']).status_code, 200)
+        shutil.rmtree(self.manager.directory(self.style, kit['id']))
+        self.assertEqual(outputs(), cards, 'Published result cards survive loss of the processing cache')
+
+    def test_output_rename_and_removal_affect_only_that_card(self):
+        kit = self.reference()
+        first = self.chat(kit)
+        self.manager.chat_runner = offline_motion
+        second = self.chat(kit, 'Chạy liên tục')
+        first_id = first['chat'][-1]['turnId']
+        second_id = second['chat'][-1]['turnId']
+        output_url = self.url + '/' + kit['id'] + '/outputs/' + first_id
+        response = self.client.post(output_url + '/name', json={'name': 'Ảnh đứng yên'})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['outputId'], first_id)
+        self.assertEqual(self.client.post(output_url + '/delete').status_code, 200)
+        items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
+        self.assertEqual([item['outputId'] for item in items], [second_id])
+        detail = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(len(detail['chat']), 4, 'Removing a card preserves the conversation and editing references')
+        self.assertEqual(self.client.get(items[0]['imageUrl']).status_code, 200)
+        self.manager.chat_runner = offline_pose
+        self.chat(kit)
+        items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
+        self.assertEqual(len(items), 2)
+        self.assertNotIn(first_id, [item['outputId'] for item in items], 'Publication does not restore removed cards')
+        self.assertEqual(self.client.post(output_url + '/delete').status_code, 404)
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/outputs/' + '0' * 32 + '/name', json={'name': 'Không tồn tại'}).status_code, 404)
+
+    def test_saved_sprite_chat_is_served_as_a_single_gif(self):
+        kit = self.upload()
+        self.manager.chat_runner = offline_motion
+        view = self.chat(kit, 'Chạy liên tục')
+        directory = self.manager.directory(self.style, kit['id'])
+        chat_path = directory / 'chat.json'
+        saved = json.loads(chat_path.read_text())
+        turn = saved['messages'][-1]['turnId']
+        result = json.loads((directory / f'kit/_internal/chat/{turn}/result.json').read_text())
+        saved['messages'][-1].update(image=result['image'], animation=result['animation'])
+        write_json(chat_path, saved)
+        relative = f'previews/animations/{turn}/animation.gif'
+        (directory / 'kit' / relative).unlink()
+        (self.path(kit) / 'kit' / relative).unlink(missing_ok=True)
+        reloaded = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertNotIn('animation', reloaded['chat'][-1])
+        self.assertTrue(reloaded['chat'][-1]['image'].endswith('/animation.gif'))
+        self.assertEqual(self.client.get(reloaded['chat'][-1]['image']).headers['content-type'], 'image/gif')
+
+    def test_retry_reuses_identity_image_and_turn_after_review_failure(self):
+        kit = self.upload()
+        service = DirectPoseService(self.path(kit) / 'kit')
+        service.fail_at = 'chat_review'
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        failed = self.chat(kit)
+        self.assertEqual(failed['status'], 'failed')
+        self.assertTrue(failed['canResume'])
+        self.assertEqual(len(failed['presets']), 0)
+        turn = failed['chat'][-1]['turnId']
+        cached = self.path(kit) / 'kit/_internal/chat' / turn / 'pose.png'
+        raw = cached.read_bytes()
+        service.fail_at = None
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/resume').status_code, 202)
+        resumed = self.wait(kit)
+        self.assertEqual(resumed['status'], 'review_passed', resumed.get('error'))
+        self.assertEqual(resumed['chat'][-1]['turnId'], turn)
+        self.assertEqual(len(resumed['chat']), 2)
+        self.assertEqual(len(resumed['presets']), 1)
+        self.assertEqual(cached.read_bytes(), raw)
+        self.assertEqual(sum(label == 'chat_pose' for label, _ in service.calls), 1)
+        self.assertEqual(sum(label == 'identity' for label, _ in service.calls), 1)
+        job_path = self.path(kit) / 'job.json'
+        job = json.loads(job_path.read_text())
+        job['status'] = 'failed'
+        write_json(job_path, job)
+        self.client.post(self.url + '/' + kit['id'] + '/resume')
+        self.assertEqual(len(self.wait(kit)['presets']), 1)
+
+    def test_busy_conflicts_and_queue_serialization(self):
+        first, second = self.upload(), self.upload()
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        calls = []
+        def blocked(root, request, **kwargs):
+            calls.append(request['id'])
+            entered.set()
+            release.wait(10)
+            return offline_pose(root, request, **kwargs)
+        self.manager.chat_runner = blocked
+        self.client.post(self.url + '/' + first['id'] + '/chat', json={'text': DESCRIPTION})
+        self.assertTrue(entered.wait(5))
+        self.client.post(self.url + '/' + second['id'] + '/chat', json={'text': DESCRIPTION})
+        self.assertEqual(len(calls), 1)
+        for suffix, body in [('resume', {}), ('chat', {'text': 'Cười'}), ('name', {'name': 'Khác'}), ('delete', {})]:
+            response = self.client.post(self.url + '/' + first['id'] + '/' + suffix, json=body)
+            self.assertEqual(response.status_code, 409, (suffix, response.text))
+        release.set()
+        self.assertEqual(self.wait(first)['status'], 'review_passed')
+        self.assertEqual(self.wait(second)['status'], 'review_passed')
+        self.assertEqual(len(calls), 2)
+
+    def test_restart_recovery_isolation_and_public_file_boundaries(self):
+        kit = self.upload()
+        self.chat(kit)
+        self.manager.close()
+        job_path = self.path(kit) / 'job.json'
+        job = json.loads(job_path.read_text())
+        job['status'] = 'running'
+        write_json(job_path, job)
+        manager = CharacterKitStudio(self.templates, storage=self.root / 'storage', chat_runner=offline_pose)
+        self.addCleanup(manager.close)
+        self.app.state.character_kits = manager
+        recovered = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(recovered['status'], 'interrupted')
+        self.assertEqual(recovered['chat'][-1]['status'], 'interrupted')
+        self.client.post(self.url + '/' + kit['id'] + '/resume')
+        resumed = self.wait(kit)
+        self.assertEqual(resumed['status'], 'review_passed')
+        self.assertEqual(len(resumed['presets']), 1)
+        other = self.upload('art-svg')
+        for suffix in ['', '/files/source.png', '/chat', '/resume']:
+            url = '/api/styles/art-svg/kits/' + kit['id'] + suffix
+            response = self.client.get(url) if suffix in ('', '/files/source.png') else self.client.post(url, json={'text': 'Cười'} if suffix == '/chat' else {})
+            self.assertEqual(response.status_code, 404, response.text)
+        for relative in ['_internal/identity.json', '_internal/experiment.json', '../image.json', 'previews/animations/bad/animation.json']:
+            self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/' + relative).status_code, 404)
+        escape = self.path(kit) / 'kit/previews/escape.png'
+        escape.parent.mkdir(exist_ok=True)
+        escape.symlink_to(self.path(other) / 'original.png')
+        self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/previews/escape.png').status_code, 422)
+
+    def test_invalid_requests_and_unsupported_source(self):
+        kit = self.upload()
+        for body in [{'text': ' '}, {'text': 'Cười', 'basePresetId': 'missing'}]:
+            self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/chat', json=body).status_code, 422)
+        self.assertFalse((self.path(kit) / 'job.json').exists())
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/generate', json={}).status_code, 404)
+        service = DirectPoseService(self.path(kit) / 'kit')
+        service.supported = False
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        result = self.chat(kit)
+        self.assertEqual(result['status'], 'unsupported')
+        self.assertFalse(result['canChat'])
+        self.assertEqual(service.calls, [('identity', 1)])
+        self.assertFalse((self.path(kit) / 'kit/master.png').exists())
+
+    def test_question_creates_no_images_and_next_request_can_create(self):
+        kit = self.upload()
+        service = DirectPoseService(self.path(kit) / 'kit')
+        service.plan = new_plan(operation='reply', name='', description='', pose_instruction='',
+                                assistant_message='Bạn có thể tạo tư thế hoặc hành động từ ảnh.')
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        view = self.chat(kit, 'Có thể làm gì với ảnh này?')
+        self.assertEqual(view['status'], 'uploaded')
+        self.assertEqual(view['presets'], [])
+        self.assertEqual(service.calls, [('identity', 1), ('chat_plan', 1)])
+        self.manager.chat_runner = offline_pose
+        self.assertEqual(self.chat(kit)['status'], 'review_passed')
+
+    def test_existing_master_based_kit_is_readable_without_recreating_master(self):
+        kit = self.upload()
+        root = self.path(kit) / 'kit'
+        run(self.path(kit) / 'original.png', root, character_id='legacy', service_factory=FixtureService, emit=lambda message: None)
+        original_master = (root / 'master.png').read_bytes()
+        write_json(self.path(kit) / 'job.json', {'status': 'master_ready', 'workKind': 'base', 'events': []})
+        view = self.chat(kit)
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        self.assertEqual(len(view['presets']), 1)
+        self.assertEqual((root / 'master.png').read_bytes(), original_master)
+        self.assertNotIn('master', self.client.get(view['configUrl']).json()['presets'])
+
+    def reference(self):
+        response = self.client.post(f'/api/styles/{self.style}/kit-references', json={
+            'filename': 'Tham chiếu.png', 'dataUrl': 'data:image/png;base64,' + base64.b64encode(self.image).decode()})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def test_reference_is_not_a_library_item_and_only_generated_outputs_are_published(self):
+        kit = self.reference()
+        self.assertEqual(kit['origin'], 'reference')
+        self.assertFalse(self.path(kit).exists())
+        self.assertEqual(self.client.get(self.url).json()['kits'], [])
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        view = self.chat(kit)
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        self.assertEqual(view['kit']['origin'], 'ai')
+        self.assertEqual(self.client.get(self.url).json()['kits'], [])
+        saved = self.client.get(self.url + '?origin=ai').json()['kits']
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['imageUrl'], view['presets'][0]['imageUrl'])
+        self.assertEqual(self.client.get(saved[0]['imageUrl']).status_code, 200)
+        self.assertTrue((self.path(kit) / 'ai.json').is_file())
+        self.assertFalse((self.path(kit) / 'image.json').exists())
+        self.assertFalse((self.path(kit) / 'kit/source.png').exists())
+        self.assertFalse((self.path(kit) / 'kit/_internal').exists())
+        self.assertEqual(list(self.path(kit).glob('original.*')), [])
+        workspace = self.manager.directory(self.style, kit['id'])
+        self.assertTrue(workspace.is_relative_to(self.root / 'storage'))
+        self.assertTrue((workspace / 'kit/source.png').is_file())
+        # A later pose stays in the same character config and updates the generated preview.
+        next_view = self.chat(kit, basePresetId=view['presets'][0]['id'])
+        self.assertEqual(len(next_view['presets']), 2)
+        self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+        config = self.client.get(next_view['configUrl']).json()
+        self.assertEqual(len(config['presets']), 2)
+
+    def test_uploaded_reference_stays_unchanged_after_static_and_gif_results(self):
+        kit = self.reference()
+        initial = self.client.get(self.url + '/' + kit['id']).json()
+        source_url = initial['reference']['imageUrl']
+        self.assertTrue(source_url.endswith('/files/source.png'))
+        self.assertEqual(kit['imageUrl'], source_url)
+        original = self.client.get(source_url).content
+        source = self.manager.directory(self.style, kit['id']) / 'kit/source.png'
+        self.assertEqual(source.read_bytes(), original)
+        for runner, request in ((offline_pose, DESCRIPTION), (offline_motion, 'Chạy liên tục')):
+            self.manager.chat_runner = runner
+            view = self.chat(kit, request)
+            self.assertEqual(view['status'], 'review_passed', view.get('error'))
+            self.assertEqual(view['reference']['imageUrl'], source_url)
+            self.assertNotEqual(view['kit']['imageUrl'], source_url)
+            self.assertEqual(self.client.get(view['reference']['imageUrl']).content, original)
+            self.assertEqual(source.read_bytes(), original)
+        self.manager.close()
+        manager = CharacterKitStudio(self.templates, storage=self.root / 'storage', chat_runner=offline_pose)
+        self.addCleanup(manager.close)
+        self.app.state.character_kits = manager
+        reloaded = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(reloaded['reference']['imageUrl'], source_url)
+        self.assertEqual(self.client.get(reloaded['reference']['imageUrl']).content, original)
+        self.assertEqual(reloaded['kit']['format'], 'gif')
+
+    def test_existing_uploaded_kit_keeps_its_original_preview(self):
+        kit = self.upload()
+        original = self.client.get(kit['imageUrl']).content
+        initial = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(self.client.get(initial['reference']['imageUrl']).content, original)
+        view = self.chat(kit)
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        self.assertEqual(self.client.get(view['reference']['imageUrl']).content, original)
+        self.assertNotEqual(view['reference']['imageUrl'], view['kit']['imageUrl'])
+
+    def test_reference_question_and_failed_request_do_not_publish_a_kit(self):
+        kit = self.reference()
+        service = DirectPoseService(self.manager.directory(self.style, kit['id']) / 'kit')
+        service.plan = new_plan(operation='reply', name='', description='', pose_instruction='', assistant_message='Bạn muốn tạo tư thế nào?')
+        self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        self.chat(kit, 'Tôi có thể làm gì?')
+        self.assertFalse(self.path(kit).exists())
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        service.plan = new_plan(view='front')
+        service.fail_at = 'chat_review'
+        self.assertEqual(self.chat(kit)['status'], 'failed')
+        self.assertFalse(self.path(kit).exists())
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        service.fail_at = None
+        self.client.post(self.url + '/' + kit['id'] + '/resume')
+        self.assertEqual(self.wait(kit)['status'], 'review_passed')
+        self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+
+    def test_generated_reference_kit_survives_restart_and_can_be_renamed_and_deleted(self):
+        kit = self.reference()
+        self.chat(kit)
+        self.manager.close()
+        manager = CharacterKitStudio(self.templates, storage=self.root / 'storage', chat_runner=offline_pose)
+        self.addCleanup(manager.close)
+        self.app.state.character_kits = manager
+        self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+        response = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'Kit AI mới'})
+        self.assertEqual(response.status_code, 200, response.text)
+        detail = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(detail['kit']['name'], 'Kit AI mới')
+        self.assertEqual(self.client.get(detail['configUrl']).json()['character']['name'], 'Kit AI mới')
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 200)
+        self.assertFalse(self.path(kit).exists())
+        self.assertFalse((manager.work_root / self.style / kit['id']).exists())
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+
+    def test_published_ai_kit_remains_usable_after_processing_cache_is_removed(self):
+        import shutil
+        kit = self.reference()
+        self.chat(kit)
+        workspace = self.manager.directory(self.style, kit['id'])
+        shutil.rmtree(workspace)
+        self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+        view = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(self.client.get(view['presets'][0]['imageUrl']).status_code, 200)
+        next_view = self.chat(kit, basePresetId=view['presets'][0]['id'])
+        self.assertEqual(next_view['status'], 'review_passed', next_view.get('error'))
+        self.assertEqual(len(next_view['presets']), 2)
+        self.assertEqual(self.client.get(self.url).json()['kits'], [])
+        self.assertFalse((self.path(kit) / 'image.json').exists())
+        self.assertFalse((self.path(kit) / 'kit/source.png').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

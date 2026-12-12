@@ -45,12 +45,14 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     from .style_studio import StyleStudioManager
     from .style_routes import install_style_routes
     from .style_kits import install_style_kit_routes
+    from .character_kit_studio import CharacterKitStudio
     from .phase_edits import PhaseEditManager
     from .phase_edit_routes import install_phase_edit_routes
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.styles = StyleStudioManager(storage)
+        app.state.character_kits = CharacterKitStudio(templates, storage=storage)
         app.state.phase_edits = PhaseEditManager(storage)
         app.state.jobs = JobManager(storage)
         app.state.scripts = ScriptJobManager(storage)
@@ -59,6 +61,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         try:
             yield
         finally:
+            app.state.character_kits.close()
             app.state.videos.close()
             app.state.phase_edits.close()
             app.state.graphics.close()

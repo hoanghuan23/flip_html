@@ -32,6 +32,12 @@ Luồng xử lý: lập kế hoạch các pha → sinh một sprite sheet → Py
 
 Các khung dùng chung canvas, camera, tỷ lệ cơ thể và mặt đất, với chuyển vị phù hợp hành động: nhảy lên rồi hạ xuống, ngồi làm hông thấp xuống, xoay người đổi hướng. Kiểm tra cục bộ phát hiện khung rỗng, cắt cụt và khung trùng lặp ngoài ý muốn; tư thế đầu/cuối giống nhau được phép với hành động một lần trở về trạng thái nghỉ. AI kiểm tra đúng pha và cơ học của hành động đã yêu cầu; chỉ kiểm tra đoạn nối cuối về đầu khi phát lặp. Kết quả có lỗi vẫn xem được nhưng mang trạng thái **Cần chỉnh sửa**.
 
+Trước khi cắt, kiểm tra đường chia ô có đi qua nhân vật không. Nếu model vẽ lưới
+khác kế hoạch nhưng có khoảng trong suốt phân tách rõ ràng, dùng lưới thực tế và
+lấy các pha cách đều để giữ số khung đã yêu cầu; mọi khung được đặt trên cùng
+canvas với cùng tỷ lệ. Lưới không xác định được sẽ báo lỗi thay vì xuất khung
+chứa nhiều nhân vật hoặc mảnh nhân vật. Manifest ghi lại `sourceGrid` để đối chiếu.
+
 Đây là đánh giá ảnh và chuỗi khung, không bảo đảm chất lượng hoạt hình chỉ từ việc API trả thành công.
 
 ## Chạy tiếp và cache

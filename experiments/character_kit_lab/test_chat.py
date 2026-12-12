@@ -298,6 +298,34 @@ class RunCycleTests(unittest.TestCase):
         self.assertEqual(self.service.calls, [('chat_set_review', 3)])
         self.assertEqual(author.read_bytes(), before)
 
+    def test_unexpected_four_by_three_grid_exports_clean_six_frame_sequence(self):
+        def image(label, prompt, references, canvas):
+            self.service.calls.append((label, len(references)))
+            authored = Image.new('RGBA', canvas)
+            draw = ImageDraw.Draw(authored)
+            for index in range(12):
+                x, y = index % 4 * canvas[0] / 4, index // 4 * canvas[1] / 3
+                draw.rectangle((round(x + canvas[0] / 16), round(y + canvas[1] / 24),
+                                round(x + 3 * canvas[0] / 16), round(y + 7 * canvas[1] / 24)),
+                               fill=(20 * index, 80, 100, 255))
+            return png_bytes(authored)
+        self.service.image = image
+        result = self.cycle()
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertEqual([label for label, _ in self.service.calls], ['chat_plan', 'chat_cycle_sheet', 'chat_set_review'])
+        animation = result['animation']
+        self.assertEqual(animation['sourceGrid'], {'columns': 4, 'rows': 3,
+                                                 'sourceIndices': [0, 2, 4, 6, 8, 10], 'adjusted': True})
+        self.assertEqual(len(animation['frames']), 6)
+        for index, frame in enumerate(animation['frames']):
+            with Image.open(self.kit / frame['image']) as exported:
+                self.assertEqual(exported.getpixel((384, 512))[:3], (40 * index, 80, 100))
+                box = exported.getchannel('A').getbbox()
+                self.assertGreater(box[0], 0)
+                self.assertGreater(box[1], 0)
+                self.assertLess(box[2], 768)
+                self.assertLess(box[3], 1024)
+
     def test_back_cycle_view_survives_manifest_exports_and_followup(self):
         alternate = self.kit / '_internal/references/back.png'
         alternate.parent.mkdir(parents=True, exist_ok=True)

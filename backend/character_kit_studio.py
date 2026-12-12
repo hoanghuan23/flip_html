@@ -1,0 +1,463 @@
+"""Style-scoped character jobs using the lab's image pipeline, without its web app."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import threading
+import uuid
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from experiments.character_kit_lab.pipeline import load_source, sha, write_bytes, write_json
+from experiments.character_kit_lab.chat import run_chat
+from experiments.character_kit_lab.catalog import custom_results, safe_file
+from .jobs import now
+from .character_kit_gif import export_motion_gif
+from .character_kit_artwork import artwork_framing
+
+BUSY = {'queued', 'running'}
+
+
+def read_json(path, default=None):
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else default
+
+
+class KitChat(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(min_length=1, max_length=4000)
+    basePresetId: str | None = Field(default=None, max_length=100)
+
+
+def allowed_file(relative):
+    if relative in {'source.png', 'master.png', 'character_presets.json', 'report.json'}:
+        return True
+    return bool(re.fullmatch(
+        r'previews/[^/.][^/]*\.png|previews/animations/[a-f0-9]{32}/(?:sprites\.png|contact_sheet\.png|animation\.json|animation\.gif)',
+        relative))
+
+
+def run_direct_chat(*args, **kwargs):
+    return run_chat(*args, **kwargs, reference_only=True)
+
+
+class CharacterKitStudio:
+    def __init__(self, templates, *, storage=None, chat_runner=run_direct_chat):
+        self.root = Path(templates).resolve() / 'style_kits'
+        self.work_root = (Path(storage).resolve() if storage else self.root.parent) / 'character_kit_requests'
+        self.chat_runner = chat_runner
+        self.lock = threading.RLock()
+        self.closed = False
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='character-kit')
+        for base in (self.root, self.work_root):
+            for path in base.glob('*/*/job.json'):
+                if path.is_symlink() or not path.resolve().is_relative_to(base):
+                    continue
+                job = read_json(path)
+                if job['status'] in BUSY:
+                    job.update(status='interrupted', updatedAt=now(),
+                               error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
+                    write_json(path, job)
+                    self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
+        for style in self.root.iterdir() if self.root.exists() else []:
+            if style.is_dir() and not style.is_symlink():
+                self.rebuild_index(style.name)
+
+    def directory(self, style_id, kit_id):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
+            raise FileNotFoundError
+        for base in (self.work_root, self.root):
+            directory = base / style_id / kit_id
+            if (not directory.resolve().is_relative_to(base) or directory.is_symlink()
+                    or (directory / 'kit').is_symlink()):
+                raise FileNotFoundError
+            if (directory / 'image.json').is_file() or (base == self.root and (directory / 'ai.json').is_file()):
+                return directory
+        raise FileNotFoundError
+
+    def ensure_workspace(self, style_id, kit_id):
+        directory = self.directory(style_id, kit_id)
+        if (directory / 'image.json').is_file():
+            return directory
+        # Published outputs remain usable if the separate processing cache is cleared.
+        target = self.work_root / style_id / kit_id
+        shutil.copytree(directory / 'kit', target / 'kit', dirs_exist_ok=True)
+        write_json(target / 'image.json', read_json(directory / 'ai.json'))
+        return target
+
+    def create_reference(self, style_id, filename, raw):
+        """Processing input lives outside the published library."""
+        with tempfile.TemporaryDirectory(prefix='kit-reference-') as temporary:
+            path = Path(temporary) / 'upload'
+            path.write_bytes(raw)
+            source = load_source(path)
+        with self.lock:
+            if self.closed:
+                raise HTTPException(503, 'Máy chủ đang dừng. Hãy thử lại.')
+            kit_id = uuid.uuid4().hex
+            directory = self.work_root / style_id / kit_id
+            image = {'id': kit_id, 'styleId': style_id, 'origin': 'reference',
+                     'name': Path(filename).stem.strip()[:80] or 'Nhân vật', 'filename': filename,
+                     'format': 'png', 'size': len(source), 'createdAt': now(),
+                     'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/source.png'}
+            try:
+                write_bytes(directory / 'kit/source.png', source)
+                write_json(directory / 'image.json', image)
+            except OSError:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
+            return image
+
+    def generated_items(self, style_id):
+        with self.lock:
+            style = self.root / style_id
+            items = []
+            names = {path.parent.name for path in style.glob('*/ai.json')}
+            # Older character jobs used image.json for the uploaded reference.
+            names.update(path.parent.name for path in style.glob('*/image.json'))
+            for kit_id in sorted(names):
+                directory = self.directory(style_id, kit_id)
+                item = read_json(style / kit_id / 'ai.json')
+                if item is None:
+                    results = custom_results(directory / 'kit')
+                    if not results:
+                        continue
+                    result = results[-1]
+                    item = self.generated_metadata(style_id, kit_id, directory, result['image'])
+                items.append({**item, 'outputs': self.output_items(style_id, kit_id)})
+            return sorted(items, key=lambda item: (item['createdAt'], item['id']))
+
+    def output_items(self, style_id, kit_id):
+        """One library card per completed request; motion frames stay together."""
+        directory = self.directory(style_id, kit_id)
+        public = self.root / style_id / kit_id
+        root = public / 'kit'
+        config = read_json(root / 'character_presets.json', {})
+        metadata = read_json(public / 'outputs.json', {})
+        character = read_json(public / 'ai.json') or read_json(directory / 'image.json')
+        results = {row['presetId']: row for row in custom_results(directory / 'kit')}
+        frame_ids = {frame['presetId'] for animation in config.get('animations', {}).values()
+                     for frame in animation['frames']}
+        outputs = []
+
+        def append(output_id, preset_id, relative, spec):
+            saved = metadata.get(output_id, {})
+            if saved.get('hidden'):
+                return
+            path = safe_file(root, relative)
+            result = results.get(preset_id, {})
+            outputs.append({**character, 'id': kit_id, 'outputId': output_id, 'presetId': preset_id,
+                            'name': saved.get('name') or spec.get('name') or result.get('name') or spec['description'][:80],
+                            'createdAt': saved.get('createdAt') or result.get('createdAt') or character['createdAt'],
+                            'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
+                            'framing': artwork_framing(path),
+                            'preview': relative,
+                            'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/{relative}'})
+
+        for key, preset in config.get('presets', {}).items():
+            if key != 'master' and key not in frame_ids and preset.get('kind') == 'image':
+                output_id = key.removeprefix('custom_')
+                if not re.fullmatch(r'[a-f0-9]{32}', output_id):
+                    output_id = uuid.uuid5(uuid.UUID(kit_id), key).hex
+                append(output_id, key, preset['image'], preset)
+        for turn, animation in config.get('animations', {}).items():
+            gif = export_motion_gif(root, animation)
+            append(turn, animation['frames'][0]['presetId'], gif, animation)
+        return sorted(outputs, key=lambda item: (item['createdAt'], item['outputId']))
+
+    def update_output(self, style_id, kit_id, output_id, *, name=None, hidden=False):
+        with self.lock:
+            directory = self.directory(style_id, kit_id)
+            self.idle(directory)
+            output = next((item for item in self.output_items(style_id, kit_id)
+                           if item['outputId'] == output_id), None)
+            if output is None:
+                raise FileNotFoundError
+            path = self.root / style_id / kit_id / 'outputs.json'
+            metadata = read_json(path, {})
+            metadata[output_id] = {**metadata.get(output_id, {}),
+                                   'name': name or output['name'], 'createdAt': output['createdAt'],
+                                   'hidden': hidden}
+            write_json(path, metadata)
+            return {**output, 'name': name or output['name']}
+
+    def generated_metadata(self, style_id, kit_id, directory, relative):
+        image = read_json(directory / 'image.json')
+        path = safe_file(directory / 'kit', relative)
+        return {**image, 'origin': 'ai', 'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
+                'preview': relative, 'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/{relative}'}
+
+    def publish(self, style_id, kit_id, result):
+        """Commit generated images/config only; source and AI caches stay private."""
+        directory = self.directory(style_id, kit_id)
+        root = directory / 'kit'
+        config = read_json(root / 'character_presets.json')
+        paths = {'character_presets.json'}
+        paths.update(preset['image'] for preset in config['presets'].values()
+                     if preset.get('kind') == 'image' and preset.get('image') != 'master.png')
+        for animation in config.get('animations', {}).values():
+            animation['gif'] = export_motion_gif(root, animation)
+            paths.update([animation['sprite'], animation['manifest'], animation['gif']])
+        write_json(root / 'character_presets.json', config)
+        paths.add(result['image'])
+        target = self.root / style_id / kit_id
+        for relative in sorted(paths):
+            if not allowed_file(relative) or relative in {'source.png', 'master.png'}:
+                raise ValueError('Đường dẫn kết quả AI không hợp lệ.')
+            if target != directory:
+                write_bytes(target / 'kit' / relative, safe_file(root, relative).read_bytes())
+        image = self.generated_metadata(style_id, kit_id, directory, result['image'])
+        image['status'] = result['status']
+        write_json(target / 'ai.json', image)
+        metadata_path = target / 'outputs.json'
+        metadata = read_json(metadata_path, {})
+        metadata.setdefault(result['turnId'], {'name': result['name'], 'createdAt': result['createdAt']})
+        write_json(metadata_path, metadata)
+
+    def remove_workspace(self, style_id, kit_id):
+        path = self.work_root / style_id / kit_id
+        if path.exists():
+            if path.is_symlink() or not path.resolve().is_relative_to(self.work_root):
+                raise FileNotFoundError
+            shutil.rmtree(path)
+
+    def rebuild_index(self, style_id):
+        """Derived lookup only: each kit's config is the source of truth."""
+        with self.lock:
+            style = self.root / style_id
+            rows = []
+            paths = {path.parent for pattern in ('*/image.json', '*/ai.json') for path in style.glob(pattern)}
+            for public in sorted(paths):
+                directory = self.directory(style_id, public.name)
+                image = read_json(public / 'ai.json') or read_json(public / 'image.json')
+                config = read_json(public / 'kit/character_presets.json', {})
+                if not config:
+                    continue
+                job = read_json(directory / 'job.json', {})
+                rows.append({'id': image['id'], 'name': image['name'],
+                             'description': config['character']['description'],
+                             'status': job.get('status', image.get('status', 'uploaded')),
+                             'config': image['id'] + '/kit/character_presets.json'})
+            if rows:
+                write_json(style / 'index.json', {'version': 1, 'styleId': style_id, 'characters': rows})
+            elif (style / 'index.json').exists():
+                (style / 'index.json').unlink()
+
+    def idle(self, directory):
+        if self.closed:
+            raise HTTPException(503, 'Máy chủ đang dừng. Hãy thử lại.')
+        job = read_json(directory / 'job.json', {})
+        if job.get('status') in BUSY:
+            raise HTTPException(409, 'Nhân vật đang được xử lý. Hãy chờ hoàn tất.')
+        return job
+
+    def update_assistant(self, directory, job, **values):
+        turn = job.get('activeTurnId')
+        if job.get('workKind') != 'chat' or not turn:
+            return
+        chat = read_json(directory / 'chat.json', {'messages': []})
+        for message in chat['messages']:
+            if message['id'] == 'assistant-' + turn:
+                message.update(values)
+        write_json(directory / 'chat.json', chat)
+
+    def file(self, style_id, kit_id, relative):
+        root = self.directory(style_id, kit_id) / 'kit'
+        if not allowed_file(relative) or any(part.startswith('.') for part in relative.split('/')):
+            raise FileNotFoundError
+        public = self.root / style_id / kit_id / 'kit'
+        path = safe_file(public, relative) if relative not in {'source.png', 'master.png'} and (public / relative).is_file() else safe_file(root, relative)
+        if not path.is_file():
+            raise FileNotFoundError
+        return path
+
+    def view(self, style_id, kit_id):
+        with self.lock:
+            directory = self.directory(style_id, kit_id)
+            image = read_json(self.root / style_id / kit_id / 'ai.json') or read_json(directory / 'image.json')
+            job = read_json(directory / 'job.json', {'status': 'uploaded', 'events': [], 'error': None})
+            root = directory / 'kit'
+            config = read_json(root / 'character_presets.json', {})
+            prefix = f'/api/styles/{style_id}/kits/{kit_id}/files/'
+            original = read_json(directory / 'image.json')
+            reference = None
+            if original and original.get('origin') != 'ai':
+                if (root / 'source.png').is_file():
+                    reference = {**original, 'imageUrl': prefix + 'source.png', 'format': 'png',
+                                 'size': (root / 'source.png').stat().st_size}
+                elif (directory / ('original.' + original['format'])).is_file():
+                    reference = original
+            def animation_urls(animation):
+                return {**animation, 'sprite': prefix + animation['sprite'],
+                        **({'gif': prefix + animation['gif']} if animation.get('gif') else {}),
+                        'manifest': prefix + animation['manifest'],
+                        'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
+            chat = read_json(directory / 'chat.json', {'messages': []})['messages']
+            for message in chat:
+                # Older saved chats also display a single GIF on their next read.
+                if message.get('animation'):
+                    message['image'] = export_motion_gif(root, message.pop('animation'))
+                if message.get('image'):
+                    message['image'] = prefix + message['image']
+            names = {result['presetId']: result['name'] for result in custom_results(root)}
+            presets = [{'id': key, 'name': names.get(key, key),
+                        **value, 'imageUrl': prefix + value['image']}
+                       for key, value in config.get('presets', {}).items() if value.get('kind') == 'image' and key != 'master']
+            animations = [{'id': key, **animation_urls(value)}
+                          for key, value in config.get('animations', {}).items()]
+            return {'kit': image, 'reference': reference, 'status': job['status'], 'error': job.get('error'),
+                    'events': job.get('events', []), 'chat': chat, 'presets': presets, 'animations': animations,
+                    'canChat': image['format'] != 'svg' and job['status'] != 'unsupported',
+                    'canResume': job['status'] in {'failed', 'interrupted'} and job.get('workKind') == 'chat',
+                    'configUrl': prefix + 'character_presets.json' if config else None}
+
+    def enqueue(self, directory, job):
+        job.update(status='queued', updatedAt=now(), error=None, events=[])
+        write_json(directory / 'job.json', job)
+        self.rebuild_index(job['styleId'])
+        self.executor.submit(self.work, job['styleId'], job['kitId'])
+
+    def prepare_source(self, directory, image):
+        """Register the uploaded reference; no reference pose is generated."""
+        root = directory / 'kit'
+        if not (root / 'source.png').is_file():
+            if image.get('origin') == 'ai':
+                config = read_json(root / 'character_presets.json')
+                preset = config['presets'][config['default_preset']]
+                source_path = safe_file(root, preset['image'])
+            else:
+                source_path = directory / ('original.' + image['format'])
+            source = load_source(source_path)
+            write_bytes(root / 'source.png', source)
+        marker = root / '_internal/experiment.json'
+        if not marker.exists():
+            write_json(marker, {'kind': 'character-kit-lab-v1', 'workflow': 'direct_reference',
+                                'character_id': 'kit-' + image['id'], 'name': image['name'],
+                                'source_sha256': sha((root / 'source.png').read_bytes())})
+            write_json(root / '_internal/storage_version.json', {'version': 2})
+
+    def chat(self, style_id, kit_id, request):
+        with self.lock:
+            directory = self.directory(style_id, kit_id)
+            job = self.idle(directory)
+            if not self.view(style_id, kit_id)['canChat']:
+                raise HTTPException(409, 'Hãy chọn ảnh nhân vật PNG, JPG hoặc WEBP phù hợp để tạo kit.')
+            text = request.text.strip()
+            if not text:
+                raise ValueError('Hãy mô tả tư thế hoặc hành động bạn muốn tạo.')
+            config = read_json(directory / 'kit/character_presets.json', {'presets': {}})
+            if request.basePresetId and request.basePresetId not in config['presets']:
+                raise ValueError('Preset tham chiếu không tồn tại trong nhân vật này.')
+            directory = self.ensure_workspace(style_id, kit_id)
+            image = read_json(directory / 'image.json')
+            self.prepare_source(directory, image)
+            turn = uuid.uuid4().hex
+            created = now()
+            chat = read_json(directory / 'chat.json', {'messages': []})
+            history = [{key: message[key] for key in ('role', 'text', 'presetId') if key in message}
+                       for message in chat['messages'] if message.get('status') not in ('failed', 'interrupted')][-16:]
+            write_json(directory / 'chat_requests' / (turn + '.json'),
+                       {'id': turn, 'text': text, 'basePresetId': request.basePresetId,
+                        'history': history, 'createdAt': created})
+            chat['messages'].extend([
+                {'id': 'user-' + turn, 'role': 'user', 'text': text, 'createdAt': created},
+                {'id': 'assistant-' + turn, 'role': 'assistant', 'text': 'Đang chờ xử lý…',
+                 'status': 'queued', 'turnId': turn, 'createdAt': created}])
+            write_json(directory / 'chat.json', chat)
+            previous_status = job.get('status', 'uploaded')
+            if previous_status in {'failed', 'interrupted'}:
+                results = custom_results(directory / 'kit')
+                previous_status = results[-1]['status'] if results else 'uploaded'
+            job.update(styleId=style_id, kitId=kit_id, workKind='chat', activeTurnId=turn,
+                       previousStatus=previous_status, createdAt=job.get('createdAt', created))
+            self.enqueue(directory, job)
+            return self.view(style_id, kit_id)
+
+    def resume(self, style_id, kit_id):
+        with self.lock:
+            directory = self.directory(style_id, kit_id)
+            job = self.idle(directory)
+            if job.get('workKind') != 'chat':
+                raise HTTPException(409, 'Hãy gửi mô tả trong chat để tạo tư thế hoặc hành động mới.')
+            if job.get('status') not in {'failed', 'interrupted'}:
+                raise HTTPException(409, 'Chỉ chạy tiếp lượt bị lỗi hoặc gián đoạn.')
+            self.update_assistant(directory, job, status='queued', text='Đang chờ chạy tiếp…')
+            self.enqueue(directory, job)
+            return self.view(style_id, kit_id)
+
+    def sync_name(self, style_id, kit_id):
+        directory = self.ensure_workspace(style_id, kit_id)
+        path = directory / 'kit/character_presets.json'
+        public = self.root / style_id / kit_id
+        metadata = read_json(public / 'ai.json') or read_json(public / 'image.json') or read_json(directory / 'image.json')
+        working_image = read_json(directory / 'image.json')
+        working_image['name'] = metadata['name']
+        write_json(directory / 'image.json', working_image)
+        config = read_json(path)
+        if config:
+            config['character']['name'] = metadata['name']
+            write_json(path, config)
+            if public != directory and (public / 'ai.json').exists():
+                write_json(public / 'kit/character_presets.json', config)
+        self.rebuild_index(style_id)
+
+    def work(self, style_id, kit_id):
+        with self.lock:
+            if self.closed:
+                return
+            directory = self.directory(style_id, kit_id)
+            job = read_json(directory / 'job.json')
+            job.update(status='running', updatedAt=now())
+            write_json(directory / 'job.json', job)
+            self.rebuild_index(style_id)
+            self.update_assistant(directory, job, status='running', text='AI đang tạo theo mô tả của bạn…')
+        def emit(message):
+            with self.lock:
+                current = read_json(directory / 'job.json')
+                current['events'] = (current['events'] + [{'at': now(), 'message': message}])[-100:]
+                current['updatedAt'] = now()
+                write_json(directory / 'job.json', current)
+        try:
+            root = directory / 'kit'
+            error = None
+            request = read_json(directory / 'chat_requests' / (job['activeTurnId'] + '.json'))
+            result = self.chat_runner(root, request, emit=emit)
+            if result.get('animation'):
+                result = {**result, 'image': export_motion_gif(root, result['animation']),
+                          'message': f'Đã tạo “{result["name"]}”.'}
+            with self.lock:
+                if result['operation'] == 'reply':
+                    status = result.get('status', job.get('previousStatus', 'uploaded'))
+                    error = result['message'] if status == 'unsupported' else None
+                    self.update_assistant(directory, job, status='unsupported' if error else 'succeeded',
+                                          text=result['message'])
+                else:
+                    self.publish(style_id, kit_id, result)
+                    self.update_assistant(directory, job, status=result['status'], text=result['message'],
+                                          presetId=result['presetId'], name=result['name'], image=result['image'],
+                                          review=result['report']['visual_review'], animation=None,
+                                          cycleChecks=result['report'].get('cycle_checks', []))
+                    status = result['status']
+            with self.lock:
+                current = read_json(directory / 'job.json')
+                current.update(status=status, error=error, updatedAt=now())
+                write_json(directory / 'job.json', current)
+                self.sync_name(style_id, kit_id)
+        except Exception as error:
+            with self.lock:
+                current = read_json(directory / 'job.json')
+                message = str(error).replace(str(self.root.parent.parent), '[dự án]')
+                current.update(status='failed', error=message, updatedAt=now())
+                write_json(directory / 'job.json', current)
+                self.update_assistant(directory, current, status='failed',
+                                      text='Chưa tạo xong. Bấm Chạy tiếp để dùng lại kết quả đã lưu.')
+                self.rebuild_index(style_id)
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+        # Finish the in-flight write before releasing application resources. Queued jobs
+        # remain persisted and become interrupted on the next server startup.
+        self.executor.shutdown(wait=True, cancel_futures=True)

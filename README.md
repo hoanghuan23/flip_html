@@ -333,19 +333,84 @@ playback, lưu/chọn/tải lại/chỉnh sửa, gửi ảnh, Hybrid, tạo lạ
 Mỗi phong cách có một bộ kit riêng, dùng chung giữa các dự án và giữ lại sau khi tải
 lại trang hoặc khởi động lại máy chủ. Người dùng có thể tải nhiều ảnh PNG, JPG, SVG,
 WEBP (tối đa 5 MB/ảnh), xem ảnh và đổi tên. Hiện chỉ có mục **Tất cả**.
-Ảnh lưu tại `skills/templates/style_kits/<style_id>/<kit_id>/`, gồm ảnh gốc
-`original.<định dạng>` và thông tin `image.json`. Vị trí này độc lập với `VIDEO_STORAGE_DIR`.
+Ảnh tải ở tab **Tải kit có sẵn** lưu tại
+`skills/templates/style_kits/<style_id>/<kit_id>/`, gồm ảnh gốc `original.<định dạng>`
+và thông tin `image.json`. Vị trí này độc lập với `VIDEO_STORAGE_DIR`.
 SVG được kiểm tra để loại mã thực thi và phục vụ với chính sách nội dung hạn chế.
-Bộ kit hiện chỉ lưu ảnh, **chưa được dùng khi phân tích kịch bản hoặc sinh đồ họa**.
+Tab **Tạo kit bằng AI** dùng pipeline Character Kit Lab ngay trong server chính: chọn
+ảnh nhân vật (hoặc tải mới) rồi gửi mô tả trong chat để tạo/chỉnh tư thế và bộ
+hành động. Luồng chính không có bước tạo dáng chuẩn hoặc tải ảnh góc bổ sung.
+AI nhận PNG/JPG/WEBP tĩnh; SVG và đồ vật riêng
+vẫn được tải vào thư viện thông thường. Phong cách dùng để phân nhóm, nét vẽ theo
+ảnh đầu vào. Chọn **Dựa trên** hoặc một khung hình đã lưu để chỉnh tiếp. Chuyển động
+hỗ trợ phát/dừng, phát lại và lặp theo yêu cầu.
 
-- `GET /api/styles/<style_id>/kits`: danh sách ảnh của phong cách.
+Ở tab AI, ảnh tham chiếu được xem trước trong trình duyệt và chỉ gửi khi bấm gửi
+mô tả; chọn ảnh không tạo tài nguyên trong thư viện. Thư viện **Kit do AI tạo**
+chỉ nhận kết quả đã hoàn tất kiểm tra, gồm cả bản `needs_revision`. Các ảnh/chuyển
+động sinh ra và `ai.json` được lưu trong thư mục style; ảnh tải lên không được
+chép vào thư viện này.
+
+Dữ liệu phục vụ xử lý/chạy tiếp (ảnh tham chiếu, cache, `job.json`, `chat.json`,
+`chat_requests/`) nằm riêng tại
+`VIDEO_STORAGE_DIR/character_kit_requests/<style_id>/<kit_id>/`, được xóa cùng kit.
+Kit đã lưu vẫn mở và chỉnh tiếp được khi cache xử lý bị xóa, dùng kết quả đã tạo
+làm tham chiếu. `kit/character_presets.json` trong thư viện lưu ảnh tư thế hoàn chỉnh trong `presets`
+và bộ hành động trong `animations`; kết quả đầu tiên làm preset mặc định.
+Đường dẫn đều tương đối với `kit/`. AI viết mô tả tiếng Việt cho tư thế, toàn bộ hành động và từng khung
+ngay trong lượt lập kế hoạch. Kết quả giữ `status`, kể cả `needs_revision`, để xem
+và chỉnh tiếp. Lượt đầu phân tích nhận diện từ ảnh nguồn, lập kế hoạch theo mô tả,
+sinh một ảnh tư thế hoặc sprite sheet rồi kiểm tra; không sinh ảnh tham chiếu
+trung gian. Các lượt sau dùng lại phân tích nhận diện. Sprite và manifest được
+lưu cùng kết quả; báo cáo và cache xử lý nằm riêng ngoài thư viện. Bộ kit đã tạo theo luồng cũ vẫn đọc và chỉnh tiếp được.
+Trong luồng chính, mỗi kết quả chuyển động được ghép thành một GIF trong suốt
+(`previews/animations/<turn>/animation.gif`) từ các khung đã kiểm tra, không gọi AI thêm.
+Chat chỉ hiển thị một ảnh GIF tự phát, không có bộ phát khung hoặc bảng hành động trùng lặp;
+thumbnail và đường dẫn ảnh của kit cũng dùng GIF. Hành động lặp phát liên tục,
+hành động một lần dừng ở khung cuối. Các ảnh khung PNG và config vẫn lưu để chỉnh tiếp.
+Luồng xem trước riêng của experiments giữ nguyên.
+Thư viện **Kit do AI tạo** hiển thị từng kết quả thành một thẻ riêng: ảnh tĩnh là
+một thẻ PNG, mỗi chuyển động là một thẻ GIF; không đưa từng khung chuyển động
+thành các thẻ riêng. Mở một thẻ để tiếp tục hội thoại với kết quả đó làm tham chiếu.
+Tên thẻ và lựa chọn xóa khỏi thư viện được lưu riêng trong `outputs.json`;
+xóa một thẻ vẫn giữ các kết quả khác và lịch sử hội thoại của nhân vật.
+Ảnh mẫu trong hội thoại dùng đường dẫn ảnh nguồn riêng, giữ nguyên sau khi AI
+tạo kết quả hoặc khi chọn một thẻ kết quả để chỉnh tiếp.
+Thumbnail căn giữa vùng có nhân vật thay vì toàn bộ canvas trong suốt để ảnh tĩnh
+và GIF có kích thước hiển thị đồng đều. GIF dùng vùng bao chung của toàn bộ chu kỳ,
+giữ nguyên một mức thu phóng cho mọi khung; file kết quả và ảnh mẫu không bị thay đổi.
+Giao diện thư viện nhóm các thẻ theo nhân vật; mỗi nhóm tách **Tư thế PNG** và
+**Chuyển động GIF**. Có bộ lọc theo nhân vật, loại kết quả và tìm tên/hành động
+không phân biệt dấu tiếng Việt. Bộ lọc thư viện không đổi nhân vật đang chat.
+Mỗi style có `index.json` tổng hợp nhân vật đã tạo, có thể dựng lại từ config.
+
+Hàng đợi xử lý tuần tự; đóng trang không hủy công việc. Sau restart, lượt đang
+chạy được đánh dấu gián đoạn và có thể **Chạy tiếp** từ cache cùng lượt. Không
+đổi tên hoặc xóa nhân vật khi đang xử lý. Lựa chọn nhân vật được nhớ theo style
+trên trình duyệt. **Bộ kit này chưa được dùng khi phân tích kịch bản hoặc dựng video**;
+không tự nhập các lần chạy cũ trong thư mục experiments.
+
+- `GET /api/styles/<style_id>/kits`: danh sách ảnh tải ở tab **Tải kit có sẵn**.
+- `GET /api/styles/<style_id>/kits?origin=ai`: chỉ các kit do AI tạo, thumbnail là kết quả sinh ra.
+- `POST /api/styles/<style_id>/kit-references`: gửi ảnh tham chiếu vào vùng xử lý riêng;
+  không đăng ký vào thư viện (giao diện gọi khi gửi mô tả).
 - `POST /api/styles/<style_id>/kits`: tải một ảnh bằng `{filename, dataUrl}`.
 - `POST /api/styles/<style_id>/kits/<kit_id>/name`: đổi tên bằng `{name}`.
 - `GET /api/styles/<style_id>/kits/<kit_id>/image`: xem ảnh.
+- `POST /api/styles/<style_id>/kits/<kit_id>/delete`: xóa tài nguyên cùng dữ liệu kit.
+- `GET /api/styles/<style_id>/kits/<kit_id>`: trạng thái, hội thoại và kết quả.
+- `POST .../<kit_id>/chat`: gửi mô tả trực tiếp sau khi tải ảnh, nhận `{text, basePresetId}`;
+  `basePresetId` có thể null. Không cần khởi tạo hoặc tạo dáng chuẩn trước.
+- `POST .../<kit_id>/resume`: chạy tiếp lượt lỗi hoặc gián đoạn, giữ nguyên ID lượt.
+- `GET .../<kit_id>/files/<path>`: đọc ảnh/config/manifest kết quả được phép;
+  cache, prompt và dữ liệu nội bộ không được phục vụ.
 
 Kiểm thử API: `python3 -m unittest backend.test_style_kits`. Kiểm thử tải ảnh,
 đổi tên, lưu lại, tách phong cách và giao diện di động: `cd frontend && npm run test:kits`
 (cần build frontend và Chrome, không gọi AI).
+Kiểm thử tích hợp AI giả lập: `python3 -m unittest backend.test_character_kit_studio`;
+kiểm thử giao diện tải ảnh rồi chat trực tiếp, tham chiếu, chuyển động, chạy tiếp và di động:
+`cd frontend && npm run test:kit-ai`.
 
 ## Từ kịch bản đến PNG thành phần và HTML animation
 

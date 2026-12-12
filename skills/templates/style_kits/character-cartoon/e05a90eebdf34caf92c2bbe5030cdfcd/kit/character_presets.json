@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "character": {
+    "id": "kit-e05a90eebdf34caf92c2bbe5030cdfcd",
+    "name": "chihiro",
+    "description": "Nhân vật nữ trẻ với gương mặt tròn, mắt to màu nâu đen, mũi và miệng nhỏ, má ửng hồng và nụ cười mở vui vẻ. Tóc nâu sẫm, dày, cắt ngắn ngang vai với mái lưa thưa; phần tóc phía sau buộc hoặc gom thành một búi/đuôi nhỏ lệch về bên phải hình ảnh. Bảng màu chủ đạo gồm nâu sẫm, kem, xanh lá sáng, đỏ hồng, vàng mù tạt và nâu. Dáng người trẻ con, thanh mảnh chứ không stocky: đầu lớn so với cơ thể, thân tương đối ngắn, eo hẹp, hông nhỏ, tay và chân dài vừa phải nhưng mảnh. Bàn tay nhỏ; bàn chân và giày lớn tương đối so với cẳng chân. Nhân vật đứng nhìn về phía người xem ở góc gần chính diện; cả mặt, ngực và mặt trước cơ thể đều nhìn thấy. Chiều sâu ngực, bụng và lưng không xác định rõ từ góc nhìn này. Mặc áo dài tay hoặc tay lửng dáng rộng, nền màu kem ngà. Áo có cổ chữ V màu xanh lá sáng, các mảng xanh lớn chạy qua phần thân giữa và phần dưới, tạo cảm giác áo len hoặc áo chui đầu phối màu. Phần tay áo rộng, có mảng xanh ở phần dưới và viền/cuff màu kem. Vạt áo dài qua eo, phủ một phần hông và quần short. Mặc quần short màu đỏ hồng. Đi tất trắng ngắn có cổ gập dày. Mang giày thể thao màu vàng mù tạt với các dải/khóa ngang màu vàng sáng và đế nâu sẫm."
+  },
+  "default_preset": "custom_23acb9a3a29d4252b7d7c6f9b07f0114",
+  "kits": {},
+  "presets": {
+    "custom_23acb9a3a29d4252b7d7c6f9b07f0114": {
+      "kind": "image",
+      "view": "front",
+      "description": "Nhân vật nữ hoạt hình giữ nguyên nhận diện, gương mặt, kiểu tóc nâu đậm buộc gọn phía sau, tỷ lệ đầu lớn vừa phải so với thân người, vóc dáng nhỏ nhắn nhưng tự nhiên với thân áo có độ đầy và tay chân thanh mảnh đúng ảnh gốc. Cô đứng thẳng nhìn chính diện, cười mỉm nhẹ, hai tay buông thoải mái dọc theo hai bên thân, bàn tay thả lỏng. Giữ nguyên áo len trắng phối mảng xanh lá, quần short đỏ, tất trắng cổ thấp và giày vàng có quai. Hiển thị trọn cơ thể và toàn bộ trang phục, có khoảng trong suốt quanh silhouette.",
+      "image": "previews/custom_23acb9a3a29d4252b7d7c6f9b07f0114.png",
+      "status": "review_passed",
+      "parts": {}
+    }
+  }
+}

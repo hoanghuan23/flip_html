@@ -14,7 +14,7 @@ from .pipeline import (CANVAS, Service, assemble, png_bytes, sha, sheet, source_
 from .part_storage import migrate_kit
 
 
-def prepare_context(root, request, turn):
+def prepare_context(root, request, turn, *, reference_only=False):
     context_path = turn / 'context.json'
     if context_path.exists():
         return read_json(context_path)
@@ -26,19 +26,37 @@ def prepare_context(root, request, turn):
     if not chosen:
         previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in config['presets']]
         chosen = previous[-1] if previous else config.get('default_preset')
+        if reference_only and chosen == 'master':
+            chosen = None
     if chosen and chosen not in config['presets']:
         raise ValueError('Preset tham chiếu không còn tồn tại. Hãy chọn lại.')
     context = {'request': request['text'], 'history': request['history'][-16:],
                'selected_preset_id': chosen,
                'available': [{'id': key, 'name': names.get(key, key), 'description': value['description'],
                               'view': value.get('view', 'front')}
-                             for key, value in config['presets'].items()],
+                             for key, value in config['presets'].items() if not reference_only or key != 'master'],
                'config': config, 'layout': layout}
     write_json(context_path, context)
     return context
 
 
-def run_chat(root, request, *, service_factory=Service, emit=print):
+def direct_reference_prompt(prompt, references):
+    """Use the uploaded source directly when no generated master was supplied."""
+    if any(path.name == 'master.png' for path in references):
+        return prompt
+    roles = ['\nREFERENCE ROLE OVERRIDE (overrides generic reference numbering above):',
+             'Reference 1 is the uploaded ORIGINAL identity/outfit. There is no separate MASTER image. '
+             'Use the uploaded source for identity and anatomy; generate only what USER REQUEST asks for.']
+    for index, path in enumerate(references, 1):
+        if path.name == 'selected_reference.png':
+            roles.append(f'Reference {index} is the selected previous pose; preserve its current clothing '
+                         'and props unless changed by USER REQUEST.')
+    if len(references) == 1:
+        roles.append('Only the uploaded source image is attached. No selected previous pose is attached.')
+    return prompt + '\n'.join(roles)
+
+
+def run_chat(root, request, *, service_factory=Service, emit=print, reference_only=False):
     """The request is persisted by the job manager; retry uses the same turn/cache."""
     from token_usage import collect_usage, operation_usage
     root = Path(root).resolve()
@@ -53,27 +71,38 @@ def run_chat(root, request, *, service_factory=Service, emit=print):
         saved = read_json(result_path)
         write_json(root / 'report.json', saved['report'])
         return saved
-    for required in ('source.png', 'master.png', '_internal/identity.json', '_internal/experiment.json'):
+    required_files = ('source.png', '_internal/experiment.json') if reference_only else (
+        'source.png', 'master.png', '_internal/identity.json', '_internal/experiment.json')
+    for required in required_files:
         if not (root / required).is_file():
             raise ValueError('Hãy tạo dáng chuẩn trước khi yêu cầu biểu cảm hoặc hành động.')
     with (collect_usage(root / '_internal', 'character_chat', lambda **event: None, compact=True),
           operation_usage(turn_id)):
-        identity = read_json(root / '_internal/identity.json')
-        context = prepare_context(root, request, turn)
         service = service_factory(turn, resume=True)
+        identity_path = root / '_internal/identity.json'
+        if reference_only and not identity_path.is_file():
+            emit('Phân tích ảnh nhân vật đã tải lên…')
+            identity = service.vision('identity', prompts.IDENTITY, [root / 'source.png'], Identity)
+            write_json(identity_path, identity)
+        else:
+            identity = read_json(identity_path)
+        if reference_only and not identity['supported']:
+            return {'operation': 'reply', 'status': 'unsupported', 'message': identity['reason']}
+        context = prepare_context(root, request, turn, reference_only=reference_only)
         if 'view' not in identity:
             identity = service.vision('chat_identity_view', prompts.IDENTITY, source_references(root), Identity)
             write_json(root / '_internal/identity.json', identity)
-        references = [root / 'source.png', root / 'master.png']
+        references = [root / 'source.png'] if reference_only else [root / 'source.png', root / 'master.png']
         chosen = context['selected_preset_id']
         if chosen:
             path = turn / 'selected_reference.png'
             if not path.exists():
                 write_bytes(path, png_bytes(assemble(root, context['config']['presets'][chosen], context['layout'])))
             references.append(path)
-        references.extend(source_references(root)[1:])
+        if not reference_only:
+            references.extend(source_references(root)[1:])
         emit('1. AI đang đọc mô tả và lập kế hoạch…')
-        planning = prompts.CHAT_PLAN + '\nCONTEXT:\n' + json.dumps({
+        planning = direct_reference_prompt(prompts.CHAT_PLAN, references) + '\nCONTEXT:\n' + json.dumps({
             **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
             'original_view': identity.get('view', 'front')}, ensure_ascii=False)
         plan_path = turn / 'plan.json'
@@ -130,12 +159,16 @@ def create_pose(root, request, turn, plan, context, identity, references, servic
         view = plan.get('view') or base.get('view', 'front')
         reference = turn / 'selected_reference.png'
         write_bytes(reference, png_bytes(assemble(root, base, context['layout'])))
-        references = [root / 'source.png', root / 'master.png', reference, *source_references(root)[1:]]
+        if any(path.name == 'master.png' for path in references):
+            references = [root / 'source.png', root / 'master.png', reference, *source_references(root)[1:]]
+        else:
+            references = [root / 'source.png', reference]
     plan = {**plan, 'view': view}
     pose_path = turn / 'pose.png'
     if not pose_path.exists():
         emit('2. Tạo ảnh tư thế hoàn chỉnh…')
-        raw = service.image('chat_pose', prompts.chat_pose_prompt(plan, identity, request['text']), references, CANVAS)
+        prompt = direct_reference_prompt(prompts.chat_pose_prompt(plan, identity, request['text']), references)
+        raw = service.image('chat_pose', prompt, references, CANVAS)
         validate_png(raw, transparent=True, expected_size=CANVAS)
         write_bytes(pose_path, raw)
     else:
@@ -144,10 +177,12 @@ def create_pose(root, request, turn, plan, context, identity, references, servic
         validate_png(raw, transparent=True, expected_size=CANVAS)
     checks = image_checks(raw, 'pose')
     emit('3. Kiểm tra ảnh tư thế…')
+    additional = [path for path in references[1:] if path.name != 'master.png']
+    selected = any(path.name == 'selected_reference.png' for path in additional)
     review_prompt = prompts.chat_review_prompt(prompts.IMAGE_POSE_REVIEW, request['text'], plan,
-                                              selected_reference_index=3 if context['selected_preset_id'] else None)
+                                              selected_reference_index=3 if selected else None)
     review = service.vision('chat_review', review_prompt,
-                            [root / 'source.png', pose_path, *references[2:]], Review)
+                            [root / 'source.png', pose_path, *additional], Review)
     passed = not checks and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'
     preset_id = 'custom_' + request['id']
@@ -184,8 +219,10 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
                        for i, pose in enumerate(plan['pose_set'])]}, ensure_ascii=False)
             + '\nIDENTITY:\n' + json.dumps(identity, ensure_ascii=False)
             + '\nUSER REQUEST:\n' + request['text'])
-        if len(references) > 2 and references[2].name == 'selected_reference.png':
-            prompt += '\nReference 3 is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
+        selected_index = next((i for i, path in enumerate(references, 1) if path.name == 'selected_reference.png'), None)
+        if selected_index:
+            prompt += f'\nReference {selected_index} is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
+        prompt = direct_reference_prompt(prompt, references)
         raw = service.image('chat_cycle_sheet', prompt, references, size)
         validate_png(raw, transparent=True, expected_size=size)
         write_bytes(author_path, raw)
@@ -194,12 +231,17 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     validate_png(author_path.read_bytes(), transparent=True, expected_size=size)
     with Image.open(author_path) as source:
         authored = source.convert('RGBA')
+    from .motion_grid import slice_motion_sheet
+    sliced, source_grid = slice_motion_sheet(authored, count, columns, rows, CANVAS, loop=loop)
+    if source_grid['adjusted']:
+        emit(f'3. Nhận diện lưới thực tế {source_grid["columns"]}×{source_grid["rows"]}; '
+             f'lấy {count} pha cách đều và giữ cùng tỷ lệ…')
     frames, images, checks, seen = [], [], [], {}
     for index, spec in enumerate(plan['pose_set']):
         emit(f'3. Cắt khung {index + 1}/{count} từ sprite sheet…')
         x, y = index % columns * CANVAS[0], index // columns * CANVAS[1]
         # Retain exactly the same scale, baseline and root in every cell.
-        image = authored.crop((x, y, x + CANVAS[0], y + CANVAS[1]))
+        image = sliced[index]
         raw = png_bytes(image)
         checks.extend(image_checks(raw, str(index + 1)))
         digest = sha(image.tobytes())
@@ -224,11 +266,12 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
                          if loop else [('1 (start)', images[0]), (f'{count} (end)', images[-1])])
     write_bytes(comparison, png_bytes(sheet(comparison_frames)))
     emit('4. Kiểm tra các pha chuyển động' + (' và đoạn nối cuối về đầu…' if loop else ' và tư thế kết thúc…'))
-    selected = len(references) > 2 and references[2].name == 'selected_reference.png'
+    additional = [path for path in references[1:] if path.name != 'master.png']
+    selected = any(path.name == 'selected_reference.png' for path in additional)
     review_prompt = prompts.chat_review_prompt(prompts.CHAT_SET_REVIEW, request['text'], plan,
                                               selected_reference_index=4 if selected else None)
     review = service.vision('chat_set_review', review_prompt,
-                            [root / 'source.png', contact_path, comparison, *references[2:]], Review)
+                            [root / 'source.png', contact_path, comparison, *additional], Review)
     passed = not checks and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'
     # Publish exactly the reviewed crops, with transparent unused cells.
@@ -240,7 +283,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     animation = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'name': plan['name'],
                  'description': plan['description'], 'view': view,
                  'fps': 10, 'loop': loop, 'frameCount': count, 'canvas': list(CANVAS),
-                 'columns': columns, 'rows': rows, 'status': status,
+                 'columns': columns, 'rows': rows, 'status': status, 'sourceGrid': source_grid,
                  'sprite': sprite_path.relative_to(root).as_posix(),
                  'frames': [{**frame, 'status': status} for frame in frames]}
     manifest_path = output / 'animation.json'

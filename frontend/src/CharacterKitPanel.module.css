@@ -334,6 +334,15 @@
   height: 100%;
   object-fit: contain;
 }
+.thumbnailArtwork {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.aiCard .preview {
+  aspect-ratio: 4 / 3;
+  min-height: 120px;
+}
 .deleteButton {
   position: absolute;
   top: 6px;
@@ -441,3 +450,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.characterPicker { padding: 16px 20px 0; }
+.pickerHint { margin-top: 6px; color: #827b92; font-size: 11px; line-height: 1.5; }
+.composerLabel { display: block; margin: 12px 0 8px; color: #46376b; font-size: 13px; font-weight: 600; }
+.characterPicker label, .baseSelect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #625475; font-size: 12px; }
+.characterPicker select, .baseSelect select { min-width: 0; max-width: 100%; padding: 8px; border: 1px solid #ded6ef; border-radius: 7px; background: white; color: #302943; }
+.baseSelect { margin: 12px 0; }
+.baseSelect select { flex: 1; }
+.assistantMessage { margin-top: 16px; }
+.resultImage, .animation > img { display: block; width: 180px; max-width: 100%; height: 220px; object-fit: contain; background: #f7f5fc; border-radius: 8px; margin: 8px 0; }
+.badge { display: block; font-size: 11px; color: #726480; margin-top: 5px; }
+.configLink { display: inline-block; margin: 12px; color: #6750b5; font-size: 12px; }
+.savedResults { margin-top: 14px; color: #625475; font-size: 12px; }
+.savedResults summary { cursor: pointer; padding: 8px 0; }
+.poseGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.poseGrid button { min-width: 0; padding: 8px; border: 1px solid #ded6ef; border-radius: 8px; background: #fff; color: #625475; text-align: left; overflow-wrap: anywhere; }
+.poseGrid button[aria-pressed="true"] { border-color: #6750d6; background: #f3efff; }
+.poseGrid img { width: 100%; height: 120px; object-fit: contain; }
+.poseGrid strong, .poseGrid span { display: block; font-size: 11px; }
+.poseGrid p { font-size: 10px; line-height: 1.5; }
+.playerControls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; }
+.playerControls button, .assistantBubble button { padding: 5px 9px; border: 1px solid #ded6ef; border-radius: 6px; background: #f5f1ff; color: #625475; }
+.useKitButton { margin: 8px 4px 0; border: 0; border-radius: 6px; padding: 6px; background: #f3effc; color: #6a53a1; font-size: 11px; }
+.useKitButton[aria-pressed="true"] { background: #e6dcfa; }
+@media (max-width: 700px) { .characterPicker { padding: 12px 12px 0; } }

@@ -1,0 +1,67 @@
+import { useState, type ReactNode } from 'react';
+import { Search } from 'lucide-react';
+import type { KitImage } from './characterKitApi';
+import k from './CharacterKitPanel.module.css';
+import s from './CharacterKitLibrary.module.css';
+
+const searchable = (value: string) => value.toLocaleLowerCase('vi').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+const types = [{ id: 'all', name: 'Tất cả' }, { id: 'pose', name: 'Tư thế PNG' },
+  { id: 'motion', name: 'Chuyển động GIF' }] as const;
+
+export default function CharacterKitLibrary({ characters, loading, failed, renderCard }: {
+  characters: KitImage[]; loading: boolean; failed: boolean; renderCard: (kit: KitImage) => ReactNode;
+}) {
+  const [query, setQuery] = useState('');
+  const [character, setCharacter] = useState('all');
+  const [type, setType] = useState<(typeof types)[number]['id']>('all');
+  const groups = characters.map(kit => ({ kit, outputs: kit.outputs ?? [kit] }))
+    .filter(group => group.outputs.length);
+  const count = groups.reduce((total, group) => total + group.outputs.length, 0);
+  const selected = groups.some(group => group.kit.id === character) ? character : 'all';
+  const terms = searchable(query).trim().split(/\s+/).filter(Boolean);
+  const visible = groups.filter(group => selected === 'all' || group.kit.id === selected)
+    .map(group => ({ ...group, outputs: group.outputs.filter(output =>
+      (type === 'all' || (output.format === 'gif' ? 'motion' : 'pose') === type)
+      && terms.every(term => searchable(`${group.kit.name} ${output.name}`).includes(term))) }))
+    .filter(group => group.outputs.length);
+
+  return <section className={s.library} aria-label="Thư viện kit nhân vật">
+    <div className={s.heading}><h4>Thư viện kit nhân vật</h4><span>{count} kit</span></div>
+    <label className={s.search}>
+      <Search size={17} aria-hidden="true" />
+      <input type="search" aria-label="Tìm kit nhân vật" placeholder="Tìm tên kit, hành động, cảm xúc…"
+        value={query} onChange={event => setQuery(event.target.value)} />
+    </label>
+    <div className={s.characters} role="group" aria-label="Lọc theo nhân vật">
+      <button type="button" aria-pressed={selected === 'all'} onClick={() => setCharacter('all')}>Tất cả ({count})</button>
+      {groups.map(group => <button key={group.kit.id} type="button" aria-pressed={selected === group.kit.id}
+        onClick={() => setCharacter(group.kit.id)}>{group.kit.name} ({group.outputs.length})</button>)}
+    </div>
+    <div className={s.types} role="group" aria-label="Lọc loại kit">
+      {types.map(item => <button key={item.id} type="button" aria-pressed={type === item.id}
+        onClick={() => setType(item.id)}>{item.name}</button>)}
+    </div>
+    {visible.map(group => <section key={group.kit.id} className={s.character} data-character-id={group.kit.id}
+      aria-label={`Kit nhân vật ${group.kit.name}`}>
+      <div className={s.characterHeading}>
+        <img src={(group.outputs.find(output => output.format !== 'gif') || group.outputs[0]).imageUrl}
+          alt="" aria-hidden="true" loading="lazy" />
+        <div><h5>{group.kit.name}</h5><p>{group.outputs.length} kit</p></div>
+      </div>
+      {types.filter(item => item.id !== 'all').map(item => {
+        const outputs = group.outputs.filter(output => (output.format === 'gif' ? 'motion' : 'pose') === item.id);
+        return outputs.length > 0 && <section key={item.id} className={s.outputType} data-kit-type={item.id}
+          aria-label={`${item.name} của ${group.kit.name}`}>
+          <h6>{item.name} <span>{outputs.length}</span></h6>
+          <div className={k.grid}>{outputs.map(renderCard)}</div>
+        </section>;
+      })}
+    </section>)}
+    {!loading && !failed && !count && <p className={s.empty}>Chưa có kit do AI tạo. Tải ảnh tham chiếu và gửi mô tả để tạo kit.</p>}
+    {!loading && !failed && count > 0 && !visible.length && <div className={s.empty}>
+      <p>Không có kit phù hợp với bộ lọc.</p>
+      <button type="button" onClick={() => { setQuery(''); setCharacter('all'); setType('all'); }}>Xóa bộ lọc</button>
+    </div>}
+  </section>;
+}

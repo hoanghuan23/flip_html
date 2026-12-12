@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "character": {
+    "id": "kit-5b4b92ed1b0346aeb04367ff95716aa6",
+    "name": "haku",
+    "description": "Nhân vật nữ trẻ theo phong cách hoạt hình/anime, vóc người mảnh và thanh, không tròn hay chắc nịch. Tỷ lệ đầu hơi lớn so với cơ thể nhưng vẫn cân đối kiểu cách điệu; thân trên có chiều dài trung bình, phần thân và bụng khá đầy vừa phải nhưng bị che bởi áo rộng. Eo hơi thu, hông được che phần lớn bởi trang phục hakama nên không xác định rõ độ rộng. Tay dài vừa phải, cánh tay và cổ tay mảnh; bàn tay nhỏ đến trung bình. Hai chân dài vừa phải, khá thẳng và thon, nhưng phần đùi và đầu gối bị che bởi quần váy rộng. Bàn chân và giày nhỏ. Khuôn mặt sáng, da màu kem nhạt, mắt hạnh nhân màu xám nâu, mũi và miệng nhỏ, biểu cảm bình tĩnh. Tóc bob ngang cằm màu xanh ôliu đậm, mái bằng dày phủ trán, phần tóc hai bên ôm mặt. Bảng màu chủ đạo là kem trắng, xanh lam xám và xanh chàm, viền đen/xám đậm. Đây là góc nhìn trước; chiều sâu ngực, bụng và lưng không thể xác định đáng tin cậy từ hình chiếu này. Áo ngoài màu trắng kem, cổ cao mềm, thân áo rộng và dài đến gần hông, có đường viền tối. Tay áo rộng, dài đến khoảng khuỷu tay hoặc quá khuỷu, tạo nếp gấp lớn; phần cẳng tay và bàn tay lộ ra. Bên dưới là quần váy hakama màu xanh lam xám đậm, ống rất rộng, xếp nếp dọc, phủ từ eo xuống gần mắt cá và che rõ hình dạng đùi, đầu gối. Eo được quấn bằng đai xanh chàm rộng. Một dải buộc hoặc nút thắt bất đối xứng nằm ở phía hông bên phải của nhân vật, tương ứng phía bên phải hình ảnh, với các vạt vải xanh chàm dài rủ xuống. Có các phần vải xanh sẫm chạy dọc vai hoặc cạnh thân áo. Bàn chân mang tất trắng kiểu tabi và dép xăng-đan màu trắng ngà với quai xanh đen/xám và đế nâu nhạt."
+  },
+  "default_preset": "custom_b652fe04692f4f54a3758c2d41b28c57",
+  "kits": {},
+  "presets": {
+    "custom_b652fe04692f4f54a3758c2d41b28c57": {
+      "kind": "image",
+      "view": "front",
+      "description": "Nhân vật nữ hoạt hình giữ nguyên khuôn mặt, kiểu tóc bob đen xanh, vóc dáng và trang phục gốc: áo tunic trắng kem tay rộng, đai vải xanh tím ở eo, quần hakama xanh đậm và dép trắng xanh. Cô đứng thẳng nhìn chính diện, cười mỉm nhẹ, hai vai thả lỏng, cả hai cánh tay buông dọc hai bên thân với bàn tay mở tự nhiên. Hiển thị đầy đủ toàn thân và giữ khoảng trong suốt quanh silhouette.",
+      "image": "previews/custom_b652fe04692f4f54a3758c2d41b28c57.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_797c66845e695c73ab5d1b2abc9bcd9d": {
+      "kind": "image",
+      "view": "front",
+      "description": "Khung mở đầu: cô gái chính diện cười mỉm, bắt đầu nâng tay phải để chào trong khi tay trái vẫn buông tự nhiên.",
+      "image": "previews/custom_797c66845e695c73ab5d1b2abc9bcd9d.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_9a8d6ceaa06b55a9925713c6abadff0e": {
+      "kind": "image",
+      "view": "front",
+      "description": "Khung thứ hai: tay phải đã nâng cao, lòng bàn tay mở hướng về người xem và nghiêng nhẹ sang một phía để bắt đầu nhịp vẫy.",
+      "image": "previews/custom_9a8d6ceaa06b55a9925713c6abadff0e.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_8092f893a53c59f49e4d7658cec6a28a": {
+      "kind": "image",
+      "view": "front",
+      "description": "Khung thứ ba: tay phải giữ cao và đảo ngược hướng nghiêng, tạo điểm vẫy rõ ràng với lòng bàn tay vẫn hướng về phía trước.",
+      "image": "previews/custom_8092f893a53c59f49e4d7658cec6a28a.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_1f7c05eb0130531d9ad1245ec2a3b7b7": {
+      "kind": "image",
+      "view": "front",
+      "description": "Khung thứ tư: tay phải hạ nhẹ về vị trí trung gian giữa hai nhịp vẫy, sẵn sàng nối liền mượt mà về khung đầu.",
+      "image": "previews/custom_1f7c05eb0130531d9ad1245ec2a3b7b7.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_1104d4afaede539a96dd82efac88263d": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Khung mở đầu của chu kỳ: nhân vật ở góc nghiêng phải, chân phải duỗi về trước vừa chạm đất, chân trái duỗi ra sau, tay trái đưa về trước và tay phải đưa ra sau, thân hơi nghiêng theo hướng chạy.",
+      "image": "previews/custom_1104d4afaede539a96dd82efac88263d.png",
+      "status": "needs_revision",
+      "parts": {}
+    },
+    "custom_9feb1176936d56c792ae3fc2ef9ffa21": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Nhân vật hạ thấp người khi chân phải chịu trọng lượng, chân trái gập và nhấc lên phía sau, hai tay đổi biên độ vung để tạo lực chạy.",
+      "image": "previews/custom_9feb1176936d56c792ae3fc2ef9ffa21.png",
+      "status": "needs_revision",
+      "parts": {}
+    },
+    "custom_9efd564f33b95f1ab2af9bd80301d8f7": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Nhân vật bật mạnh khỏi chân phải, thân vươn về trước, chân trái bắt đầu quét lên phía trước và tay phải vung mạnh theo đà.",
+      "image": "previews/custom_9efd564f33b95f1ab2af9bd80301d8f7.png",
+      "status": "needs_revision",
+      "parts": {}
+    },
+    "custom_eafd47e80835562da947f4d73c79f032": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Nhân vật ở pha bay ngắn giữa bước chạy, cả hai chân co lệch nhau, chân trái ở phía trước và chân phải ở phía sau, hai tay đổi hướng vung.",
+      "image": "previews/custom_eafd47e80835562da947f4d73c79f032.png",
+      "status": "needs_revision",
+      "parts": {}
+    },
+    "custom_fd0099ffe8815494be29f3d448ce4c0e": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Nhân vật chuyển sang chân trái tiếp đất phía trước, chân phải kéo dài ra sau, tay phải đưa về trước và tay trái đưa ra sau để hoàn tất nửa chu kỳ đối xứng.",
+      "image": "previews/custom_fd0099ffe8815494be29f3d448ce4c0e.png",
+      "status": "needs_revision",
+      "parts": {}
+    },
+    "custom_0cc5c62b3c645f98bfd80a8e146e6ea9": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Nhân vật hạ rồi bật khỏi chân trái, chân phải quét lên phía trước, tạo pha nối tự nhiên trở lại khung tiếp đất chân phải.",
+      "image": "previews/custom_0cc5c62b3c645f98bfd80a8e146e6ea9.png",
+      "status": "needs_revision",
+      "parts": {}
+    }
+  },
+  "animations": {
+    "3b42fac5bf1a4be7b5dec42fc1398a54": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "Vẫy tay chào chính diện",
+      "description": "Chuỗi chuyển động lặp lại của cô gái hoạt hình giữ nguyên khuôn mặt cười mỉm, tóc bob đen xanh, vóc dáng và tỷ lệ cơ thể gốc, áo tunic trắng kem tay rộng, đai vải xanh tím, quần hakama xanh đậm và dép trắng xanh. Nhân vật đứng chính diện trên cùng một mặt đất, dùng tay phải theo giải phẫu để vẫy chào; trong góc nhìn chính diện, tay phải nằm ở phía trái người xem. Tay trái buông tự nhiên, hai chân giữ vững, toàn thân và khoảng trong suốt quanh silhouette được hiển thị đầy đủ.",
+      "view": "front",
+      "fps": 10,
+      "loop": true,
+      "frameCount": 4,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 2,
+      "status": "review_passed",
+      "sprite": "previews/animations/3b42fac5bf1a4be7b5dec42fc1398a54/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_797c66845e695c73ab5d1b2abc9bcd9d",
+          "name": "Nâng tay chào",
+          "image": "previews/custom_797c66845e695c73ab5d1b2abc9bcd9d.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.25,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_9a8d6ceaa06b55a9925713c6abadff0e",
+          "name": "Vẫy sang phải",
+          "image": "previews/custom_9a8d6ceaa06b55a9925713c6abadff0e.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.5,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_8092f893a53c59f49e4d7658cec6a28a",
+          "name": "Vẫy sang trái",
+          "image": "previews/custom_8092f893a53c59f49e4d7658cec6a28a.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 3,
+          "phase": 0.75,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_1f7c05eb0130531d9ad1245ec2a3b7b7",
+          "name": "Trở về nhịp giữa",
+          "image": "previews/custom_1f7c05eb0130531d9ad1245ec2a3b7b7.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/3b42fac5bf1a4be7b5dec42fc1398a54/animation.json",
+      "gif": "previews/animations/3b42fac5bf1a4be7b5dec42fc1398a54/animation.gif"
+    },
+    "8765ab6a0042420780dfd525266fc3f0": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "Chạy ngang nghiêng phải",
+      "description": "Nhân vật nữ hoạt hình giữ nguyên khuôn mặt, kiểu tóc bob đen xanh, vóc dáng và trang phục gốc: áo tunic trắng kem tay rộng, đai vải xanh tím ở eo, quần hakama xanh đậm và dép trắng xanh. Cô chạy ngang theo hướng sang phải khung hình ở góc nhìn nghiêng phải, giữ nguyên tỷ lệ đầu-thân, chiều dài và độ dày tay chân, độ đầy của thân người cùng kích thước bàn tay và dép. Chu kỳ chạy được thực hiện tại chỗ để nhân vật không nhỏ dần hay rời khỏi khung hình, biểu cảm tập trung nhưng vẫn cười mỉm nhẹ, quần áo và đai vải chuyển động tự nhiên.",
+      "view": "side_right",
+      "fps": 10,
+      "loop": true,
+      "frameCount": 6,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 2,
+      "status": "needs_revision",
+      "sprite": "previews/animations/8765ab6a0042420780dfd525266fc3f0/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_1104d4afaede539a96dd82efac88263d",
+          "name": "Tiếp đất chân trước",
+          "image": "previews/custom_1104d4afaede539a96dd82efac88263d.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        },
+        {
+          "index": 1,
+          "phase": 0.16666666666666666,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_9feb1176936d56c792ae3fc2ef9ffa21",
+          "name": "Hạ trọng tâm",
+          "image": "previews/custom_9feb1176936d56c792ae3fc2ef9ffa21.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        },
+        {
+          "index": 2,
+          "phase": 0.3333333333333333,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_9efd564f33b95f1ab2af9bd80301d8f7",
+          "name": "Đẩy bước",
+          "image": "previews/custom_9efd564f33b95f1ab2af9bd80301d8f7.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        },
+        {
+          "index": 3,
+          "phase": 0.5,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_eafd47e80835562da947f4d73c79f032",
+          "name": "Thoáng rời đất",
+          "image": "previews/custom_eafd47e80835562da947f4d73c79f032.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        },
+        {
+          "index": 4,
+          "phase": 0.6666666666666666,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_fd0099ffe8815494be29f3d448ce4c0e",
+          "name": "Tiếp đất chân trái",
+          "image": "previews/custom_fd0099ffe8815494be29f3d448ce4c0e.png",
+          "rect": [
+            768,
+            1024,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        },
+        {
+          "index": 5,
+          "phase": 0.8333333333333334,
+          "durationMs": 100,
+          "view": "side_right",
+          "presetId": "custom_0cc5c62b3c645f98bfd80a8e146e6ea9",
+          "name": "Đẩy bước chân trái",
+          "image": "previews/custom_0cc5c62b3c645f98bfd80a8e146e6ea9.png",
+          "rect": [
+            1536,
+            1024,
+            768,
+            1024
+          ],
+          "status": "needs_revision"
+        }
+      ],
+      "manifest": "previews/animations/8765ab6a0042420780dfd525266fc3f0/animation.json",
+      "sourceGrid": {
+        "columns": 4,
+        "rows": 3,
+        "sourceIndices": [
+          0,
+          2,
+          4,
+          6,
+          8,
+          10
+        ],
+        "adjusted": true
+      },
+      "gif": "previews/animations/8765ab6a0042420780dfd525266fc3f0/animation.gif"
+    }
+  }
+}

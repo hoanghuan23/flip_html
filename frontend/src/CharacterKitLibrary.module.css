@@ -1,0 +1,30 @@
+.library { margin-top: 24px; padding: 20px; border: 1px solid #e6e2ee; border-radius: 14px; background: #fff; }
+.heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.heading h4 { margin: 0; font-size: 15px; font-weight: 600; color: #302943; }
+.heading > span { color: #8b829a; font-size: 12px; white-space: nowrap; }
+.search { display: flex; align-items: center; gap: 9px; padding: 10px 13px; border: 1px solid #e1dce8; border-radius: 24px; color: #98909f; }
+.search:focus-within { border-color: #a28bd4; box-shadow: 0 0 0 2px #f2edfc; }
+.search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #302943; font: inherit; font-size: 13px; }
+.search input::placeholder { color: #a09aa8; }
+.search input:focus { outline: none; box-shadow: none; }
+.characters, .types { display: flex; flex-wrap: wrap; gap: 8px; }
+.characters { margin-top: 12px; }
+.characters button { border: 1px solid #e3deea; border-radius: 20px; padding: 6px 12px; background: #fff; color: #756c82; font-size: 12px; }
+.characters button[aria-pressed="true"] { background: #302943; border-color: #302943; color: #fff; }
+.types { padding: 14px 0 17px; border-bottom: 1px solid #ece8f1; }
+.types button { padding: 7px 13px; border: 0; border-radius: 18px; background: transparent; color: #8b8295; font-size: 12px; }
+.types button[aria-pressed="true"] { background: #f3eff9; color: #4e3e69; font-weight: 600; }
+.characters button:hover, .types button:hover { box-shadow: 0 0 0 2px #f0ebf8; }
+.character { padding-top: 22px; }
+.character + .character { margin-top: 22px; border-top: 1px solid #ece8f1; }
+.characterHeading { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.characterHeading > img { width: 38px; height: 38px; border-radius: 50%; object-fit: contain; background: #f6f2fb; }
+.characterHeading h5 { margin: 0; font-size: 14px; font-weight: 600; color: #302943; }
+.characterHeading p { margin: 3px 0 0; font-size: 12px; color: #92899e; }
+.outputType + .outputType { margin-top: 20px; }
+.outputType h6 { display: flex; align-items: center; gap: 7px; margin: 0 0 10px; color: #72637f; font-size: 12px; font-weight: 500; }
+.outputType h6 > span { padding: 1px 5px; border-radius: 5px; background: #f4f0fa; color: #9987af; font-size: 10px; }
+.outputType > div { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.empty { margin: 20px 0 0; color: #8b829a; font-size: 13px; line-height: 1.7; }
+.empty button { margin-top: 10px; border: 1px solid #e1d9ef; border-radius: 8px; padding: 6px 10px; background: #faf7ff; color: #7658a4; font-size: 12px; }
+@media (max-width: 700px) { .library { padding: 14px; } .characters, .types { gap: 6px; } }

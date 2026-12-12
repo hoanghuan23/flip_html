@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "styleId": "character-cartoon",
+  "characters": [
+    {
+      "id": "5b4b92ed1b0346aeb04367ff95716aa6",
+      "name": "haku",
+      "description": "Nhân vật nữ trẻ theo phong cách hoạt hình/anime, vóc người mảnh và thanh, không tròn hay chắc nịch. Tỷ lệ đầu hơi lớn so với cơ thể nhưng vẫn cân đối kiểu cách điệu; thân trên có chiều dài trung bình, phần thân và bụng khá đầy vừa phải nhưng bị che bởi áo rộng. Eo hơi thu, hông được che phần lớn bởi trang phục hakama nên không xác định rõ độ rộng. Tay dài vừa phải, cánh tay và cổ tay mảnh; bàn tay nhỏ đến trung bình. Hai chân dài vừa phải, khá thẳng và thon, nhưng phần đùi và đầu gối bị che bởi quần váy rộng. Bàn chân và giày nhỏ. Khuôn mặt sáng, da màu kem nhạt, mắt hạnh nhân màu xám nâu, mũi và miệng nhỏ, biểu cảm bình tĩnh. Tóc bob ngang cằm màu xanh ôliu đậm, mái bằng dày phủ trán, phần tóc hai bên ôm mặt. Bảng màu chủ đạo là kem trắng, xanh lam xám và xanh chàm, viền đen/xám đậm. Đây là góc nhìn trước; chiều sâu ngực, bụng và lưng không thể xác định đáng tin cậy từ hình chiếu này. Áo ngoài màu trắng kem, cổ cao mềm, thân áo rộng và dài đến gần hông, có đường viền tối. Tay áo rộng, dài đến khoảng khuỷu tay hoặc quá khuỷu, tạo nếp gấp lớn; phần cẳng tay và bàn tay lộ ra. Bên dưới là quần váy hakama màu xanh lam xám đậm, ống rất rộng, xếp nếp dọc, phủ từ eo xuống gần mắt cá và che rõ hình dạng đùi, đầu gối. Eo được quấn bằng đai xanh chàm rộng. Một dải buộc hoặc nút thắt bất đối xứng nằm ở phía hông bên phải của nhân vật, tương ứng phía bên phải hình ảnh, với các vạt vải xanh chàm dài rủ xuống. Có các phần vải xanh sẫm chạy dọc vai hoặc cạnh thân áo. Bàn chân mang tất trắng kiểu tabi và dép xăng-đan màu trắng ngà với quai xanh đen/xám và đế nâu nhạt.",
+      "status": "needs_revision",
+      "config": "5b4b92ed1b0346aeb04367ff95716aa6/kit/character_presets.json"
+    },
+    {
+      "id": "e05a90eebdf34caf92c2bbe5030cdfcd",
+      "name": "chihiro",
+      "description": "Nhân vật nữ trẻ với gương mặt tròn, mắt to màu nâu đen, mũi và miệng nhỏ, má ửng hồng và nụ cười mở vui vẻ. Tóc nâu sẫm, dày, cắt ngắn ngang vai với mái lưa thưa; phần tóc phía sau buộc hoặc gom thành một búi/đuôi nhỏ lệch về bên phải hình ảnh. Bảng màu chủ đạo gồm nâu sẫm, kem, xanh lá sáng, đỏ hồng, vàng mù tạt và nâu. Dáng người trẻ con, thanh mảnh chứ không stocky: đầu lớn so với cơ thể, thân tương đối ngắn, eo hẹp, hông nhỏ, tay và chân dài vừa phải nhưng mảnh. Bàn tay nhỏ; bàn chân và giày lớn tương đối so với cẳng chân. Nhân vật đứng nhìn về phía người xem ở góc gần chính diện; cả mặt, ngực và mặt trước cơ thể đều nhìn thấy. Chiều sâu ngực, bụng và lưng không xác định rõ từ góc nhìn này. Mặc áo dài tay hoặc tay lửng dáng rộng, nền màu kem ngà. Áo có cổ chữ V màu xanh lá sáng, các mảng xanh lớn chạy qua phần thân giữa và phần dưới, tạo cảm giác áo len hoặc áo chui đầu phối màu. Phần tay áo rộng, có mảng xanh ở phần dưới và viền/cuff màu kem. Vạt áo dài qua eo, phủ một phần hông và quần short. Mặc quần short màu đỏ hồng. Đi tất trắng ngắn có cổ gập dày. Mang giày thể thao màu vàng mù tạt với các dải/khóa ngang màu vàng sáng và đế nâu sẫm.",
+      "status": "review_passed",
+      "config": "e05a90eebdf34caf92c2bbe5030cdfcd/kit/character_presets.json"
+    }
+  ]
+}
