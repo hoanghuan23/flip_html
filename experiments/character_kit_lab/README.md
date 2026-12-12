@@ -22,11 +22,15 @@ Prompt phân tích, tạo dáng và tạo chu kỳ dùng ảnh gốc làm chuẩ
 
 **Tạo hoặc chỉnh một tư thế:** lập kế hoạch → sinh một ảnh hoàn chỉnh → kiểm tra kết quả. Tối đa **3 lượt gọi AI**, gồm một lượt sinh ảnh. Chọn một tư thế hoặc khung chạy làm tham chiếu để chỉnh tiếp. Các ảnh trước đó được giữ nguyên.
 
-**Đạo cụ và trang phục:** yêu cầu trực tiếp trong chat, ví dụ “nhân vật mặt cười, tay trái cầm sách, tay phải cầm kính lúp” hoặc “đổi sang áo blouse trắng, giữ tư thế hiện tại”. Trái/phải là của nhân vật. AI vẽ đạo cụ và trang phục trong cùng ảnh hoàn chỉnh, rồi kiểm tra đủ vật dụng, đúng tay và đúng trang phục. Chọn ảnh đã tạo trong **Dựa trên** để chỉnh tiếp, thêm/bỏ đạo cụ hay thay đồ; các chi tiết không được yêu cầu đổi sẽ được giữ theo ảnh này. Áp dụng cả khi tạo chu kỳ chạy, không thêm lượt gọi AI.
+**Góc nhìn:** hỗ trợ chính diện, từ phía sau và nghiêng trái/phải. Ví dụ “nhân vật góc nhìn từ phía sau”, “quay lưng lại” hoặc “tạo chu kỳ chạy nhìn từ sau”. Ảnh gốc góc sau, nếu có, được dùng để giữ chi tiết tóc, trang phục và phụ kiện; nếu chỉ có ảnh trước, AI dựng phần sau nhất quán từ các chi tiết đã thấy. Góc sau giữ đúng tỷ lệ cơ thể, trái/phải theo nhân vật và che mặt tự nhiên. Khi chỉnh tiếp một tư thế, giữ góc nhìn đã chọn trừ khi yêu cầu đổi.
 
-**Tạo chu kỳ chạy:** lập kế hoạch các pha → sinh một sprite sheet → Python cắt các ô → kiểm tra cả chu kỳ → phát lặp. Mặc định 6 khung, hỗ trợ 4–12 khung theo yêu cầu. Tối đa **3 lượt gọi AI**, gồm một lượt sinh sheet. Không gọi AI cho từng khung hay từng bộ phận.
+**Đạo cụ và trang phục:** yêu cầu trực tiếp trong chat, ví dụ “nhân vật mặt cười, tay trái cầm sách, tay phải cầm kính lúp” hoặc “đổi sang áo blouse trắng, giữ tư thế hiện tại”. Trái/phải là của nhân vật. AI vẽ đạo cụ và trang phục trong cùng ảnh hoàn chỉnh, rồi kiểm tra đủ vật dụng, đúng tay và đúng trang phục. Chọn ảnh đã tạo trong **Dựa trên** để chỉnh tiếp, thêm/bỏ đạo cụ hay thay đồ; các chi tiết không được yêu cầu đổi sẽ được giữ theo ảnh này. Áp dụng cả khi tạo chuyển động, không thêm lượt gọi AI.
 
-Các khung được cắt theo cùng canvas, giữ nguyên tỉ lệ, vị trí gốc và đường nền. Sprite phát đúng các khung đã được kiểm tra. Kiểm tra cục bộ phát hiện khung rỗng, cắt cụt và khung giống hệt nhau; AI kiểm tra nhận diện, trang phục, nhịp chạy và đoạn nối cuối về đầu. Kết quả có lỗi vẫn xem được nhưng mang trạng thái **Cần chỉnh sửa**.
+**Tạo chuyển động:** mô tả hành động bất kỳ, ví dụ đi bộ, chạy, nhảy, vẫy tay liên tục, ngồi xuống, đứng lên, xoay người, nhảy múa hoặc tung một cú đấm. Đây là ví dụ, không phải danh sách hành động cố định. AI chia pha và chọn **2–12 khung hình** tùy độ phức tạp; nếu chỉ định số khung trong khoảng này thì dùng đúng số đó. Yêu cầu trên 12 được giới hạn ở 12; yêu cầu một ảnh vẫn tạo tư thế tĩnh.
+
+Luồng xử lý: lập kế hoạch các pha → sinh một sprite sheet → Python cắt các ô → kiểm tra chuyển động → phát xem trước. Tối đa **3 lượt gọi AI**, gồm một lượt sinh sheet; không gọi AI cho từng khung hoặc bộ phận. Hành động lặp như đi bộ/chạy/vẫy tay liên tục được phát lặp. Hành động một lần như nhảy, ngồi xuống hoặc tung một cú đấm được phát một lần và dừng ở tư thế cuối; có thể bấm **Phát lại**. Có thể yêu cầu lặp lại một hành động cụ thể.
+
+Các khung dùng chung canvas, camera, tỷ lệ cơ thể và mặt đất, với chuyển vị phù hợp hành động: nhảy lên rồi hạ xuống, ngồi làm hông thấp xuống, xoay người đổi hướng. Kiểm tra cục bộ phát hiện khung rỗng, cắt cụt và khung trùng lặp ngoài ý muốn; tư thế đầu/cuối giống nhau được phép với hành động một lần trở về trạng thái nghỉ. AI kiểm tra đúng pha và cơ học của hành động đã yêu cầu; chỉ kiểm tra đoạn nối cuối về đầu khi phát lặp. Kết quả có lỗi vẫn xem được nhưng mang trạng thái **Cần chỉnh sửa**.
 
 Đây là đánh giá ảnh và chuỗi khung, không bảo đảm chất lượng hoạt hình chỉ từ việc API trả thành công.
 
@@ -70,7 +74,7 @@ runs/web/<job-id>/
 └── kit/
     ├── source.png
     ├── master.png
-    ├── previews/                # Ảnh tư thế và các khung chạy
+    ├── previews/                # Ảnh tư thế và các khung chuyển động
     │   └── animations/<turn>/   # sprites.png, contact_sheet.png, animation.json
     ├── character_presets.json
     ├── report.json

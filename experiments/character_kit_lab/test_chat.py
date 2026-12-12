@@ -65,6 +65,14 @@ def run_plan():
                               for i, name in enumerate(phases)])
 
 
+def motion_plan(name, phases, *, loop=False):
+    return new_plan(name=name, description=f'Chuyển động {name}.',
+                    pose_instruction=f'{name}: ' + ' → '.join(phases), loop=loop,
+                    pose_set=[{'name': phase, 'description': phase,
+                               'pose_instruction': f'{name}, pha {i + 1}: {phase}.'}
+                              for i, phase in enumerate(phases)])
+
+
 class CycleFixtureService(ChatFixtureService):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -84,7 +92,7 @@ class CycleFixtureService(ChatFixtureService):
             if self.empty and i == 2:
                 continue
             cell = source.copy()
-            ImageDraw.Draw(cell).rectangle((370, 170, 400, 195), fill=(0 if self.repeat else 30 * i, 100, 200, 255))
+            ImageDraw.Draw(cell).rectangle((370, 170, 400, 195), fill=(0 if self.repeat else 30 * i % 256, 100, 200, 255))
             image.alpha_composite(cell, (i % 3 * cell.width, i // 3 * cell.height))
         return png_bytes(image)
 
@@ -95,6 +103,14 @@ def offline_cycle_chat(*args, **kwargs):
 
 def offline_chat(*args, **kwargs):
     return run_chat(*args, **kwargs, service_factory=ChatFixtureService)
+
+
+def offline_jump_chat(*args, **kwargs):
+    def factory(*args, **kwargs):
+        service = CycleFixtureService(*args, **kwargs)
+        service.plan = motion_plan('Nhảy một lần', ['Chuẩn bị', 'Bật lên', 'Trên không', 'Tiếp đất'])
+        return service
+    return run_chat(*args, **kwargs, service_factory=factory)
 
 
 class ChatTests(unittest.TestCase):
@@ -135,6 +151,47 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.service.calls, [('chat_plan', 3), ('chat_pose', 3), ('chat_review', 3)])
         self.assertEqual((self.kit / first['image']).read_bytes(), before)
         self.assertEqual(len(read_json(self.kit / 'character_presets.json')['presets']), 2)
+
+    def test_back_pose_is_exported_and_receives_optional_back_reference(self):
+        self.service.plan = new_plan(view='back', name='Nhìn từ sau',
+                                     pose_instruction='Full body, facing away from the viewer.')
+        for number, with_back_reference in enumerate((False, True), 1):
+            with self.subTest(with_back_reference=with_back_reference):
+                alternate = self.kit / '_internal/references/back.png'
+                if with_back_reference:
+                    alternate.parent.mkdir(parents=True, exist_ok=True)
+                    alternate.write_bytes(fixture_image('master'))
+                self.service.calls.clear()
+                result = self.chat(number=number, text='Nhân vật góc nhìn từ phía sau.')
+                self.assertEqual(result['status'], 'review_passed')
+                self.assertEqual(result['preset']['view'], 'back')
+                config = read_json(self.kit / 'character_presets.json')
+                self.assertEqual(config['presets'][result['presetId']]['view'], 'back')
+                self.assertEqual([label for label, _ in self.service.calls],
+                                 ['chat_plan', 'chat_pose', 'chat_review'])
+                image_prompt, image_refs = self.service.requests['chat_pose']
+                review_prompt, review_refs = self.service.requests['chat_review']
+                self.assertIn('\nVIEW: back\n', image_prompt)
+                reviewed = json.loads(review_prompt.split('\nPLAN:\n')[1].split('\nUSER REQUEST:\n')[0])
+                self.assertEqual(reviewed['view'], 'back')
+                if with_back_reference:
+                    self.assertEqual(image_refs[-1], alternate)
+                    self.assertEqual(review_refs[-1], alternate)
+
+    def test_followup_preserves_back_view_unless_explicitly_changed(self):
+        self.service.plan = new_plan(view='back')
+        first = self.chat(text='Quay lưng lại.')
+        before = (self.kit / first['image']).read_bytes()
+        self.service.plan = new_plan(view=None, pose_instruction='Keep the pose; wear a red shirt.')
+        second = self.chat(number=2, text='Đổi áo sang màu đỏ.', basePresetId=first['presetId'])
+        self.assertEqual(second['preset']['view'], 'back')
+        image_prompt, image_refs = self.service.requests['chat_pose']
+        self.assertIn('\nVIEW: back\n', image_prompt)
+        self.assertEqual(image_refs[2].read_bytes(), before)
+        self.service.plan = new_plan(view='front')
+        third = self.chat(number=3, text='Quay lại chính diện.', basePresetId=second['presetId'])
+        self.assertEqual(third['preset']['view'], 'front')
+        self.assertEqual((self.kit / first['image']).read_bytes(), before)
 
     def test_props_and_clothing_request_reaches_image_and_review_even_if_plan_omits_details(self):
         # The raw request must survive a planner that only summarizes the pose.
@@ -232,7 +289,7 @@ class RunCycleTests(unittest.TestCase):
         self.service.fail_at = 'chat_set_review'
         with self.assertRaisesRegex(ValueError, 'Fixture service failure'):
             self.cycle()
-        author = self.kit / '_internal/chat' / f'{1:032x}' / 'run_cycle_sheet.png'
+        author = self.kit / '_internal/chat' / f'{1:032x}' / 'motion_sheet.png'
         before = author.read_bytes()
         self.service.calls.clear()
         self.service.fail_at = None
@@ -240,6 +297,32 @@ class RunCycleTests(unittest.TestCase):
         self.assertEqual(result['status'], 'review_passed')
         self.assertEqual(self.service.calls, [('chat_set_review', 3)])
         self.assertEqual(author.read_bytes(), before)
+
+    def test_back_cycle_view_survives_manifest_exports_and_followup(self):
+        alternate = self.kit / '_internal/references/back.png'
+        alternate.parent.mkdir(parents=True, exist_ok=True)
+        alternate.write_bytes(fixture_image('master'))
+        self.service.plan['view'] = 'back'
+        first = self.chat(text='Tạo chu kỳ chạy nhìn từ phía sau.')
+        self.assertEqual(first['animation']['view'], 'back')
+        manifest = read_json(self.kit / first['animation']['manifest'])
+        self.assertEqual(manifest['view'], 'back')
+        self.assertTrue(all(pose['preset']['view'] == 'back' for pose in first['poses']))
+        config = read_json(self.kit / 'character_presets.json')
+        self.assertTrue(all(config['presets'][pose['presetId']]['view'] == 'back'
+                            for pose in first['poses']))
+        image_prompt, image_refs = self.service.requests['chat_cycle_sheet']
+        grid = json.loads(image_prompt.split('\nGRID: ')[1].split('\nIDENTITY:\n')[0])
+        self.assertEqual(grid['view'], 'back')
+        self.assertEqual(image_refs[-1], alternate)
+        _, review_refs = self.service.requests['chat_set_review']
+        self.assertEqual(review_refs[-1], alternate)
+        self.service = CycleFixtureService(self.kit)
+        second = self.chat(number=2, text='Chạy tiếp, giữ góc nhìn.', basePresetId=first['presetId'])
+        self.assertEqual(second['animation']['view'], 'back')
+        review_prompt, _ = self.service.requests['chat_set_review']
+        reviewed = json.loads(review_prompt.split('\nPLAN:\n')[1].split('\nUSER REQUEST:\n')[0])
+        self.assertEqual(reviewed['view'], 'back')
 
     def test_duplicate_frames_cannot_pass_even_if_review_says_passed(self):
         self.service.repeat = True
@@ -293,11 +376,96 @@ class RunCycleTests(unittest.TestCase):
         self.assertIn('\nUSER REQUEST:\n' + text, review_prompt)
         self.assertEqual((self.kit / first['image']).read_bytes(), before)
 
-    def test_plan_rejects_incomplete_or_duplicate_cycles(self):
+    def test_plan_rejects_incomplete_oversized_or_duplicate_motion(self):
         plan = run_plan()
         ChatPlan.model_validate(plan)
-        for changed in ({'pose_set': plan['pose_set'][:3]}, {'pose_set': [plan['pose_set'][0]] * 6}):
+        plan = motion_plan('Nhảy múa', [f'Pha {i}' for i in range(12)], loop=True)
+        for count in range(2, 13):
+            self.assertEqual(len(ChatPlan.model_validate({**plan, 'pose_set': plan['pose_set'][:count]}).pose_set), count)
+        oversized = [*plan['pose_set'], {'name': 'Extra', 'description': 'Extra phase', 'pose_instruction': 'Extra unique phase'}]
+        for changed in ({'pose_set': plan['pose_set'][:1]}, {'pose_set': oversized},
+                        {'pose_set': [plan['pose_set'][0]] * 12}):
             with self.assertRaises(ValidationError): ChatPlan.model_validate({**plan, **changed})
+
+    def test_arbitrary_actions_use_their_planned_frame_count_and_playback_mode(self):
+        actions = [
+            ('Gật đầu', ['Cúi đầu', 'Ngẩng đầu'], True),
+            ('Vẫy tay', ['Nâng tay', 'Vẫy ra ngoài', 'Vẫy vào trong'], True),
+            ('Ngồi xuống', ['Đứng', 'Gập gối', 'Hạ hông', 'Ngồi'], False),
+            ('Nhảy một lần', ['Chuẩn bị', 'Bật lên', 'Bay', 'Tiếp đất', 'Đứng lại'], False),
+            ('Đi bộ', ['Trái tiếp đất', 'Trái trụ', 'Phải vươn', 'Phải tiếp đất', 'Phải trụ', 'Trái vươn'], True),
+            ('Tung cú đá xoay', [f'Pha xoay {i + 1}' for i in range(8)], False),
+            ('Nhảy múa', [f'Nhịp múa {i + 1}' for i in range(12)], True),
+        ]
+        for number, (name, phases, loop) in enumerate(actions, 1):
+            with self.subTest(action=name):
+                self.service = CycleFixtureService(self.kit)
+                self.service.plan = motion_plan(name, phases, loop=loop)
+                result = self.chat(number=number, text='Tạo chuyển động ' + name)
+                animation = result['animation']
+                count = len(phases)
+                self.assertEqual(result['status'], 'review_passed')
+                self.assertEqual(animation['kind'], 'character-motion-v1')
+                self.assertEqual(animation['frameCount'], count)
+                self.assertEqual(animation['loop'], loop)
+                self.assertEqual(animation['columns'], min(3, count))
+                self.assertEqual([frame['name'] for frame in animation['frames']], phases)
+                self.assertEqual(animation['frames'][-1]['phase'], (count - 1) / count if loop else 1)
+                self.assertEqual([label for label, _ in self.service.calls],
+                                 ['chat_plan', 'chat_cycle_sheet', 'chat_set_review'])
+                prompt, _ = self.service.requests['chat_cycle_sheet']
+                grid = json.loads(prompt.split('\nGRID: ')[1].split('\nIDENTITY:\n')[0])
+                self.assertEqual(grid['loop'], loop)
+                self.assertEqual(grid['shared_style'], self.service.plan['pose_instruction'])
+                self.assertEqual(read_json(self.kit / animation['manifest'])['loop'], loop)
+                with Image.open(self.kit / animation['sprite']) as sprite:
+                    for frame in animation['frames']:
+                        x, y, w, h = frame['rect']
+                        with Image.open(self.kit / frame['image']) as image:
+                            self.assertEqual(sprite.crop((x, y, x + w, y + h)).tobytes(), image.tobytes())
+
+    def test_one_shot_can_return_to_identical_start_pose(self):
+        original_image = self.service.image
+        self.service.plan = motion_plan('Nhảy', ['Đứng trước', 'Bay', 'Đứng sau'])
+        def returning_image(label, prompt, references, canvas):
+            image = Image.open(io.BytesIO(original_image(label, prompt, references, canvas))).convert('RGBA')
+            image.paste(image.crop((0, 0, *CANVAS)), (2 * CANVAS[0], 0))
+            return png_bytes(image)
+        self.service.image = returning_image
+        result = self.chat(text='Nhảy một lần rồi trở về tư thế ban đầu.')
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertFalse(result['animation']['loop'])
+        self.assertEqual(result['report']['cycle_checks'], [])
+        self.assertFalse((self.kit / '_internal/chat' / f'{1:032x}' / 'loop_closure.png').exists())
+
+    def test_legacy_interrupted_sheet_resumes_without_generation(self):
+        self.service.fail_at = 'chat_set_review'
+        with self.assertRaisesRegex(ValueError, 'Fixture service failure'):
+            self.cycle()
+        turn = self.kit / '_internal/chat' / f'{1:032x}'
+        (turn / 'motion_sheet.png').rename(turn / 'run_cycle_sheet.png')
+        plan = read_json(turn / 'plan.json')
+        plan.pop('loop')
+        (turn / 'plan.json').write_text(json.dumps(plan))
+        self.service.fail_at = None
+        self.service.calls.clear()
+        result = self.cycle()
+        self.assertEqual(self.service.calls, [('chat_set_review', 3)])
+        self.assertTrue(result['animation']['loop'])
+
+    def test_turning_motion_exports_each_frames_orientation_for_followup_edits(self):
+        self.service.plan = motion_plan('Quay lưng', ['Chính diện', 'Nghiêng phải', 'Quay về sau'])
+        views = ['front', 'side_right', 'back']
+        for phase, view in zip(self.service.plan['pose_set'], views):
+            phase['view'] = view
+        result = self.chat(text='Xoay người từ chính diện sang quay lưng.')
+        self.assertEqual([pose['preset']['view'] for pose in result['poses']], views)
+        self.assertEqual([frame['view'] for frame in result['animation']['frames']], views)
+        self.service = ChatFixtureService(self.kit)
+        self.service.plan = new_plan(view=None)
+        edited = self.chat(number=2, text='Giữ tư thế cuối, đổi áo đỏ.',
+                           basePresetId=result['poses'][-1]['presetId'])
+        self.assertEqual(edited['preset']['view'], 'back')
 
 
 if __name__ == '__main__':

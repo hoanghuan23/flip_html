@@ -79,11 +79,14 @@ def run_chat(root, request, *, service_factory=Service, emit=print):
         plan_path = turn / 'plan.json'
         plan = (ChatPlan.model_validate(read_json(plan_path)).model_dump() if plan_path.exists()
                 else service.vision('chat_plan', planning, references, ChatPlan))
+        if plan['operation'] == 'create' and not plan.get('view'):
+            base = context['config']['presets'].get(plan.get('base_preset_id') or chosen, {})
+            plan = {**plan, 'view': base.get('view') or identity.get('view', 'front')}
         write_json(plan_path, plan)
         if plan['operation'] == 'reply':
             return {'operation': 'reply', 'message': plan['assistant_message']}
         if plan.get('pose_set'):
-            result = create_run_cycle(root, request, turn, plan, identity, references, service, emit)
+            result = create_motion_sequence(root, request, turn, plan, identity, references, service, emit)
         else:
             result = create_pose(root, request, turn, plan, context, identity,
                                  references, service, emit)
@@ -157,21 +160,26 @@ def create_pose(root, request, turn, plan, context, identity, references, servic
     return result
 
 
-def create_run_cycle(root, request, turn, plan, identity, references, service, emit):
-    """One sheet generation, local fixed-cell crops, one review of the actual loop."""
+def create_motion_sequence(root, request, turn, plan, identity, references, service, emit):
+    """Generate and review an action-specific sequence of 2-12 poses."""
     from image_asset_generator import validate_png
     count = len(plan['pose_set'])
-    columns, rows = 3, math.ceil(count / 3)
+    loop = plan['loop']
+    columns = min(3, count)
+    rows = math.ceil(count / columns)
     size = (CANVAS[0] * columns, CANVAS[1] * rows)
     view = plan.get('view') or identity.get('view', 'front')
-    author_path = turn / 'run_cycle_sheet.png'
+    author_path = turn / 'motion_sheet.png'
+    # Interrupted running requests may already have an authored sheet.
+    if not author_path.exists() and (turn / 'run_cycle_sheet.png').exists():
+        author_path = turn / 'run_cycle_sheet.png'
     if not author_path.exists():
         emit(f'2. Tạo sprite sheet {count} khung hình…')
-        prompt = (prompts.RUN_CYCLE_SHEET + '\nGRID: ' + json.dumps({
+        prompt = (prompts.MOTION_SHEET + '\nGRID: ' + json.dumps({
             'columns': columns, 'rows': rows, 'frame_count': count,
-            'cell_size': list(CANVAS), 'view': view,
+            'cell_size': list(CANVAS), 'view': view, 'loop': loop,
             'unused_cells': 'fully transparent', 'shared_style': plan['pose_instruction'],
-            'frames': [{'index': i, 'phase': i / count, **pose}
+            'frames': [{'index': i, 'phase': i / (count if loop else count - 1), **pose}
                        for i, pose in enumerate(plan['pose_set'])]}, ensure_ascii=False)
             + '\nIDENTITY:\n' + json.dumps(identity, ensure_ascii=False)
             + '\nUSER REQUEST:\n' + request['text'])
@@ -194,28 +202,32 @@ def create_run_cycle(root, request, turn, plan, identity, references, service, e
         raw = png_bytes(image)
         checks.extend(image_checks(raw, str(index + 1)))
         digest = sha(image.tobytes())
-        if digest in seen:
+        returns_to_start = not loop and count > 2 and index == count - 1 and seen.get(digest) == 0
+        if digest in seen and not returns_to_start:
             checks.append({'target': f'{seen[digest] + 1}, {index + 1}', 'severity': 'error',
-                           'detail': 'Hai khung hình giống hệt nhau; chu kỳ chưa đủ pha chạy.'})
+                           'detail': 'Hai khung hình giống hệt nhau; chuyển động thiếu pha riêng biệt.'})
         seen[digest] = index
         preset_id = 'custom_' + uuid.uuid5(uuid.UUID(request['id']), f'run-frame-{index}').hex
         relative = 'previews/' + preset_id + '.png'
         write_bytes(root / relative, raw)
-        frames.append({'index': index, 'phase': index / count, 'durationMs': 100,
+        frames.append({'index': index, 'phase': index / (count if loop else count - 1), 'durationMs': 100,
+                       'view': spec.get('view') or view,
                        'presetId': preset_id, 'name': spec['name'], 'image': relative,
                        'rect': [x, y, *CANVAS]})
         images.append(image)
     output = root / 'previews/animations' / request['id']
     contact_path = output / 'contact_sheet.png'
     write_bytes(contact_path, png_bytes(sheet([(str(i + 1), image) for i, image in enumerate(images)])))
-    closure = turn / 'loop_closure.png'
-    write_bytes(closure, png_bytes(sheet([(str(i + 1), image) for i, image in enumerate(images)] + [('1 (loop)', images[0])])))
-    emit('4. Kiểm tra chu kỳ và đoạn nối cuối về đầu…')
+    comparison = turn / ('loop_closure.png' if loop else 'endpoints.png')
+    comparison_frames = ([(str(i + 1), image) for i, image in enumerate(images)] + [('1 (loop)', images[0])]
+                         if loop else [('1 (start)', images[0]), (f'{count} (end)', images[-1])])
+    write_bytes(comparison, png_bytes(sheet(comparison_frames)))
+    emit('4. Kiểm tra các pha chuyển động' + (' và đoạn nối cuối về đầu…' if loop else ' và tư thế kết thúc…'))
     selected = len(references) > 2 and references[2].name == 'selected_reference.png'
     review_prompt = prompts.chat_review_prompt(prompts.CHAT_SET_REVIEW, request['text'], plan,
                                               selected_reference_index=4 if selected else None)
     review = service.vision('chat_set_review', review_prompt,
-                            [root / 'source.png', contact_path, closure, *references[2:]], Review)
+                            [root / 'source.png', contact_path, comparison, *references[2:]], Review)
     passed = not checks and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'
     # Publish exactly the reviewed crops, with transparent unused cells.
@@ -224,22 +236,23 @@ def create_run_cycle(root, request, turn, plan, identity, references, service, e
         sprite.alpha_composite(image, (index % columns * CANVAS[0], index // columns * CANVAS[1]))
     sprite_path = output / 'sprites.png'
     write_bytes(sprite_path, png_bytes(sprite))
-    animation = {'kind': 'character-run-cycle-v1', 'workflow': 'sprite_sheet', 'name': plan['name'], 'view': view,
-                 'fps': 10, 'loop': True, 'frameCount': count, 'canvas': list(CANVAS),
+    animation = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'name': plan['name'], 'view': view,
+                 'fps': 10, 'loop': loop, 'frameCount': count, 'canvas': list(CANVAS),
                  'columns': columns, 'rows': rows, 'status': status,
                  'sprite': sprite_path.relative_to(root).as_posix(),
                  'frames': [{**frame, 'status': status} for frame in frames]}
     manifest_path = output / 'animation.json'
     write_json(manifest_path, animation)
-    report = {'kind': 'character-run-cycle-v1', 'workflow': 'sprite_sheet', 'status': status,
+    report = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'status': status,
               'technical_passed': not checks, 'identity': identity, 'visual_review': review,
               'request': request['text'], 'cycle_checks': checks, 'parts': {}}
-    poses = [image_result(request, frame['presetId'], spec['name'], spec['description'], view,
+    poses = [image_result(request, frame['presetId'], spec['name'], spec['description'], frame['view'],
                           frame['image'], status, report) for frame, spec in zip(frames, plan['pose_set'])]
     result = {'operation': 'create', 'presetId': frames[0]['presetId'], 'turnId': request['id'],
               'name': plan['name'], 'createdAt': request['createdAt'], 'status': status,
-              'message': f'Đã tạo chu kỳ chạy {count} khung hình. ' +
-                         ('Có thể xem phát lặp bên dưới.' if passed else 'Bản thử cần chỉnh sửa; xem phát lặp và nhận xét bên dưới.'),
+              'message': f'Đã tạo “{plan["name"]}” gồm {count} khung hình. ' +
+                         (('Có thể xem phát lặp bên dưới.' if loop else 'Có thể xem chuyển động bên dưới.')
+                          if passed else 'Bản thử cần chỉnh sửa; xem chuyển động và nhận xét bên dưới.'),
               'image': contact_path.relative_to(root).as_posix(), 'report': report, 'poses': poses,
               'animation': {**animation, 'manifest': manifest_path.relative_to(root).as_posix()}}
     write_json(turn / 'result.json', result)

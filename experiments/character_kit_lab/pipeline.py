@@ -39,14 +39,14 @@ def reference_view_prompt(prompt, references):
              if (path := Path(reference)).parent.name == 'references' and path.stem in REFERENCE_VIEWS]
     if not views:
         return prompt
-    primary = [f'Reference {index}: primary front view.'
+    primary = [f'Reference {index}: primary identity reference (use its actual view).'
                for index, path in enumerate(references, 1) if Path(path).name == 'source.png']
     return prompt + '\nMULTI-VIEW REFERENCES (these roles override generic reference numbers above):\n' + '\n'.join(primary + views) + (
         '\nThese are different views of the SAME character, not multiple characters. '
         'Use them to preserve identity and asymmetrical details. Preserve original '
         'clothing and props unless USER REQUEST explicitly changes them; a selected '
         'previous pose defines the current appearance for edits. '
-        'Determine the original view from the primary front reference. '
+        'Determine the original view from the primary identity reference. '
         'Keep the requested output view and pose; do not combine views into panels. '
         'Alternate views are identity guidance, not a previous preset or isolated head layer. '
         'Back/side references may naturally hide the face or far limbs; this is not an incomplete portrait.')

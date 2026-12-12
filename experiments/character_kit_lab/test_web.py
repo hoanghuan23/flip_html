@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from .pipeline import run, write_json
 from .test_pipeline import FixtureService, fixture_image, legacy_fixture
 from .web import MAX_BODY, MAX_BYTES, create_app
-from .test_chat import offline_chat, offline_cycle_chat
+from .test_chat import offline_chat, offline_cycle_chat, offline_jump_chat
 
 
 def offline_run(*args, **kwargs):
@@ -151,6 +151,26 @@ class WebTests(unittest.TestCase):
             saved = reopened.get(f'/api/jobs/{job_id}').json()
             self.assertEqual(saved['chat'][-1]['animation'], animation)
             self.assertEqual(len(saved['presets']), 6)
+
+    def test_one_shot_motion_persists_its_frame_count_and_playback_mode(self):
+        job_id = self.create()
+        self.wait()
+        self.app.state.jobs.chat_runner = offline_jump_chat
+        response = self.client.post(f'/api/jobs/{job_id}/chat', json={'text': 'Nhảy lên rồi tiếp đất một lần.'})
+        self.assertEqual(response.status_code, 202, response.text)
+        self.wait()
+        view = self.client.get(f'/api/jobs/{job_id}').json()
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        animation = view['chat'][-1]['animation']
+        self.assertFalse(animation['loop'])
+        self.assertEqual(animation['frameCount'], 4)
+        self.assertEqual(animation['frames'][-1]['phase'], 1)
+        manifest = self.client.get(animation['manifest']).json()
+        self.assertFalse(manifest['loop'])
+        self.assertEqual(len(manifest['frames']), 4)
+        with TestClient(create_app(self.root, runner=offline_run, chat_runner=offline_jump_chat)) as reopened:
+            saved = reopened.get(f'/api/jobs/{job_id}').json()
+            self.assertEqual(saved['chat'][-1]['animation'], animation)
 
     def test_delete_removes_only_selected_job_images_presets_and_chat(self):
         job_id = self.create(stage='all')

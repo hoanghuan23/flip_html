@@ -7,7 +7,7 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
 
-View = Literal['front', 'side_left', 'side_right']
+View = Literal['front', 'back', 'side_left', 'side_right']
 
 
 class Identity(StrictModel):
@@ -92,6 +92,7 @@ class PoseSpec(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1, max_length=3000)
     pose_instruction: str = Field(min_length=1, max_length=4000)
+    view: View | None = None
     layer_order: list[PartSlot] | None = Field(default=None, min_length=5, max_length=5)
 
     @model_validator(mode='after')
@@ -114,13 +115,14 @@ class ChatPlan(StrictModel):
     changes: list[PartChange] = Field(max_length=5)
     layer_order: list[PartSlot] | None = Field(default=None, min_length=5, max_length=5)
     view: View | None = None
+    loop: bool = True
     pose_set: list[PoseSpec] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='after')
     def consistent_plan(self):
         if self.pose_set:
-            if self.operation != 'create' or self.mode != 'new_pose' or len(self.pose_set) < 4:
-                raise ValueError('Chu kỳ chạy cần từ 4 đến 12 khung hình trong một yêu cầu tạo.')
+            if self.operation != 'create' or self.mode != 'new_pose' or len(self.pose_set) < 2:
+                raise ValueError('Chuyển động cần từ 2 đến 12 khung hình trong một yêu cầu tạo.')
             for key in ('name', 'pose_instruction'):
                 if len({getattr(pose, key).strip().casefold() for pose in self.pose_set}) != len(self.pose_set):
                     raise ValueError('Các tư thế trong bộ phải có tên và chỉ dẫn khác nhau.')

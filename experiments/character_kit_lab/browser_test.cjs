@@ -22,10 +22,11 @@ from pathlib import Path
 import uvicorn
 from experiments.character_kit_lab.test_pipeline import fixture_image
 from experiments.character_kit_lab.test_web import offline_run
-from experiments.character_kit_lab.test_chat import offline_chat, offline_cycle_chat
+from experiments.character_kit_lab.test_chat import offline_chat, offline_cycle_chat, offline_jump_chat
 from experiments.character_kit_lab.web import create_app
 def chat_runner(root, request, **kwargs):
-    return (offline_cycle_chat if 'chạy' in request['text'] else offline_chat)(root, request, **kwargs)
+    runner = offline_jump_chat if 'nhảy' in request['text'] else offline_cycle_chat if 'chạy' in request['text'] else offline_chat
+    return runner(root, request, **kwargs)
 root = Path(sys.argv[1])
 (root / 'character.png').write_bytes(fixture_image('master'))
 uvicorn.run(create_app(root / 'runs', runner=offline_run, chat_runner=chat_runner), host='127.0.0.1', port=int(sys.argv[2]), log_level='warning')
@@ -140,6 +141,38 @@ uvicorn.run(create_app(root / 'runs', runner=offline_run, chat_runner=chat_runne
     await page.reload({waitUntil: 'networkidle0'});
     await page.waitForSelector('.cycle-player');
     assert.equal(await page.$$eval('.cycle-frames .image-card', nodes => nodes.length), 6);
+
+    await page.type('#chat-input', 'Tạo chuyển động nhảy một lần.');
+    await page.click('#chat-send');
+    await page.waitForFunction(() => document.querySelectorAll('.cycle-player').length === 2
+      && document.querySelector('#job-status').textContent === 'Đã qua kiểm tra');
+    assert.equal(await page.$$eval('.cycle-frames', nodes => nodes.at(-1).querySelectorAll('.image-card').length), 4);
+    const finalFrame = await page.$$eval('.cycle-sprite', nodes => {
+      const sprite = nodes.at(-1), animation = sprite.getAnimations()[0];
+      const timing = animation.effect.getTiming();
+      animation.finish();
+      const matrix = new DOMMatrix(getComputedStyle(sprite).transform);
+      return {iterations: timing.iterations, fill: timing.fill,
+        x: matrix.m41 / sprite.getBoundingClientRect().width,
+        y: matrix.m42 / sprite.getBoundingClientRect().height};
+    });
+    assert.equal(finalFrame.iterations, 1);
+    assert.equal(finalFrame.fill, 'forwards');
+    assert.ok(Math.abs(finalFrame.x) < 0.001 && Math.abs(finalFrame.y + 0.5) < 0.001,
+      'One-shot playback holds the final sprite cell');
+    await page.waitForFunction(() => [...document.querySelectorAll('.cycle-player')].at(-1)
+      .querySelector('button').textContent === 'Phát lại');
+    const restarted = await page.$$eval('.cycle-player', nodes => {
+      const player = nodes.at(-1);
+      player.querySelector('button').click();
+      const animation = player.querySelector('.cycle-sprite').getAnimations()[0];
+      const result = {state: animation.playState, time: animation.currentTime};
+      animation.pause();
+      return result;
+    });
+    assert.equal(restarted.state, 'running');
+    assert.ok(restarted.time < 100, 'Replay starts from the first frame');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Motion fits mobile');
     // A single click deletes immediately, without selecting the row or opening a dialog.
     const dialogs = [];
     page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });

@@ -409,31 +409,40 @@ function cyclePlayer(animation) {
   const viewport = el("div", "cycle-viewport");
   viewport.style.aspectRatio = `${animation.canvas[0]} / ${animation.canvas[1]}`;
   const sprite = el("img", "cycle-sprite");
-  sprite.src = animation.sprite; sprite.alt = "Xem lặp chu kỳ chạy";
+  sprite.src = animation.sprite; sprite.alt = animation.name || "Xem chuyển động nhân vật";
   sprite.style.width = `${animation.columns * 100}%`;
   sprite.style.height = `${animation.rows * 100}%`;
   viewport.append(sprite);
   const count = animation.frames.length;
-  const keyframes = [...animation.frames.map((frame, index) => ({
+  const loop = animation.loop !== false;
+  const poses = animation.frames.map((frame, index) => ({
     offset: index / count,
     transform: `translate(${-frame.rect[0] / (animation.columns * animation.canvas[0]) * 100}%, ${-frame.rect[1] / (animation.rows * animation.canvas[1]) * 100}%)`,
     easing: "steps(1, end)",
-  })), {offset: 1, transform: "translate(0%, 0%)"}];
-  const playback = sprite.animate(keyframes, {duration: count / animation.fps * 1000, iterations: Infinity});
+  }));
+  const keyframes = [...poses, {offset: 1, transform: loop ? poses[0].transform : poses.at(-1).transform}];
+  const playback = sprite.animate(keyframes, {
+    duration: count / animation.fps * 1000, iterations: loop ? Infinity : 1, fill: "forwards",
+  });
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) playback.pause();
   const controls = el("div", "cycle-controls");
   const play = el("button", "secondary"); play.type = "button";
   const sync = () => {
     const running = playback.playState === "running";
-    play.textContent = running ? "Tạm dừng" : "Phát lặp";
+    play.textContent = running ? "Tạm dừng" : playback.playState === "finished" ? "Phát lại" : loop ? "Phát lặp" : "Phát";
     play.setAttribute("aria-pressed", String(running));
   };
   sync();
+  playback.onfinish = sync;
   play.addEventListener("click", () => {
-    if (playback.playState === "running") playback.pause(); else playback.play();
+    if (playback.playState === "running") playback.pause();
+    else {
+      if (playback.playState === "finished") playback.currentTime = 0;
+      playback.play();
+    }
     sync();
   });
-  const speed = el("select", "cycle-speed"); speed.setAttribute("aria-label", "Tốc độ phát chu kỳ chạy");
+  const speed = el("select", "cycle-speed"); speed.setAttribute("aria-label", "Tốc độ phát chuyển động");
   for (const fps of [6, 8, 10, 12, 15, 18]) {
     const option = el("option", "", `${fps} khung/giây`); option.value = String(fps);
     speed.append(option);
@@ -443,8 +452,8 @@ function cyclePlayer(animation) {
   controls.append(play, speed);
   wrapper.append(viewport, controls);
   const downloads = el("div", "cycle-downloads");
-  for (const [label, url, filename] of [["Tải sprite sheet", animation.sprite, "run-sprites.png"],
-      ["Tải thứ tự khung hình", animation.manifest, "run-animation.json"]]) {
+  for (const [label, url, filename] of [["Tải sprite sheet", animation.sprite, "motion-sprites.png"],
+      ["Tải thứ tự khung hình", animation.manifest, "motion-animation.json"]]) {
     const link = el("a", "text-button", label); link.href = url; link.download = filename;
     downloads.append(link);
   }
@@ -482,7 +491,7 @@ function renderChat() {
   $("#chat-send").textContent = busy ? "Đang xử lý…" : "Gửi mô tả";
   $("#chat-hint").textContent = !job.canChat ? "Tạo dáng chuẩn trước để AI có ảnh tham chiếu của nhân vật."
     : busy ? "Đang xử lý nhân vật. Bạn có thể soạn mô tả tiếp theo trong lúc chờ."
-    : "Có thể thêm đạo cụ, đổi trang phục hoặc gõ “tạo dáng chạy” cho chu kỳ 6 khung. Enter để gửi.";
+    : "Mô tả tư thế hoặc chuyển động bất kỳ; AI chọn 2–12 khung phù hợp. Enter để gửi.";
   document.querySelectorAll("[data-suggestion]").forEach(button => { button.disabled = !job.canChat; });
   const signature = JSON.stringify([job.id, job.chat, job.status, job.events?.at(-1)]);
   if (signature === chatSignature) return;
@@ -505,8 +514,8 @@ function renderChat() {
     if (message.animation) {
       bubble.append(cyclePlayer(message.animation));
       bubble.append(el("p", "chat-review", message.status === "needs_revision"
-        ? "Chu kỳ cần chỉnh sửa: " + (message.review?.summary || "Kiểm tra nhịp chạy và đoạn nối cuối về đầu.")
-        : (message.review?.summary || "Đã lưu chu kỳ chạy. Xem phát lặp để kiểm tra.")));
+        ? "Chuyển động cần chỉnh sửa: " + (message.review?.summary || "Kiểm tra các pha và chuyển tiếp giữa khung hình.")
+        : (message.review?.summary || "Đã lưu chuyển động. Xem phát để kiểm tra.")));
       for (const issue of message.cycleChecks || []) {
         bubble.append(el("p", "chat-review", `Khung ${issue.target}: ${issue.detail}`));
       }
