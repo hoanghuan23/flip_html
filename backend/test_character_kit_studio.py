@@ -281,12 +281,15 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertFalse((self.path(kit) / 'kit' / first['presets'][0]['image']).exists())
         self.assertNotIn(first_id, json.loads((self.path(kit) / 'outputs.json').read_text()))
         self.assertIn(first_id, json.loads((self.manager.directory(self.style, kit['id']) / 'deleted_outputs.json').read_text()))
-        self.assertEqual(self.client.get(first['presets'][0]['imageUrl']).status_code, 404)
+        self.assertTrue((self.manager.directory(self.style, kit['id']) / 'kit' / first['presets'][0]['image']).is_file())
+        self.assertEqual(self.client.get(first['presets'][0]['imageUrl']).status_code, 200)
         detail = self.client.get(self.url + '/' + kit['id']).json()
         self.assertEqual(len(detail['chat']), 4, 'Removing a card preserves the conversation and editing references')
+        self.assertEqual(detail['chat'][1]['image'], first['chat'][-1]['image'])
         self.assertEqual(self.client.get(items[0]['imageUrl']).status_code, 200)
         self.manager.chat_runner = offline_pose
-        self.chat(kit)
+        followup = self.chat(kit)
+        self.assertEqual(followup['status'], 'review_passed', followup.get('error'))
         items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
         self.assertEqual(len(items), 2)
         self.assertNotIn(first_id, [item['outputId'] for item in items], 'Publication does not restore removed cards')
@@ -311,11 +314,15 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertNotIn(turn, json.loads((published / 'outputs.json').read_text()))
         self.assertTrue(all(frame['presetId'] not in config['presets'] for frame in animation['frames']))
         self.assertFalse(gif.exists())
-        self.assertEqual(self.client.get(motion['chat'][-1]['image']).status_code, 404)
+        self.assertTrue((self.manager.directory(self.style, kit['id']) / 'kit/previews/animations' / turn / 'animation.gif').is_file())
+        self.assertEqual(self.client.get(motion['chat'][-1]['image']).headers['content-type'], 'image/gif')
+        self.assertEqual(self.client.get(self.url + '/' + kit['id']).json()['chat'][-1]['image'], motion['chat'][-1]['image'])
         self.assertEqual([item['format'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['png'])
 
         self.manager.chat_runner = offline_pose
-        self.chat(kit, 'Cười thêm một chút')
+        followup = self.chat(kit, 'Cười thêm một chút')
+        self.assertEqual(followup['status'], 'review_passed', followup.get('error'))
+        self.assertTrue(self.manager.output_metadata(self.style, kit['id']).get(turn, {}).get('hidden'))
         config = json.loads((published / 'kit/character_presets.json').read_text(encoding='utf-8'))
         self.assertNotIn(turn, config.get('animations', {}))
 
@@ -328,7 +335,8 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertFalse((published / 'ai.json').exists())
         self.assertFalse((published / 'kit').exists())
         self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
-        self.assertEqual(self.client.get(view['presets'][0]['imageUrl']).status_code, 404)
+        self.assertEqual(self.client.get(view['presets'][0]['imageUrl']).status_code, 200)
+        self.assertEqual(self.client.get(self.url + '/' + kit['id']).json()['chat'][-1]['image'], view['chat'][-1]['image'])
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 200)
 
     def test_saved_sprite_chat_is_served_as_a_single_gif(self):

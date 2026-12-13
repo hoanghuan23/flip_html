@@ -468,6 +468,13 @@
 .baseSelect select { flex: 1; }
 .assistantMessage { margin-top: 16px; }
 .resultImage, .animation > img { display: block; width: 180px; max-width: 100%; height: 220px; object-fit: contain; background: #f7f5fc; border-radius: 8px; margin: 8px 0; }
+.assistantBubble .previewTrigger, .userBubble .previewTrigger { display: block; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: zoom-in; }
+.previewTrigger:focus-visible { outline: 2px solid #6750d6; outline-offset: 3px; }
+.imagePreview { position: fixed; width: min(520px, 88vw); max-width: 88vw; max-height: 76vh; padding: 42px 16px 16px; border: 1px solid #ded6ef; border-radius: 14px; background: #fff; box-shadow: 0 20px 70px #211a3b40; }
+.previewImage { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(76vh - 60px); margin: auto; object-fit: contain; }
+.previewClose { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: #f3effc; color: #46376b; cursor: pointer; }
+.previewClose:hover { background: #e6dcfa; }
+.previewClose:focus-visible { outline: 2px solid #6750d6; outline-offset: 2px; }
 .badge { display: block; font-size: 11px; color: #726480; margin-top: 5px; }
 .configLink { display: inline-block; margin: 12px; color: #6750b5; font-size: 12px; }
 .savedResults { margin-top: 14px; color: #625475; font-size: 12px; }

@@ -386,7 +386,11 @@ class CharacterKitStudio:
         public = self.root / style_id / kit_id / 'kit'
         if relative.startswith('previews/'):
             config = read_json(public / 'character_presets.json', {})
-            if relative not in published_preview_paths(config):
+            chat = read_json(self.directory(style_id, kit_id) / 'chat.json', {'messages': []})['messages']
+            chat_previews = {message['image'] for message in chat if message.get('image')}
+            chat_previews.update((Path(message['animation']['manifest']).parent / 'animation.gif').as_posix()
+                                 for message in chat if message.get('animation'))
+            if relative not in published_preview_paths(config) and relative not in chat_previews:
                 raise FileNotFoundError
         path = safe_file(public, relative) if relative not in {'source.png', 'master.png'} and (public / relative).is_file() else safe_file(root, relative)
         if not path.is_file():
@@ -403,7 +407,6 @@ class CharacterKitStudio:
             public = self.root / style_id / kit_id
             output_metadata = self.output_metadata(style_id, kit_id)
             visible = self.visible_config(kit_id, config, output_metadata)
-            hidden_turns = {turn for turn, value in output_metadata.items() if value.get('hidden')}
             prefix = f'/api/styles/{style_id}/kits/{kit_id}/files/'
             original = read_json(directory / 'image.json')
             reference = None
@@ -421,11 +424,6 @@ class CharacterKitStudio:
                         'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
             chat = read_json(directory / 'chat.json', {'messages': []})['messages']
             for message in chat:
-                if message.get('turnId') in hidden_turns:
-                    message.pop('image', None)
-                    message.pop('animation', None)
-                    message['text'] = 'Kết quả này đã được xóa khỏi bộ kit.'
-                    continue
                 # Older saved chats also display a single GIF on their next read.
                 if message.get('animation'):
                     message['image'] = export_motion_gif(root, message.pop('animation'))
@@ -530,7 +528,11 @@ class CharacterKitStudio:
             config['character']['name'] = metadata['name']
             write_json(path, config)
             if public != directory and (public / 'ai.json').exists():
-                write_json(public / 'kit/character_presets.json', config)
+                public_path = public / 'kit/character_presets.json'
+                public_config = read_json(public_path)
+                if public_config:
+                    public_config['character']['name'] = metadata['name']
+                    write_json(public_path, public_config)
         self.rebuild_index(style_id)
 
     def work(self, style_id, kit_id):
