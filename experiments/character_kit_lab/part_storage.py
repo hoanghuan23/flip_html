@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 
+from .file_lock import exclusive_lock
+
 GROUPS = {'head': 'HEAD', 'suit': 'SUIT', 'arm_L': 'HAND', 'arm_R': 'HAND', 'legs_pair': 'LEG'}
 LEGACY_BASE = {
     'SUIT/DEFAULT/torso_front.png': 'SUIT/torso_front.png',
@@ -87,14 +89,9 @@ def rewrite_paths(value, aliases):
 
 @contextmanager
 def migration_lock(root):
-    import fcntl
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
-    with (root / '.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ValueError('Bộ kit đang được xử lý. Hãy chờ hoàn tất trước khi chuyển thư mục.') from error
+    with exclusive_lock(root / '.lock', 'Bộ kit đang được xử lý. Hãy chờ hoàn tất trước khi chuyển thư mục.'):
         yield
 
 

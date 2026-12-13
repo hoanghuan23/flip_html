@@ -1,0 +1,129 @@
+{
+  "kind": "character-motion-v1",
+  "workflow": "sprite_sheet",
+  "name": "Bắn cung chính diện",
+  "description": "Chuỗi ảnh toàn thân trong suốt của cùng nhân vật cung thủ, giữ nguyên khuôn mặt, tóc ngắn đen, tỷ lệ đầu-thân, vóc dáng đầy đặn vừa phải, chiều dài và độ dày tay chân theo ảnh gốc. Nhân vật mặc áo võ phục xanh lam, quần sáng màu, ủng xanh, giày vàng, dây đeo màu vàng, túi đỏ bên hông và bao tên. Thực hiện động tác bắn cung tại chỗ theo hướng chính diện: nâng cung, lấy tên, kéo dây, ngắm, thả tên rồi hồi phục. Cung đỏ cong và mũi tên luôn là đạo cụ hoàn chỉnh, bàn tay và cánh tay chuyển động tự nhiên, chân giữ mặt đất và tỷ lệ cơ thể nhất quán.",
+  "view": "front",
+  "fps": 10,
+  "loop": false,
+  "frameCount": 6,
+  "canvas": [
+    768,
+    1024
+  ],
+  "columns": 3,
+  "rows": 2,
+  "status": "needs_revision",
+  "sourceGrid": {
+    "columns": 3,
+    "rows": 2,
+    "sourceIndices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "adjusted": false
+  },
+  "sprite": "previews/animations/44dadb04b38340fc9f6f7a4d5be01393/sprites.png",
+  "frames": [
+    {
+      "index": 0,
+      "phase": 0.0,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_63149af5cd695d5d88a199f359778656",
+      "name": "Chuẩn bị bắn",
+      "image": "previews/custom_63149af5cd695d5d88a199f359778656.png",
+      "rect": [
+        0,
+        0,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    },
+    {
+      "index": 1,
+      "phase": 0.2,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_5006c60edee751aaa1de1f1630ef0e4a",
+      "name": "Nâng cung và lắp tên",
+      "image": "previews/custom_5006c60edee751aaa1de1f1630ef0e4a.png",
+      "rect": [
+        768,
+        0,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    },
+    {
+      "index": 2,
+      "phase": 0.4,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_8530a69eb5215d2e929bfb62d0033282",
+      "name": "Kéo dây ngắm",
+      "image": "previews/custom_8530a69eb5215d2e929bfb62d0033282.png",
+      "rect": [
+        1536,
+        0,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    },
+    {
+      "index": 3,
+      "phase": 0.6,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_20a6c4f6c7305fe4888a28ac1aea0470",
+      "name": "Thả tên",
+      "image": "previews/custom_20a6c4f6c7305fe4888a28ac1aea0470.png",
+      "rect": [
+        0,
+        1024,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    },
+    {
+      "index": 4,
+      "phase": 0.8,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_87f182e4ad9c54169c8a61e33ad39110",
+      "name": "Theo đà",
+      "image": "previews/custom_87f182e4ad9c54169c8a61e33ad39110.png",
+      "rect": [
+        768,
+        1024,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    },
+    {
+      "index": 5,
+      "phase": 1.0,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_8e32a31897e058a28225c3838c6f1604",
+      "name": "Hồi phục sau phát bắn",
+      "image": "previews/custom_8e32a31897e058a28225c3838c6f1604.png",
+      "rect": [
+        1536,
+        1024,
+        768,
+        1024
+      ],
+      "status": "needs_revision"
+    }
+  ]
+}

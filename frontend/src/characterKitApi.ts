@@ -16,9 +16,18 @@ export interface KitImage {
   imageUrl: string;
 }
 
+export interface KitSession {
+  id: string;
+  name: string;
+  createdAt: string;
+  status: KitStatus;
+}
+
 const base = (styleId: string) => `/api/styles/${encodeURIComponent(styleId)}/kits`;
 export const listKits = (styleId: string, origin: "upload" | "ai" = "upload") =>
   api<{ kits: KitImage[] }>(`${base(styleId)}?origin=${origin}`);
+export const listKitSessions = (styleId: string) =>
+  api<{ sessions: KitSession[] }>(`/api/styles/${encodeURIComponent(styleId)}/kit-sessions`);
 export const renameKit = (styleId: string, kitId: string, name: string, outputId?: string) =>
   api<KitImage>(`${base(styleId)}/${encodeURIComponent(kitId)}${outputId ? `/outputs/${encodeURIComponent(outputId)}` : ''}/name`, { name });
 export const deleteKit = (styleId: string, kitId: string, outputId?: string) =>

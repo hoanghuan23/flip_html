@@ -118,16 +118,49 @@ class CharacterKitStudio:
             # Older character jobs used image.json for the uploaded reference.
             names.update(path.parent.name for path in style.glob('*/image.json'))
             for kit_id in sorted(names):
-                directory = self.directory(style_id, kit_id)
-                item = read_json(style / kit_id / 'ai.json')
-                if item is None:
-                    results = custom_results(directory / 'kit')
-                    if not results:
-                        continue
-                    result = results[-1]
-                    item = self.generated_metadata(style_id, kit_id, directory, result['image'])
-                items.append({**item, 'outputs': self.output_items(style_id, kit_id)})
+                try:
+                    directory = self.directory(style_id, kit_id)
+                    item = read_json(style / kit_id / 'ai.json')
+                    if item is None:
+                        results = custom_results(directory / 'kit')
+                        if not results:
+                            continue
+                        result = results[-1]
+                        item = self.generated_metadata(style_id, kit_id, directory, result['image'])
+                    outputs = self.output_items(style_id, kit_id)
+                except FileNotFoundError:
+                    # An incomplete old kit must not hide newer, usable kits.
+                    continue
+                if outputs:
+                    items.append({**item, 'outputs': outputs})
             return sorted(items, key=lambda item: (item['createdAt'], item['id']))
+
+    def session_items(self, style_id):
+        """Chat sessions include unpublished references and published characters."""
+        with self.lock:
+            public = self.root / style_id
+            work = self.work_root / style_id
+            names = {path.parent.name for path in public.glob('*/ai.json')}
+            names.update(path.parent.name for path in public.glob('*/image.json'))
+            names.update(path.parent.name for path in work.glob('*/image.json'))
+            sessions = []
+            for kit_id in sorted(names):
+                try:
+                    directory = self.directory(style_id, kit_id)
+                    published = read_json(public / kit_id / 'ai.json')
+                    item = published or read_json(directory / 'image.json')
+                    if item is None:
+                        continue
+                    chat = read_json(directory / 'chat.json', {}) or {}
+                    if not published and not chat.get('messages'):
+                        continue
+                    job = read_json(directory / 'job.json', {})
+                    sessions.append({'id': kit_id, 'name': item['name'],
+                                     'createdAt': item['createdAt'],
+                                     'status': job.get('status', item.get('status', 'uploaded'))})
+                except (FileNotFoundError, KeyError, json.JSONDecodeError):
+                    continue
+            return sorted(sessions, key=lambda item: (item['createdAt'], item['id']), reverse=True)
 
     def output_items(self, style_id, kit_id):
         """One library card per completed request; motion frames stay together."""

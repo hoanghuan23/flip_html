@@ -8,11 +8,32 @@ from experiments.character_kit_lab.catalog import safe_file
 from experiments.character_kit_lab.pipeline import write_bytes
 
 
+def _repeat_existing_gif(data):
+    """Add an infinite loop extension without changing the encoded frames."""
+    if len(data) < 13 or data[:6] not in (b'GIF87a', b'GIF89a'):
+        raise ValueError('GIF chuyển động không hợp lệ.')
+    palette_bytes = 3 * (1 << ((data[10] & 7) + 1)) if data[10] & 0x80 else 0
+    offset = 13 + palette_bytes
+    if offset > len(data):
+        raise ValueError('GIF chuyển động không hợp lệ.')
+    extension = b'\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00'
+    return b'GIF89a' + data[6:offset] + extension + data[offset:]
+
+
 def export_motion_gif(root, animation):
     relative = (Path(animation['manifest']).parent / 'animation.gif').as_posix()
     target = safe_file(root, relative)
     if target.is_file():
-        return relative
+        try:
+            with Image.open(target) as existing:
+                current_loop = existing.info.get('loop')
+            if current_loop == 0:
+                return relative
+            if current_loop is None:
+                write_bytes(target, _repeat_existing_gif(target.read_bytes()))
+                return relative
+        except (OSError, ValueError):
+            pass  # Rebuild an invalid GIF from the reviewed frames below.
     frames = []
     for frame in animation['frames']:
         with Image.open(safe_file(root, frame['image'])) as source:
@@ -46,8 +67,9 @@ def export_motion_gif(root, animation):
     durations = [max(10, round(frame.get('durationMs', 100) / 10) * 10)
                  for frame in animation['frames']]
     output = io.BytesIO()
+    # The GIF is a looping preview; animation['loop'] still describes the action.
     encoded[0].save(output, format='GIF', save_all=True, append_images=encoded[1:],
                     duration=durations, disposal=2, transparency=255, background=255,
-                    optimize=False, **({'loop': 0} if animation.get('loop', True) else {}))
+                    optimize=False, loop=0)
     write_bytes(target, output.getvalue())
     return relative

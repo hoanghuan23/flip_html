@@ -54,7 +54,7 @@ studio.CharacterKitStudio = OfflineStudio
 from backend.app import create_app
 uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), host='127.0.0.1', port=int(sys.argv[2]), log_level='warning')
 `;
-  const child = spawn('python3', ['-u', '-c', fixture, temporary, String(port)], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(process.env.KIT_TEST_PYTHON || 'python3', ['-u', '-c', fixture, temporary, String(port)], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
   let logs = '', browser, page;
   child.stdout.on('data', data => logs += data);
   child.stderr.on('data', data => logs += data);
@@ -84,6 +84,27 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await page.waitForSelector(composer, {visible: true});
     assert.ok(await page.$eval(composer, node => node.disabled), 'Chat is visible before an image is uploaded');
     assert.equal(await page.$('[aria-label="Đổi kit đã tạo"]'), null, 'Empty state has no library selector');
+    await page.setRequestInterception(true);
+    const missingKitList = request => {
+      if (request.url() === url + '/api/styles/character-cartoon/kits?origin=ai') {
+        void request.respond({status: 404, contentType: 'application/json', body: JSON.stringify({detail: 'Không tìm thấy ảnh bộ kit.'})});
+      } else void request.continue();
+    };
+    page.on('request', missingKitList);
+    await page.reload({waitUntil: 'networkidle0'});
+    await page.waitForFunction(() => [...document.querySelectorAll('#phong-cach [role="alert"]')]
+      .some(node => node.textContent.includes('Không tìm thấy ảnh bộ kit.')));
+    assert.equal(await page.$eval(input, node => node.disabled), false, 'Missing kit images do not block a new reference');
+    await (await page.$(input)).uploadFile(path.join(temporary, 'front.png'));
+    await waitComposer();
+    assert.ok(await page.$eval('[aria-label="Hội thoại bộ kit"] img', node => node.src.startsWith('blob:')),
+      'A new character can be selected while the kit library is unavailable');
+    await page.type(composer, 'Tạo tư thế đứng mới');
+    assert.equal(await page.$eval('[aria-label="Gửi tin nhắn"]', node => node.disabled), false,
+      'A new kit request can be sent despite the old library error');
+    page.off('request', missingKitList);
+    await page.setRequestInterception(false);
+    await page.reload({waitUntil: 'networkidle0'});
     await page.waitForFunction(selector => document.querySelector(selector) && !document.querySelector(selector).disabled, {}, input);
     await (await page.$(input)).uploadFile(path.join(temporary, 'front.png'));
     await waitComposer();
@@ -287,6 +308,30 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     assert.equal(Object.keys(config.animations).length, 2);
     assert.ok(Object.values(config.animations).every(animation => animation.description && animation.gif.endsWith('/animation.gif')));
     assert.ok(fs.existsSync(path.join(temporary, 'templates/style_kits/character-cartoon/index.json')));
+    const secondPublished = path.join(temporary, 'templates/style_kits/character-cartoon', secondJob.kit.id);
+    assert.ok(path.relative(temporary, secondPublished) && !path.relative(temporary, secondPublished).startsWith('..'));
+    fs.rmSync(secondPublished, {recursive: true});
+    await page.reload({waitUntil: 'networkidle0'});
+    await page.waitForFunction(id => document.querySelector('[aria-label="Danh sách nhân vật"]')?.value === id,
+      {}, secondJob.kit.id);
+    assert.equal(await page.$(secondGroup), null, 'Removed public kit is absent from the library');
+    const secondWorkspace = path.join(temporary, 'storage/character_kit_requests/character-cartoon', secondJob.kit.id);
+    assert.ok(fs.existsSync(secondWorkspace), 'The unpublished chat still exists in processing storage');
+    await page.select('[aria-label="Danh sách nhân vật"]', selected);
+    await page.waitForFunction(id => document.querySelector('[aria-label="Danh sách nhân vật"]')?.value === id,
+      {}, selected);
+    await page.select('[aria-label="Danh sách nhân vật"]', secondJob.kit.id);
+    await page.waitForFunction(id => document.querySelector('[aria-label="Danh sách nhân vật"]')?.value === id,
+      {}, secondJob.kit.id);
+    page.once('dialog', dialog => void dialog.accept());
+    await page.click('[aria-label="Tùy chọn nhân vật"]');
+    await clickText('Xóa nhân vật và toàn bộ lịch sử');
+    await page.waitForFunction(id => ![...document.querySelectorAll('[aria-label="Danh sách nhân vật"] option')]
+      .some(option => option.value === id), {}, secondJob.kit.id);
+    assert.ok(!fs.existsSync(secondWorkspace), 'Deleting history removes the processing workspace');
+    assert.equal(await page.evaluate(() => localStorage.getItem('character-kit-selected:character-cartoon')), null);
+    assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] img', nodes => nodes.length), 0,
+      'Deleting history clears the open conversation');
     assert.deepEqual(errors, []);
     console.log('Character kit AI E2E passed: character groups, PNG/GIF sections, character/type/search filters, immutable reference, per-output editing, reload, retry, style isolation, mobile. Artifacts: ' + temporary);
   } catch (error) {

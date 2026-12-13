@@ -3,6 +3,7 @@ import base64
 import io
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 import time
@@ -161,7 +162,7 @@ class CharacterKitStudioTests(unittest.TestCase):
             with Image.open(io.BytesIO(response.content)) as gif:
                 self.assertEqual(gif.n_frames, 3)
                 self.assertEqual(gif.size, (768, 1024))
-                self.assertEqual(gif.info.get('loop'), 0 if loop else None)
+                self.assertEqual(gif.info.get('loop'), 0)
                 for index in range(gif.n_frames):
                     gif.seek(index)
                     self.assertEqual(gif.info['duration'], 100)
@@ -238,6 +239,22 @@ class CharacterKitStudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(card['imageUrl']).status_code, 200)
         shutil.rmtree(self.manager.directory(self.style, kit['id']))
         self.assertEqual(outputs(), cards, 'Published result cards survive loss of the processing cache')
+
+    def test_missing_old_preview_does_not_hide_new_generated_kits(self):
+        kit = self.reference()
+        self.chat(kit)
+        published = self.path(kit)
+        broken_id = 'f' * 32
+        broken = published.parent / broken_id
+        shutil.copytree(published, broken)
+        metadata = json.loads((broken / 'ai.json').read_text(encoding='utf-8'))
+        metadata['id'] = broken_id
+        write_json(broken / 'ai.json', metadata)
+        (broken / 'kit' / metadata['preview']).unlink()
+
+        response = self.client.get(self.url + '?origin=ai')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item['id'] for item in response.json()['kits']], [kit['id']])
 
     def test_output_rename_and_removal_affect_only_that_card(self):
         kit = self.reference()
@@ -493,6 +510,31 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.client.post(self.url + '/' + kit['id'] + '/resume')
         self.assertEqual(self.wait(kit)['status'], 'review_passed')
         self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+
+    def test_unpublished_chat_can_be_found_and_deleted_with_its_workspace(self):
+        kit = self.reference()
+        service = DirectPoseService(self.manager.directory(self.style, kit['id']) / 'kit')
+        service.plan = new_plan(operation='reply', name='', description='', pose_instruction='',
+                                assistant_message='Bạn muốn tạo tư thế nào?')
+        self.manager.chat_runner = lambda *a, **kw: run_chat(
+            *a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
+        self.chat(kit, 'Tôi có thể làm gì?')
+        self.assertFalse(self.path(kit).exists())
+        response = self.client.get(f'/api/styles/{self.style}/kit-sessions')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item['id'] for item in response.json()['sessions']], [kit['id']])
+
+        response = self.client.post(self.url + '/' + kit['id'] + '/delete')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse((self.manager.work_root / self.style / kit['id']).exists())
+        self.assertEqual(self.client.get(f'/api/styles/{self.style}/kit-sessions').json()['sessions'], [])
+        self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 404)
+
+        self.manager.chat_runner = offline_pose
+        uploaded = self.upload()
+        self.chat(uploaded)
+        sessions = self.client.get(f'/api/styles/{self.style}/kit-sessions').json()['sessions']
+        self.assertEqual([item['id'] for item in sessions], [uploaded['id']])
 
     def test_generated_reference_kit_survives_restart_and_can_be_renamed_and_deleted(self):
         kit = self.reference()

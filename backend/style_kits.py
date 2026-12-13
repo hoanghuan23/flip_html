@@ -150,6 +150,13 @@ def install_style_kit_routes(app, templates: Path):
             return app.state.character_kits.create_reference(style_id, request.filename, raw)
         return perform(save)
 
+    @app.get('/api/styles/{style_id}/kit-sessions')
+    def list_kit_sessions(style_id: str):
+        def read():
+            directory(style_id)
+            return {'sessions': app.state.character_kits.session_items(style_id)}
+        return perform(read)
+
     @app.post('/api/styles/{style_id}/kits', status_code=201)
     def upload_kit(style_id: str, request: KitUpload):
         def save():

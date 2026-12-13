@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CloudUpload, Pencil, Plus, X } from "lucide-react";
-import { deleteKit, getKit, listKits, renameKit, uploadKit, validateReference, type KitImage } from "./characterKitApi";
+import { CloudUpload, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
+import { deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, validateReference, type KitImage, type KitSession } from "./characterKitApi";
 import CharacterKitChat from "./CharacterKitChat";
 import CharacterKitLibrary from "./CharacterKitLibrary";
 import KitThumbnail from "./KitThumbnail";
@@ -13,9 +13,12 @@ const cardId = (kit: KitImage) => kit.outputId || kit.id;
 export default function CharacterKitPanel({ styleId, styleName }: { styleId: string; styleName: string }) {
   const headingId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const historyMenu = useRef<HTMLDetailsElement>(null);
+  const historyRequest = useRef(0);
   const mutation = useRef(false);
   const [kits, setKits] = useState<KitImage[]>([]);
   const [aiKits, setAiKits] = useState<KitImage[]>([]);
+  const [history, setHistory] = useState<KitSession[]>([]);
   const [reference, setReference] = useState<{ file: File; kit: KitImage }>();
   const [session, setSession] = useState<KitImage>();
   const [loading, setLoading] = useState(true);
@@ -30,7 +33,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   const [workingKit, setWorkingKit] = useState<string>();
   const [mode, setMode] = useState<"upload" | "ai">("ai");
   const [dragging, setDragging] = useState(false);
-  const uploadDisabled = loading || busy || loadFailed || !styleId;
+  const uploadDisabled = loading || busy || !styleId;
 
   function selectKit(id?: string, outputId?: string) {
     setReference(undefined);
@@ -49,12 +52,24 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
     if (reference) URL.revokeObjectURL(reference.kit.imageUrl);
   }, [reference]);
 
+  const refreshHistory = useCallback(() => {
+    const request = ++historyRequest.current;
+    listKitSessions(styleId).then(result => {
+      if (request === historyRequest.current) setHistory(result.sessions);
+    }).catch(error => setError(errorText(error)));
+  }, [styleId]);
+
   const openSession = useCallback((kit: KitImage) => {
     setReference(undefined);
     setSession(kit);
     setSelectedKit(kit.id);
-    try { localStorage.setItem(`character-kit-selected:${styleId}`, kit.id); } catch { /* Optional. */ }
-  }, [styleId]);
+    setSelectedOutput(undefined);
+    try {
+      localStorage.setItem(`character-kit-selected:${styleId}`, kit.id);
+      localStorage.removeItem(`character-kit-output:${styleId}`);
+    } catch { /* Optional. */ }
+    refreshHistory();
+  }, [styleId, refreshHistory]);
 
   const refreshGenerated = useCallback((kit: KitImage) => {
     openSession(kit);
@@ -68,17 +83,28 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
     setError("");
     async function load() {
       try {
-        const [uploads, generated] = await Promise.all([listKits(styleId), listKits(styleId, "ai")]);
+        const historyLoad = ++historyRequest.current;
+        const [uploadsResult, generatedResult, historyResult] = await Promise.allSettled([
+          listKits(styleId), listKits(styleId, "ai"), listKitSessions(styleId),
+        ]);
         if (!active) return;
-        setKits(uploads.kits);
-        setAiKits(generated.kits);
+        const uploads = uploadsResult.status === "fulfilled" ? uploadsResult.value.kits : [];
+        const generated = generatedResult.status === "fulfilled" ? generatedResult.value.kits : [];
+        setKits(uploads);
+        setAiKits(generated);
+        if (historyResult.status === "fulfilled" && historyLoad === historyRequest.current)
+          setHistory(historyResult.value.sessions);
+        const failure = uploadsResult.status === "rejected" ? uploadsResult.reason
+          : generatedResult.status === "rejected" ? generatedResult.reason
+          : historyResult.status === "rejected" ? historyResult.reason : undefined;
+        if (failure) { setError(errorText(failure)); setLoadFailed(true); }
         let saved: string | null = null;
         let savedOutput: string | null = null;
         try {
           saved = localStorage.getItem(`character-kit-selected:${styleId}`);
           savedOutput = localStorage.getItem(`character-kit-output:${styleId}`);
         } catch { /* Optional. */ }
-        const found = [...generated.kits, ...uploads.kits].find(kit => kit.id === saved);
+        const found = [...generated, ...uploads].find(kit => kit.id === saved);
         if (saved && !found) {
           try {
             const detail = await getKit(styleId, saved);
@@ -86,7 +112,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
             return;
           } catch { /* The old request may have been removed. */ }
         }
-        if (active) selectKit(found?.id || generated.kits.at(-1)?.id,
+        if (active) selectKit(found?.id || generated.at(-1)?.id,
           found?.outputs?.some(output => output.outputId === savedOutput) ? savedOutput! : undefined);
       } catch (error) {
         if (active) { setError(errorText(error)); setLoadFailed(true); }
@@ -179,6 +205,8 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
       } else {
         setKits(current => current.filter(item => item.id !== kit.id));
         setAiKits(current => current.filter(item => item.id !== kit.id));
+        ++historyRequest.current;
+        setHistory(current => current.filter(item => item.id !== kit.id));
         if (selectedKit === kit.id) selectKit(undefined);
       }
       setStatus(`Đã xóa ảnh ${kit.name} khỏi bộ kit.`);
@@ -191,12 +219,45 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
     }
   }
 
+  async function openHistory(id: string) {
+    if (!id || mutation.current || id === selectedKit) return;
+    mutation.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const detail = await getKit(styleId, id);
+      openSession(detail.kit);
+    } catch (error) { setError(errorText(error)); }
+    finally { mutation.current = false; setBusy(false); }
+  }
+
+  async function removeHistory(kit: KitImage) {
+    historyMenu.current?.removeAttribute("open");
+    if (mutation.current || workingKit === kit.id || !window.confirm(
+      `Xóa nhân vật “${kit.name}” cùng toàn bộ ảnh tham chiếu, kết quả và lịch sử chat? Không thể hoàn tác.`)) return;
+    mutation.current = true;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      await deleteKit(styleId, kit.id);
+      ++historyRequest.current;
+      setHistory(current => current.filter(item => item.id !== kit.id));
+      setAiKits(current => current.filter(item => item.id !== kit.id));
+      setKits(current => current.filter(item => item.id !== kit.id));
+      selectKit(undefined);
+      setStatus(`Đã xóa nhân vật ${kit.name} và toàn bộ lịch sử chat.`);
+    } catch (error) { setError(errorText(error)); }
+    finally { mutation.current = false; setBusy(false); }
+  }
+
   const outputs = aiKits.flatMap(kit => kit.outputs ?? [kit]);
   const activeKit = reference?.kit
     || outputs.find(kit => kit.id === selectedKit && kit.outputId === selectedOutput && !!selectedOutput)
     || (session?.id === selectedKit ? session : undefined)
     || outputs.filter(kit => kit.id === selectedKit).at(-1)
     || [...aiKits, ...kits].find(kit => kit.id === selectedKit);
+  const activeHistory = !reference && activeKit?.origin !== "local" ? activeKit : undefined;
 
   const renderCard = (kit: KitImage) => (
     <article key={cardId(kit)} data-kit-id={kit.id} data-output-id={kit.outputId} className={`${k.card} ${kit.outputId ? k.aiCard : ""}`} aria-label={kit.name}>
@@ -296,15 +357,24 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
           </div>
         </div>
         <div className={k.chat} role="tabpanel" id={`${headingId}-ai-panel`} aria-labelledby={`${headingId}-ai-tab`} hidden={mode !== "ai"}>
-          {aiKits.length > 1 && !reference && session?.origin !== "reference" && <div className={k.characterPicker}>
-            <label>Đổi kit đã tạo
-              <select aria-label="Đổi kit đã tạo" value={selectedKit || ""} disabled={loading || busy}
-                onChange={event => selectKit(event.target.value || undefined)}>
-                <option value="" disabled>Chọn một kit do AI tạo</option>
-                {aiKits.map(kit => <option key={kit.id} value={kit.id}>{kit.name}</option>)}
-              </select>
-            </label>
-            <p className={k.pickerHint}>Chọn kit khác để mở các tư thế và hội thoại đã lưu.</p>
+          {(history.length > 0 || activeHistory) && <div className={k.characterPicker}>
+            <div className={k.historyToolbar}>
+              <label>Danh sách nhân vật
+                <select aria-label="Danh sách nhân vật" value={selectedKit || ""} disabled={loading || busy}
+                  onChange={event => event.target.value ? void openHistory(event.target.value) : selectKit(undefined)}>
+                  <option value="">Chọn cuộc trò chuyện</option>
+                  {activeHistory && !history.some(item => item.id === activeHistory.id)
+                    && <option value={activeHistory.id}>{activeHistory.name}</option>}
+                  {history.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              {activeHistory && <details ref={historyMenu} className={k.historyActions}
+                onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+                <summary aria-label="Tùy chọn nhân vật" title="Tùy chọn nhân vật"><MoreHorizontal size={18} /></summary>
+                <button type="button" disabled={busy || workingKit === activeHistory.id}
+                  onClick={() => void removeHistory(activeHistory)}>Xóa nhân vật và toàn bộ lịch sử</button>
+              </details>}
+            </div>
           </div>}
           <CharacterKitChat key={activeKit?.id || "empty"} styleId={styleId} kit={activeKit} referenceFile={reference?.file}
             onSession={openSession} onSaved={refreshGenerated}

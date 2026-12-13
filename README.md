@@ -366,8 +366,9 @@ lưu cùng kết quả; báo cáo và cache xử lý nằm riêng ngoài thư vi
 Trong luồng chính, mỗi kết quả chuyển động được ghép thành một GIF trong suốt
 (`previews/animations/<turn>/animation.gif`) từ các khung đã kiểm tra, không gọi AI thêm.
 Chat chỉ hiển thị một ảnh GIF tự phát, không có bộ phát khung hoặc bảng hành động trùng lặp;
-thumbnail và đường dẫn ảnh của kit cũng dùng GIF. Hành động lặp phát liên tục,
-hành động một lần dừng ở khung cuối. Các ảnh khung PNG và config vẫn lưu để chỉnh tiếp.
+thumbnail và đường dẫn ảnh của kit cũng dùng GIF. GIF xem trước luôn phát lặp;
+cấu hình vẫn giữ loại hành động lặp hay một lần cho các bước xử lý khác.
+Các ảnh khung PNG và config vẫn lưu để chỉnh tiếp.
 Luồng xem trước riêng của experiments giữ nguyên.
 Thư viện **Kit do AI tạo** hiển thị từng kết quả thành một thẻ riêng: ảnh tĩnh là
 một thẻ PNG, mỗi chuyển động là một thẻ GIF; không đưa từng khung chuyển động

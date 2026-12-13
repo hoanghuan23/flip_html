@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageOps
 from token_usage import step_usage
 
 from . import prompts
+from .file_lock import exclusive_lock
 from .part_storage import layer_path, work_dir
 from .models import Identity, Landmarks, Review
 
@@ -114,14 +115,9 @@ def needed_parts(presets):
 @contextmanager
 def workspace(output, spec, resume):
     """Refuse arbitrary nonempty directories; serialize jobs writing the same kit."""
-    import fcntl
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    with (output / '.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ValueError('Folder này đang có một tiến trình tạo kit.') from error
+    with exclusive_lock(output / '.lock', 'Folder này đang có một tiến trình tạo kit.'):
         marker = output / '_internal/experiment.json'
         if marker.exists():
             previous = json.loads(marker.read_text())

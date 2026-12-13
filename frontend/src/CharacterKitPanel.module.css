@@ -451,6 +451,15 @@
   }
 }
 .characterPicker { padding: 16px 20px 0; }
+.historyToolbar { display: flex; align-items: flex-end; gap: 10px; }
+.historyToolbar label { flex: 0 1 auto; min-width: 0; }
+.historyToolbar select { width: 220px; min-width: 0; }
+.historyActions { position: relative; }
+.historyActions summary { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ded6ef; border-radius: 8px; background: #fff; color: #625475; cursor: pointer; list-style: none; }
+.historyActions summary::-webkit-details-marker { display: none; }
+.historyActions button { position: absolute; z-index: 2; top: calc(100% + 6px); right: 0; min-width: 220px; padding: 10px 12px; border: 1px solid #e6dfe9; border-radius: 8px; background: #fff; box-shadow: 0 8px 24px #30294320; color: #aa3030; font-size: 12px; text-align: left; cursor: pointer; }
+.historyActions button:hover:enabled { background: #fff4f4; }
+.historyActions button:disabled { opacity: .5; cursor: default; }
 .pickerHint { margin-top: 6px; color: #827b92; font-size: 11px; line-height: 1.5; }
 .composerLabel { display: block; margin: 12px 0 8px; color: #46376b; font-size: 13px; font-weight: 600; }
 .characterPicker label, .baseSelect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #625475; font-size: 12px; }

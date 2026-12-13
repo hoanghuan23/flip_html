@@ -1,8 +1,5 @@
 .env
 __pycache__/
-preview*
-!skills/styles/*/preview_*.png
-
 tests/
 videos/
 
