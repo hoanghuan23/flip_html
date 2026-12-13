@@ -140,6 +140,20 @@ def install_style_kit_routes(app, templates: Path):
             return {'kits': items}
         return perform(read)
 
+    @app.get('/api/styles/{style_id}/characters')
+    def list_characters(style_id: str):
+        def read():
+            root = directory(style_id)
+            manager = getattr(app.state, 'character_kits', None)
+            if manager:
+                manager.rebuild_index(style_id)
+            index = root / 'index.json'
+            if not index.is_file():
+                return {'characters': []}
+            rows = json.loads(index.read_text(encoding='utf-8')).get('characters', [])
+            return {'characters': [{'id': row['id'], 'name': row['name']} for row in rows]}
+        return perform(read)
+
     @app.post('/api/styles/{style_id}/kit-references', status_code=201)
     def upload_reference(style_id: str, request: KitUpload):
         def save():

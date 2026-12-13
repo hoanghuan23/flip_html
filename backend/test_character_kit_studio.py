@@ -97,6 +97,8 @@ class CharacterKitStudioTests(unittest.TestCase):
         return self.wait(kit)
 
     def test_direct_static_followup_config_and_index_without_master_generation(self):
+        characters_url = f'/api/styles/{self.style}/characters'
+        self.assertEqual(self.client.get(characters_url).json(), {'characters': []})
         kit = self.upload()
         initial = self.client.get(self.url + '/' + kit['id']).json()
         self.assertTrue(initial['canChat'])
@@ -130,11 +132,15 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertIn('Reference 3 is the selected previous pose', review_prompt)
         index = json.loads((self.path(kit).parent / 'index.json').read_text())
         self.assertEqual(index['characters'][0]['config'], kit['id'] + '/kit/character_presets.json')
+        self.assertEqual(self.client.get(characters_url).json(), {
+            'characters': [{'id': kit['id'], 'name': index['characters'][0]['name']}]})
+        self.assertEqual(self.client.get('/api/styles/art-svg/characters').json(), {'characters': []})
         self.assertEqual(len(followup['chat']), 4)
         self.assertTrue(followup['chat'][1]['image'].startswith(self.url))
         renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'Tên mới'})
         self.assertEqual(renamed.status_code, 200)
         self.assertEqual(self.client.get(view['configUrl']).json()['character']['name'], 'Tên mới')
+        self.assertEqual(self.client.get(characters_url).json()['characters'][0]['name'], 'Tên mới')
         (self.path(kit).parent / 'index.json').unlink()
         self.client.get(self.url)
         self.assertEqual(json.loads((self.path(kit).parent / 'index.json').read_text())['characters'][0]['name'], 'Tên mới')
