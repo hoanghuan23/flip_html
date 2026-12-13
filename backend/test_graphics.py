@@ -83,9 +83,7 @@ class StyleAndPipelineTests(unittest.TestCase):
         self.assertEqual(load_render_context('character-cartoon', 'all_styles')['id'], 'character-cartoon')
         context = load_render_context('character-cartoon', 'education_entertainment')
         self.assertEqual(context['id'], 'character-cartoon')
-        presets = context['character_library']['presets']['presets']
-        self.assertTrue({'front_happy', 'front_think', 'front_point_right',
-                         'front_wave_right', 'front_sit', 'front_jump'} <= set(presets))
+        self.assertNotIn('character_library', context)
 
 
     def test_worker_missing_text_configuration_does_not_call_ai(self):

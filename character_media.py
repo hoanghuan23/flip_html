@@ -59,8 +59,8 @@ def plain(value):
     return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in value if not unicodedata.combining(c))))
 
 
-def catalog(style_id, templates=TEMPLATES):
-    root = Path(templates) / 'style_kits' / style_id
+def catalog(style_id, templates=None):
+    root = Path(templates or TEMPLATES) / 'style_kits' / style_id
     index = root / 'index.json'
     if not index.is_file():
         return []
@@ -68,7 +68,7 @@ def catalog(style_id, templates=TEMPLATES):
     return [row for row in data.get('characters', []) if re.fullmatch(r'[a-f0-9]{32}', row.get('id', ''))]
 
 
-def mentions(text, style_id, templates=TEMPLATES):
+def mentions(text, style_id, templates=None):
     found = {}
     rows = catalog(style_id, templates)
     for match in MENTION.finditer(text):
@@ -82,7 +82,7 @@ def mentions(text, style_id, templates=TEMPLATES):
     return found
 
 
-def script_prompt(text, style_id, templates=TEMPLATES):
+def script_prompt(text, style_id, templates=None):
     found = mentions(text, style_id, templates)
     if not found:
         return ''
@@ -103,7 +103,7 @@ def script_prompt(text, style_id, templates=TEMPLATES):
                           for name, row in found.items()}, ensure_ascii=False))
 
 
-def bind_script(script, text, style_id, templates=TEMPLATES, *, add_missing=False, strict=False):
+def bind_script(script, text, style_id, templates=None, *, add_missing=False, strict=False):
     found = mentions(text, style_id, templates)
     if not found:
         if strict and any(asset.get('animation_mode') == 'kit_media' for asset in script.get('assets', [])):
@@ -202,7 +202,7 @@ def _generate(style_id, kit_id, cue, storage, templates, emit):
             exact = [row for row in _entries(config) if row['kind'] == cue['kind']
                      and row.get('view') == cue['view']
                      and plain(row['description']) == plain(cue['description'])]
-            if exact:
+            if exact and _entry_files_available(public, exact[0]):
                 return exact[0]
         return _generate_locked(style_id, kit_id, cue, storage, templates, emit)
 
@@ -239,7 +239,15 @@ def _frames(root, entry):
     return [frame['image'] for frame in entry['frames']], [frame.get('durationMs', 100) for frame in entry['frames']]
 
 
-def prepare_media(script, context, output, *, request=None, templates=TEMPLATES, emit=lambda message: None):
+def _entry_files_available(root, entry):
+    try:
+        paths, _ = _frames(root, entry)
+        return bool(paths) and all(safe_file(root, relative).is_file() for relative in paths)
+    except (KeyError, ValueError, FileNotFoundError):
+        return False
+
+
+def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None):
     """Resolve and snapshot media; called before scenes are compiled."""
     from plant_kurzge import request_text
     request = request or request_text
@@ -247,6 +255,7 @@ def prepare_media(script, context, output, *, request=None, templates=TEMPLATES,
     assets = {a['id']: a for a in script['assets'] if a.get('animation_mode') == 'kit_media'}
     if not assets:
         return [], {}
+    templates = Path(templates or TEMPLATES)
     validate_cues(script)
     style_id = context['id']
     definitions, rows = {}, []
@@ -264,6 +273,8 @@ def prepare_media(script, context, output, *, request=None, templates=TEMPLATES,
             entry = _choose(cue, _entries(config), request)
             if entry and entry.get('status') != 'review_passed':
                 raise ValueError(f'Kết quả "{entry.get("name", entry["id"])}" của kit {config["character"]["name"]} cần chỉnh sửa trước khi dùng cho video.')
+            if entry and not _entry_files_available(public, entry):
+                entry = None
             if entry is None:
                 entry = _generate(style_id, kit_id, cue, output.parent.parent, templates, emit)
                 if entry.get('status') != 'review_passed':
@@ -280,7 +291,7 @@ def prepare_media(script, context, output, *, request=None, templates=TEMPLATES,
                 if info is None:
                     raise ValueError('Khung hình kit phải là PNG.')
                 digest = hashlib.sha256(raw).hexdigest()
-                frame_id = 'kitmedia_' + digest[:24]
+                frame_id = 'kitmedia_' + kit_id[:8] + '_' + digest[:16]
                 destination = output / 'assets/characters/media' / (digest + '.png')
                 atomic_write(destination, raw)
                 frame_ids.append(frame_id)

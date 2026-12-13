@@ -114,14 +114,15 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         if not reference_only:
             references.extend(source_references(root)[1:])
         emit('1. AI đang đọc mô tả và lập kế hoạch…')
-        planning = direct_reference_prompt(prompts.CHAT_PLAN, references) + '\nCONTEXT:\n' + json.dumps({
-            **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
-            'original_view': identity.get('view', 'front')}, ensure_ascii=False)
+        planning = direct_reference_prompt(prompts.CHAT_PLAN, references)
         if request.get('sourceOnly'):
             planning += ('\nSOURCE-ONLY MEDIA GENERATION: Use the uploaded original as the sole '
                          'identity and anatomy reference. Choose mode=new_pose; do not select '
                          'replace_parts or a previous preset as the base. Produce a complete '
                          'single-character pose or ordered motion frames as requested.')
+        planning += '\nCONTEXT:\n' + json.dumps({
+            **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
+            'original_view': identity.get('view', 'front')}, ensure_ascii=False)
         plan_path = turn / 'plan.json'
         plan = (ChatPlan.model_validate(read_json(plan_path)).model_dump() if plan_path.exists()
                 else service.vision('chat_plan', planning, references, ChatPlan))

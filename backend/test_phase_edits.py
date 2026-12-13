@@ -249,28 +249,6 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(len(mc.load_assets(self.storage / 'previews' / result['snapshot']['id'])), 1)
         self.assertEqual(mc.load_assets(self.storage / 'previews' / self.snapshot['id']), [])
 
-    def test_changing_xeko_pose_preserves_original_parts_and_other_phase_bundles(self):
-        from backend.test_character_kits import kit_script
-        context = load_render_context('character-cartoon')
-        output = self.storage / 'previews' / ('d' * 32)
-        fingerprint = mc.build_preview(kit_script(), output, Mock(return_value=json.dumps({'code': CODE})), style_context=context)
-        config = {'projectId': 'project-one', 'scriptId': 'b' * 32, 'categoryId': 'all_styles', 'styleId': 'character-cartoon'}
-        self.snapshot = completed_snapshot(self.storage, {'id': output.name, 'config': config}, fingerprint)
-        write_json(self.export, {'snapshotId': self.snapshot['id'], 'status': 'succeeded'})
-        self.session = self.manager.open(OpenEdit(projectId='project-one', snapshotId=self.snapshot['id']))
-        self.directory = self.manager.root / self.session['id']
-        original_rows = {row['id']: row for row in mc.load_assets(output)}
-        actions = copy.deepcopy(read_json(output / 'kich_ban.json')['phases'][0]['actions'])
-        actions[0]['from']['preset_id'] = actions[0]['to']['preset_id'] = 'front_jump'
-        self.message()
-        with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('Never redraw Xeko')):
-            result = self.process(iter([{'intent': 'edit', 'message': 'Đã đổi tư thế.', 'actions': actions}, {'code': CODE + '\n// pose'}]))
-        revised = self.storage / 'previews' / result['snapshot']['id']
-        self.assertIn('front_jump', read_json(revised / 'character_kits.json')['XEKO']['presets'])
-        self.assertEqual(read_json(revised / 'phase_2.scene.json')['bundle'], read_json(output / 'phase_2.scene.json')['bundle'])
-        for row in original_rows.values():
-            self.assertEqual((output / row['file']).read_bytes(), (revised / row['file']).read_bytes())
-
     def test_failed_compilation_never_publishes_and_retries_three_times(self):
         self.message()
         self.compile.side_effect = ValueError('invalid TSX')

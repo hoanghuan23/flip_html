@@ -138,7 +138,9 @@ the body movement. GIF playback is tied to the scene timeline and seekable.
 The available cues for this phase are listed below. Use their exact IDs and
 their planned time windows; do not substitute a static PNG for a motion cue.
 AVAILABLE CHARACTER MEDIA:\n'''
-               + json.dumps({key: value for key, value in (media or {}).items()
+               + json.dumps({key: {**value, 'cues': {cue_id: spec for cue_id, spec in value['cues'].items()
+                                                    if cue_id in {cue.get('media_id') for cue in phase.get('character_media', [])}}}
+                             for key, value in (media or {}).items()
                              if any(cue.get('assetId') == key for cue in phase.get('character_media', []))}, ensure_ascii=False)
                if media else '')
             + ('''\nSUPPLIED TEMPLATE CHARACTER API (takes priority over all geometry advice):
