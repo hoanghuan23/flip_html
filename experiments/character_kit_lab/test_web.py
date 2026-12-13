@@ -334,59 +334,22 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/chat', json={'text': '   '}).status_code, 422)
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/chat', json={'text': 'Buồn.', 'basePresetId': 'missing'}).status_code, 422)
 
-    def test_part_metadata_and_legacy_urls_remain_readable_after_migration(self):
-        from .part_storage import migrate_kit
-        from .test_part_storage import make_legacy
+    def test_deleted_part_previews_are_not_listed_or_served(self):
         job_id = self.create(stage='all')
         self.wait()
         kit = self.root / job_id / 'kit'
         legacy_fixture(self.root / job_id / 'input.png', kit)
-        raw = (kit / 'parts/HAND/front_down_R.png').read_bytes()
-        make_legacy(kit)
-        migrate_kit(kit)
-        response = self.client.get(f'/api/jobs/{job_id}/files/HAND/07_ARM/down_R.png')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, raw)
+        (kit / 'previews').mkdir(exist_ok=True)
+        (kit / 'previews/front_happy.png').write_bytes((kit / 'master.png').read_bytes())
+        write_json(self.root / job_id / 'chat.json', {'messages': [
+            {'id': 'assistant-old', 'image': f'/api/jobs/{job_id}/files/previews/front_happy.png'}]})
         view = self.client.get(f'/api/jobs/{job_id}').json()
-        layer = next(row for row in view['files'] if row['file'] == '_internal/layers/HAND/front_down_R.png')
-        self.assertEqual(layer['partKey'], 'arm_down_R')
-        self.assertEqual(layer['slot'], 'arm_R')
-
-    def test_reused_parts_appear_once_and_removed_presets_leave_no_gallery_parts(self):
-        from .repair import repair_parts
-        job_id = self.create(stage='all')
-        self.wait()
-        kit = self.root / job_id / 'kit'
-        legacy_fixture(self.root / job_id / 'input.png', kit)
-        result = repair_parts(kit, 'front_happy', {}, name='Dùng lại bộ phận')
-        view = self.client.get(f'/api/jobs/{job_id}').json()
-        layers = [row for row in view['files'] if row['file'].startswith('_internal/layers/')]
-        self.assertEqual(len(view['presets']), 2)
-        self.assertEqual(len(layers), 5, 'Copies reused by both presets should appear only once')
-        config = json.loads((kit / 'character_presets.json').read_text())
-        del config['presets']['front_happy']
-        config['default_preset'] = result['presetId']
-        write_json(kit / 'character_presets.json', config)
-        view = self.client.get(f'/api/jobs/{job_id}').json()
-        layers = [row for row in view['files'] if row['file'].startswith('_internal/layers/')]
-        self.assertEqual(len(layers), 5)
-        layout = json.loads((kit / 'layout.json').read_text())
-        self.assertEqual({row['file'] for row in layers},
-                         {layout['parts'][relative]['source_layer'] for relative in result['preset']['parts'].values()})
-        self.assertNotIn('previews/front_happy.png', [row['file'] for row in view['files']])
-        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/layers/HEAD/variant_happy.png').status_code, 200)
-
-    def test_changed_parts_still_appear_alongside_reused_parts(self):
-        job_id = self.create(stage='all')
-        self.wait()
-        legacy_fixture(self.root / job_id / 'input.png', self.root / job_id / 'kit')
-        self.client.post(f'/api/jobs/{job_id}/chat', json={'text': 'Buồn hơn.', 'basePresetId': 'front_happy'})
-        self.wait()
-        view = self.client.get(f'/api/jobs/{job_id}').json()
-        self.assertEqual(view['status'], 'review_passed', view.get('error'))
-        layers = [row for row in view['files'] if row['file'].startswith('_internal/layers/')]
-        self.assertEqual(len(layers), 5, 'Whole-image edits do not generate new body parts')
-        self.assertEqual(sum(row['slot'] == 'head' for row in layers), 1)
+        self.assertFalse(any(row['file'].startswith(('_internal/layers/', 'parts/')) for row in view['files']))
+        self.assertEqual(view['presets'], [])
+        self.assertNotIn('image', view['chat'][0])
+        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/parts/HAND/front_down_R.png').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/_internal/layers/HAND/front_down_R.png').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/previews/front_happy.png').status_code, 404)
 
     def test_chat_question_returns_a_reply_without_creating_a_preset(self):
         job_id = self.create()

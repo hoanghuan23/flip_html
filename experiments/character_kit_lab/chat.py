@@ -11,8 +11,7 @@ from PIL import Image
 from . import prompts
 from .catalog import custom_results, read_json, restore_custom
 from .models import ChatPlan, Identity, Review
-from .pipeline import (CANVAS, Service, assemble, png_bytes, sha, sheet, source_references, write_bytes, write_json)
-from .part_storage import migrate_kit
+from .pipeline import (CANVAS, Service, png_bytes, sha, sheet, source_references, write_bytes, write_json)
 
 
 def explicitly_requests_motion(message):
@@ -26,28 +25,32 @@ def explicitly_requests_motion(message):
 
 def prepare_context(root, request, turn, *, reference_only=False):
     context_path = turn / 'context.json'
-    if context_path.exists():
-        return read_json(context_path)
-    config_path, layout_path = root / 'character_presets.json', root / 'layout.json'
+    config_path = root / 'character_presets.json'
     config = read_json(config_path) if config_path.exists() else {'presets': {}}
-    layout = read_json(layout_path) if layout_path.exists() else {'parts': {}}
+    # A deleted layer cannot serve as an edit reference. Old kits may still
+    # provide a complete preview PNG, which is enough for the new image workflow.
+    available = {key: value for key, value in config['presets'].items()
+                 if value.get('kind') == 'image' and value.get('image')
+                 and (root / value['image']).is_file()}
     names = {row['presetId']: row['name'] for row in custom_results(root)}
     chosen = request.get('basePresetId')
     if reference_only and request.get('sourceOnly'):
         chosen = None
     elif not chosen:
-        previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in config['presets']]
+        previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in available]
         chosen = previous[-1] if previous else config.get('default_preset')
         if reference_only and chosen == 'master':
             chosen = None
-    if chosen and chosen not in config['presets']:
+        if chosen not in available:
+            chosen = None
+    if chosen and chosen not in available:
         raise ValueError('Preset tham chiếu không còn tồn tại. Hãy chọn lại.')
     context = {'request': request['text'], 'history': request['history'][-16:],
                'selected_preset_id': chosen,
                'available': [{'id': key, 'name': names.get(key, key), 'description': value['description'],
                               'view': value.get('view', 'front')}
-                             for key, value in config['presets'].items() if not reference_only or key != 'master'],
-               'config': config, 'layout': layout}
+                             for key, value in available.items() if not reference_only or key != 'master'],
+               'config': config}
     write_json(context_path, context)
     return context
 
@@ -68,11 +71,22 @@ def direct_reference_prompt(prompt, references):
     return prompt + '\n'.join(roles)
 
 
+def saved_plan(path):
+    """Resume whole image plans written before the unused layer fields were removed."""
+    value = read_json(path)
+    if value.get('mode') != 'new_pose':
+        return None
+    for key in ('base_preset_id', 'changes', 'layer_order'):
+        value.pop(key, None)
+    for pose in value.get('pose_set', []):
+        pose.pop('layer_order', None)
+    return ChatPlan.model_validate(value).model_dump()
+
+
 def run_chat(root, request, *, service_factory=Service, emit=print, reference_only=False):
     """The request is persisted by the job manager; retry uses the same turn/cache."""
     from token_usage import collect_usage, operation_usage
     root = Path(root).resolve()
-    migrate_kit(root)
     turn_id = request['id']
     if not re.fullmatch(r'[a-f0-9]{32}', turn_id):
         raise ValueError('ID lượt chat không hợp lệ.')
@@ -109,7 +123,8 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         if chosen:
             path = turn / 'selected_reference.png'
             if not path.exists():
-                write_bytes(path, png_bytes(assemble(root, context['config']['presets'][chosen], context['layout'])))
+                preset = context['config']['presets'][chosen]
+                write_bytes(path, (root / (preset.get('image') or f'previews/{chosen}.png')).read_bytes())
             references.append(path)
         if not reference_only:
             references.extend(source_references(root)[1:])
@@ -118,16 +133,15 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         if request.get('sourceOnly'):
             planning += ('\nSOURCE-ONLY MEDIA GENERATION: Use the uploaded original as the sole '
                          'identity and anatomy reference. Choose mode=new_pose; do not select '
-                         'replace_parts or a previous preset as the base. Produce a complete '
+                         'a previous preset as the base. Produce a complete '
                          'single-character pose or ordered motion frames as requested.')
         planning += '\nCONTEXT:\n' + json.dumps({
             **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
             'original_view': identity.get('view', 'front')}, ensure_ascii=False)
         plan_path = turn / 'plan.json'
-        plan = (ChatPlan.model_validate(read_json(plan_path)).model_dump() if plan_path.exists()
-                else service.vision('chat_plan', planning, references, ChatPlan))
-        if request.get('sourceOnly') and plan['operation'] == 'create' and plan['mode'] != 'new_pose':
-            raise ValueError('AI chưa tạo kết quả mới trực tiếp từ ảnh gốc.')
+        plan = saved_plan(plan_path) if plan_path.exists() else None
+        if plan is None:
+            plan = service.vision('chat_plan', planning, references, ChatPlan)
         if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
             emit('AI đang lập lại các pha chuyển động theo yêu cầu…')
             correction = (planning + '\nMOTION CORRECTION: The user explicitly requested an action/animation. '
@@ -141,7 +155,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
             if plan['operation'] != 'create' or not plan.get('pose_set'):
                 raise ValueError('AI chưa lập được các pha chuyển động để tạo GIF. Hãy gửi lại yêu cầu với các pha cụ thể hơn.')
         if plan['operation'] == 'create' and not plan.get('view'):
-            base = context['config']['presets'].get(plan.get('base_preset_id') or chosen, {})
+            base = context['config']['presets'].get(chosen, {})
             plan = {**plan, 'view': base.get('view') or identity.get('view', 'front')}
         write_json(plan_path, plan)
         if plan['operation'] == 'reply':
@@ -149,7 +163,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         if plan.get('pose_set'):
             result = create_motion_sequence(root, request, turn, plan, identity, references, service, emit)
         else:
-            result = create_pose(root, request, turn, plan, context, identity,
+            result = create_pose(root, request, turn, plan, identity,
                                  references, service, emit)
         restore_custom(root)
         write_json(root / 'report.json', result['report'])
@@ -175,26 +189,14 @@ def image_result(request, preset_id, name, description, view, image, status, rep
             'name': name, 'createdAt': request['createdAt'], 'status': status,
             'message': f'Đã tạo “{name}”.' if status == 'review_passed' else f'Đã tạo bản thử cần chỉnh sửa: “{name}”.',
             'preset': {'kind': 'image', 'view': view, 'description': description, 'image': image,
-                       'status': status, 'parts': {}},
-            'parts': {}, 'report': report, 'image': image}
+                       'status': status},
+            'report': report, 'image': image}
 
 
-def create_pose(root, request, turn, plan, context, identity, references, service, emit):
-    """Generate and review a complete pose; keep layered presets readable as references."""
+def create_pose(root, request, turn, plan, identity, references, service, emit):
+    """Generate and review one complete pose from whole image references."""
     from image_asset_generator import validate_png
     view = plan.get('view') or identity.get('view', 'front')
-    if plan['mode'] == 'replace_parts':
-        base_id = plan['base_preset_id']
-        if base_id not in context['config']['presets']:
-            raise ValueError('Preset tham chiếu không tồn tại. Hãy chọn lại.')
-        base = context['config']['presets'][base_id]
-        view = plan.get('view') or base.get('view', 'front')
-        reference = turn / 'selected_reference.png'
-        write_bytes(reference, png_bytes(assemble(root, base, context['layout'])))
-        if any(path.name == 'master.png' for path in references):
-            references = [root / 'source.png', root / 'master.png', reference, *source_references(root)[1:]]
-        else:
-            references = [root / 'source.png', reference]
     plan = {**plan, 'view': view}
     pose_path = turn / 'pose.png'
     if not pose_path.exists():
@@ -222,7 +224,7 @@ def create_pose(root, request, turn, plan, context, identity, references, servic
     write_bytes(root / image, raw)
     report = {'kind': 'character-image-pose-v1', 'status': status, 'technical_passed': not checks,
               'identity': identity, 'visual_review': review, 'request': request['text'],
-              'presetId': preset_id, 'parts': {}, 'image_checks': checks}
+              'presetId': preset_id, 'image_checks': checks}
     result = image_result(request, preset_id, plan['name'], plan['description'], view, image, status, report)
     write_json(turn / 'result.json', result)
     return result
@@ -360,7 +362,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     write_json(manifest_path, animation)
     report = {'kind': 'character-motion-v1', 'workflow': 'sprite_sheet', 'status': status,
               'technical_passed': not checks, 'identity': identity, 'visual_review': review,
-              'request': request['text'], 'cycle_checks': checks, 'parts': {}}
+              'request': request['text'], 'cycle_checks': checks}
     poses = [image_result(request, frame['presetId'], spec['name'], spec['description'], frame['view'],
                           frame['image'], status, report) for frame, spec in zip(frames, plan['pose_set'])]
     result = {'operation': 'create', 'presetId': frames[0]['presetId'], 'turnId': request['id'],

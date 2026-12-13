@@ -87,9 +87,9 @@ runs/web/<job-id>/
     └── _internal/               # Kế hoạch, sheet nguồn, cache, prompt, phản hồi, usage
 ```
 
-Preset mới có `kind: "image"`, `image` trỏ tới PNG hoàn chỉnh và `parts: {}` để tương thích schema cũ. Manifest chuyển động lưu thứ tự khung, pha, thời lượng, fps, kích thước ô và đường dẫn sprite.
+Preset mới có `kind: "image"` và `image` trỏ tới PNG hoàn chỉnh. Manifest chuyển động lưu thứ tự khung, pha, thời lượng, fps, kích thước ô và đường dẫn sprite.
 
-Bộ kit cũ vẫn đọc được để xem kết quả và làm ảnh tham chiếu. Đọc ảnh ráp cũ không sinh hoặc tách thêm bộ phận. Các công cụ chuyển cấu trúc dữ liệu cũ còn trong `part_storage.py`; không dùng chúng để tạo ảnh mới.
+Bộ kit cũ vẫn giữ dữ liệu để mở video đã tạo. Trong Character Kit Lab, chỉ PNG tư thế hoàn chỉnh được hiển thị và dùng làm ảnh tham chiếu; preview/lớp ảnh bộ phận không còn được liệt kê hoặc phục vụ qua API. Công cụ chuyển dữ liệu cũ trong `part_storage.py` chỉ dùng thủ công, không chạy khi mở kit hoặc tạo ảnh mới.
 
 ## CLI tạo dáng chuẩn
 

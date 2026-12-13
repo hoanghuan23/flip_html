@@ -390,12 +390,9 @@ function renderResults() {
     content.append(el("p", "report-summary", report.visual_review?.summary || report.identity?.reason || "Đang kiểm tra ảnh và chuyển động."));
     if (report.identity?.description) content.append(el("p", "muted", report.identity.description));
     const issues = [...(report.visual_review?.issues || []), ...(report.image_checks || []), ...(report.cycle_checks || [])];
-    for (const [key, value] of Object.entries(report.parts || {})) {
-      for (const issue of value.checks || []) issues.push({...issue, target: key});
-    }
     for (const issue of issues) {
       const node = el("div", "issue");
-      node.append(el("strong", "", `${issue.severity === "error" ? "Cần sửa" : "Lưu ý"} · ${partLabels[issue.target] || issue.target}`), el("span", "", issue.detail));
+      node.append(el("strong", "", `${issue.severity === "error" ? "Cần sửa" : "Lưu ý"} · ${issue.target}`), el("span", "", issue.detail));
       content.append(node);
     }
     const details = el("details", "report-details");

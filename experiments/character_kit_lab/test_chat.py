@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from image_asset_generator import ImageServiceError
 
 from .catalog import read_json
-from .chat import explicitly_requests_motion, run_chat
+from .chat import explicitly_requests_motion, run_chat, saved_plan
 from .models import ChatPlan
 from .pipeline import CANVAS, assemble, png_bytes, run
 from .test_pipeline import FixtureService, fixture_image
@@ -20,8 +20,7 @@ from .test_pipeline import FixtureService, fixture_image
 def new_plan(**overrides):
     return {'operation': 'create', 'assistant_message': 'Mình sẽ tạo nhân vật vui vẻ và vẫy chào.',
             'name': 'Vui vẻ, vẫy chào', 'description': 'Mặt cười, tay phải vẫy chào, chân đứng thẳng.',
-            'mode': 'new_pose', 'base_preset_id': None, 'pose_instruction': 'Smiling, waving right arm.',
-            'changes': [], **overrides}
+            'mode': 'new_pose', 'pose_instruction': 'Smiling, waving right arm.', **overrides}
 
 
 class ChatFixtureService(FixtureService):
@@ -37,9 +36,8 @@ class ChatFixtureService(FixtureService):
             raise ValueError('Fixture service failure')
         if label == 'chat_plan':
             context = json.loads(prompt.split('\nCONTEXT:\n')[1])
-            value = self.plan or (new_plan(mode='replace_parts', name='Buồn hơn', description='Buồn hơn, giữ nguyên tư thế.',
-                    base_preset_id=context['selected_preset_id'], pose_instruction='',
-                    changes=[{'slot': 'head', 'instruction': 'Sadder face; keep the pose.'}])
+            value = self.plan or (new_plan(name='Buồn hơn', description='Buồn hơn, giữ nguyên tư thế.',
+                    pose_instruction='Sadder face; keep the pose.')
                     if context['available'] else new_plan())
         else:
             value = self.review
@@ -130,17 +128,26 @@ class ChatTests(unittest.TestCase):
                    'history': [], 'createdAt': '2026-12-11T10:00:00+00:00', **kwargs}
         return run_chat(self.kit, request, service_factory=lambda *a, **kw: self.service, emit=lambda message: None)
 
+    def test_saved_whole_image_plan_resumes_without_legacy_layer_fields(self):
+        path = self.kit / 'old-plan.json'
+        value = new_plan(base_preset_id=None, changes=[], layer_order=None)
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+        self.assertEqual(saved_plan(path)['mode'], 'new_pose')
+        value['mode'] = 'replace_parts'
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+        self.assertIsNone(saved_plan(path))
+
     def test_single_pose_is_one_complete_image_with_three_calls(self):
         result = self.chat()
         self.assertEqual(result['status'], 'review_passed')
         self.assertEqual([label for label, _ in self.service.calls], ['chat_plan', 'chat_pose', 'chat_review'])
-        self.assertEqual(result['parts'], {})
+        self.assertNotIn('parts', result)
         self.assertEqual(result['preset']['kind'], 'image')
         self.assertFalse((self.kit / 'parts').exists())
         self.assertFalse((self.kit / '_internal/layers').exists())
         config = read_json(self.kit / 'character_presets.json')
         self.assertIn(result['presetId'], config['presets'])
-        image = assemble(self.kit, result['preset'], read_json(self.kit / 'layout.json'))
+        image = assemble(self.kit, result['preset'], {})
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
 
     def test_explicit_action_replans_static_result_as_motion(self):

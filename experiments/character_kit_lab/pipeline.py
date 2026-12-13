@@ -16,7 +16,7 @@ from token_usage import step_usage
 
 from . import prompts
 from .file_lock import exclusive_lock
-from .part_storage import layer_path, work_dir
+from .part_storage import work_dir
 from .models import Identity, Landmarks, Review
 
 CANVAS = (768, 1024)
@@ -292,11 +292,9 @@ def gallery(output, name, config, part_keys, status):
                 f'alt="{html.escape(label, quote=True)}"></div><figcaption>{html.escape(label)}</figcaption></figure>')
     before = card('Ảnh gốc', 'source.png') + card('Dáng chuẩn AI tạo', 'master.png')
     names = {result['presetId']: result['name'] for result in custom_results(output)}
-    poses = ''.join(card(names.get(key, key), f'previews/{key}.png') for key in config['presets'])
-    layout = json.loads((output / 'layout.json').read_text())
-    active = {relative for preset in config['presets'].values() for relative in preset['parts'].values()}
-    parts = ''.join(card(part.get('part_key') or part['role'], part['source_layer'])
-                    for relative, part in layout['parts'].items() if relative in active)
+    poses = ''.join(card(names.get(key, key), preset['image'])
+                    for key, preset in config['presets'].items()
+                    if preset.get('kind') == 'image' and (output / preset['image']).is_file())
     page = f'''<!doctype html><html lang="vi"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(name)} · Character kit lab</title>
@@ -306,12 +304,11 @@ figure{{margin:0;border:1px solid #ded8ed;border-radius:12px;overflow:hidden;bac
 .art{{height:310px;background-color:#fff;background-image:conic-gradient(#ece8f3 25%,transparent 0 50%,#ece8f3 0 75%,transparent 0);background-size:24px 24px;display:flex;justify-content:center}}
 img{{max-width:100%;height:100%;object-fit:contain}}figcaption{{padding:12px;overflow-wrap:anywhere}}a{{color:#6b42cd}}</style>
 <h1>{html.escape(name)} · Bộ kit thử nghiệm</h1>
-<p>Trạng thái: <strong>{html.escape(status)}</strong>. Xem ảnh ráp để đánh giá điểm nối, tỷ lệ, nhận diện và quần áo.</p>
-<p><a href="report.json">Báo cáo kiểm tra</a> · <a href="character_presets.json">Preset JSON</a> · <a href="layout.json">Thông số ráp</a></p>
+<p>Trạng thái: <strong>{html.escape(status)}</strong>. Xem ảnh hoàn chỉnh để đánh giá tỷ lệ, nhận diện và trang phục.</p>
+<p><a href="report.json">Báo cáo kiểm tra</a> · <a href="character_presets.json">Preset JSON</a></p>
 <h2>Đối chiếu nguồn</h2><div class="grid">{before}</div>
-<h2>Ráp từ đúng các bộ phận đã xuất</h2><div class="grid">{poses}</div>
-<h2>Lớp PNG trên canvas gốc</h2><div class="grid">{parts}</div>
-<p>Đây là kiểm chứng ảnh tĩnh. Config chưa được cài vào ứng dụng hay kiểm chứng chuyển động.</p></html>'''
+<h2>Tư thế hoàn chỉnh</h2><div class="grid">{poses}</div>
+</html>'''
     write_bytes(output / 'index.html', page.encode())
 
 
@@ -338,14 +335,12 @@ def run(source, output, *, character_id='demo', name='Nhân vật thử nghiệm
             'character_id': character_id, 'name': name, 'pack': pack, 'canvas': list(CANVAS)}
     if reference_data:
         spec['reference_views_sha256'] = {view: sha(data) for view, data in reference_data.items()}
-    from .part_storage import migrate_kit
-    migrate_kit(output)
     from token_usage import collect_usage, operation_usage
     with (workspace(output, spec, resume) as root,
           collect_usage(root / '_internal', 'character_kit_lab', lambda **event: None, compact=True),
           operation_usage('master')):
         report = {'kind': MARKER, 'workflow': 'image', 'status': 'running', 'technical_passed': False,
-                  'visual_review': None, 'identity': None, 'parts': {},
+                  'visual_review': None, 'identity': None,
                   'limitations': ['Ảnh tạo bằng AI cần được kiểm tra nhận diện và trang phục bằng mắt.']}
         write_json(root / 'report.json', report)
         try:

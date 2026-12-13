@@ -300,12 +300,11 @@ describes its own phase. These descriptions will be used to find reusable assets
 
 For questions or unsupported/unclear requests: operation=reply; answer or ask one
 concise clarification. Use name='', description='', mode=new_pose,
-base_preset_id=null, pose_instruction='', changes=[], pose_set=[], layer_order=null,
+pose_instruction='', pose_set=[],
 loop=false, airborne=false.
 
 For a static pose, expression, prop/accessory or outfit edit: operation=create,
-mode=new_pose, changes=[],
-base_preset_id=null, pose_set=[], layer_order=null, loop=false, airborne=false. Give one complete full-body
+mode=new_pose, pose_set=[], loop=false, airborne=false. Give one complete full-body
 pose_instruction. For followup edits, describe the changes and preserve everything
 else in the selected previous pose. Output is ONE complete transparent image;
 there are NO isolated body parts, attachment points or separate layers.
@@ -325,8 +324,7 @@ requested action developing over time; one representative pose is insufficient.
 A selected still pose is a reference for the character's appearance, not a
 reason to turn a new action into a still.
 
-Use operation=create, mode=new_pose, changes=[], base_preset_id=null,
-layer_order=null and 2 to 12 ordered PoseSpec entries in pose_set for motion.
+Use operation=create, mode=new_pose and 2 to 12 ordered PoseSpec entries in pose_set for motion.
 Choose the MINIMUM number of poses that clearly represents the requested action,
 never always the maximum: a simple gesture may need 2-4, a sit/stand or single
 strike 4-6, and a complex stride, jump, dance or combination 6-12. These are
@@ -364,7 +362,7 @@ a wave moves the requested arm while the rest of the body stays coherent;
 a strike has preparation, extension/contact and recovery as requested. Infer
 equivalent phases for other actions. Describe shared style and motion constraints
 in the parent pose_instruction and each phase in its own pose_instruction.
-Each PoseSpec layer_order is null; frames are complete character images.
+Every frame is a complete character image.
 
 Front, back and left/right profile views, props/accessories, and changed outfits
 are supported. Requests such as 'nhân vật góc nhìn từ phía sau', 'quay lưng',
@@ -389,8 +387,6 @@ depth and head-to-body ratio. Do not merely say 'same proportions across frames'
 
 def chat_pose_prompt(plan, identity, request=''):
     instruction = plan['pose_instruction'] or plan['description']
-    if plan.get('changes'):
-        instruction += '\n' + '\n'.join(change['instruction'] for change in plan['changes'])
     return (
         'Create exactly ONE complete 2D cartoon character pose on a transparent background. '
         'Reference 1 is the original identity/outfit; reference 2 is the master. '

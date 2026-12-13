@@ -19,8 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .pipeline import load_source, run, write_bytes, write_json
 from .chat import run_chat
 from .catalog import custom_results, safe_file
-from .part_storage import canonical_path, layer_path, migrate_kit
-from .prompts import PARTS
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 5 * 1024 * 1024
@@ -83,14 +81,43 @@ def read_json(path):
 def public_file(relative):
     if any(part in ('.', '..') or part.startswith('.') for part in relative.split('/')):
         return False
-    relative = canonical_path(relative)
-    if relative in {'source.png', 'master.png', 'previews/contact_sheet.png',
-                    'index.html', 'character_presets.json', 'layout.json', 'report.json'}:
+    if relative in {'source.png', 'master.png', 'character_presets.json', 'report.json'}:
         return True
     return bool(re.fullmatch(
-        r'(?:parts|_internal/layers)/(?:HEAD|HAND|LEG|SUIT)/[^/]+\.png'
-        r'|previews/[^/]+\.png'
+        r'previews/[^/]+\.png'
         r'|previews/animations/[a-f0-9]{32}/(?:sprites\.png|contact_sheet\.png|animation\.json)', relative))
+
+
+def public_pose(kit, relative):
+    """Expose only complete image presets, never a legacy composite preview."""
+    if relative == 'previews/contact_sheet.png':
+        return False
+    if not re.fullmatch(r'previews/[^/]+\.png', relative):
+        return True
+    config = read_json(kit / 'character_presets.json') if (kit / 'character_presets.json').is_file() else {}
+    return any(preset.get('kind') == 'image' and preset.get('image') == relative
+               for preset in config.get('presets', {}).values())
+
+
+def visible_chat_message(kit, job_id, message):
+    """Hide references to removed layer previews in saved conversations."""
+    message = dict(message)
+    prefix = f'/api/jobs/{job_id}/files/'
+
+    def available(url):
+        if not isinstance(url, str) or not url.startswith(prefix):
+            return False
+        relative = url[len(prefix):]
+        return public_file(relative) and public_pose(kit, relative) and (kit / relative).is_file()
+
+    if message.get('image') and not available(message['image']):
+        message.pop('image')
+    animation = message.get('animation')
+    if animation and (not available(animation.get('sprite'))
+                      or not animation.get('frames')
+                      or any(not available(frame.get('image')) for frame in animation['frames'])):
+        message.pop('animation')
+    return message
 
 
 class JobManager:
@@ -111,7 +138,6 @@ class JobManager:
                 if item.get('workKind') == 'chat':
                     self.update_assistant(item['id'], item['activeTurnId'], status='interrupted',
                                           text='Lượt tạo này đã gián đoạn. Bấm Chạy tiếp để hoàn thành.')
-            migrate_kit(path.parent / 'kit')
         self.worker = threading.Thread(target=self.work, name='character-kit-lab', daemon=True)
         self.worker.start()
 
@@ -150,45 +176,28 @@ class JobManager:
                 {**image, 'url': f'/api/jobs/{job_id}/source/{image["view"]}'}
                 for image in item.get('sources', [])]
             item['files'] = []
-            layout_path = kit / 'layout.json'
-            layout = read_json(layout_path) if layout_path.exists() else {'parts': {}}
             config_path = kit / 'character_presets.json'
             config = read_json(config_path) if config_path.exists() else None
-            active_layers = None if config is None else {
-                layout['parts'][relative].get('source_layer')
-                for preset in config['presets'].values() for relative in preset['parts'].values()
-                if relative in layout['parts']}
-            by_layer = {part['source_layer']: part for part in layout['parts'].values() if part.get('source_layer')}
-            part_keys = {layer_path(part[1]): key for key, part in PARTS.items()}
-            seen_layers = set()
             for path in sorted(kit.rglob('*')) if kit.exists() else []:
                 relative = path.relative_to(kit).as_posix()
-                if path.is_file() and public_file(relative) and path.resolve().is_relative_to(kit.resolve()):
-                    if active_layers is not None and relative.startswith('_internal/layers/') and relative not in active_layers:
-                        continue
+                if (path.is_file() and public_file(relative) and public_pose(kit, relative)
+                        and path.resolve().is_relative_to(kit.resolve())):
                     is_preview = path.parent == kit / 'previews' and path.name != 'contact_sheet.png'
-                    if config is not None and is_preview and path.stem not in config['presets']:
-                        continue
                     row = {'file': relative, 'url': f'/api/jobs/{job_id}/files/{relative}'}
                     if is_preview:
                         row['kind'] = 'preview'
-                    if relative in by_layer:
-                        meta = by_layer[relative]
-                        # Also collapse legacy saved copies in the gallery.
-                        fingerprint = (meta.get('role'), meta.get('full_sha256'))
-                        if fingerprint[1]:
-                            if fingerprint in seen_layers:
-                                continue
-                            seen_layers.add(fingerprint)
-                        row.update(kind='part', slot=meta.get('role'), partKey=meta.get('part_key') or part_keys.get(relative), turnId=meta.get('turn_id'))
                     item['files'].append(row)
             report = kit / 'report.json'
             item['report'] = read_json(report) if report.exists() else None
-            item['chat'] = self.read_chat(job_id)['messages'][-100:]
+            item['chat'] = [visible_chat_message(kit, job_id, message)
+                            for message in self.read_chat(job_id)['messages'][-100:]]
             item['canChat'] = (kit / 'master.png').is_file() and (kit / '_internal/identity.json').is_file()
             names = {result['presetId']: result['name'] for result in custom_results(kit)}
             item['presets'] = [{'id': key, 'name': names.get(key, key), 'description': value['description']}
-                               for key, value in config['presets'].items()] if config is not None else []
+                               for key, value in config['presets'].items()
+                               if value.get('kind') == 'image' and value.get('image')
+                               and (kit / value['image']).is_file()
+                               ] if config is not None else []
             return item
 
     def list(self):
@@ -494,7 +503,8 @@ def create_app(root=None, *, runner=run, chat_runner=run_chat):
             path = safe_file(kit, filename)
         except ValueError:
             raise HTTPException(404, 'Đường dẫn kết quả không hợp lệ.')
-        if (not public_file(filename) or not path.is_relative_to(kit.resolve()) or not path.is_file()
+        if (not public_file(filename) or not public_pose(kit, filename)
+                or not path.is_relative_to(kit.resolve()) or not path.is_file()
                 or not public_file(path.relative_to(kit.resolve()).as_posix())):
             raise HTTPException(404, 'Kết quả chưa có hoặc không được công khai.')
         return FileResponse(path)

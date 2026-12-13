@@ -21,7 +21,6 @@ class Identity(StrictModel):
 
 
 Coordinate = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
-PartSlot = Literal['head', 'suit', 'arm_L', 'arm_R', 'legs_pair']
 
 
 class Landmarks(StrictModel):
@@ -82,25 +81,16 @@ class Review(StrictModel):
     issues: list[Issue] = Field(max_length=50)
 
 
-class PartChange(StrictModel):
-    slot: PartSlot
-    instruction: str = Field(min_length=1, max_length=2000)
-    reuse_from_preset: str | None = Field(default=None, max_length=100)
-
-
 class PoseSpec(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1, max_length=3000)
     pose_instruction: str = Field(min_length=1, max_length=4000)
     view: View | None = None
-    layer_order: list[PartSlot] | None = Field(default=None, min_length=5, max_length=5)
 
     @model_validator(mode='after')
     def valid_pose(self):
         if not all(value.strip() for value in (self.name, self.description, self.pose_instruction)):
             raise ValueError('Tư thế trong bộ cần tên, mô tả và chỉ dẫn cụ thể.')
-        if self.layer_order is not None and len(set(self.layer_order)) != 5:
-            raise ValueError('Thứ tự lớp phải chứa đúng năm bộ phận, mỗi bộ phận một lần.')
         return self
 
 
@@ -109,11 +99,8 @@ class ChatPlan(StrictModel):
     assistant_message: str = Field(min_length=1, max_length=3000)
     name: str = Field(max_length=100)
     description: str = Field(max_length=3000)
-    mode: Literal['replace_parts', 'new_pose']
-    base_preset_id: str | None
+    mode: Literal['new_pose']
     pose_instruction: str = Field(max_length=4000)
-    changes: list[PartChange] = Field(max_length=5)
-    layer_order: list[PartSlot] | None = Field(default=None, min_length=5, max_length=5)
     view: View | None = None
     loop: bool = True
     airborne: bool = False
@@ -127,15 +114,9 @@ class ChatPlan(StrictModel):
             for key in ('name', 'pose_instruction'):
                 if len({getattr(pose, key).strip().casefold() for pose in self.pose_set}) != len(self.pose_set):
                     raise ValueError('Các tư thế trong bộ phải có tên và chỉ dẫn khác nhau.')
-        if self.layer_order is not None and len(set(self.layer_order)) != 5:
-            raise ValueError('Thứ tự lớp phải chứa đúng năm bộ phận, mỗi bộ phận một lần.')
-        if len({part.slot for part in self.changes}) != len(self.changes):
-            raise ValueError('Kế hoạch bị trùng bộ phận.')
         if self.operation == 'create':
             if not self.name.strip() or not self.description.strip():
                 raise ValueError('Preset mới cần tên và mô tả.')
-            if self.mode == 'replace_parts' and (not self.base_preset_id or not self.changes):
-                raise ValueError('Đổi bộ phận cần preset gốc và danh sách bộ phận cần đổi.')
-            if self.mode == 'new_pose' and (not self.pose_instruction.strip() or self.changes):
-                raise ValueError('Tư thế mới cần mô tả toàn thân; bộ phận do hệ thống xác định.')
+            if not self.pose_instruction.strip():
+                raise ValueError('Tư thế mới cần mô tả toàn thân.')
         return self

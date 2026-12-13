@@ -88,7 +88,7 @@ class PartStorageTests(unittest.TestCase):
         self.chat()
         config = read_json(self.kit / 'character_presets.json')
         for preset in config['presets'].values():
-            for slot, relative in preset['parts'].items():
+            for slot, relative in preset.get('parts', {}).items():
                 self.assertEqual(len(Path(relative).parts), 3)
                 self.assertEqual(Path(relative).parts[:2], ('parts', {'head': 'HEAD', 'suit': 'SUIT',
                     'arm_L': 'HAND', 'arm_R': 'HAND', 'legs_pair': 'LEG'}[slot]))
@@ -106,7 +106,7 @@ class PartStorageTests(unittest.TestCase):
         expected = {key: png_bytes(assemble(self.kit, preset, layout_before))
                     for key, preset in config_before['presets'].items()}
         originals = {path: (self.kit / path).read_bytes() for preset in config_before['presets'].values()
-                     for path in preset['parts'].values()}
+                     for path in preset.get('parts', {}).values()}
         usage = (self.kit / '_internal/token_usage.json').read_bytes()
         cache = self.kit / '_internal/cache/images/recipe.json'
         write_json(cache, {'recipe': {'literal': 'HEAD/keep-this-original-prompt.png'}})
@@ -150,9 +150,10 @@ class PartStorageTests(unittest.TestCase):
         self.assertEqual((self.kit / 'character_presets.json').read_bytes(), config)
         self.assertTrue((self.kit / 'HAND/07_ARM/down_L.png').exists())
 
-    def test_resume_old_output_migrates_without_requiring_new_identity(self):
+    def test_manually_migrated_old_output_resumes_without_requiring_new_identity(self):
         self.build(pack='smoke')
         make_legacy(self.kit)
+        migrate_kit(self.kit)
         report = run(self.source, self.kit, pack='smoke', resume=True, service_factory=FixtureService,
                      emit=lambda message: None)
         self.assertEqual(report['status'], 'master_ready')

@@ -135,7 +135,8 @@ def compact_parts(root, aliases, documents, backup):
     if not layout_path.exists() or not config_path.exists():
         return 0
     layout, config = json.loads(layout_path.read_text()), json.loads(config_path.read_text())
-    active = {relative for preset in config['presets'].values() for relative in preset['parts'].values()}
+    active = {relative for preset in config['presets'].values()
+              for relative in preset.get('parts', {}).values()}
     replacements, unique, removals = {}, {}, []
     # Prefer assets used by retained presets when a deleted version contains the same PNGs.
     for relative, meta in sorted(layout['parts'].items(), key=lambda item: (item[0] not in active, item[0])):

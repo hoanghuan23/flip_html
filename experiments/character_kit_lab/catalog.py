@@ -1,6 +1,5 @@
 """Append immutable chat presets while allowing the original kit to be rebuilt."""
 import json
-import math
 from pathlib import Path
 
 
@@ -37,33 +36,16 @@ def custom_results(root):
     return sorted(results, key=lambda row: row['createdAt'])
 
 
-def reusable_part(config, layout, base_id, source_id, slot):
-    """Reuse requires the same view, joint and an intact, checked source layer."""
-    presets = config['presets']
-    if base_id not in presets or source_id not in presets:
-        raise ValueError('Preset dùng lại bộ phận không tồn tại.')
-    base, source = presets[base_id], presets[source_id]
-    if base['view'] != source['view']:
-        raise ValueError('Bộ phận dùng lại phải có cùng góc nhìn.')
-    target_part = layout['parts'][base['parts'][slot]]
-    source_part = layout['parts'][source['parts'][slot]]
-    if source_part['role'] != slot or source_part['full_canvas'] != target_part['full_canvas']:
-        raise ValueError('Bộ phận dùng lại không khớp loại hoặc canvas.')
-    if math.dist(source_part['anchor_canvas'], target_part['anchor_canvas']) > 1.5:
-        raise ValueError('Điểm gắn bộ phận dùng lại khác tư thế hiện tại.')
-    if any(row['severity'] == 'error' for row in source_part.get('checks', [])):
-        raise ValueError('Bộ phận nguồn đang có lỗi kỹ thuật; hãy chọn preset khác.')
-    return source['parts'][slot]
-
-
 def restore_custom(root):
-    """Layout first, config last. Presets share immutable, unchanged PNGs."""
-    from .pipeline import CANVAS, write_json
+    """Publish complete PNG presets and motion manifests from saved chat results."""
+    from .pipeline import write_json
     root = Path(root)
-    results = custom_results(root)
+    results = [result for result in custom_results(root)
+               if result.get('preset', {}).get('kind') == 'image'
+               and result.get('image') and (root / result['image']).is_file()]
     if not results:
         return
-    config_path, layout_path = root / 'character_presets.json', root / 'layout.json'
+    config_path = root / 'character_presets.json'
     if config_path.exists():
         config = read_json(config_path)
     else:
@@ -72,17 +54,15 @@ def restore_custom(root):
         config = {'version': 1, 'character': {'id': spec['character_id'], 'name': spec['name'],
                                             'description': identity['description'] + ' ' + identity['outfit']},
                   'default_preset': results[0]['presetId'], 'kits': {}, 'presets': {}}
-    layout = read_json(layout_path) if layout_path.exists() else {
-        'version': 1, 'mode': 'aligned_canvas', 'canvas': list(CANVAS), 'parts': {},
-        'coordinate_system': 'top-left pixels; L/R = anatomical character side'}
     for result in results:
         config['presets'][result['presetId']] = result['preset']
-        layout['parts'].update(result['parts'])
-        if result.get('landmarks'):
-            layout.setdefault('preset_landmarks', {})[result['presetId']] = result['landmarks']
     for path in (root / '_internal/chat').glob('*/result.json'):
         result = read_json(path)
         if 'animation' in result:
-            config.setdefault('animations', {})[result['turnId']] = result['animation']
-    write_json(layout_path, layout)
+            animation = result['animation']
+            if (animation.get('sprite') and animation.get('frames')
+                    and (root / animation['sprite']).is_file()
+                    and all(frame.get('image') and (root / frame['image']).is_file()
+                            for frame in animation.get('frames', []))):
+                config.setdefault('animations', {})[result['turnId']] = animation
     write_json(config_path, config)
