@@ -276,26 +276,23 @@ class PipelineTests(unittest.TestCase):
 class CompilerTests(unittest.TestCase):
     def test_duplicate_explicit_and_automatic_subject_keys_have_actionable_diagnostics(self):
         prefix = """import {Node, makeScene2D} from '@motion-canvas/2d';
-import {KitCharacter as Actor, character as definition} from '@flip/kit';
-import {RiggedCharacter as Rig, rig as skeleton} from '@flip/rig';
+import {KitMedia as Actor, characterMedia as definition} from '@flip/media';
 export default makeScene2D(function* (view) { view.add("""
-        actor = '<Actor character={definition("CROWD")}/>'
-        rig = '<Rig rig={skeleton("CROWD","front")}/>'
+        actor = '<Actor media={definition("CROWD")}/>'
         cases = [prefix + '<Node key="subject:CROWD">' + actor + '</Node>); });',
                  prefix + '<Node>' + actor * 2 + '</Node>); });',
-                 prefix + '<Node key={"subject:CROWD"}>' + rig + '</Node>); });',
                  prefix + '<Node key="same"><Node key={"same"}/></Node>); });']
-        valid = prefix + '<Actor character={definition("CROWD")}>' + \
-            '<Actor key="crowd:CROWD:2" character={definition("CROWD")}/></Actor>); });'
+        valid = prefix + '<Actor media={definition("CROWD")}>' + \
+            '<Actor key="crowd:CROWD:2" media={definition("CROWD")}/></Actor>); });'
         script = """import {validateSource} from './skills/render-engine/motion-canvas/toolchain/build.mjs';
 const [cases, valid] = JSON.parse(process.argv[1]);
 for (const code of cases) {
   let error;
-  try {validateSource(code, {}, false, {'CROWD@front':{}}, {CROWD:{}})} catch (e) {error = e}
+  try {validateSource(code, {}, false, {CROWD:{}})} catch (e) {error = e}
   if (!error?.message.includes('Duplicated node key:') || !error.message.includes('unique explicit key'))
     throw Error('Missing duplicate-key repair guidance: ' + error);
 }
-validateSource(valid, {}, false, {}, {CROWD:{}});
+validateSource(valid, {}, false, {CROWD:{}});
 """
         result = subprocess.run(['node', '--input-type=module', '-e', script, json.dumps([cases, valid])],
                                 cwd=mc.ROOT, capture_output=True, text=True, timeout=30)

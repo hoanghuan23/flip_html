@@ -1,5 +1,5 @@
 """Strict boundaries for visual model output; paths/config are owned by Python."""
-from typing import Annotated, Literal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -18,55 +18,6 @@ class Identity(StrictModel):
     outfit: str = Field(min_length=1, max_length=3000)
     occluded_regions: list[str] = Field(max_length=20)
     view: View = 'front'
-
-
-Coordinate = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
-
-
-class Landmarks(StrictModel):
-    view: View = 'front'
-    neck: list[Coordinate] = Field(min_length=2, max_length=2)
-    shoulder_L: list[Coordinate] = Field(min_length=2, max_length=2)
-    shoulder_R: list[Coordinate] = Field(min_length=2, max_length=2)
-    hip: list[Coordinate] = Field(min_length=2, max_length=2)
-
-    @model_validator(mode='after')
-    def front_pose_geometry(self):
-        if self.view == 'front' and self.shoulder_L[0] <= self.shoulder_R[0]:
-            raise ValueError('Chính diện: vai trái nhân vật phải ở bên phải ảnh.')
-        if not all(self.neck[1] < shoulder[1] < self.hip[1]
-                   for shoulder in (self.shoulder_L, self.shoulder_R)):
-            raise ValueError('Điểm cổ, vai và hông không theo thứ tự trên xuống dưới.')
-        return self
-
-
-class ArmGeometry(StrictModel):
-    shoulder: list[Coordinate] = Field(min_length=2, max_length=2)
-    elbow: list[Coordinate] = Field(min_length=2, max_length=2)
-    wrist: list[Coordinate] = Field(min_length=2, max_length=2)
-    # Palm breadth across the knuckles, excluding the thumb; normalized by width.
-    palm_width: Coordinate
-
-
-class ArmFit(StrictModel):
-    reference: ArmGeometry
-    generated: ArmGeometry
-    comparable: bool
-    reason: str = Field(min_length=1, max_length=1500)
-
-
-class PartGeometry(StrictModel):
-    anchor: list[Coordinate] = Field(min_length=2, max_length=2)
-    axis_end: list[Coordinate] = Field(min_length=2, max_length=2)
-    span_start: list[Coordinate] = Field(min_length=2, max_length=2)
-    span_end: list[Coordinate] = Field(min_length=2, max_length=2)
-
-
-class PartFit(StrictModel):
-    reference: PartGeometry
-    generated: PartGeometry
-    comparable: bool
-    reason: str = Field(min_length=1, max_length=1500)
 
 
 class Issue(StrictModel):

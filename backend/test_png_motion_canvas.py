@@ -132,7 +132,7 @@ class PNGCompositionTests(unittest.TestCase):
         script['assets'][0]['render_mode'] = 'code'
         script['phases'][0]['illustration_events'] = [
             {'operation': 'show', 'number': 1, 'time': 0, 'bounds': [100, 100, 300, 300], 'caption': ''},
-            {'operation': 'hide', 'time': .8}]
+            {'operation': 'hide', 'time': script['phases'][0]['duration']}]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             source, _ = fixture_png(output / 'assets/illustrations/original.png')

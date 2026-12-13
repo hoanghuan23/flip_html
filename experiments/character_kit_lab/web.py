@@ -89,7 +89,7 @@ def public_file(relative):
 
 
 def public_pose(kit, relative):
-    """Expose only complete image presets, never a legacy composite preview."""
+    """Expose only complete images listed in the current kit config."""
     if relative == 'previews/contact_sheet.png':
         return False
     if not re.fullmatch(r'previews/[^/]+\.png', relative):
@@ -100,7 +100,7 @@ def public_pose(kit, relative):
 
 
 def visible_chat_message(kit, job_id, message):
-    """Hide references to removed layer previews in saved conversations."""
+    """Hide saved image links when their files are no longer available."""
     message = dict(message)
     prefix = f'/api/jobs/{job_id}/files/'
 
@@ -265,7 +265,7 @@ class JobManager:
                 raise HTTPException(409, 'Lượt thử nghiệm này đang được xử lý.')
             valid = {'master', 'identity'}
             if set(request.regenerate) - valid:
-                raise ValueError('Luồng mới chỉ tạo lại dáng chuẩn, không tách bộ phận.')
+                raise ValueError('Chỉ hỗ trợ tạo lại identity hoặc master.')
             retry_chat = item.get('workKind') == 'chat' and item['status'] in ('failed', 'interrupted') and not request.regenerate
             if retry_chat:
                 self.update_assistant(job_id, item['activeTurnId'], status='queued', text='Đang chờ tạo tiếp yêu cầu của bạn…')

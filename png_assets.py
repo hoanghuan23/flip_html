@@ -9,8 +9,6 @@ import re
 from PIL import Image, ImageOps
 
 from image_asset_generator import ImageAssetGenerator, validate_png, atomic_write
-from character_assets import CharacterAssets, pose_asset, reference_prompt
-from character_presets import is_template_character
 from backend.illustrations import uploaded_background
 from scene_logic import REAL_WORLD_RULES
 from render_style import style_prompt, load_render_style
@@ -21,12 +19,15 @@ def digest(value):
 
 
 def normalize_assets(script, context):
-    """Prefer verified supplied character parts over generated geometry."""
+    """Use full kit media for named characters and native geometry for motion."""
     result = copy.deepcopy(script)
-    from character_kits import supplied_character, MODE
     from motion_policy import articulated_assets
     articulated = articulated_assets(result)
     for asset in result['assets']:
+        if asset.get('animation_mode', 'static') not in ('static', 'kit_media'):
+            raise ValueError(f"{asset['id']}: animation_mode không còn được hỗ trợ.")
+        if any(field in asset for field in ('template_id', 'preset_id', 'rig_type', 'rig_views')):
+            raise ValueError(f"{asset['id']}: dữ liệu kit nhân vật từ bộ phận không còn được hỗ trợ.")
         default = 'code' if asset.get('category') in ('effect', 'ui') else 'png'
         asset.setdefault('render_mode', default)
         if asset.get('illustration_number') is not None:
@@ -34,13 +35,6 @@ def normalize_assets(script, context):
         elif asset.get('animation_mode') == 'kit_media':
             asset['render_mode'] = 'png'
             continue
-        elif asset.get('animation_mode') == 'template_kit' and supplied_character(result, asset, context):
-            asset['render_mode'] = 'png'
-            asset['animation_mode'] = MODE
-            asset['render_reason'] = 'Dùng ảnh bộ phận Xeko gốc và chu kỳ chạy/nhảy đã hiệu chỉnh từ thư viện.'
-            continue
-        if asset.get('animation_mode') == 'rigged_png':
-            raise ValueError('Chưa thể dùng rig PNG: bộ kit nhân vật cần được người dùng cung cấp.')
         if (asset['id'] in articulated and asset.get('category') == 'character'
                 and asset.get('illustration_number') is None):
             asset['render_mode'] = 'code'
@@ -82,17 +76,10 @@ def asset_spec(script):
                 poses = variants.setdefault(action["target"], {})
                 for endpoint in ("from", "to"):
                     pose = action[endpoint].get("pose")
-                    preset_id = action[endpoint].get("preset_id")
-                    if not pose:
-                        continue
-                    previous = poses.get(pose)
-                    if previous and preset_id and previous != preset_id:
-                        raise ValueError(f'{action["target"]}: pose {pose!r} có nhiều preset_id khác nhau.')
-                    if pose not in poses or preset_id:
-                        poses[pose] = preset_id
-    return [{**asset, "poses": [{"id": f'{asset["id"]}--pose-{i}', "description": pose,
-                                  **({"preset_id": preset} if preset else {})}
-                                for i, (pose, preset) in enumerate(variants.get(asset["id"], {}).items(), 1)]}
+                    if pose:
+                        poses[pose] = None
+    return [{**asset, "poses": [{"id": f'{asset["id"]}--pose-{i}', "description": pose}
+                                for i, pose in enumerate(variants.get(asset["id"], {}), 1)]}
             for asset in script["assets"]]
 
 
@@ -169,7 +156,7 @@ def image_specs(script):
     """One local canvas per asset, shared by all its poses and phases."""
     specs = []
     for asset in asset_spec(script):
-        if asset.get('render_mode') == 'code' or asset.get('animation_mode') in ('template_kit', 'kit_media'):
+        if asset.get('render_mode') == 'code' or asset.get('animation_mode') == 'kit_media':
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -179,8 +166,7 @@ def image_specs(script):
         if not 1 <= width <= 8192 or not 1 <= height <= 8192:
             raise ValueError(f"{asset['id']}: kích thước asset ngoài khoảng 1..8192.")
         first = re.search(r"\bpose\s+([\w-]+)\s*:", asset.get("description", ""), re.I)
-        base_pose = ("default" if is_template_character(asset) and asset.get('preset_id') else
-                     first[1] if first else (asset["poses"][0]["description"] if asset["poses"] else "default"))
+        base_pose = first[1] if first else (asset["poses"][0]["description"] if asset["poses"] else "default")
         # A shared canvas must contain the complete pose envelope. In particular,
         # turning a tall subject sideways must not shrink it to the old width.
         reference_size = [width, height]
@@ -301,7 +287,7 @@ def write_asset_prompts(script, output, style_context=None):
             # Asset IDs come from validated Plans; never use them as filesystem paths.
             name = digest(aid)[:16]
             (prompts / f"image_{name}.txt").write_text(
-                asset_prompt(script, pose_asset(asset, pose), pose, style_context), encoding="utf-8")
+                asset_prompt(script, asset, pose, style_context), encoding="utf-8")
 
 
 class PNGAssetLibrary:
@@ -320,10 +306,8 @@ class PNGAssetLibrary:
                     if specs and on_asset is None and (self.output / MANIFEST).exists() else {})
         if specs:
             migrate_asset_image_cache(self.output / 'generated_images')
-        characters = CharacterAssets(self.context, self.output)
         visual_references = uploaded_references(self.output) if specs else []
-        total = sum(len({characters.image_key(a, pose) for pose in
-                        [a['base_pose'], *(p['description'] for p in a['poses'])]}) for a in specs)
+        total = sum(1 + len(a['poses']) for a in specs)
         self.progress('images', 0, total)
         metadata, completed, generator = [], 0, None
         for asset in specs:
@@ -332,10 +316,9 @@ class PNGAssetLibrary:
                         if 'illustration_number' in asset else None)
             if supplied and asset['poses']:
                 raise ValueError('Ảnh nền tải lên không có pose hoặc morph.')
-            template = characters.enabled and is_template_character(asset)
             for aid, pose in [(asset['id'], asset['base_pose']),
                               *((p['id'], p['description']) for p in asset['poses'])]:
-                key = characters.image_key(asset, pose)
+                key = (asset['id'], pose)
                 if key not in generated:
                     if supplied:
                         generated[key] = supplied
@@ -344,19 +327,14 @@ class PNGAssetLibrary:
                     elif reviewed:
                         generated[key] = reviewed[aid]
                     else:
-                        selected = pose_asset(asset, pose)
-                        refs = characters.references(selected) if template else [*identity, *visual_references][:5]
-                        prompt = asset_prompt(self.script, selected, pose, self.context)
-                        prompt += reference_prompt(refs, self.output)
-                        if template:
-                            prompt += characters.assembly_prompt(selected)
+                        refs = [*identity, *visual_references][:5]
+                        prompt = asset_prompt(self.script, asset, pose, self.context)
                         (self.output / 'prompts' / f'image_{digest(aid)[:16]}.txt').write_text(prompt, encoding='utf-8')
                         if generator is None:
                             generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
                         # Older character recipes allowed contact props to be painted in.
                         legacy = ([] if asset['category'] == 'character' else
-                                  [legacy_asset_prompt(self.script, selected, pose, self.context)
-                                   + reference_prompt(refs, self.output)])
+                                  [legacy_asset_prompt(self.script, asset, pose, self.context)])
                         try:
                             generated[key] = generator.generate(prompt, transparent=asset['transparent'],
                                 requested_size=[asset['width'], asset['height']], reference_images=refs,
@@ -370,8 +348,7 @@ class PNGAssetLibrary:
                 data = path.read_bytes()
                 info = validate_png(data, transparent=asset['transparent'])
                 if key not in files:
-                    subdir = 'characters/poses/' if characters.enabled and asset['category'] == 'character' else ''
-                    relative = f'assets/{subdir}{digest(aid)[:16]}.png'
+                    relative = f'assets/{digest(aid)[:16]}.png'
                     atomic_write(self.output / relative, data)
                     files[key] = relative
                 row = {**info, 'id': aid, 'pose': pose, 'file': files[key],
@@ -381,11 +358,9 @@ class PNGAssetLibrary:
                 metadata.append(row)
                 if on_asset:
                     on_asset(row)
-        from character_kits import prepare_characters
-        kit_rows, _ = prepare_characters(self.script, self.context, self.output)
         from character_media import prepare_media
         media_rows, _ = prepare_media(self.script, self.context, self.output)
-        self.metadata = metadata + kit_rows + media_rows
+        self.metadata = metadata + media_rows
         atomic_write(self.output / MANIFEST, json.dumps(
             {'version': 2 if any(r.get('role') for r in metadata) else 1,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size')} for row in metadata]},

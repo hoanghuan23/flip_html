@@ -49,7 +49,6 @@
   },
   "character_policy": {
     "preserve_identity": true,
-    "use_template_references": false,
     "fixed_character_catalogue": false
   },
   "prompt": {

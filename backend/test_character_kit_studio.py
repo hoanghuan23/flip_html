@@ -473,7 +473,10 @@ class CharacterKitStudioTests(unittest.TestCase):
             self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/' + relative).status_code, 404)
         escape = self.path(kit) / 'kit/previews/escape.png'
         escape.parent.mkdir(exist_ok=True)
-        escape.symlink_to(self.path(other) / 'original.png')
+        try:
+            escape.symlink_to(self.path(other) / 'original.png')
+        except OSError:
+            self.skipTest('Windows không cho tạo symlink trong môi trường kiểm thử.')
         self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/previews/escape.png').status_code, 422)
 
     def test_invalid_requests_and_unsupported_source(self):

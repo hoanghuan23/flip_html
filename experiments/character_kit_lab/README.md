@@ -89,7 +89,7 @@ runs/web/<job-id>/
 
 Preset mới có `kind: "image"` và `image` trỏ tới PNG hoàn chỉnh. Manifest chuyển động lưu thứ tự khung, pha, thời lượng, fps, kích thước ô và đường dẫn sprite.
 
-Bộ kit cũ vẫn giữ dữ liệu để mở video đã tạo. Trong Character Kit Lab, chỉ PNG tư thế hoàn chỉnh được hiển thị và dùng làm ảnh tham chiếu; preview/lớp ảnh bộ phận không còn được liệt kê hoặc phục vụ qua API. Công cụ chuyển dữ liệu cũ trong `part_storage.py` chỉ dùng thủ công, không chạy khi mở kit hoặc tạo ảnh mới.
+Trong Character Kit Lab, chỉ PNG tư thế hoàn chỉnh được hiển thị và dùng làm ảnh tham chiếu.
 
 ## CLI tạo dáng chuẩn
 

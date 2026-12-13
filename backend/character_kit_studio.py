@@ -26,6 +26,16 @@ def read_json(path, default=None):
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else default
 
 
+def resolved_path(path):
+    """Normalize Windows extended paths before containment checks."""
+    value = str(path.resolve())
+    if value.startswith('\\\\?\\UNC\\'):
+        value = '\\\\' + value[8:]
+    elif value.startswith('\\\\?\\'):
+        value = value[4:]
+    return Path(value)
+
+
 class KitChat(BaseModel):
     model_config = ConfigDict(extra='forbid')
     text: str = Field(min_length=1, max_length=4000)
@@ -68,7 +78,7 @@ class CharacterKitStudio:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='character-kit')
         for base in (self.root, self.work_root):
             for path in base.glob('*/*/job.json'):
-                if path.is_symlink() or not path.resolve().is_relative_to(base):
+                if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(base)):
                     continue
                 job = read_json(path)
                 if job['status'] in BUSY:
@@ -92,7 +102,7 @@ class CharacterKitStudio:
             raise FileNotFoundError
         for base in (self.work_root, self.root):
             directory = base / style_id / kit_id
-            if (not directory.resolve().is_relative_to(base) or directory.is_symlink()
+            if (not resolved_path(directory).is_relative_to(resolved_path(base)) or directory.is_symlink()
                     or (directory / 'kit').is_symlink()):
                 raise FileNotFoundError
             if (directory / 'image.json').is_file() or (base == self.root and (directory / 'ai.json').is_file()):
@@ -296,7 +306,7 @@ class CharacterKitStudio:
         has_outputs = any(key != 'master' and key not in frame_ids and preset.get('kind') == 'image'
                           for key, preset in visible['presets'].items()) or bool(visible.get('animations'))
         public_kit = target / 'kit'
-        if public_kit.is_symlink() or not public_kit.resolve().is_relative_to(self.root):
+        if public_kit.is_symlink() or not resolved_path(public_kit).is_relative_to(resolved_path(self.root)):
             raise FileNotFoundError
         if not has_outputs:
             (target / 'ai.json').unlink(missing_ok=True)
@@ -357,7 +367,7 @@ class CharacterKitStudio:
     def remove_workspace(self, style_id, kit_id):
         path = self.work_root / style_id / kit_id
         if path.exists():
-            if path.is_symlink() or not path.resolve().is_relative_to(self.work_root):
+            if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(self.work_root)):
                 raise FileNotFoundError
             shutil.rmtree(path)
 

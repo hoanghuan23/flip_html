@@ -34,7 +34,7 @@ def make_context(design, style_id='style-draft', revision=1):
     design = StyleDesign.model_validate(design).model_dump()
     preset = {key: design[key] for key in ('name', 'description', 'background', 'visual', 'palette', 'composition', 'animation')}
     preset.update(id=style_id, version=str(revision),
-                  character_policy={'preserve_identity': True, 'use_template_references': False},
+                  character_policy={'preserve_identity': True},
                   prompt={'positive': design['positive'], 'negative': design['negative']})
     skill = ('---\nname: ' + style_id + '\ndescription: ' + json.dumps(design['description'], ensure_ascii=False)
              + '\n---\n\n# ' + design['name'] + '\n\n' + design['description']

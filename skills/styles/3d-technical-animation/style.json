@@ -74,8 +74,7 @@
   "id": "3d-technical-animation",
   "version": "4",
   "character_policy": {
-    "preserve_identity": true,
-    "use_template_references": false
+    "preserve_identity": true
   },
   "prompt": {
     "positive": [

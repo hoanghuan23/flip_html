@@ -1,8 +1,9 @@
-"""Offline geometric fixtures exercise actual cropping/compositing and API caches.
+"""Offline complete-image fixtures and API cache tests.
 
 These do not assert that a real image model preserves a character's identity.
 """
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,39 +12,15 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
-from pydantic import ValidationError
 
 from . import prompts
-from .models import ArmFit, PartFit, Identity, Landmarks
-from .pipeline import CANVAS, Service, extract_layer, png_bytes, run
+from .models import Identity
+from .pipeline import CANVAS, Service, png_bytes, run
 
 IDENTITY = {'supported': True, 'reason': 'One complete humanoid cartoon.',
             'description': 'Round-headed cartoon with blue shirt.',
             'identity_traits': ['round head', 'blue shirt'], 'outfit': 'Blue shirt, black trousers.',
             'occluded_regions': []}
-LANDMARKS = {'neck': [.5, .3], 'shoulder_L': [.64, .4], 'shoulder_R': [.36, .4], 'hip': [.5, .65]}
-
-
-def fixture_arm_fit(label):
-    left = label.endswith('_L')
-    x = .64 if left else .36
-    geometry = {'shoulder': [x, .4], 'elbow': [x, .5],
-                'wrist': [x, .6], 'palm_width': .05}
-    return {'reference': geometry, 'generated': geometry, 'comparable': True,
-            'reason': 'Identical synthetic arm geometry.'}
-
-
-def fixture_part_fit(label):
-    role = label.removeprefix('part_fit_').removeprefix('chat_')
-    if role.startswith('head'):
-        anchor, end, span = [.5, .3], [.5, .12], [[.4, .2], [.6, .2]]
-    elif role == 'suit':
-        anchor, end, span = [.5, .3], [.5, .66], [[.36, .4], [.64, .4]]
-    else:
-        anchor, end, span = [.5, .9], [.5, .65], [[.4, .85], [.6, .85]]
-    geometry = {'anchor': anchor, 'axis_end': end, 'span_start': span[0], 'span_end': span[1]}
-    return {'reference': geometry, 'generated': geometry, 'comparable': True,
-            'reason': 'Identical synthetic body geometry.'}
 
 
 def fixture_image(label):
@@ -56,10 +33,10 @@ def fixture_image(label):
         'arm_R': ((.29, .39, .37, .64), '#33bb33'),
         'legs_pair': ((.4, .64, .6, .9), '#222222'),
     }
-    role = prompts.PARTS[label][0] if label in prompts.PARTS else None
     for key, (box, color) in shapes.items():
-        if role is None or key == role:
-            draw.rectangle(tuple(round(n * (CANVAS[i % 2]-1)) for i, n in enumerate(box)), fill=color)
+        draw.rectangle(tuple(round(n * (CANVAS[i % 2]-1)) for i, n in enumerate(box)), fill=color)
+    if label != 'master':
+        draw.point((384, 500), fill=(hashlib.sha256(label.encode()).digest()[0], 10, 20, 255))
     return png_bytes(image)
 
 
@@ -74,12 +51,6 @@ class FixtureService:
         self.calls.append((label, len(references)))
         if label == 'identity':
             value = {**IDENTITY, 'supported': self.supported}
-        elif label == 'landmarks':
-            value = LANDMARKS
-        elif schema is ArmFit:
-            value = fixture_arm_fit(label)
-        elif schema is PartFit:
-            value = fixture_part_fit(label)
         else:
             value = self.review
         return schema.model_validate(value).model_dump()
@@ -89,27 +60,6 @@ class FixtureService:
         if label == self.fail_at:
             raise ValueError('Fixture service failure')
         return fixture_image(label)
-
-
-def legacy_fixture(source, output, pack='smoke'):
-    """Construct legacy layered data locally for migration/read compatibility tests only."""
-    from .part_storage import layer_path
-    from .pipeline import build_config, needed_parts, selected_presets, sha, write_bytes, write_json
-    output = Path(output)
-    if not (output / '_internal/experiment.json').exists():
-        run(source, output, pack=pack, service_factory=FixtureService, emit=lambda message: None)
-    layout = {'version': 1, 'canvas': list(CANVAS), 'parts': {}, 'landmarks_normalized': LANDMARKS}
-    for key in needed_parts(selected_presets(pack)):
-        role, relative, _ = prompts.PARTS[key]
-        raw = fixture_image(key)
-        cropped, meta = extract_layer(raw, role, LANDMARKS, CANVAS)
-        meta.update(sha256=sha(cropped), full_sha256=sha(raw), source_layer=layer_path(relative), part_key=key, view='front')
-        write_bytes(output / relative, cropped)
-        write_bytes(output / layer_path(relative), raw)
-        layout['parts'][relative] = meta
-    write_json(output / 'layout.json', layout)
-    write_json(output / 'character_presets.json', build_config('demo', 'Nhân vật thử nghiệm', IDENTITY, selected_presets(pack)))
-    return layout
 
 
 class PipelineTests(unittest.TestCase):
@@ -126,18 +76,16 @@ class PipelineTests(unittest.TestCase):
         return run(self.source, self.output, service_factory=lambda *a, **kw: self.service,
                    emit=lambda message: None, **kwargs)
 
-    def test_initial_creation_is_two_calls_and_never_splits_parts(self):
+    def test_initial_creation_is_two_calls(self):
         report = self.build(stage='all', pack='basic')
         self.assertEqual(report['status'], 'master_ready')
         self.assertTrue(report['technical_passed'])
         self.assertEqual(self.service.calls, [('identity', 1), ('master', 1)])
-        self.assertFalse((self.output / 'parts').exists())
-        self.assertFalse((self.output / '_internal/layers').exists())
         self.assertTrue((self.output / 'master.png').exists())
 
-    def test_rejects_part_regeneration_before_any_ai_calls(self):
-        with self.assertRaisesRegex(ValueError, 'không tách bộ phận'):
-            self.build(resume=True, regenerate=['arm_down_R'])
+    def test_rejects_unknown_regeneration_before_any_ai_calls(self):
+        with self.assertRaisesRegex(ValueError, 'Chỉ hỗ trợ'):
+            self.build(resume=True, regenerate=['unknown'])
         self.assertEqual(self.service.calls, [])
 
     def test_unsupported_image_never_generates_a_master(self):

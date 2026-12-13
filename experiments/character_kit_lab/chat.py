@@ -1,4 +1,4 @@
-"""Visual chat planning, minimal part changes and immutable custom pose exports."""
+"""Visual chat planning and immutable complete pose exports."""
 import json
 import math
 import uuid
@@ -27,8 +27,6 @@ def prepare_context(root, request, turn, *, reference_only=False):
     context_path = turn / 'context.json'
     config_path = root / 'character_presets.json'
     config = read_json(config_path) if config_path.exists() else {'presets': {}}
-    # A deleted layer cannot serve as an edit reference. Old kits may still
-    # provide a complete preview PNG, which is enough for the new image workflow.
     available = {key: value for key, value in config['presets'].items()
                  if value.get('kind') == 'image' and value.get('image')
                  and (root / value['image']).is_file()}
@@ -72,14 +70,10 @@ def direct_reference_prompt(prompt, references):
 
 
 def saved_plan(path):
-    """Resume whole image plans written before the unused layer fields were removed."""
+    """Resume a saved whole image plan."""
     value = read_json(path)
     if value.get('mode') != 'new_pose':
         return None
-    for key in ('base_preset_id', 'changes', 'layer_order'):
-        value.pop(key, None)
-    for pose in value.get('pose_set', []):
-        pose.pop('layer_order', None)
     return ChatPlan.model_validate(value).model_dump()
 
 

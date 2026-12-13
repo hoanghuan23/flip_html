@@ -44,8 +44,6 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
-               ROOT / 'character_rigs.py', ENGINE_ROOT / 'runtime/rig.tsx', ENGINE_ROOT / 'runtime/rig-math.ts',
-               ROOT / 'character_kits.py', ROOT / 'character_assets.py', ENGINE_ROOT / 'runtime/kit.tsx',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
@@ -92,20 +90,20 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, rigs=None, characters=None, media=None):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
                              'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only,
-                             'rigs': rigs or {}, 'characters': characters or {}, 'media': media or {}})
+                             'media': media or {}})
 
 
-def scene_prompt(script, index, context, previous, assets=(), characters=None, media=None):
+def scene_prompt(script, index, context, previous, assets=(), media=None):
     from render_style import code_only_script
     phase = script['phases'][index - 1]
     image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
-                   'Do not import Img, @flip/assets or @flip/rig.\n'
+                   'Do not import Img or @flip/assets.\n'
                    if code_only_script(script) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
                    + json.dumps(list(assets), ensure_ascii=False)
@@ -143,73 +141,13 @@ AVAILABLE CHARACTER MEDIA:\n'''
                              for key, value in (media or {}).items()
                              if any(cue.get('assetId') == key for cue in phase.get('character_media', []))}, ensure_ascii=False)
                if media else '')
-            + ('''\nSUPPLIED TEMPLATE CHARACTER API (takes priority over all geometry advice):
-Import {KitCharacter, character} from '@flip/kit'. Every animation_mode template_kit
-subject MUST use <KitCharacter ref={actor} character={character("EXACT_ID")}
-preset="PLANNED_PRESET_ID" height={340} position={[x,y]}/>.
-This supplies key="subject:EXACT_ID"; it IS the checked subject root. Do not add
-a parent or another instance with that same key. For a crowd, keep one primary
-KitCharacter with that key and give every extra instance a unique explicit key
-(for example key="crowd:EXACT_ID:2"). Attach extra instances beneath the primary
-KitCharacter when the whole crowd must move as one checked target.
-Position is the GROUND POINT in centre-based
-canvas coordinates, not the body/image centre. For a running scene, locate the actual
-track surface in the background and place the ground point inside a running lane,
-below the grass, wall and spectator seating. Do not blindly reuse an old character
-centre as a foot anchor. Keep the background pan active throughout a tracking shot.
-Height is final screen pixels. All PNG parts, calibrated pivots,
-running gait and shoe clearance are managed by the trusted runtime. Do not draw,
-regenerate, rebuild, or directly import the template part images.
-yield* actor().run(seconds,{cadence:2.5,endCadence:3.2,lean:0.075});
-// cadence is complete left/right cycles per second; lean is radians.
-run works in place for tracking cameras; animate actor().position concurrently
-with all() if the runner moves within the frame. Run throughout every running
-interval, including acceleration and the final seconds; never do one morph then
-waitFor the rest of a running scene. Retain measured duration and source actions;
-extend the continuous gait through holds only when the phase says still running.
-yield* actor().jump(seconds,{height:140}); // screen pixels above the ground
-// jump supplies an arc, folded leg PNGs and arm balance, followed by run landing.
-// Translate position.x concurrently to cross the actual obstacle. Do NOT animate
-// root y for the same jump: the component already supplies vertical clearance.
-yield* actor().poseTo('PLANNED_PRESET_ID',seconds); // stop/celebrate, same view
-yield* actor().laugh(seconds); // shoulder/head laughter using the planned front face
-Choose the phase's initial preset explicitly; defaultPreset belongs to the whole
-screenplay. Front/side view changes require an editorial cut with the appropriate
-initial preset, not a physical poseTo across views. Do not run with a front preset.
-Join all action generators and keep each jump/pose transition in its action window.
-SUPPLIED CHARACTERS (only these presets and kits are available):\n'''
-               + json.dumps({key: {field: value[field] for field in ('assetId', 'defaultPreset', 'presets', 'kits')}
-                             for key, value in (characters or {}).items()}, ensure_ascii=False)
-               if characters else '')
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
             + ('\nPREVIOUS VALIDATED SCENE CODE (preserve recurring subject appearances):\n' + previous if previous else '')
             + REAL_WORLD_RULES + MOTION_RULES
-            + ('''\nILLUSTRATED CHARACTER RIG API (@flip/rig):
-Import {RiggedCharacter, rig} from '@flip/rig'. For each animation_mode rigged_png
-use <RiggedCharacter ref={actor} rig={rig("EXACT_CHARACTER_ID","EXACT_VIEW")}
-height={screenHeight} position={[x,y]}/>; the component supplies key subject:ID.
-Its position is the GROUND MIDPOINT, not the old image centre. Convert screenplay
-centres using the character height and actual foot contact. Available views are
-the rig:VIEW poses in the PNG manifest. All coordinates below are parent-space
-Motion Canvas coordinates; height is final screen pixels.
-rig_capabilities on each preview lists the supported actions; the painted layers
-are merged according to the screenplay. Use only those capabilities. Do not invent
-extra motions or split the images again. Head follows torso; hands follow forearms.
-yield* actor().walkTo([x,y],seconds); // alternating legs + planted feet
-yield* actor().poseTo('bend',seconds); // feet stay planted
-yield* actor().poseTo('sit',seconds,{seat:[x,y]}); // actual pelvis/seat contact
-yield* actor().poseTo('stand',seconds);
-yield* actor().reachTo('L' or 'R',[x,y],seconds);
-actor().attach(prop(),'L' or 'R'); actor().release(prop()); // grasp/release cues
-For sit you may supply feet:{L:[x,y],R:[x,y]} for the actual support points.
-Do not import master/part PNGs and reconstruct the character manually, draw code
-substitutes, stretch limbs, or replace physical morphs with full-body poses.
-Place all physical character action inside its existing action window.\n'''
-               if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else '')
             + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
             + '\nFor every checked target use exactly one persistent root with key="subject:EXACT_ID". '
-              'For template_kit, rigged_png or kit_media, the trusted component itself supplies this root; '
+              'For kit_media, the trusted component itself supplies this root; '
               'do not wrap it in another node with the same key. All other instances need unique explicit keys. '
               'Put its visible geometry and joint children inside that root. Animate that root for rigid motion '
               'and its connected child parts/geometry for articulated motion. Keep these nodes attached and '
@@ -280,14 +218,8 @@ def validate_published(output, script, fingerprint, context, completed=None):
     script = normalize_assets(script, context)
     assets = load_assets(output)
     embedded_assets(output, assets)
-    from character_kits import load_characters
-    load_characters(output, script, context, assets)
     from character_media import load_media
     load_media(output, script, assets)
-    from character_rigs import load_rigs
-    rigs = load_rigs(output, expected=assets) if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {}
-    if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) and not rigs:
-        raise ValueError('Thiếu bộ ảnh/khớp nhân vật đã kiểm tra.')
     if fingerprint != scene_fingerprint(script, context, assets):
         raise ValueError('Motion Canvas: kịch bản hoặc runtime đã thay đổi.')
     for index, phase in enumerate(script['phases'][:completed], 1):
@@ -322,19 +254,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     (output / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
     if plan_only:
         write_asset_prompts(script, output, context)
-        from character_kits import prepare_characters
-        assets, characters = prepare_characters(script, context, output)
+        assets = []
         media = {}
     else:
         assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
-        from character_kits import load_characters
-        characters = load_characters(output, script, context, assets)
         from character_media import load_media
         media = load_media(output, script, assets)
     images = embedded_assets(output, assets)
-    from character_rigs import load_rigs
-    rigs = (load_rigs(output, expected=assets) if not plan_only and
-            any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {})
     fingerprint = scene_fingerprint(script, context, assets)
     (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': VERSION}), encoding='utf-8')
     prompts = output / 'prompts'
@@ -361,7 +287,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             {'id': aid, 'pose': pose, 'display_size': [asset['width'], asset['height']]}
             for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
                 *((p['id'], p['description']) for p in asset['poses'])]]
-        prompt = scene_prompt(script, index, context, previous, prompt_assets, characters, media)
+        prompt = scene_prompt(script, index, context, previous, prompt_assets, media)
         (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
         if plan_only:
             continue
@@ -390,8 +316,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 overlays = illustration_overlays(output, phase)
                 if images or overlays or media:
                     compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays,
-                                             **({'rigs': rigs} if rigs else {}),
-                                             **({'characters': characters} if characters else {}), media=media)
+                                             media=media)
                 else:
                     compiled = compile_scene(code, phase['duration'], output,
                                              code_only=code_only_script(script))

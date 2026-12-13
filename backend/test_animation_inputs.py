@@ -31,7 +31,7 @@ class AnimationInputTests(unittest.TestCase):
             self.assertIn('render_reason', rules)
             self.assertNotIn('render-engine/svg', json.dumps(context))
 
-    def test_asset_choices_are_preserved_across_styles_and_legacy_contexts(self):
+    def test_asset_choices_and_character_motion_policy_across_styles(self):
         script = graphics_script()
         for style in ('art-svg', 'character-cartoon', 'data-visualization'):
             context = {'id': style, 'asset_mode': 'code'}
@@ -45,7 +45,8 @@ class AnimationInputTests(unittest.TestCase):
                         script['phases'][0]['actions'][0]['motion'] = 'articulated'
                         original = json.dumps(script)
                         asset = normalize_assets(script, context)['assets'][0]
-                        self.assertEqual(asset['render_mode'], mode)
+                        expected = 'code' if category == 'character' else mode
+                        self.assertEqual(asset['render_mode'], expected)
                         self.assertEqual(asset['render_reason'], 'AI chose this for this subject.')
                         self.assertEqual(json.dumps(script), original)
             script = graphics_script()
@@ -54,7 +55,7 @@ class AnimationInputTests(unittest.TestCase):
         context = load_render_style('art-svg')
         context['asset_mode'] = 'code'
         rules = script_planning_rules(context)
-        self.assertIn('Choose independently for EVERY asset in EVERY style', rules)
+        self.assertIn('Choose independently for other assets in EVERY style', rules)
         self.assertNotIn('Every asset must use render_mode code', rules)
 
     def test_uploads_and_phase_events_are_kept_for_every_style(self):

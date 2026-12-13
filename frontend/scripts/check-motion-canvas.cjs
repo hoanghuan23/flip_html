@@ -70,7 +70,7 @@ async function main() {
         textLayoutReports.push({t, fps, checked: sample.texts?.length ?? 0, errors: layoutErrors,
           ...(input.includeTextBounds ? {texts: sample.texts} : {})});
         errors.push(...layoutErrors.map(error => `${t.toFixed(2)}s: ${error}`));
-        actionSamples.push({t, subjects: sample.subjects, rigs: sample.rigs, kits: sample.kits, media: sample.media});
+        actionSamples.push({t, subjects: sample.subjects, media: sample.media});
       }
       for (const check of motionChecks) {
         const report = reviewMotion(check, actionSamples);

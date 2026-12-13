@@ -13,7 +13,7 @@ from image_asset_generator import ImageServiceError
 from .catalog import read_json
 from .chat import explicitly_requests_motion, run_chat, saved_plan
 from .models import ChatPlan
-from .pipeline import CANVAS, assemble, png_bytes, run
+from .pipeline import CANVAS, png_bytes, run
 from .test_pipeline import FixtureService, fixture_image
 
 
@@ -48,7 +48,7 @@ class ChatFixtureService(FixtureService):
         self.requests[label] = (prompt, list(references))
         if label == self.fail_at:
             raise ValueError('Fixture service failure')
-        assert label == 'chat_pose', 'Single poses must never generate body parts'
+        assert label == 'chat_pose', 'Single poses generate one complete image'
         image = Image.open(io.BytesIO(fixture_image('master'))).convert('RGBA')
         ImageDraw.Draw(image).rectangle((370, 170, 400, 195), fill='#cc00ee')
         return png_bytes(image)
@@ -128,12 +128,12 @@ class ChatTests(unittest.TestCase):
                    'history': [], 'createdAt': '2026-12-11T10:00:00+00:00', **kwargs}
         return run_chat(self.kit, request, service_factory=lambda *a, **kw: self.service, emit=lambda message: None)
 
-    def test_saved_whole_image_plan_resumes_without_legacy_layer_fields(self):
-        path = self.kit / 'old-plan.json'
-        value = new_plan(base_preset_id=None, changes=[], layer_order=None)
+    def test_saved_whole_image_plan_resumes(self):
+        path = self.kit / 'plan.json'
+        value = new_plan()
         path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
         self.assertEqual(saved_plan(path)['mode'], 'new_pose')
-        value['mode'] = 'replace_parts'
+        value['mode'] = 'invalid'
         path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
         self.assertIsNone(saved_plan(path))
 
@@ -141,13 +141,10 @@ class ChatTests(unittest.TestCase):
         result = self.chat()
         self.assertEqual(result['status'], 'review_passed')
         self.assertEqual([label for label, _ in self.service.calls], ['chat_plan', 'chat_pose', 'chat_review'])
-        self.assertNotIn('parts', result)
         self.assertEqual(result['preset']['kind'], 'image')
-        self.assertFalse((self.kit / 'parts').exists())
-        self.assertFalse((self.kit / '_internal/layers').exists())
         config = read_json(self.kit / 'character_presets.json')
         self.assertIn(result['presetId'], config['presets'])
-        image = assemble(self.kit, result['preset'], {})
+        image = Image.open(self.kit / result['preset']['image']).convert('RGBA')
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
 
     def test_explicit_action_replans_static_result_as_motion(self):
@@ -342,7 +339,6 @@ class RunCycleTests(unittest.TestCase):
         animation = result['animation']
         self.assertEqual(animation['frameCount'], 6)
         self.assertEqual(animation['workflow'], 'sprite_sheet')
-        self.assertFalse((self.kit / 'parts').exists())
         with Image.open(self.kit / animation['sprite']) as sprite:
             for i, frame in enumerate(animation['frames']):
                 self.assertEqual(frame['phase'], i / 6)

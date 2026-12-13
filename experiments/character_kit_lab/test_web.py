@@ -9,7 +9,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from .pipeline import run, write_json
-from .test_pipeline import FixtureService, fixture_image, legacy_fixture
+from .test_pipeline import FixtureService, fixture_image
 from .web import MAX_BODY, MAX_BYTES, create_app
 from .test_chat import offline_chat, offline_cycle_chat, offline_jump_chat
 
@@ -223,7 +223,10 @@ class WebTests(unittest.TestCase):
         self.assertTrue((self.root / job_id).exists())
         self.assertEqual(self.client.delete('/api/jobs/invalid').status_code, 404)
         alias_id = 'f' * 32
-        (self.root / alias_id).symlink_to(self.root / job_id, target_is_directory=True)
+        try:
+            (self.root / alias_id).symlink_to(self.root / job_id, target_is_directory=True)
+        except OSError:
+            self.skipTest('Windows không cho tạo symlink trong môi trường kiểm thử.')
         try:
             self.assertEqual(self.client.delete(f'/api/jobs/{alias_id}').status_code, 404)
             self.assertTrue((self.root / job_id / 'job.json').exists())
@@ -233,7 +236,7 @@ class WebTests(unittest.TestCase):
     def test_resume_validates_target_and_private_files_are_not_served(self):
         job_id = self.create()
         self.wait()
-        response = self.client.post(f'/api/jobs/{job_id}/resume', json={'regenerate': ['head_sad']})
+        response = self.client.post(f'/api/jobs/{job_id}/resume', json={'regenerate': ['unknown']})
         self.assertEqual(response.status_code, 422)
         for filename in ['_cache/private.png', 'prompts/master.txt', 'responses/identity.txt', '../job.json', '.lock']:
             self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/{filename}').status_code, 404)
@@ -333,23 +336,6 @@ class WebTests(unittest.TestCase):
         self.wait()
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/chat', json={'text': '   '}).status_code, 422)
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/chat', json={'text': 'Buồn.', 'basePresetId': 'missing'}).status_code, 422)
-
-    def test_deleted_part_previews_are_not_listed_or_served(self):
-        job_id = self.create(stage='all')
-        self.wait()
-        kit = self.root / job_id / 'kit'
-        legacy_fixture(self.root / job_id / 'input.png', kit)
-        (kit / 'previews').mkdir(exist_ok=True)
-        (kit / 'previews/front_happy.png').write_bytes((kit / 'master.png').read_bytes())
-        write_json(self.root / job_id / 'chat.json', {'messages': [
-            {'id': 'assistant-old', 'image': f'/api/jobs/{job_id}/files/previews/front_happy.png'}]})
-        view = self.client.get(f'/api/jobs/{job_id}').json()
-        self.assertFalse(any(row['file'].startswith(('_internal/layers/', 'parts/')) for row in view['files']))
-        self.assertEqual(view['presets'], [])
-        self.assertNotIn('image', view['chat'][0])
-        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/parts/HAND/front_down_R.png').status_code, 404)
-        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/_internal/layers/HAND/front_down_R.png').status_code, 404)
-        self.assertEqual(self.client.get(f'/api/jobs/{job_id}/files/previews/front_happy.png').status_code, 404)
 
     def test_chat_question_returns_a_reply_without_creating_a_preset(self):
         job_id = self.create()

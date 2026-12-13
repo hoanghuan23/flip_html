@@ -47,11 +47,11 @@ class MotionPolicyTests(unittest.TestCase):
         self.assertTrue(check['articulated'])
         self.assertEqual((check['start'], check['end']), (0, 7.25))
 
-    def test_png_rig_requires_a_user_supplied_kit(self):
+    def test_removed_character_modes_are_rejected(self):
         self.script['assets'][0]['animation_mode'] = 'rigged_png'
-        self.assertTrue(any('người dùng cung cấp' in error for error in validate(self.script)))
-        with self.assertRaisesRegex(ValueError, 'người dùng cung cấp'):
-            normalize_assets(self.script, {'id': 'character-cartoon'})
+        self.assertTrue(any('animation_mode không hợp lệ' in error for error in validate(self.script)))
+        self.script['assets'][0]['animation_mode'] = 'template_kit'
+        self.assertTrue(any('animation_mode không hợp lệ' in error for error in validate(self.script)))
 
     def test_rigid_transport_and_static_portrait_keep_png(self):
         for change in ('rigid', 'static'):
@@ -73,11 +73,6 @@ class MotionPolicyTests(unittest.TestCase):
     def test_invalid_motion_mode_is_rejected(self):
         self.script['phases'][0]['actions'][0]['motion'] = 'crossfade-walking'
         self.assertTrue(any('motion phải' in e for e in validate(self.script)))
-
-    def test_legacy_named_template_uses_code_for_physical_motion(self):
-        from character_presets import load_character_presets
-        self.script['assets'][0]['name'] = load_character_presets()['character']['name']
-        self.assertEqual(normalize_assets(self.script, {'id': 'character-cartoon'})['assets'][0]['render_mode'], 'code')
 
     def test_final_scene_prompt_overrides_saved_sprite_guidance(self):
         script = normalize_assets(self.script, {'id': 'character-cartoon'})

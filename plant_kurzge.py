@@ -10,7 +10,6 @@ import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from character_presets import is_template_character, load_character_presets
 from scene_logic import REAL_WORLD_RULES
 from motion_policy import MOTION_RULES
 
@@ -334,13 +333,15 @@ ASSET
   mũi tên, hình học đơn giản và hình cần biến đổi liên tục. Không tạo chữ/số thành ảnh.
   Asset PNG và các pose được dùng chung qua các phase; image_size: [width,height]
   tùy chọn để đủ độ phân giải cho mức zoom lớn nhất. Giữ chung bảng màu, nét và góc nhìn.
-- Phân rõ chi tiết thuộc thân chính, bộ phận cần điều khiển riêng và chú giải trạng
-  thái. Nền/thân chính không vẽ sẵn bản sao của bộ phận đã tách asset. Dấu xác nhận,
+- Nhân vật PNG luôn là ảnh cơ thể hoàn chỉnh cho từng pose; không tách đầu, tay, chân
+  thành asset để lắp thành kit. Với đồ vật/cơ cấu kỹ thuật, phân rõ thân chính, bộ phận
+  cần điều khiển riêng và chú giải trạng thái. Nền/thân chính không vẽ sẵn bản sao
+  của bộ phận đồ vật đã tách asset. Dấu xác nhận,
   nhãn kết quả hoặc biểu tượng trạng thái đặt thành lớp chú giải đúng thời điểm,
   không gắn cố định vào mọi pose hoặc làm đổi nhận diện của chủ thể.
 - "description" nêu vai trò, hình dạng, cấu tạo/bộ phận liên quan đến action,
   điểm nối/tiếp xúc, kích thước theo canvas, vai trò nhận diện trong palette và góc nhìn cần thiết.
-  Với asset tách bộ phận, nêu chúng thuộc đối tượng nào và cách lắp khớp khi đặt tâm.
+  Với bộ phận đồ vật tách thành asset, nêu chúng thuộc đối tượng nào và cách lắp khớp khi đặt tâm.
 - Mỗi asset có ID duy nhất (chữ ASCII, số, gạch dưới), tái sử dụng giữa các phase. Tối đa 10 asset.
 - Các pose giữ nhận diện và tỷ lệ của cùng đối tượng. Tái sử dụng mẫu cho vật cùng
   loại; nếu quá phức tạp, chia diễn biến qua phase thay vì yêu cầu tính năng mới.
@@ -349,10 +350,6 @@ ASSET
 - Background dùng gốc trên trái (0,0), kích thước 1920x1080. Nhân vật/đồ vật
   dùng gốc ở tâm (0,0), mô tả kích thước bằng đơn vị canvas; actions đặt tâm lên khung.
 - category: background | character | object | effect | ui
-- Chỉ với nhân vật mẫu được khai báo trong character_presets.json, thêm
-  assets[].template_id và assets[].preset_id cho tư thế mặc định.
-  Mỗi đầu from/to của action morph đổi biểu cảm nhân vật mẫu có preset_id riêng.
-  preset_id chỉ là mã chọn ảnh tham chiếu, không ghi đường dẫn PNG trong description.
 
 QUY TẮC KỸ THUẬT
 - Tọa độ, kích thước và tốc độ chỉ là giá trị dự kiến, sẽ hiệu chỉnh khi vẽ.
@@ -370,7 +367,6 @@ QUY TẮC KỸ THUẬT
   các bước trung gian bằng khớp/bộ phận hoặc geometry, không mờ chuyển toàn thân.
   Có thể thêm motion: articulated|rigid|presentation để nêu cách diễn hoạt;
   không có action tên "pose" hoặc hệ xương tự động.
-  Với nhân vật mẫu, from/to của morph còn có preset_id tương ứng; giữ pose là câu mô tả.
 - Không thêm hành động không đóng góp cho câu chuyện.
 - Không sinh HTML/CSS/JS/SVG, không sinh ảnh.
 - Tổng duration các phase = total_duration.
@@ -496,23 +492,12 @@ def validate(script):
     for asset in assets:
         if asset.get('render_mode', 'png') not in ('png', 'code'):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
-        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png', 'template_kit', 'kit_media'):
+        if asset.get('animation_mode', 'static') not in ('static', 'kit_media'):
             errors.append(f"{asset['id']}: animation_mode không hợp lệ.")
         if asset.get('animation_mode') == 'kit_media' and not re.fullmatch(r'[a-f0-9]{32}', asset.get('kit_id', '')):
             errors.append(f"{asset['id']}: kit_media cần kit_id hợp lệ.")
-        if asset.get('animation_mode') == 'template_kit':
-            from character_kits import supplied_character
-            if not supplied_character(script, asset, {}):
-                errors.append(f"{asset['id']}: template_kit cần nhân vật và preset có trong thư viện ảnh gốc.")
-        if asset.get('animation_mode') == 'rigged_png':
-            errors.append(f"{asset['id']}: rig PNG cần bộ kit do người dùng cung cấp; hiện chưa hỗ trợ nhập kit.")
-        if asset.get('rig_type', 'biped') not in ('biped', 'none'):
-            errors.append(f"{asset['id']}: rig_type phải là biped hoặc none.")
-        if 'rig_views' in asset:
-            from character_rigs import VIEWS
-            if (not isinstance(asset['rig_views'], list) or not asset['rig_views']
-                    or any(v not in VIEWS for v in asset['rig_views'])):
-                errors.append(f"{asset['id']}: rig_views không hợp lệ.")
+        if any(field in asset for field in ('template_id', 'preset_id', 'rig_type', 'rig_views')):
+            errors.append(f"{asset['id']}: dữ liệu kit nhân vật từ bộ phận không còn được hỗ trợ.")
         if 'image_size' in asset and (not isinstance(asset['image_size'], list)
                 or len(asset['image_size']) != 2
                 or any(type(n) is not int or not 1 <= n <= 8192 for n in asset['image_size'])):
@@ -556,9 +541,7 @@ def validate(script):
             if 'motion' in a and a['motion'] not in ('articulated', 'rigid', 'presentation'):
                 errors.append(f"Phase {pid}: motion phải là articulated, rigid hoặc presentation.")
             if 'rig_view' in a:
-                from character_rigs import VIEWS
-                if a['rig_view'] not in VIEWS:
-                    errors.append(f'Phase {pid}: rig_view không hợp lệ.')
+                errors.append(f'Phase {pid}: rig_view không còn được hỗ trợ.')
             if not isinstance(a.get("target"), str) or a["target"] not in ids:
                 errors.append(f"Phase {pid}: asset '{a.get('target')}' chưa khai báo.")
             start, end = a.get("start"), a.get("end")
@@ -567,6 +550,8 @@ def validate(script):
                 errors.append(f"Phase {pid}: action cần 0 <= start < end <= duration.")
             if not isinstance(a.get("from"), dict) or not isinstance(a.get("to"), dict):
                 errors.append(f"Phase {pid}: from/to của action phải là object.")
+            elif any('preset_id' in a[endpoint] for endpoint in ('from', 'to')):
+                errors.append(f"Phase {pid}: preset_id của kit bộ phận không còn được hỗ trợ.")
     return errors
 
 
@@ -592,103 +577,7 @@ def validate_generated(script):
             for field in ('initial_state', 'final_state'):
                 if not isinstance(phase.get(field), str) or not phase[field].strip():
                     errors.append(f'Phase {index}: thiếu {field}.')
-    return errors + review_errors(script) + validate_character_presets(script)
-
-
-def character_preset_prompt():
-    config = load_character_presets()
-    character = config['character']
-    choices = {key: preset['description'] for key, preset in config['presets'].items()}
-    return ('\nNHÂN VẬT MẪU: ' + json.dumps(character, ensure_ascii=False)
-            + '. Chỉ dùng khi nguồn yêu cầu nhân vật này. '
-              'Khán giả hoặc đám đông nền không mặc nhiên là nhân vật mẫu; không gán '
-              'template_id/preset_id của nhân vật mẫu cho họ nếu nguồn không yêu cầu nhiều nhân vật mẫu. '
-              'Khán đài đông người nên là ảnh PNG đầy đủ khán giả trong nền hoặc một lớp '
-              'PNG đám đông riêng khi chỉ cần pan; không thay bằng vài bản sao nhân vật mẫu. '
-              'Chỉ tách nhân vật khán giả có hành động khớp riêng được nguồn yêu cầu. '
-              'Người dùng chỉ cần mô tả '
-              'biểu cảm và tư thế bằng ngôn ngữ tự nhiên, không cần cung cấp mã preset. '
-              'Chọn preset cho các trạng thái nhìn thấy chính bằng cách đối chiếu mô tả trong nguồn với '
-              'description của từng preset bên dưới, xét góc nhìn, nhận diện, biểu cảm và tư thế chính. '
-              'Đối chiếu theo ý nghĩa, chấp nhận cách diễn đạt đồng nghĩa, không cần trùng từng từ. '
-              'Không suy ra từ tên mã hoặc gán cố định theo một vài từ khóa. '
-              'Khi một preset mô tả cả họ chuyển động (ví dụ chạy thường, tăng tốc và nước rút), '
-              'dùng cùng preset đó cho các biến thể tốc độ; nhịp tay/chân, độ nghiêng, quỹ đạo, '
-              'lấy đà, tiếp đất và chuyển tiếp phải được mô tả trong actions theo thời gian. '
-              'Biển báo, vật cản, dây đích và hiệu ứng là asset riêng, không đòi preset nhân vật. '
-              'Nếu không có description phù hợp với góc nhìn, biểu cảm hoặc tư thế chính mà nguồn yêu cầu, '
-              'dừng tạo kịch bản và chỉ trả JSON {"rejection_reason":"..."}. '
-              'Thông báo bằng tiếng Việt: nêu tên nhân vật, phase/cảnh liên quan nếu có, '
-              'liệt kê các biểu cảm/tư thế còn thiếu và yêu cầu người dùng bổ sung preset '
-              'cùng description và ảnh bộ phận tương ứng vào config/character_presets.json '
-              'rồi tạo lại kịch bản. Không chọn preset gần giống cho tư thế chính, không dùng preset mặc định '
-              'để thay thế yêu cầu cụ thể, không tự tạo mã hoặc bỏ qua biểu cảm/tư thế còn thiếu. '
-              'Asset nhân vật mẫu phải ghi '
-              'template_id bằng character.id và preset_id cho trạng thái mặc định. '
-              'Khi có bộ kit cung cấp bên dưới, dùng ảnh gốc qua animation_mode="template_kit", '
-              'render_mode="png"; không vẽ lại nhân vật mẫu bằng hình học. '
-              'Mỗi đầu from/to của morph nhân vật mẫu phải ghi preset_id riêng. '
-              'Mô tả nhận diện ổn định trong assets[].description; pose mô tả biểu cảm/tư thế '
-              'từng trạng thái. Không tự bịa diện mạo hoặc trang phục khác ảnh bộ phận. '
-              'Nếu nguồn không nêu biểu cảm/tư thế cụ thể, dùng preset mặc định: '
-            + json.dumps(config['default_preset'], ensure_ascii=False) + '. '
-              'preset_id phải là một trong các mã sau, không tự tạo mã mới: '
-            + json.dumps(choices, ensure_ascii=False)
-            + '\nBộ kit ảnh chuyển động có sẵn: '
-            + json.dumps({key: {'description': kit['description'], 'view': kit['view']}
-                          for key, kit in config.get('kits', {}).items()}, ensure_ascii=False)
-            + '\nMã preset chỉ dùng trong preset_id của JSON nội bộ; giữ các trường mô tả '
-              'và pose bằng ngôn ngữ tự nhiên. Không chép đường dẫn ảnh vào kịch bản.\n')
-
-
-def validate_character_presets(script):
-    config = load_character_presets()
-    presets = config['presets']
-    assets = script.get('assets')
-    phases = script.get('phases')
-    if not isinstance(assets, list) or not isinstance(phases, list):
-        return []
-    errors = []
-    by_id = {a.get('id'): a for a in assets if isinstance(a, dict) and isinstance(a.get('id'), str)}
-    for asset in by_id.values():
-        template_character = (asset.get('template_id') is not None or asset.get('animation_mode') == 'template_kit') and is_template_character(asset, config)
-        if 'template_id' in asset and not template_character:
-            errors.append(f"{asset['id']}: template_id không tồn tại.")
-        if template_character and 'preset_id' not in asset:
-            errors.append(f"{asset['id']}: nhân vật mẫu cần preset_id cho trạng thái mặc định; "
-                          'chọn theo description của preset.')
-        if 'preset_id' in asset:
-            if not template_character:
-                errors.append(f"{asset['id']}: preset_id chỉ dành cho nhân vật mẫu.")
-            elif not isinstance(asset['preset_id'], str) or asset['preset_id'] not in presets:
-                errors.append(f"{asset['id']}: preset_id không tồn tại.")
-        seen = {}
-        for phase in phases:
-            if not isinstance(phase, dict) or not isinstance(phase.get('actions'), list):
-                continue
-            for action in phase['actions']:
-                if not isinstance(action, dict) or action.get('type') != 'morph' or action.get('target') != asset['id']:
-                    continue
-                for endpoint_name in ('from', 'to'):
-                    endpoint = action.get(endpoint_name)
-                    if not isinstance(endpoint, dict):
-                        continue
-                    chosen = endpoint.get('preset_id')
-                    if chosen is not None:
-                        if not template_character:
-                            errors.append(f"{asset['id']}: preset_id của morph chỉ dành cho nhân vật mẫu.")
-                        elif not isinstance(chosen, str) or chosen not in presets:
-                            errors.append(f"{asset['id']}: preset_id trong morph không tồn tại.")
-                    elif template_character:
-                        errors.append(f"{asset['id']}: morph.{endpoint_name} cần preset_id.")
-                    pose = endpoint.get('pose')
-                    if template_character and (not isinstance(pose, str) or not pose.strip()):
-                        errors.append(f"{asset['id']}: morph.{endpoint_name} cần pose mô tả tư thế.")
-                    if isinstance(pose, str) and chosen:
-                        if pose in seen and seen[pose] != chosen:
-                            errors.append(f"{asset['id']}: cùng pose {pose!r} có nhiều preset_id.")
-                        seen[pose] = chosen
-    return errors
+    return errors + review_errors(script)
 
 
 RESEARCH_PROMPT = """Nghiên cứu chủ đề để viết video giải thích bằng tiếng Việt.

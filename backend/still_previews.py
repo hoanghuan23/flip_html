@@ -10,13 +10,6 @@ def load_stills(output, *, complete=False):
     from .local_preview_edits import phase_edits
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
     images = load_review_images(output, script, complete=complete)
-    from character_rigs import load_rigs
-    rigs = load_rigs(output)
-    part_names={'head':'Đầu','torso':'Thân','pelvis':'Hông','upper_arm':'Cánh tay',
-                'forearm':'Cẳng tay','hand':'Bàn tay','thigh':'Đùi','shin':'Cẳng chân','foot':'Bàn chân'}
-    def part_label(name):
-        side=' trái' if name.endswith('_L') else ' phải' if name.endswith('_R') else ''
-        return part_names.get(name[:-2] if side else name,name)+side
     phases = phase_images(script, image_specs(script))
     rows = []
     metadata_path = output / 'assets.meta.json'
@@ -41,12 +34,6 @@ def load_stills(output, *, complete=False):
             assets.append({**asset, 'width': info['size'][0], 'height': info['size'][1],
                            'sha256': info['sha256'],
                            'url': f"/api/graphics/{output.name}/previews/{info['sha256']}.png"})
-            rig = next((r for r in rigs.values() if r['preview']['id'] == asset['id']), None)
-            if rig:
-                assets[-1]['parts'] = [
-                    {'id': part['id'], 'name': ' + '.join(part_label(m) for m in part.get('members',[name])),
-                     'url': f"/api/graphics/{output.name}/previews/{part['sha256']}.png"}
-                    for name, part in rig['parts'].items()]
         rows.append({**phase, 'assets': assets,
                      'complete': all(a['id'] in images for a in phase['assets'])})
     return rows

@@ -27,7 +27,6 @@
     "layout": "title upper left, large chart centre, compact units and supplied source below; donut left and legend right",
     "readability": "high", "avoid_clutter": true, "avoid_unwanted_cropping": true
   },
-  "character_policy": {"use_template_references": false},
   "data_rules": {
     "source": "use supplied data and explicitly supported calculations only",
     "scale": "shared fixed axis domain during reveals; columns start at zero; all marks and labels share the same mapping",

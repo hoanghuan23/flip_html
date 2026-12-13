@@ -4,8 +4,7 @@ Return strictly valid JSON: `{"code": "...complete TSX module..."}`.
 The module must default-export `makeScene2D(function* (view) { ... })` imported
 from `@motion-canvas/2d`. Import only named symbols from `@motion-canvas/core`
 and `@motion-canvas/2d`, plus `{asset}` from `@flip/assets` and
-`{RiggedCharacter, rig}` from `@flip/rig`, and `{KitCharacter, character}` from
-`@flip/kit`. Use Motion Canvas's JSX runtime, not React.
+`{KitMedia, characterMedia}` from `@flip/media`. Use Motion Canvas's JSX runtime, not React.
 
 Allowed drawing primitives include Node, Layout, Rect, Circle, Line, Spline,
 Polygon, Path and Txt. Follow each screenplay asset's render_mode in every style.
@@ -37,36 +36,18 @@ Do not use clipping to hide overflowing text. Text bounds are checked at sampled
 times after fonts load, including the final frame; overflowing text fails validation.
 
 Every target in MOTION CHECKS needs a persistent root Node key="subject:EXACT_ID".
-KitCharacter/RiggedCharacter itself supplies this root; never repeat its default
-key on a wrapper or replica. Give each extra instance a unique explicit key. A
-checked crowd can attach replicas beneath its primary KitCharacter root.
+KitMedia itself supplies this root; never repeat its default key on a wrapper
+or replica. Give each extra instance a unique explicit key.
 Place its visible geometry and connected joints beneath that root; do not move
 unrelated markers, replace static nodes or fade poses to satisfy a physical action.
 The checker samples within each action window, ignores opacity/style-only changes,
 and requires child joint/geometry changes for articulated motion. Root translation
 alone is valid for a rigid prop, not for a walking or bending character.
 
-Legacy previews with animation_mode template_kit use KitCharacter with
-character("EXACT_ID"). Select the planned initial preset explicitly. Position is the
-ground point; height is screen pixels. Use finite run(duration,{cadence,endCadence,lean}),
-jump(duration,{height}), poseTo(preset,duration) and laugh(duration) generators.
-Run in place for tracking shots or move position concurrently. Keep the gait active
-throughout a running phase; do not hold after a single pose change. Jump already
-applies vertical displacement; animate only horizontal root motion for that jump.
-Change front/side view by a cut and an appropriate initial preset. Original images
-and calibrated pivots are supplied by the application; never redraw the character.
-
-For other future user-supplied kits, characters with animation_mode rigged_png use RiggedCharacter with
-rig("EXACT_ID","EXACT_VIEW") from the verified manifest. Position denotes the
-ground midpoint, height denotes final screen pixels. Use the trusted walkTo,
-poseTo('stand'|'sit'|'bend'), reachTo('L'|'R'), attach and release methods; do not
-redraw a PNG character with primitives or animate a whole-body still as walking.
-walkTo/poseTo/reachTo return finite generators; join them with yield*.
-Sitting requires an actual seat [x,y]; hand/seat coordinates are parent-space.
-Rig v2 supports validated painted regions and recorded motion capabilities.
-Use only the preview's rig_capabilities. The runtime rejects
-unplanned actions rather than pretending that merged images articulate. Legacy
-15-layer v1 rigs still load.
+Characters named with @ use KitMedia and characterMedia("EXACT_ASSET_ID"). Use
+show("CUE_ID") for a still pose and play("CUE_ID", seconds) for a complete motion
+cue. The character media provides the body animation; move the root concurrently
+when the character travels across the scene.
 
 The application's trusted wrapper appends a hold at the end of your generator.
 Finish the intended story within the supplied phase duration. If the scene ends

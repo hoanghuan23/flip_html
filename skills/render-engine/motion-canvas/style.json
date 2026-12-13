@@ -17,8 +17,7 @@
     "avoid_clutter": true
   },
   "character_policy": {
-    "preserve_identity": true,
-    "use_template_references": false
+    "preserve_identity": true
   },
   "animation": {
     "timing": "finite deterministic generator threads aligned to narration",

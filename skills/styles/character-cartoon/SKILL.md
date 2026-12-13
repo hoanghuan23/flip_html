@@ -104,11 +104,10 @@ consistent character identity, professional digital illustration.
 
 ## Motion Canvas animation adaptation
 
-Use the supplied Xeko PNG parts through @flip/kit KitCharacter whenever available.
-Keep his original identity, clothing and expressions; use the runtime run/jump
-cycles and planned presets instead of redrawing or generating replacement parts.
-For other characters, static portraits or expression-only beats may use transparent
-sprites; physical actions use connected geometry unless verified parts are supplied.
+Use complete reviewed PNG poses and GIF actions through KitMedia for characters
+named with @. Keep their original identity, clothing and expressions. Other
+characters may use transparent sprites for still portraits or expression changes;
+physical actions use connected geometry.
 Animate supporting objects independently and bind held props
 to hand anchors. Do not replace the physical action with a full-body pose dissolve.
 Use the requested canvas size;

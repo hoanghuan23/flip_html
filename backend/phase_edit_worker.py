@@ -117,18 +117,6 @@ def add_assets(output, directory, script, phase, plan, messages):
     return added
 
 
-def refresh_characters(output, script, context):
-    """Changing a supplied preset may need different verified original kit parts."""
-    if not any(asset.get('animation_mode') == 'template_kit' for asset in script['assets']):
-        return {}
-    from character_kits import prepare_characters
-    rows, definitions = prepare_characters(script, context, output)
-    existing = {row['id']: row for row in mc.load_assets(output)}
-    existing.update({row['id']: row for row in rows})
-    write_json(output / 'png_assets.json', {'version': 1, 'assets': list(existing.values())})
-    return definitions
-
-
 def refresh_media(output, script, context):
     from character_media import prepare_media
     if not any(asset.get('animation_mode') == 'kit_media' for asset in script['assets']):
@@ -144,7 +132,6 @@ def publish(storage, output, session, script, context, changed_index, code, emit
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index
-    refresh_characters(output, script, context)
     refresh_media(output, script, context)
     assets = mc.load_assets(output)
     fingerprint = mc.scene_fingerprint(script, context, assets)
@@ -154,16 +141,12 @@ def publish(storage, output, session, script, context, changed_index, code, emit
     for index, phase in enumerate(script['phases'], 1):
         if index == changed_index and code is not None:
             from png_assets import embedded_assets
-            from character_kits import load_characters
             from character_media import load_media
-            from character_rigs import load_rigs
             from render_style import code_only_script
             emit(stage='compiling')
             compiled = mc.compile_scene(code, phase['duration'], output,
                 assets=embedded_assets(output, assets), overlays=mc.illustration_overlays(output, phase),
-                characters=load_characters(output, script, context, assets),
                 media=load_media(output, script, assets),
-                rigs=load_rigs(output, expected=assets) if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {},
                 code_only=code_only_script(script))
             write_json(output / f'phase_{index}.compile.json', compiled)
             saved = {'code': code, 'bundle': compiled['bundle']}
@@ -269,12 +252,9 @@ def execute(directory, emit, request=None):
             errors = planner.validate(script)
             if errors:
                 raise ValueError('; '.join(errors))
-            refresh_characters(output, script, context)
             refresh_media(output, script, context)
-            from character_kits import load_characters
             from character_media import load_media
             prompt = (mc.scene_prompt(script, index, context, None, mc.load_assets(output),
-                                      load_characters(output, script, context, mc.load_assets(output)),
                                       load_media(output, script, mc.load_assets(output)))
                       + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                       + '\nUSER CONVERSATION:\n' + json.dumps(thread['messages'], ensure_ascii=False)

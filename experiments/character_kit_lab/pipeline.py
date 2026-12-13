@@ -1,11 +1,10 @@
-"""Reference images -> canonical pose; legacy compositing stays available for old presets.
+"""Reference images to complete character poses and motion frames.
 
 This is deliberately independent of app routes, shared catalogs and renderers.
 """
 import base64
 from contextlib import contextmanager
 import hashlib
-import html
 import io
 import json
 from pathlib import Path
@@ -16,16 +15,16 @@ from token_usage import step_usage
 
 from . import prompts
 from .file_lock import exclusive_lock
-from .part_storage import work_dir
-from .models import Identity, Landmarks, Review
+from .models import Identity
 
 CANVAS = (768, 1024)
-SLOTS = ('arm_L', 'legs_pair', 'suit', 'arm_R', 'head')
-STANDING_ORDER = ['legs_pair', 'suit', 'arm_L', 'arm_R', 'head']
-ANCHORS = {'head': 'neck', 'suit': 'neck', 'arm_L': 'shoulder_L',
-           'arm_R': 'shoulder_R', 'legs_pair': 'hip'}
 MARKER = 'character-kit-lab-v1'
 REFERENCE_VIEWS = {'back': 'back view', 'left': 'left side view', 'right': 'right side view'}
+
+
+def work_dir(output):
+    output = Path(output)
+    return output if '_internal' in output.parts else output / '_internal'
 
 
 def source_references(root):
@@ -49,7 +48,7 @@ def reference_view_prompt(prompt, references):
         'previous pose defines the current appearance for edits. '
         'Determine the original view from the primary identity reference. '
         'Keep the requested output view and pose; do not combine views into panels. '
-        'Alternate views are identity guidance, not a previous preset or isolated head layer. '
+        'Alternate views are identity guidance, not a previous preset. '
         'Back/side references may naturally hide the face or far limbs; this is not an incomplete portrait.')
 
 
@@ -96,20 +95,6 @@ def load_source(path):
 def check_id(character_id):
     if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', character_id):
         raise ValueError('ID chỉ dùng chữ thường ASCII, số và dấu gạch ngang.')
-
-
-def selected_presets(pack):
-    if pack not in ('smoke', 'basic'):
-        raise ValueError('Pack phải là smoke hoặc basic.')
-    return ['front_happy'] if pack == 'smoke' else list(prompts.PRESETS)
-
-
-def needed_parts(presets):
-    needed = {'suit', 'legs'}
-    for preset in presets:
-        needed.update(prompts.PRESETS[preset][1:])
-    # Generate happy head first so later heads can share its silhouette.
-    return [key for key in prompts.PARTS if key in needed]
 
 
 @contextmanager
@@ -172,7 +157,7 @@ class Service:
         return result
 
     def image(self, label, prompt, references, canvas):
-        # The image service accepts five references. Keep pose/part references
+        # The image service accepts five references. Keep pose references
         # before filling the remaining slots with alternate source views.
         if len(references) > 5:
             primary = [path for path in references if Path(path).parent.name != 'references']
@@ -193,73 +178,6 @@ class Service:
         return Path(path).read_bytes()
 
 
-def extract_layer(raw, role, landmarks, canvas):
-    from image_asset_generator import validate_png
-    info = validate_png(raw, transparent=True, expected_size=canvas)
-    with Image.open(io.BytesIO(raw)) as source:
-        image = source.convert('RGBA')
-    # Crop only truly transparent margins, retaining antialiasing and hidden overlap.
-    bbox = image.getchannel('A').getbbox()
-    x, y, right, bottom = bbox
-    cropped = image.crop(bbox)
-    anchor = landmarks[ANCHORS[role]]
-    joint = [round(anchor[0] * (canvas[0] - 1), 2), round(anchor[1] * (canvas[1] - 1), 2)]
-    z = SLOTS.index(role)
-    alpha = image.getchannel('A')
-    radius = 20
-    region = alpha.crop((max(0, int(joint[0])-radius), max(0, int(joint[1])-radius),
-                         min(canvas[0], int(joint[0])+radius+1), min(canvas[1], int(joint[1])+radius+1)))
-    issues = []
-    # A faint stray pixel near the joint is not a connected sleeve/attachment.
-    occupied = sum(count for value, count in enumerate(region.histogram()) if value >= 128)
-    if occupied < max(4, region.width * region.height * .04):
-        issues.append({'severity': 'error', 'detail': 'Bộ phận không chạm vùng điểm gắn dự kiến.'})
-    if x == 0 or y == 0 or right == canvas[0] or bottom == canvas[1]:
-        issues.append({'severity': 'warning', 'detail': 'Hình chạm mép canvas; cần kiểm tra cắt cụt.'})
-    return png_bytes(cropped), {
-        'role': role, 'canvas_offset': [x, y], 'size': list(cropped.size),
-        'anchor_canvas': joint, 'pivot': [round(joint[0]-x, 2), round(joint[1]-y, 2)],
-        'z': z, 'full_canvas': list(canvas), 'visible_bbox': info['visible_bbox'],
-        'checks': issues,
-    }
-
-
-def build_config(character_id, name, identity, presets):
-    poses = {}
-    for preset in presets:
-        description, head, left, right = prompts.PRESETS[preset]
-        parts = {'head': prompts.PARTS[head][1], 'suit': prompts.PARTS['suit'][1],
-                 'arm_L': prompts.PARTS[left][1], 'arm_R': prompts.PARTS[right][1],
-                 'legs_pair': prompts.PARTS['legs'][1]}
-        poses[preset] = {'description': description, 'view': identity.get('view', 'front'), 'parts': parts,
-                         'layer_order': list(STANDING_ORDER)}
-    return {'version': 1, 'character': {'id': character_id, 'name': name,
-                                     'description': identity['description'] + ' ' + identity['outfit']},
-            'default_preset': 'front_happy', 'kits': {}, 'presets': poses}
-
-
-def paint_order(preset):
-    order = preset.get('layer_order', list(SLOTS))
-    if (not isinstance(order, list) or len(order) != len(SLOTS)
-            or not all(isinstance(slot, str) for slot in order) or set(order) != set(SLOTS)):
-        raise ValueError('Thứ tự lớp phải chứa đủ năm bộ phận, không trùng lặp.')
-    return order
-
-
-def assemble(output, preset, layout):
-    from .catalog import safe_file
-    if preset.get('kind') == 'image':
-        with Image.open(safe_file(output, preset['image'])) as source:
-            return source.convert('RGBA')
-    canvas = Image.new('RGBA', tuple(layout['canvas']))
-    for slot in paint_order(preset):
-        relative = preset['parts'][slot]
-        part = layout['parts'][relative]
-        with Image.open(safe_file(output, relative)) as layer:
-            canvas.alpha_composite(layer.convert('RGBA'), tuple(part['canvas_offset']))
-    return canvas
-
-
 def background(size):
     image = Image.new('RGBA', size, '#f7f5fc')
     draw = ImageDraw.Draw(image)
@@ -274,10 +192,10 @@ def sheet(items, columns=3):
     width, height = 240, 350
     image = Image.new('RGBA', (columns*width, ((len(items)+columns-1)//columns)*height), 'white')
     draw = ImageDraw.Draw(image)
-    for index, (label, layer) in enumerate(items):
+    for index, (label, frame) in enumerate(items):
         x, y = (index % columns)*width, (index//columns)*height
         tile = background((width-8, height-35))
-        thumb = layer.copy()
+        thumb = frame.copy()
         thumb.thumbnail(tile.size, Image.Resampling.LANCZOS)
         tile.alpha_composite(thumb, ((tile.width-thumb.width)//2, (tile.height-thumb.height)//2))
         image.alpha_composite(tile, (x+4, y+28))
@@ -285,44 +203,17 @@ def sheet(items, columns=3):
     return image
 
 
-def gallery(output, name, config, part_keys, status):
-    from .catalog import custom_results
-    def card(label, path):
-        return (f'<figure><div class="art"><img src="{html.escape(path, quote=True)}" '
-                f'alt="{html.escape(label, quote=True)}"></div><figcaption>{html.escape(label)}</figcaption></figure>')
-    before = card('Ảnh gốc', 'source.png') + card('Dáng chuẩn AI tạo', 'master.png')
-    names = {result['presetId']: result['name'] for result in custom_results(output)}
-    poses = ''.join(card(names.get(key, key), preset['image'])
-                    for key, preset in config['presets'].items()
-                    if preset.get('kind') == 'image' and (output / preset['image']).is_file())
-    page = f'''<!doctype html><html lang="vi"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(name)} · Character kit lab</title>
-<style>body{{font:16px system-ui;background:#faf9fd;color:#242033;margin:32px auto;max-width:1200px;padding:0 16px}}
-h1{{font-size:28px}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}}
-figure{{margin:0;border:1px solid #ded8ed;border-radius:12px;overflow:hidden;background:white}}
-.art{{height:310px;background-color:#fff;background-image:conic-gradient(#ece8f3 25%,transparent 0 50%,#ece8f3 0 75%,transparent 0);background-size:24px 24px;display:flex;justify-content:center}}
-img{{max-width:100%;height:100%;object-fit:contain}}figcaption{{padding:12px;overflow-wrap:anywhere}}a{{color:#6b42cd}}</style>
-<h1>{html.escape(name)} · Bộ kit thử nghiệm</h1>
-<p>Trạng thái: <strong>{html.escape(status)}</strong>. Xem ảnh hoàn chỉnh để đánh giá tỷ lệ, nhận diện và trang phục.</p>
-<p><a href="report.json">Báo cáo kiểm tra</a> · <a href="character_presets.json">Preset JSON</a></p>
-<h2>Đối chiếu nguồn</h2><div class="grid">{before}</div>
-<h2>Tư thế hoàn chỉnh</h2><div class="grid">{poses}</div>
-</html>'''
-    write_bytes(output / 'index.html', page.encode())
-
-
 def run(source, output, *, character_id='demo', name='Nhân vật thử nghiệm', pack='smoke',
         stage='master', resume=False, skip_review=False, regenerate=(), service_factory=Service, emit=print,
         reference_views=None):
-    """Prepare a reference character in two AI calls; never generate isolated parts."""
+    """Prepare a complete reference character in two AI calls."""
     check_id(character_id)
     if stage not in ('master', 'all') or pack not in ('smoke', 'basic'):
         raise ValueError('Lựa chọn tạo nhân vật không hợp lệ.')
     if not name.strip() or len(name) > 80:
         raise ValueError('Tên nhân vật phải có 1–80 ký tự.')
     if set(regenerate) - {'identity', 'master'}:
-        raise ValueError('Chỉ hỗ trợ tạo lại identity hoặc master; luồng mới không tách bộ phận.')
+        raise ValueError('Chỉ hỗ trợ tạo lại identity hoặc master.')
     if regenerate and not resume:
         raise ValueError('--regenerate cần đi cùng --resume.')
     source_data = load_source(source)

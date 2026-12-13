@@ -14,7 +14,7 @@ Nút **Xuất video** ở mục 3 xuất lại MP4 từ preview đã hoàn tất
 Frontend lưu bản nháp,
 nhập tài liệu/ảnh, xem preview đã lưu và theo dõi/tải MP4. Metadata phong cách của
 bản nháp cũ được giữ để không làm mất liên kết với preview; các ID không có trong
-config không xuất hiện trong lựa chọn mới. Bộ ảnh bộ phận `character_rig` cũ đã được xóa.
+config không xuất hiện trong lựa chọn mới. Mã tạo kit nhân vật từ bộ phận đã được gỡ.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
 ## Three.js: video kỹ thuật 3D
@@ -358,7 +358,7 @@ ngay trong lượt lập kế hoạch. Kết quả giữ `status`, kể cả `ne
 và chỉnh tiếp. Lượt đầu phân tích nhận diện từ ảnh nguồn, lập kế hoạch theo mô tả,
 sinh một ảnh tư thế hoặc sprite sheet rồi kiểm tra; không sinh ảnh tham chiếu
 trung gian. Các lượt sau dùng lại phân tích nhận diện. Sprite và manifest được
-lưu cùng kết quả; báo cáo và cache xử lý nằm riêng ngoài thư viện. Bộ kit đã tạo theo luồng cũ vẫn đọc và chỉnh tiếp được.
+lưu cùng kết quả; báo cáo và cache xử lý nằm riêng ngoài thư viện.
 Trong luồng chính, mỗi kết quả chuyển động được ghép thành một GIF trong suốt
 (`previews/animations/<turn>/animation.gif`) từ các khung đã kiểm tra, không gọi AI thêm.
 Chat chỉ hiển thị một ảnh GIF tự phát, không có bộ phát khung hoặc bảng hành động trùng lặp;
@@ -390,7 +390,7 @@ góc nhìn và khoảng thời gian. Hệ thống đối chiếu `presets`/`anim
 kết quả đạt `review_passed` được chép vào preview và phát theo timeline. Mục chưa có
 được tạo từ `source.png`, kiểm tra rồi lưu về thư viện. Mục `needs_revision` và kit
 thiếu ảnh gốc sẽ dừng dựng với thông báo cần sửa/bổ sung. Lượt tạo mới không ghép
-ảnh bộ phận; preview cũ vẫn đọc được. Không tự nhập các lần chạy cũ trong thư mục
+ảnh bộ phận. Không tự nhập các lần chạy cũ trong thư mục
 experiments.
 
 - `GET /api/styles/<style_id>/kits`: danh sách ảnh tải ở tab **Tải kit có sẵn**.
@@ -435,22 +435,6 @@ Kịch bản cũ thiếu render_mode giữ mặc định code cho effect/ui, PNG
 Nhân vật PNG cần diễn hoạt khớp trong kịch bản đã lưu được chuyển sang code;
 tạo lại kịch bản để AI đánh giá lại từng vật thể.
 
-Hệ thống không tự sinh ảnh bộ phận nhân vật. Luồng nhập bộ kit do người dùng cung cấp
-chưa được triển khai; kịch bản yêu cầu `animation_mode: "rigged_png"` được báo lỗi rõ ràng.
-Phần đọc/kiểm tra rig và runtime diễn hoạt vẫn có sẵn để kết nối với bộ kit về sau.
-
-`character_rigs.json` v2 lưu chuyển động, các vùng ảnh được gộp, ảnh/hash, quan hệ
-xương, điểm neo, chiều dài và thứ tự lớp; vẫn đọc được rig v1 với 15 lớp cũ.
-Compiler chỉ cho phép `RiggedCharacter` và `rig(id,view)` từ `@flip/rig`, nhúng các
-PNG đã xác thực vào bundle; kịch bản chỉ có asset code không dùng rig PNG. Các hàm `walkTo`,
-`poseTo`, `reachTo`, `attach`, `release` điều khiển IK và tiếp xúc. Vị trí nhân vật
-là trung điểm chân trên mặt đất, `height` là chiều cao hiển thị; mục tiêu tay/ghế
-dùng tọa độ Motion Canvas trong cùng node cha. Gallery hiển thị nhân vật ráp và
-cho mở xem từng bộ phận, không thêm bước duyệt bắt buộc.
-
-Rig v1 dành cho người hai chân; dùng `rig_type: "none"` cho chủ thể không phù hợp.
-Mỗi góc nhìn có bộ ảnh riêng, chưa hỗ trợ chạy, quay người 3D hoặc biến dạng mesh.
-
 Hành động có thể ghi `motion: "articulated" | "rigid" | "presentation"`:
 cử động khớp/biến dạng, chuyển động nguyên khối, hoặc hiệu ứng trình bày. Nếu
 không có trường này, renderer suy ra từ loại action và category. Đi bộ/cúi/ngồi
@@ -494,7 +478,7 @@ là model Codex gửi cho server. Nếu bỏ các biến ảnh, backend suy ra `
 dùng `CODEX_API_TOKEN`, `CODEX_MODEL`. `CODEX_IMAGE_API_URL` được hỗ trợ như tên
 cũ của URL ảnh. Server ảnh nhận `{prompt, model, reference_images?, size?, quality?, transparent?}` và trả
 `{success: true, data: [{b64_json: "..."}]}` với PNG thật. `reference_images`
-là các PNG data URL; ghép preset nhân vật cần server hỗ trợ **5 ảnh** tham chiếu.
+là các PNG data URL; một yêu cầu tạo ảnh có thể dùng tối đa **5 ảnh** tham chiếu.
 Ảnh mới được kiểm tra và resize bằng Python/Pillow; chỉ lưu thêm `*.source.png`
 khi việc resize tại client tạo ra bản khác với response. PNG đã thành công từ tác vụ cũ được giữ nguyên và tiếp tục
 được tái sử dụng qua hash recipe cũ, dù prompt mới ngắn hơn. Backend không tự xóa nền. Sprite phải có alpha

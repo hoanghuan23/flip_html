@@ -9,22 +9,11 @@ def read_json(path):
 
 def safe_file(root, relative):
     if not isinstance(relative, str) or Path(relative).is_absolute():
-        raise ValueError('Đường dẫn bộ phận không hợp lệ.')
+        raise ValueError('Đường dẫn ảnh kit không hợp lệ.')
     root = Path(root).resolve()
     path = (root / relative).resolve()
     if not path.is_relative_to(root):
         raise ValueError('Đường dẫn nằm ngoài bộ kit.')
-    aliases = root / '_internal/path_aliases.json'
-    if not aliases.exists():
-        aliases = root / '_part_aliases.json'
-    if not path.exists():
-        from .part_storage import canonical_path
-        mapped = read_json(aliases).get(relative) if aliases.is_file() else None
-        mapped = mapped or canonical_path(relative)
-        if mapped:
-            path = (root / mapped).resolve()
-            if not path.is_relative_to(root):
-                raise ValueError('Đường dẫn chuyển đổi nằm ngoài bộ kit.')
     return path
 
 

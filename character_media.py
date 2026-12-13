@@ -95,8 +95,7 @@ def script_prompt(text, style_id, templates=None):
             'Describe each requested pose or full action, including direction and expression. '
             'Use motion for running, walking, jumping or other changing actions; pose for still '
             'body positions or expressions. A motion cue covers its full action interval. '
-            'The library resolves or creates complete PNG/GIF outputs later, so do not use '
-            'template_kit, part sprites, preset_id or body assembly. '
+            'The library resolves or creates complete PNG/GIF outputs later. '
             'Keep unrelated props as independent assets.\nMATCHED CHARACTERS:\n'
             + json.dumps({name: {'kit_id': row['id'], 'name': row['name'],
                                  'description': row.get('description', '')}
@@ -115,8 +114,6 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
         row = found.get(name) or found.get(aid)
         if row:
             asset.update(kit_id=row['id'], render_mode='png', animation_mode='kit_media')
-            asset.pop('template_id', None)
-            asset.pop('preset_id', None)
     bound = {asset['id'] for asset in script['assets'] if asset.get('kit_id')}
     if add_missing:
         for handle, row in found.items():

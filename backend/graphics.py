@@ -261,8 +261,6 @@ class GraphicsJobManager(ScriptJobManager):
                     shutil.copy2(original, target)
             (output / 'render_config.json').write_text(
                 json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
-            from character_assets import CharacterAssets
-            CharacterAssets(context, output)
             # A new attempt must publish its own validated phases before serving them.
             (output / 'snapshot.json').unlink(missing_ok=True)
             (output / 'preview.json').unlink(missing_ok=True)
