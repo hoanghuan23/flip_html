@@ -231,9 +231,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     # Interrupted running requests may already have an authored sheet.
     if not author_path.exists() and (turn / 'run_cycle_sheet.png').exists():
         author_path = turn / 'run_cycle_sheet.png'
-    if not author_path.exists():
-        emit(f'2. Tạo sprite sheet {count} khung hình…')
-        prompt = (prompts.MOTION_SHEET + '\nGRID: ' + json.dumps({
+    prompt = (prompts.MOTION_SHEET + '\nGRID: ' + json.dumps({
             'columns': columns, 'rows': rows, 'frame_count': count,
             'cell_size': list(CANVAS), 'view': view, 'loop': loop,
             'unused_cells': 'fully transparent', 'shared_style': plan['pose_instruction'],
@@ -241,16 +239,18 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
                        for i, pose in enumerate(plan['pose_set'])]}, ensure_ascii=False)
             + '\nIDENTITY:\n' + json.dumps(identity, ensure_ascii=False)
             + '\nUSER REQUEST:\n' + request['text'])
-        selected_index = next((i for i, path in enumerate(references, 1) if path.name == 'selected_reference.png'), None)
-        if selected_index:
-            prompt += f'\nReference {selected_index} is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
-        prompt = direct_reference_prompt(prompt, references)
-        from image_asset_generator import ImageServiceError
-        retry_prompt = (prompt + '\nRETRY REQUIREMENT: Return a nonempty PNG sprite sheet with visible '
-                        'character artwork in every used grid cell and real transparent alpha in the '
-                        'margins and unused cells. Keep each character fully inside its cell; no opaque '
-                        'background, checkerboard, blank sheet or text-only response.')
-        retry_marker = turn / 'motion_sheet_retry.json'
+    selected_index = next((i for i, path in enumerate(references, 1) if path.name == 'selected_reference.png'), None)
+    if selected_index:
+        prompt += f'\nReference {selected_index} is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
+    prompt = direct_reference_prompt(prompt, references)
+    from image_asset_generator import ImageServiceError
+    retry_prompt = (prompt + '\nRETRY REQUIREMENT: Return a nonempty PNG sprite sheet with visible '
+                    'character artwork in every used grid cell and real transparent alpha in the '
+                    'margins and unused cells. Keep each character fully inside its cell; no opaque '
+                    'background, checkerboard, blank sheet or text-only response.')
+    retry_marker = turn / 'motion_sheet_retry.json'
+    if not author_path.exists():
+        emit(f'2. Tạo sprite sheet {count} khung hình…')
         if retry_marker.exists():
             emit('2. Thử lại sprite sheet với yêu cầu nền trong suốt…')
             raw = service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
@@ -267,11 +267,27 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         write_bytes(author_path, raw)
     else:
         emit(f'2. Dùng lại sprite sheet {count} khung đã lưu…')
-    validate_png(author_path.read_bytes(), transparent=True, expected_size=size)
-    with Image.open(author_path) as source:
-        authored = source.convert('RGBA')
     from .motion_grid import align_grounded_frames, slice_motion_sheet
-    sliced, source_grid = slice_motion_sheet(authored, count, columns, rows, CANVAS, loop=loop)
+    grid_retry_marker = turn / 'motion_sheet_grid_retry.json'
+    for attempt in range(2):
+        try:
+            validate_png(author_path.read_bytes(), transparent=True, expected_size=size)
+            with Image.open(author_path) as source:
+                authored = source.convert('RGBA')
+            sliced, source_grid = slice_motion_sheet(authored, count, columns, rows, CANVAS, loop=loop)
+            break
+        except ValueError:
+            if attempt:
+                raise
+            retry_number = read_json(grid_retry_marker).get('attempt', 0) + 1 if grid_retry_marker.exists() else 1
+            write_json(grid_retry_marker, {'attempt': retry_number})
+            emit('2. Sprite sheet không đúng lưới; tạo lại ảnh theo các ô riêng biệt…')
+            grid_prompt = (retry_prompt + f'\nGRID CORRECTION ATTEMPT {retry_number}: '
+                           f'Use exactly {columns} columns and {rows} rows with {count} distinct frames. '
+                           'Leave transparent gutters between all cells; no character may cross a cell boundary.')
+            raw = service.image('chat_cycle_sheet_grid_retry', grid_prompt, references, size)
+            validate_png(raw, transparent=True, expected_size=size)
+            write_bytes(author_path, raw)
     if not plan.get('airborne', False):
         sliced, offsets = align_grounded_frames(sliced)
         if any(offsets):

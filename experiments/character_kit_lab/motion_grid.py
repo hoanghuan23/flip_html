@@ -49,7 +49,7 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
                                   for i, (start, end) in enumerate(spans))
         if not valid:
             raise ValueError('Sprite sheet không theo đúng lưới và chưa xác định được các ô riêng biệt. '
-                             'Hãy gửi lại yêu cầu tạo chuyển động để tạo sheet mới.')
+                             'Bấm Chạy tiếp để tạo lại sprite sheet.')
     actual = detected_columns * detected_rows
     changed = (detected_columns, detected_rows) != (columns, rows)
     indices = ([i * actual // count if loop else round(i * (actual - 1) / (count - 1))

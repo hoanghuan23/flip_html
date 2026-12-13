@@ -28,3 +28,4 @@ config/*.lock
 config/*.transaction.json
 skills/styles/.stage-*/
 skills/styles/.backup-*/
+skills/templates/style_kits/

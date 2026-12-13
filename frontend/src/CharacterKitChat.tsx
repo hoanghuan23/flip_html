@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ImagePlus, Sparkles } from 'lucide-react';
+import { ArrowUp, ImagePlus, Sparkles, X } from 'lucide-react';
 import { chatKit, getKit, isKitWorking, resumeKit, uploadReference, type KitDetail, type KitImage } from './characterKitApi';
 import k from './CharacterKitPanel.module.css';
 
@@ -11,6 +11,26 @@ const statusLabels: Record<string, string> = {
   failed: 'Lượt tạo bị lỗi', interrupted: 'Lượt tạo bị gián đoạn', unsupported: 'Ảnh chưa phù hợp',
 };
 
+function ImagePreview({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  return <dialog ref={dialog} className={k.imagePreview} aria-label={alt || 'Xem ảnh lớn'}
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+    }}>
+    <button type="button" className={k.previewClose} aria-label="Đóng ảnh" onClick={onClose}><X size={20} /></button>
+    <img className={k.previewImage} src={src} alt={alt} />
+  </dialog>;
+}
+
 export default function CharacterKitChat({ styleId, kit, referenceFile, onSession, onSaved, onUpload, uploadDisabled, onWorkingChange }: {
   styleId: string; kit?: KitImage; onUpload: () => void; uploadDisabled: boolean;
   referenceFile?: File; onSession: (kit: KitImage) => void; onSaved: (kit: KitImage) => void;
@@ -21,6 +41,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
   const [refresh, setRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState('');
+  const [preview, setPreview] = useState<{ src: string; alt: string }>();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
@@ -105,11 +126,17 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
       </div>
       {referenceImage && <div className={k.userMessage} role="group" aria-label="Ảnh mẫu đã gửi">
         <span className={k.speaker}>Ảnh tham chiếu</span>
-        <div className={k.userBubble}><img src={referenceImage.imageUrl} alt={referenceImage.name} /><span>{referenceImage.name}</span></div>
+        <div className={k.userBubble}><button type="button" className={k.previewTrigger} aria-label={`Xem lớn ảnh ${referenceImage.name}`}
+          onClick={() => setPreview({ src: referenceImage.imageUrl, alt: referenceImage.name })}>
+          <img src={referenceImage.imageUrl} alt={referenceImage.name} />
+        </button><span>{referenceImage.name}</span></div>
       </div>}
       {detail?.chat.map(message => <div key={message.id} className={message.role === 'user' ? k.userMessage : k.assistantMessage}>
         <div className={message.role === 'user' ? k.userBubble : k.assistantBubble}>
-          {message.image ? <img className={k.resultImage} src={message.image} alt={message.text} /> : <>
+          {message.image ? <button type="button" className={k.previewTrigger} aria-label={`Xem lớn ${message.animation ? 'GIF' : 'ảnh'} ${message.text || ''}`.trim()}
+            onClick={() => setPreview({ src: message.image!, alt: message.text || 'Ảnh kết quả' })}>
+            <img className={k.resultImage} src={message.image} alt={message.text} />
+          </button> : <>
             <p>{message.text}</p>
             {message.status && <span className={k.badge}>{statusLabels[message.status] || ''}</span>}
           </>}
@@ -121,6 +148,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
         }}>{suggestion}</button>)}
       </div>}
     </div>
+    {preview && <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(undefined)} />}
     <div className={k.composerArea}>
       {kit && !referenceFile && !detail && !error && <p className={k.message} role="status">Đang tải nhân vật…</p>}
       {detail && working && <p className={k.message} role="status">{statusLabels[detail.status]}{detail.events.length ? ` · ${detail.events.at(-1)?.message}` : ''}</p>}
