@@ -1,0 +1,101 @@
+{
+  "kind": "character-motion-v1",
+  "workflow": "sprite_sheet",
+  "name": "Hành động ngáp ngủ",
+  "description": "Chuỗi hoạt ảnh toàn thân của nhân vật hoạt hình đứng chính diện, thực hiện một cơn ngáp ngủ đáng yêu. Giữ nguyên nhận diện từ ảnh gốc: mái tóc nhọn màu nâu sẫm, đầu lớn so với cơ thể, thân người tròn đầy với chiều dài và độ dày tự nhiên, tay chân chắc vừa, bàn tay và giày đúng tỷ lệ. Giữ áo hoodie đỏ có biểu tượng YouTube, quần short tím đậm, giày thể thao trắng đỏ và túi đeo chéo màu tím trong mọi khung. Nhân vật hơi chùng vai vì buồn ngủ, tay trái của nhân vật đưa lên che miệng khi ngáp, tay phải buông tự nhiên. Các khung là ảnh hoàn chỉnh toàn thân với khoảng trong suốt quanh nhân vật, cùng mặt sàn và tỷ lệ camera.",
+  "view": "front",
+  "fps": 10,
+  "loop": false,
+  "frameCount": 4,
+  "canvas": [
+    768,
+    1024
+  ],
+  "columns": 3,
+  "rows": 2,
+  "status": "review_passed",
+  "sourceGrid": {
+    "columns": 3,
+    "rows": 2,
+    "sourceIndices": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "adjusted": false,
+    "verticalOffsets": [
+      0,
+      0,
+      0,
+      257
+    ]
+  },
+  "sprite": "previews/animations/f45ca241082a4c5b8d41efe0272e00e7/sprites.png",
+  "frames": [
+    {
+      "index": 0,
+      "phase": 0.0,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_5538832cf91156bfb26fac37ded07e7b",
+      "name": "Bắt đầu buồn ngủ",
+      "image": "previews/custom_5538832cf91156bfb26fac37ded07e7b.png",
+      "rect": [
+        0,
+        0,
+        768,
+        1024
+      ],
+      "status": "review_passed"
+    },
+    {
+      "index": 1,
+      "phase": 0.3333333333333333,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_5ad16c5842dd5245ae8f3b431a7c632b",
+      "name": "Đưa tay che miệng",
+      "image": "previews/custom_5ad16c5842dd5245ae8f3b431a7c632b.png",
+      "rect": [
+        768,
+        0,
+        768,
+        1024
+      ],
+      "status": "review_passed"
+    },
+    {
+      "index": 2,
+      "phase": 0.6666666666666666,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_291991b9642b5a30b319b587c03a6ed5",
+      "name": "Ngáp cao điểm",
+      "image": "previews/custom_291991b9642b5a30b319b587c03a6ed5.png",
+      "rect": [
+        1536,
+        0,
+        768,
+        1024
+      ],
+      "status": "review_passed"
+    },
+    {
+      "index": 3,
+      "phase": 1.0,
+      "durationMs": 100,
+      "view": "front",
+      "presetId": "custom_93ada6c106425d158e8b3edb5cfbdd09",
+      "name": "Kết thúc ngáp",
+      "image": "previews/custom_93ada6c106425d158e8b3edb5cfbdd09.png",
+      "rect": [
+        0,
+        1024,
+        768,
+        1024
+      ],
+      "status": "review_passed"
+    }
+  ]
+}

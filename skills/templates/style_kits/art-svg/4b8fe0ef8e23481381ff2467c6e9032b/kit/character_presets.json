@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "character": {
+    "id": "kit-4b8fe0ef8e23481381ff2467c6e9032b",
+    "name": "xeko",
+    "description": "Nhân vật humanoid trẻ em phong cách hoạt hình, nhìn chính diện. Đầu rất lớn so với thân, khuôn mặt tròn và đầy, da màu đào sáng, má hồng. Mắt trắng lớn hình bầu dục với đồng tử đen, mũi nhỏ và miệng cong nhẹ đang mỉm cười. Tóc ngắn màu nâu xám đậm, tạo kiểu nhọn và vuốt lệch sang phía phải hình ảnh; có hai nét lông mày đen cong. Thân hình thấp, chắc và hơi mũm mĩm, không slender; thân tương đối ngắn và đầy, eo không nhấn rõ, hông bị quần short che. Hai tay và hai chân ngắn, khá dày theo tỷ lệ trẻ em; bàn tay nhỏ, bàn chân và giày hơi lớn theo phong cách chibi. Chiều sâu ngực, bụng và lưng không thể xác định chắc chắn vì chỉ thấy mặt trước. Bảng màu chính gồm đỏ tươi, trắng, xanh tím than, tím xám, nâu xám và màu da đào. Nhân vật mặc áo hoodie dài tay màu đỏ tươi, phần mũ nằm sau cổ và viền cổ áo tạo thành các nếp gấp đỏ. Trên ngực có mảng trắng bo tròn chứa biểu tượng tam giác đỏ giống nút phát. Tay áo dài phủ qua vai và phần lớn cánh tay, bo ở cổ tay; khuỷu tay bị che. Mặc quần short màu xanh tím than, ống rộng, che phần hông và đùi trên. Mang tất trắng cao đến dưới gối. Giày thể thao trắng đế dày, có mảng đỏ ở gót và bên hông, viền đen đậm. Có túi đeo chéo màu tím xám: dây đi từ vai phải của nhân vật xuống hông trái, túi tròn nằm ở phía hông trái; đây là phụ kiện bất đối xứng rõ ràng."
+  },
+  "default_preset": "custom_5538832cf91156bfb26fac37ded07e7b",
+  "kits": {},
+  "presets": {
+    "custom_5538832cf91156bfb26fac37ded07e7b": {
+      "kind": "image",
+      "view": "front",
+      "description": "Nhân vật đứng chính diện toàn thân, dáng hơi chùng xuống vì buồn ngủ. Mắt nặng và lim dim, miệng gần khép, tay trái bắt đầu nâng lên hướng về miệng còn tay phải buông bên hông. Giữ nguyên hoodie đỏ, quần short tím đậm, giày trắng đỏ và túi đeo chéo màu tím.",
+      "image": "previews/custom_5538832cf91156bfb26fac37ded07e7b.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_5ad16c5842dd5245ae8f3b431a7c632b": {
+      "kind": "image",
+      "view": "front",
+      "description": "Cơn ngáp bắt đầu rõ hơn: mắt lim dim, miệng mở vừa phải, tay trái đã đưa lên gần miệng để che, tay phải vẫn buông tự nhiên. Cơ thể hơi nghiêng và vai rũ nhưng vẫn đứng cân bằng.",
+      "image": "previews/custom_5ad16c5842dd5245ae8f3b431a7c632b.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_291991b9642b5a30b319b587c03a6ed5": {
+      "kind": "image",
+      "view": "front",
+      "description": "Nhân vật đang ngáp lớn nhất với miệng mở rộng, mắt gần nhắm, tay trái che miệng rõ ràng, vai rũ và dáng uể oải đáng yêu. Tay phải buông bên hông, hai chân vẫn đứng vững.",
+      "image": "previews/custom_291991b9642b5a30b319b587c03a6ed5.png",
+      "status": "review_passed",
+      "parts": {}
+    },
+    "custom_93ada6c106425d158e8b3edb5cfbdd09": {
+      "kind": "image",
+      "view": "front",
+      "description": "Cơn ngáp đã kết thúc. Nhân vật khép miệng, mắt vẫn nặng và hơi buồn ngủ, tay trái hạ xuống khỏi miệng, tay phải buông bên hông, cơ thể trở về tư thế đứng uể oải ban đầu.",
+      "image": "previews/custom_93ada6c106425d158e8b3edb5cfbdd09.png",
+      "status": "review_passed",
+      "parts": {}
+    }
+  },
+  "animations": {
+    "f45ca241082a4c5b8d41efe0272e00e7": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "Hành động ngáp ngủ",
+      "description": "Chuỗi hoạt ảnh toàn thân của nhân vật hoạt hình đứng chính diện, thực hiện một cơn ngáp ngủ đáng yêu. Giữ nguyên nhận diện từ ảnh gốc: mái tóc nhọn màu nâu sẫm, đầu lớn so với cơ thể, thân người tròn đầy với chiều dài và độ dày tự nhiên, tay chân chắc vừa, bàn tay và giày đúng tỷ lệ. Giữ áo hoodie đỏ có biểu tượng YouTube, quần short tím đậm, giày thể thao trắng đỏ và túi đeo chéo màu tím trong mọi khung. Nhân vật hơi chùng vai vì buồn ngủ, tay trái của nhân vật đưa lên che miệng khi ngáp, tay phải buông tự nhiên. Các khung là ảnh hoàn chỉnh toàn thân với khoảng trong suốt quanh nhân vật, cùng mặt sàn và tỷ lệ camera.",
+      "view": "front",
+      "fps": 10,
+      "loop": false,
+      "frameCount": 4,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 2,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 2,
+        "sourceIndices": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "adjusted": false,
+        "verticalOffsets": [
+          0,
+          0,
+          0,
+          257
+        ]
+      },
+      "sprite": "previews/animations/f45ca241082a4c5b8d41efe0272e00e7/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_5538832cf91156bfb26fac37ded07e7b",
+          "name": "Bắt đầu buồn ngủ",
+          "image": "previews/custom_5538832cf91156bfb26fac37ded07e7b.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.3333333333333333,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_5ad16c5842dd5245ae8f3b431a7c632b",
+          "name": "Đưa tay che miệng",
+          "image": "previews/custom_5ad16c5842dd5245ae8f3b431a7c632b.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.6666666666666666,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_291991b9642b5a30b319b587c03a6ed5",
+          "name": "Ngáp cao điểm",
+          "image": "previews/custom_291991b9642b5a30b319b587c03a6ed5.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 3,
+          "phase": 1.0,
+          "durationMs": 100,
+          "view": "front",
+          "presetId": "custom_93ada6c106425d158e8b3edb5cfbdd09",
+          "name": "Kết thúc ngáp",
+          "image": "previews/custom_93ada6c106425d158e8b3edb5cfbdd09.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/f45ca241082a4c5b8d41efe0272e00e7/animation.json",
+      "gif": "previews/animations/f45ca241082a4c5b8d41efe0272e00e7/animation.gif"
+    }
+  }
+}
