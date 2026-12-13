@@ -116,6 +116,7 @@ class ChatPlan(StrictModel):
     layer_order: list[PartSlot] | None = Field(default=None, min_length=5, max_length=5)
     view: View | None = None
     loop: bool = True
+    airborne: bool = False
     pose_set: list[PoseSpec] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='after')

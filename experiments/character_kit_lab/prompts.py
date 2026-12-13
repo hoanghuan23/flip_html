@@ -301,11 +301,11 @@ describes its own phase. These descriptions will be used to find reusable assets
 For questions or unsupported/unclear requests: operation=reply; answer or ask one
 concise clarification. Use name='', description='', mode=new_pose,
 base_preset_id=null, pose_instruction='', changes=[], pose_set=[], layer_order=null,
-loop=false.
+loop=false, airborne=false.
 
 For a static pose, expression, prop/accessory or outfit edit: operation=create,
 mode=new_pose, changes=[],
-base_preset_id=null, pose_set=[], layer_order=null, loop=false. Give one complete full-body
+base_preset_id=null, pose_set=[], layer_order=null, loop=false, airborne=false. Give one complete full-body
 pose_instruction. For followup edits, describe the changes and preserve everything
 else in the selected previous pose. Output is ONE complete transparent image;
 there are NO isolated body parts, attachment points or separate layers.
@@ -318,6 +318,12 @@ cycle or a sequence of poses create motion. A running/walking request defaults
 to motion; an expression, outfit change or simple pose such as 'vẫy chào' may be
 one still unless movement is requested. An explicit request for one still pose
 always creates a static image instead of a sequence.
+Vietnamese phrases such as 'hành động', 'chuyển động', 'động tác', 'hoạt ảnh',
+'ảnh động' or 'GIF' explicitly request motion, even when the named action
+could also be depicted in a single pose. Plan distinct phases that show the
+requested action developing over time; one representative pose is insufficient.
+A selected still pose is a reference for the character's appearance, not a
+reason to turn a new action into a still.
 
 Use operation=create, mode=new_pose, changes=[], base_preset_id=null,
 layer_order=null and 2 to 12 ordered PoseSpec entries in pose_set for motion.
@@ -339,6 +345,10 @@ repetition is requested. For loops, sample phases i/N, avoid a duplicate end
 frame and make LAST -> FIRST continue naturally. For one-shot actions, sample
 phases i/(N-1), including the start and completed end pose; no forced end-to-start
 connection. A one-shot action that returns to rest may share start/end poses.
+Set airborne=true only when the action intentionally lifts the character's feet
+off the shared ground baseline. Otherwise set airborne=false so the exported
+frames can be aligned to the same floor. This describes the intended action,
+not accidental placement differences between cells of the sprite sheet.
 Frames represent equally spaced times. Preserve camera, anatomical scale and
 ground plane. Locomotion is in place by default; allow action-specific vertical
 or horizontal motion (a jump rises and lands, a sit lowers the hips, a turn

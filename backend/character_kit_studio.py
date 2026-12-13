@@ -1,5 +1,6 @@
 """Style-scoped character jobs using the lab's image pipeline, without its web app."""
 from concurrent.futures import ThreadPoolExecutor
+import copy
 import json
 from pathlib import Path
 import re
@@ -39,6 +40,20 @@ def allowed_file(relative):
         relative))
 
 
+def preset_output_id(kit_id, preset_id):
+    output_id = preset_id.removeprefix('custom_')
+    return output_id if re.fullmatch(r'[a-f0-9]{32}', output_id) else uuid.uuid5(uuid.UUID(kit_id), preset_id).hex
+
+
+def published_preview_paths(config):
+    paths = {preset['image'] for preset in config.get('presets', {}).values()
+             if preset.get('kind') == 'image' and preset.get('image') != 'master.png'}
+    for animation in config.get('animations', {}).values():
+        paths.update((animation['sprite'], animation['manifest'],
+                      animation.get('gif') or (Path(animation['manifest']).parent / 'animation.gif').as_posix()))
+    return paths
+
+
 def run_direct_chat(*args, **kwargs):
     return run_chat(*args, **kwargs, reference_only=True)
 
@@ -63,6 +78,13 @@ class CharacterKitStudio:
                     self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
         for style in self.root.iterdir() if self.root.exists() else []:
             if style.is_dir() and not style.is_symlink():
+                for metadata_path in style.glob('*/outputs.json'):
+                    metadata = read_json(metadata_path, {})
+                    if any(value.get('hidden') for value in metadata.values()):
+                        try:
+                            self.sync_public(style.name, metadata_path.parent.name)
+                        except (FileNotFoundError, KeyError, OSError, ValueError):
+                            pass  # A damaged old kit must not prevent other kits from loading.
                 self.rebuild_index(style.name)
 
     def directory(self, style_id, kit_id):
@@ -168,7 +190,7 @@ class CharacterKitStudio:
         public = self.root / style_id / kit_id
         root = public / 'kit'
         config = read_json(root / 'character_presets.json', {})
-        metadata = read_json(public / 'outputs.json', {})
+        metadata = self.output_metadata(style_id, kit_id)
         character = read_json(public / 'ai.json') or read_json(directory / 'image.json')
         results = {row['presetId']: row for row in custom_results(directory / 'kit')}
         frame_ids = {frame['presetId'] for animation in config.get('animations', {}).values()
@@ -191,10 +213,7 @@ class CharacterKitStudio:
 
         for key, preset in config.get('presets', {}).items():
             if key != 'master' and key not in frame_ids and preset.get('kind') == 'image':
-                output_id = key.removeprefix('custom_')
-                if not re.fullmatch(r'[a-f0-9]{32}', output_id):
-                    output_id = uuid.uuid5(uuid.UUID(kit_id), key).hex
-                append(output_id, key, preset['image'], preset)
+                append(preset_output_id(kit_id, key), key, preset['image'], preset)
         for turn, animation in config.get('animations', {}).items():
             gif = export_motion_gif(root, animation)
             append(turn, animation['frames'][0]['presetId'], gif, animation)
@@ -214,7 +233,87 @@ class CharacterKitStudio:
                                    'name': name or output['name'], 'createdAt': output['createdAt'],
                                    'hidden': hidden}
             write_json(path, metadata)
+            if hidden:
+                self.sync_public(style_id, kit_id)
+                self.rebuild_index(style_id)
             return {**output, 'name': name or output['name']}
+
+    def output_metadata(self, style_id, kit_id):
+        metadata = read_json(self.root / style_id / kit_id / 'outputs.json', {})
+        deleted = read_json(self.work_root / style_id / kit_id / 'deleted_outputs.json', [])
+        return {**metadata, **{output_id: {'hidden': True} for output_id in deleted}}
+
+    def visible_config(self, kit_id, config, metadata):
+        """Keep private results for chat history, but exclude deleted outputs from publication."""
+        visible = copy.deepcopy(config)
+        hidden = {key for key, value in metadata.items() if value.get('hidden')}
+        removed_frames = set()
+        for turn in hidden:
+            animation = visible.get('animations', {}).pop(turn, None)
+            if animation:
+                removed_frames.update(frame['presetId'] for frame in animation['frames'])
+        visible['presets'] = {key: preset for key, preset in visible.get('presets', {}).items()
+                              if key not in removed_frames and preset_output_id(kit_id, key) not in hidden}
+        if visible.get('default_preset') not in visible['presets']:
+            visible['default_preset'] = next(iter(visible['presets']), None)
+        return visible
+
+    def sync_public(self, style_id, kit_id):
+        """Publish only live outputs and remove obsolete generated files in style_kits."""
+        directory = self.directory(style_id, kit_id)
+        target = self.root / style_id / kit_id
+        metadata_path = target / 'outputs.json'
+        public_metadata = read_json(metadata_path, {})
+        hidden = {key for key, value in public_metadata.items() if value.get('hidden')}
+        if hidden:
+            directory = self.ensure_workspace(style_id, kit_id)
+            deleted_path = directory / 'deleted_outputs.json'
+            deleted = set(read_json(deleted_path, [])) | hidden
+            write_json(deleted_path, sorted(deleted))
+            write_json(metadata_path, {key: value for key, value in public_metadata.items()
+                                       if key not in hidden})
+        source = directory / 'kit'
+        config = read_json(source / 'character_presets.json', {})
+        metadata = self.output_metadata(style_id, kit_id)
+        visible = self.visible_config(kit_id, config, metadata)
+        frame_ids = {frame['presetId'] for animation in visible.get('animations', {}).values()
+                     for frame in animation['frames']}
+        has_outputs = any(key != 'master' and key not in frame_ids and preset.get('kind') == 'image'
+                          for key, preset in visible['presets'].items()) or bool(visible.get('animations'))
+        public_kit = target / 'kit'
+        if public_kit.is_symlink() or not public_kit.resolve().is_relative_to(self.root):
+            raise FileNotFoundError
+        if not has_outputs:
+            (target / 'ai.json').unlink(missing_ok=True)
+            if public_kit.is_dir():
+                shutil.rmtree(public_kit)
+            return
+        for animation in visible.get('animations', {}).values():
+            animation['gif'] = export_motion_gif(source, animation)
+        paths = published_preview_paths(visible)
+        write_json(public_kit / 'character_presets.json', visible)
+        for relative in sorted(paths):
+            if not allowed_file(relative):
+                raise ValueError('Đường dẫn kết quả AI không hợp lệ.')
+            if source != public_kit:
+                write_bytes(public_kit / relative, safe_file(source, relative).read_bytes())
+        previews = public_kit / 'previews'
+        if previews.is_dir():
+            for path in previews.rglob('*'):
+                if path.is_file():
+                    relative = path.relative_to(public_kit).as_posix()
+                    if allowed_file(relative) and relative not in paths:
+                        path.unlink()
+            for path in sorted((path for path in previews.rglob('*') if path.is_dir()),
+                               key=lambda path: len(path.parts), reverse=True):
+                if not any(path.iterdir()):
+                    path.rmdir()
+        outputs = self.output_items(style_id, kit_id)
+        latest = outputs[-1]
+        image = self.generated_metadata(style_id, kit_id, directory, latest['preview'])
+        image['status'] = (visible.get('animations', {}).get(latest['outputId'], {})
+                           or visible['presets'].get(latest['presetId'], {})).get('status', 'review_passed')
+        write_json(target / 'ai.json', image)
 
     def generated_metadata(self, style_id, kit_id, directory, relative):
         image = read_json(directory / 'image.json')
@@ -226,28 +325,12 @@ class CharacterKitStudio:
         """Commit generated images/config only; source and AI caches stay private."""
         directory = self.directory(style_id, kit_id)
         root = directory / 'kit'
-        config = read_json(root / 'character_presets.json')
-        paths = {'character_presets.json'}
-        paths.update(preset['image'] for preset in config['presets'].values()
-                     if preset.get('kind') == 'image' and preset.get('image') != 'master.png')
-        for animation in config.get('animations', {}).values():
-            animation['gif'] = export_motion_gif(root, animation)
-            paths.update([animation['sprite'], animation['manifest'], animation['gif']])
-        write_json(root / 'character_presets.json', config)
-        paths.add(result['image'])
         target = self.root / style_id / kit_id
-        for relative in sorted(paths):
-            if not allowed_file(relative) or relative in {'source.png', 'master.png'}:
-                raise ValueError('Đường dẫn kết quả AI không hợp lệ.')
-            if target != directory:
-                write_bytes(target / 'kit' / relative, safe_file(root, relative).read_bytes())
-        image = self.generated_metadata(style_id, kit_id, directory, result['image'])
-        image['status'] = result['status']
-        write_json(target / 'ai.json', image)
         metadata_path = target / 'outputs.json'
         metadata = read_json(metadata_path, {})
         metadata.setdefault(result['turnId'], {'name': result['name'], 'createdAt': result['createdAt']})
         write_json(metadata_path, metadata)
+        self.sync_public(style_id, kit_id)
 
     def remove_workspace(self, style_id, kit_id):
         path = self.work_root / style_id / kit_id
@@ -301,6 +384,10 @@ class CharacterKitStudio:
         if not allowed_file(relative) or any(part.startswith('.') for part in relative.split('/')):
             raise FileNotFoundError
         public = self.root / style_id / kit_id / 'kit'
+        if relative.startswith('previews/'):
+            config = read_json(public / 'character_presets.json', {})
+            if relative not in published_preview_paths(config):
+                raise FileNotFoundError
         path = safe_file(public, relative) if relative not in {'source.png', 'master.png'} and (public / relative).is_file() else safe_file(root, relative)
         if not path.is_file():
             raise FileNotFoundError
@@ -313,6 +400,10 @@ class CharacterKitStudio:
             job = read_json(directory / 'job.json', {'status': 'uploaded', 'events': [], 'error': None})
             root = directory / 'kit'
             config = read_json(root / 'character_presets.json', {})
+            public = self.root / style_id / kit_id
+            output_metadata = self.output_metadata(style_id, kit_id)
+            visible = self.visible_config(kit_id, config, output_metadata)
+            hidden_turns = {turn for turn, value in output_metadata.items() if value.get('hidden')}
             prefix = f'/api/styles/{style_id}/kits/{kit_id}/files/'
             original = read_json(directory / 'image.json')
             reference = None
@@ -323,12 +414,18 @@ class CharacterKitStudio:
                 elif (directory / ('original.' + original['format'])).is_file():
                     reference = original
             def animation_urls(animation):
+                gif = animation.get('gif') or (Path(animation['manifest']).parent / 'animation.gif').as_posix()
                 return {**animation, 'sprite': prefix + animation['sprite'],
-                        **({'gif': prefix + animation['gif']} if animation.get('gif') else {}),
+                        'gif': prefix + gif,
                         'manifest': prefix + animation['manifest'],
                         'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
             chat = read_json(directory / 'chat.json', {'messages': []})['messages']
             for message in chat:
+                if message.get('turnId') in hidden_turns:
+                    message.pop('image', None)
+                    message.pop('animation', None)
+                    message['text'] = 'Kết quả này đã được xóa khỏi bộ kit.'
+                    continue
                 # Older saved chats also display a single GIF on their next read.
                 if message.get('animation'):
                     message['image'] = export_motion_gif(root, message.pop('animation'))
@@ -337,14 +434,14 @@ class CharacterKitStudio:
             names = {result['presetId']: result['name'] for result in custom_results(root)}
             presets = [{'id': key, 'name': names.get(key, key),
                         **value, 'imageUrl': prefix + value['image']}
-                       for key, value in config.get('presets', {}).items() if value.get('kind') == 'image' and key != 'master']
+                       for key, value in visible.get('presets', {}).items() if value.get('kind') == 'image' and key != 'master']
             animations = [{'id': key, **animation_urls(value)}
-                          for key, value in config.get('animations', {}).items()]
+                          for key, value in visible.get('animations', {}).items()]
             return {'kit': image, 'reference': reference, 'status': job['status'], 'error': job.get('error'),
                     'events': job.get('events', []), 'chat': chat, 'presets': presets, 'animations': animations,
                     'canChat': image['format'] != 'svg' and job['status'] != 'unsupported',
                     'canResume': job['status'] in {'failed', 'interrupted'} and job.get('workKind') == 'chat',
-                    'configUrl': prefix + 'character_presets.json' if config else None}
+                    'configUrl': prefix + 'character_presets.json' if (public / 'kit/character_presets.json').is_file() else None}
 
     def enqueue(self, directory, job):
         job.update(status='queued', updatedAt=now(), error=None, events=[])

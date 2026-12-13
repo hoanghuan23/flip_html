@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
+from image_asset_generator import ImageServiceError
 
 from .catalog import read_json
-from .chat import run_chat
+from .chat import explicitly_requests_motion, run_chat
 from .models import ChatPlan
 from .pipeline import CANVAS, assemble, png_bytes, run
 from .test_pipeline import FixtureService, fixture_image
@@ -141,6 +142,68 @@ class ChatTests(unittest.TestCase):
         self.assertIn(result['presetId'], config['presets'])
         image = assemble(self.kit, result['preset'], read_json(self.kit / 'layout.json'))
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
+
+    def test_explicit_action_replans_static_result_as_motion(self):
+        self.service = CycleFixtureService(self.kit)
+        self.service.plan = motion_plan('Ngáp ngủ', ['Bắt đầu ngáp', 'Há miệng che tay', 'Khép miệng'], loop=False)
+        original_vision = self.service.vision
+
+        def first_plan_is_static(label, prompt, references, schema):
+            if label == 'chat_plan':
+                self.service.calls.append((label, len(references)))
+                return ChatPlan.model_validate(new_plan(name='Ngáp ngủ', pose_instruction='Yawning pose.')).model_dump()
+            if label == 'chat_plan_motion_retry':
+                self.service.calls.append((label, len(references)))
+                return ChatPlan.model_validate(self.service.plan).model_dump()
+            return original_vision(label, prompt, references, schema)
+
+        self.service.vision = first_plan_is_static
+        result = self.chat(text='nhân vật hành động ngáp ngủ')
+        self.assertEqual(result['animation']['frameCount'], 3)
+        self.assertEqual([label for label, _ in self.service.calls],
+                         ['chat_plan', 'chat_plan_motion_retry', 'chat_cycle_sheet', 'chat_set_review'])
+        self.assertFalse((self.kit / '_internal/chat' / f'{1:032x}' / 'pose.png').exists())
+
+    def test_explicit_static_request_takes_precedence(self):
+        self.assertTrue(explicitly_requests_motion('nhân vật hành động ngáp ngủ'))
+        self.assertTrue(explicitly_requests_motion('Tạo GIF vẫy tay'))
+        self.assertFalse(explicitly_requests_motion('Tạo một ảnh tĩnh tư thế hành động ngáp ngủ'))
+        self.assertFalse(explicitly_requests_motion('Ngáp ngủ, không cần GIF'))
+
+    def test_transparent_sheet_rejection_retries_with_visible_alpha_prompt(self):
+        self.service = CycleFixtureService(self.kit)
+        original_image = self.service.image
+        retries = []
+
+        def rejected_once(label, prompt, references, canvas):
+            if label == 'chat_cycle_sheet':
+                raise ImageServiceError('/generate-image trả HTTP 502: Image must contain visible content and the requested transparent alpha',
+                                        status=502, transient=True)
+            retries.append((label, prompt))
+            return original_image('chat_cycle_sheet', prompt, references, canvas)
+
+        self.service.image = rejected_once
+        result = self.chat(text='Tạo chuyển động chạy tại chỗ')
+        self.assertEqual(result['animation']['frameCount'], 6)
+        self.assertEqual(retries[0][0], 'chat_cycle_sheet_retry')
+        self.assertIn('visible character artwork in every used grid cell', retries[0][1])
+        self.assertTrue((self.kit / '_internal/chat' / f'{1:032x}' / 'motion_sheet_retry.json').exists())
+
+    def test_resumed_sheet_skips_known_failed_primary_request(self):
+        self.service = CycleFixtureService(self.kit)
+        turn = self.kit / '_internal/chat' / f'{1:032x}'
+        turn.mkdir(parents=True)
+        (turn / 'motion_sheet_retry.json').write_text('{"reason":"upstream HTTP 502"}', encoding='utf-8')
+        original_image = self.service.image
+        labels = []
+
+        def only_retry(label, prompt, references, canvas):
+            labels.append(label)
+            return original_image('chat_cycle_sheet', prompt, references, canvas)
+
+        self.service.image = only_retry
+        self.chat(text='Tạo chuyển động chạy tại chỗ')
+        self.assertEqual(labels, ['chat_cycle_sheet_retry'])
 
     def test_followup_edits_the_selected_complete_image(self):
         first = self.chat()

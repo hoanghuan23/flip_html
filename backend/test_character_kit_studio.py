@@ -276,6 +276,12 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.client.post(output_url + '/delete').status_code, 200)
         items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
         self.assertEqual([item['outputId'] for item in items], [second_id])
+        self.assertNotIn(first['presets'][0]['id'],
+                         json.loads((self.path(kit) / 'kit/character_presets.json').read_text())['presets'])
+        self.assertFalse((self.path(kit) / 'kit' / first['presets'][0]['image']).exists())
+        self.assertNotIn(first_id, json.loads((self.path(kit) / 'outputs.json').read_text()))
+        self.assertIn(first_id, json.loads((self.manager.directory(self.style, kit['id']) / 'deleted_outputs.json').read_text()))
+        self.assertEqual(self.client.get(first['presets'][0]['imageUrl']).status_code, 404)
         detail = self.client.get(self.url + '/' + kit['id']).json()
         self.assertEqual(len(detail['chat']), 4, 'Removing a card preserves the conversation and editing references')
         self.assertEqual(self.client.get(items[0]['imageUrl']).status_code, 200)
@@ -286,6 +292,44 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertNotIn(first_id, [item['outputId'] for item in items], 'Publication does not restore removed cards')
         self.assertEqual(self.client.post(output_url + '/delete').status_code, 404)
         self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/outputs/' + '0' * 32 + '/name', json={'name': 'Không tồn tại'}).status_code, 404)
+
+    def test_deleted_motion_is_removed_from_published_style_kit_and_stays_deleted(self):
+        kit = self.reference()
+        still = self.chat(kit)
+        self.manager.chat_runner = offline_motion
+        motion = self.chat(kit, 'Chạy liên tục')
+        turn = motion['chat'][-1]['turnId']
+        animation = motion['animations'][0]
+        published = self.path(kit)
+        gif = published / 'kit/previews/animations' / turn / 'animation.gif'
+        self.assertTrue(gif.is_file())
+
+        response = self.client.post(self.url + '/' + kit['id'] + '/outputs/' + turn + '/delete')
+        self.assertEqual(response.status_code, 200, response.text)
+        config = json.loads((published / 'kit/character_presets.json').read_text(encoding='utf-8'))
+        self.assertNotIn(turn, config.get('animations', {}))
+        self.assertNotIn(turn, json.loads((published / 'outputs.json').read_text()))
+        self.assertTrue(all(frame['presetId'] not in config['presets'] for frame in animation['frames']))
+        self.assertFalse(gif.exists())
+        self.assertEqual(self.client.get(motion['chat'][-1]['image']).status_code, 404)
+        self.assertEqual([item['format'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['png'])
+
+        self.manager.chat_runner = offline_pose
+        self.chat(kit, 'Cười thêm một chút')
+        config = json.loads((published / 'kit/character_presets.json').read_text(encoding='utf-8'))
+        self.assertNotIn(turn, config.get('animations', {}))
+
+    def test_deleting_last_output_unpublishes_kit_but_keeps_chat_session(self):
+        kit = self.reference()
+        view = self.chat(kit)
+        turn = view['chat'][-1]['turnId']
+        published = self.path(kit)
+        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/outputs/' + turn + '/delete').status_code, 200)
+        self.assertFalse((published / 'ai.json').exists())
+        self.assertFalse((published / 'kit').exists())
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        self.assertEqual(self.client.get(view['presets'][0]['imageUrl']).status_code, 404)
+        self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 200)
 
     def test_saved_sprite_chat_is_served_as_a_single_gif(self):
         kit = self.upload()

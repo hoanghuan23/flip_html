@@ -3,7 +3,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from .motion_grid import slice_motion_sheet
+from .motion_grid import align_grounded_frames, slice_motion_sheet
 
 
 class MotionGridTests(unittest.TestCase):
@@ -41,3 +41,14 @@ class MotionGridTests(unittest.TestCase):
         sheet = Image.new('RGBA', (240, 200), 'red')
         with self.assertRaisesRegex(ValueError, 'không theo đúng lưới'):
             slice_motion_sheet(sheet, 6, 3, 2, (80, 100), loop=True)
+
+    def test_grounded_frame_shifted_within_sheet_is_aligned_without_resizing(self):
+        frames = []
+        for top in (20, 20, 20, 0):
+            image = Image.new('RGBA', (80, 100))
+            ImageDraw.Draw(image).rectangle((20, top, 60, top + 70), fill='red')
+            frames.append(image)
+        aligned, offsets = align_grounded_frames(frames)
+        self.assertEqual(offsets, [0, 0, 0, 20])
+        self.assertEqual([frame.getchannel('A').getbbox() for frame in aligned], [(20, 20, 61, 91)] * 4)
+        self.assertEqual(frames[3].getchannel('A').getbbox(), (20, 0, 61, 71))

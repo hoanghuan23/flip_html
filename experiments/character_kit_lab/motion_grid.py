@@ -1,4 +1,6 @@
 """Read transparent sheet gutters before cutting frames from an AI-authored grid."""
+from statistics import median
+
 from PIL import Image
 
 
@@ -68,3 +70,26 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
         images.append(image)
     return images, {'columns': detected_columns, 'rows': detected_rows,
                     'sourceIndices': indices, 'adjusted': changed}
+
+
+def align_grounded_frames(frames):
+    """Remove whole-cell vertical drift while keeping each pose at its authored scale."""
+    bounds = [frame.getchannel('A').point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+              for frame in frames]
+    bottoms = [box[3] for box in bounds if box]
+    if not bottoms:
+        return frames, [0] * len(frames)
+    baseline = round(median(bottoms))
+    aligned, offsets = [], []
+    for frame, box in zip(frames, bounds):
+        offset = baseline - box[3] if box else 0
+        if abs(offset) <= 2 or (box and (box[1] + offset < 0 or box[3] + offset > frame.height)):
+            offset = 0
+        if offset:
+            moved = Image.new('RGBA', frame.size)
+            moved.paste(frame, (0, offset))
+            aligned.append(moved)
+        else:
+            aligned.append(frame)
+        offsets.append(offset)
+    return aligned, offsets

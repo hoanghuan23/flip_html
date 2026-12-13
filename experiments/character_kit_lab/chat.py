@@ -4,6 +4,7 @@ import math
 import uuid
 from pathlib import Path
 import re
+import unicodedata
 
 from PIL import Image
 
@@ -12,6 +13,15 @@ from .catalog import custom_results, read_json, restore_custom
 from .models import ChatPlan, Identity, Review
 from .pipeline import (CANVAS, Service, assemble, png_bytes, sha, sheet, source_references, write_bytes, write_json)
 from .part_storage import migrate_kit
+
+
+def explicitly_requests_motion(message):
+    """Recognize an explicit output request, leaving ordinary pose verbs to the planner."""
+    plain = ''.join(char for char in unicodedata.normalize('NFD', message.casefold())
+                    if unicodedata.category(char) != 'Mn').replace('đ', 'd')
+    if re.search(r'\b(anh tinh|hinh tinh|tu the tinh|khong (can |muon )?(gif|chuyen dong|hoat anh)|chi (can |muon )?mot (tu the|khung hinh))\b', plain):
+        return False
+    return bool(re.search(r'\b(hanh dong|chuyen dong|dong tac|cu dong|hoat anh|anh dong|gif|animation|animate)\b', plain))
 
 
 def prepare_context(root, request, turn, *, reference_only=False):
@@ -108,6 +118,18 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         plan_path = turn / 'plan.json'
         plan = (ChatPlan.model_validate(read_json(plan_path)).model_dump() if plan_path.exists()
                 else service.vision('chat_plan', planning, references, ChatPlan))
+        if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
+            emit('AI đang lập lại các pha chuyển động theo yêu cầu…')
+            correction = (planning + '\nMOTION CORRECTION: The user explicitly requested an action/animation. '
+                          'A single still pose does not fulfill this request. Return a create plan with '
+                          'mode=new_pose and 2 to 12 distinct ordered PoseSpec frames in pose_set. '
+                          'Show the requested action progressing through preparation, execution and recovery; '
+                          'choose loop based on the requested behavior. Preserve the original identity, '
+                          'appearance, and requested view. Return only the corrected JSON plan.\n'
+                          'REJECTED STATIC PLAN:\n' + json.dumps(plan, ensure_ascii=False))
+            plan = service.vision('chat_plan_motion_retry', correction, references, ChatPlan)
+            if plan['operation'] != 'create' or not plan.get('pose_set'):
+                raise ValueError('AI chưa lập được các pha chuyển động để tạo GIF. Hãy gửi lại yêu cầu với các pha cụ thể hơn.')
         if plan['operation'] == 'create' and not plan.get('view'):
             base = context['config']['presets'].get(plan.get('base_preset_id') or chosen, {})
             plan = {**plan, 'view': base.get('view') or identity.get('view', 'front')}
@@ -223,7 +245,24 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         if selected_index:
             prompt += f'\nReference {selected_index} is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
         prompt = direct_reference_prompt(prompt, references)
-        raw = service.image('chat_cycle_sheet', prompt, references, size)
+        from image_asset_generator import ImageServiceError
+        retry_prompt = (prompt + '\nRETRY REQUIREMENT: Return a nonempty PNG sprite sheet with visible '
+                        'character artwork in every used grid cell and real transparent alpha in the '
+                        'margins and unused cells. Keep each character fully inside its cell; no opaque '
+                        'background, checkerboard, blank sheet or text-only response.')
+        retry_marker = turn / 'motion_sheet_retry.json'
+        if retry_marker.exists():
+            emit('2. Thử lại sprite sheet với yêu cầu nền trong suốt…')
+            raw = service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
+        else:
+            try:
+                raw = service.image('chat_cycle_sheet', prompt, references, size)
+            except ImageServiceError as error:
+                if error.status != 502:
+                    raise
+                write_json(retry_marker, {'reason': 'upstream HTTP 502'})
+                emit('2. Dịch vụ tạo ảnh gặp lỗi 502; thử tạo lại sprite sheet…')
+                raw = service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
         validate_png(raw, transparent=True, expected_size=size)
         write_bytes(author_path, raw)
     else:
@@ -231,8 +270,13 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     validate_png(author_path.read_bytes(), transparent=True, expected_size=size)
     with Image.open(author_path) as source:
         authored = source.convert('RGBA')
-    from .motion_grid import slice_motion_sheet
+    from .motion_grid import align_grounded_frames, slice_motion_sheet
     sliced, source_grid = slice_motion_sheet(authored, count, columns, rows, CANVAS, loop=loop)
+    if not plan.get('airborne', False):
+        sliced, offsets = align_grounded_frames(sliced)
+        if any(offsets):
+            emit('3. Căn lại mặt đất giữa các khung hình…')
+            source_grid['verticalOffsets'] = offsets
     if source_grid['adjusted']:
         emit(f'3. Nhận diện lưới thực tế {source_grid["columns"]}×{source_grid["rows"]}; '
              f'lấy {count} pha cách đều và giữ cùng tỷ lệ…')
@@ -240,7 +284,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     for index, spec in enumerate(plan['pose_set']):
         emit(f'3. Cắt khung {index + 1}/{count} từ sprite sheet…')
         x, y = index % columns * CANVAS[0], index // columns * CANVAS[1]
-        # Retain exactly the same scale, baseline and root in every cell.
+        # Keep each pose's scale and horizontal placement while correcting floor drift.
         image = sliced[index]
         raw = png_bytes(image)
         checks.extend(image_checks(raw, str(index + 1)))
