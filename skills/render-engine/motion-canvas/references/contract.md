@@ -46,7 +46,7 @@ The checker samples within each action window, ignores opacity/style-only change
 and requires child joint/geometry changes for articulated motion. Root translation
 alone is valid for a rigid prop, not for a walking or bending character.
 
-Supplied Xeko characters with animation_mode template_kit use KitCharacter with
+Legacy previews with animation_mode template_kit use KitCharacter with
 character("EXACT_ID"). Select the planned initial preset explicitly. Position is the
 ground point; height is screen pixels. Use finite run(duration,{cadence,endCadence,lean}),
 jump(duration,{height}), poseTo(preset,duration) and laugh(duration) generators.

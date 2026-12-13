@@ -139,16 +139,20 @@ class CharacterKitStudio:
             names = {path.parent.name for path in style.glob('*/ai.json')}
             # Older character jobs used image.json for the uploaded reference.
             names.update(path.parent.name for path in style.glob('*/image.json'))
+            names.update(path.parent.name for path in (self.work_root / style_id).glob('*/image.json'))
             for kit_id in sorted(names):
                 try:
                     directory = self.directory(style_id, kit_id)
                     item = read_json(style / kit_id / 'ai.json')
                     if item is None:
-                        results = custom_results(directory / 'kit')
-                        if not results:
-                            continue
-                        result = results[-1]
-                        item = self.generated_metadata(style_id, kit_id, directory, result['image'])
+                        reference = read_json(directory / 'image.json')
+                        if reference and reference.get('origin') == 'reference':
+                            item = reference
+                        else:
+                            results = custom_results(directory / 'kit')
+                            if not results:
+                                continue
+                            item = self.generated_metadata(style_id, kit_id, directory, results[-1]['image'])
                     outputs = self.output_items(style_id, kit_id)
                 except FileNotFoundError:
                     # An incomplete old kit must not hide newer, usable kits.
@@ -196,6 +200,17 @@ class CharacterKitStudio:
         frame_ids = {frame['presetId'] for animation in config.get('animations', {}).values()
                      for frame in animation['frames']}
         outputs = []
+
+        original = directory / 'kit/source.png'
+        if character.get('origin') in {'reference', 'ai'} and original.is_file():
+            saved = metadata.get('original', {})
+            if not saved.get('hidden'):
+                outputs.append({**character, 'id': kit_id, 'outputId': 'original',
+                                'name': saved.get('name') or character['name'] + ' - ảnh gốc',
+                                'createdAt': saved.get('createdAt') or character['createdAt'],
+                                'filename': 'source.png', 'format': 'png', 'size': original.stat().st_size,
+                                'framing': artwork_framing(original), 'preview': 'source.png',
+                                'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/source.png'})
 
         def append(output_id, preset_id, relative, spec):
             saved = metadata.get(output_id, {})
@@ -292,6 +307,13 @@ class CharacterKitStudio:
             animation['gif'] = export_motion_gif(source, animation)
         paths = published_preview_paths(visible)
         write_json(public_kit / 'character_presets.json', visible)
+        reference = source / 'source.png'
+        published_reference = public_kit / 'source.png'
+        if reference.is_file() and not metadata.get('original', {}).get('hidden'):
+            if reference != published_reference:
+                write_bytes(published_reference, reference.read_bytes())
+        else:
+            published_reference.unlink(missing_ok=True)
         for relative in sorted(paths):
             if not allowed_file(relative):
                 raise ValueError('Đường dẫn kết quả AI không hợp lệ.')
@@ -309,7 +331,7 @@ class CharacterKitStudio:
                 if not any(path.iterdir()):
                     path.rmdir()
         outputs = self.output_items(style_id, kit_id)
-        latest = outputs[-1]
+        latest = next(output for output in reversed(outputs) if output['outputId'] != 'original')
         image = self.generated_metadata(style_id, kit_id, directory, latest['preview'])
         image['status'] = (visible.get('animations', {}).get(latest['outputId'], {})
                            or visible['presets'].get(latest['presetId'], {})).get('status', 'review_passed')
@@ -536,6 +558,11 @@ class CharacterKitStudio:
         self.rebuild_index(style_id)
 
     def work(self, style_id, kit_id):
+        from character_media import kit_lock
+        with kit_lock(self.work_root.parent, style_id, kit_id):
+            return self._work_unlocked(style_id, kit_id)
+
+    def _work_unlocked(self, style_id, kit_id):
         with self.lock:
             if self.closed:
                 return

@@ -58,7 +58,7 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
         </section>;
       })}
     </section>)}
-    {!loading && !failed && !count && <p className={s.empty}>Chưa có kit do AI tạo. Tải ảnh tham chiếu và gửi mô tả để tạo kit.</p>}
+    {!loading && !failed && !count && <p className={s.empty}>Chưa có ảnh trong thư viện kit. Tải ảnh nhân vật lên để bắt đầu.</p>}
     {!loading && !failed && count > 0 && !visible.length && <div className={s.empty}>
       <p>Không có kit phù hợp với bộ lọc.</p>
       <button type="button" onClick={() => { setQuery(''); setCharacter('all'); setType('all'); }}>Xóa bộ lọc</button>

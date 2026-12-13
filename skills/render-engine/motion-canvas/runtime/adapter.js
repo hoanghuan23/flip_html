@@ -99,12 +99,14 @@ function inspect(motionTargets = []) {
   const subjects = {};
   const rigs = {};
   const kits = {};
+  const media = {};
   const scene = player.playback.currentScene;
   for (const key of motionTargets) {
     const root = scene.getNode(key);
     if (!root || !root.parent()) continue;
     if (TrustedCharacterRig && root instanceof TrustedCharacterRig) rigs[key] = root.inspectRig();
     if (TrustedKitCharacter && root instanceof TrustedKitCharacter) kits[key] = root.inspectKit();
+    if (TrustedKitMedia && root instanceof TrustedKitMedia) media[key] = root.inspectMedia();
     const nodes = [root, ...root.findAll(() => true)];
     const painted = node => (typeof node.src === 'function' && !!node.src()) ||
       (typeof node.fill === 'function' && node.fill() != null) ||
@@ -151,7 +153,7 @@ function inspect(motionTargets = []) {
           size: [container.width(), container.height()],
         }} : {})};
     });
-  return {hash: (hash >>> 0).toString(16), different, subjects, rigs, kits, texts};
+  return {hash: (hash >>> 0).toString(16), different, subjects, rigs, kits, media, texts};
 }
 const sendError = error => parent.postMessage({type: 'preview-error', message: String(error.message ?? error)}, '*');
 window.previewReady.then(() => parent.postMessage({type: 'preview-ready'}, '*')).catch(sendError);

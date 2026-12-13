@@ -237,9 +237,9 @@ class CharacterKitStudioTests(unittest.TestCase):
             self.assertEqual(len(items), 1)
             return items[0]['outputs']
         cards = outputs()
-        self.assertEqual([card['outputId'] for card in cards], turns)
-        self.assertEqual([card['format'] for card in cards], ['png', 'gif', 'png'])
-        self.assertEqual(len({card['imageUrl'] for card in cards}), 3)
+        self.assertEqual([card['outputId'] for card in cards], ['original', *turns])
+        self.assertEqual([card['format'] for card in cards], ['png', 'png', 'gif', 'png'])
+        self.assertEqual(len({card['imageUrl'] for card in cards}), 4)
         self.assertTrue(all(card['id'] == kit['id'] for card in cards))
         for card in cards:
             self.assertEqual(self.client.get(card['imageUrl']).status_code, 200)
@@ -275,7 +275,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(response.json()['outputId'], first_id)
         self.assertEqual(self.client.post(output_url + '/delete').status_code, 200)
         items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
-        self.assertEqual([item['outputId'] for item in items], [second_id])
+        self.assertEqual([item['outputId'] for item in items], ['original', second_id])
         self.assertNotIn(first['presets'][0]['id'],
                          json.loads((self.path(kit) / 'kit/character_presets.json').read_text())['presets'])
         self.assertFalse((self.path(kit) / 'kit' / first['presets'][0]['image']).exists())
@@ -291,7 +291,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         followup = self.chat(kit)
         self.assertEqual(followup['status'], 'review_passed', followup.get('error'))
         items = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
-        self.assertEqual(len(items), 2)
+        self.assertEqual(len(items), 3)
         self.assertNotIn(first_id, [item['outputId'] for item in items], 'Publication does not restore removed cards')
         self.assertEqual(self.client.post(output_url + '/delete').status_code, 404)
         self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/outputs/' + '0' * 32 + '/name', json={'name': 'Không tồn tại'}).status_code, 404)
@@ -317,7 +317,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertTrue((self.manager.directory(self.style, kit['id']) / 'kit/previews/animations' / turn / 'animation.gif').is_file())
         self.assertEqual(self.client.get(motion['chat'][-1]['image']).headers['content-type'], 'image/gif')
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).json()['chat'][-1]['image'], motion['chat'][-1]['image'])
-        self.assertEqual([item['format'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['png'])
+        self.assertEqual([item['format'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['png', 'png'])
 
         self.manager.chat_runner = offline_pose
         followup = self.chat(kit, 'Cười thêm một chút')
@@ -334,7 +334,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/outputs/' + turn + '/delete').status_code, 200)
         self.assertFalse((published / 'ai.json').exists())
         self.assertFalse((published / 'kit').exists())
-        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        self.assertEqual([item['outputId'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['original'])
         self.assertEqual(self.client.get(view['presets'][0]['imageUrl']).status_code, 200)
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).json()['chat'][-1]['image'], view['chat'][-1]['image'])
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 200)
@@ -522,12 +522,17 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def test_reference_is_not_a_library_item_and_only_generated_outputs_are_published(self):
+    def test_reference_is_saved_to_library_immediately_and_survives_generated_outputs(self):
         kit = self.reference()
         self.assertEqual(kit['origin'], 'reference')
         self.assertFalse(self.path(kit).exists())
         self.assertEqual(self.client.get(self.url).json()['kits'], [])
-        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        initial = self.client.get(self.url + '?origin=ai').json()['kits']
+        self.assertEqual(len(initial), 1)
+        original = initial[0]['outputs'][0]
+        self.assertEqual(original['outputId'], 'original')
+        self.assertEqual(original['name'], kit['name'] + ' - ảnh gốc')
+        self.assertEqual(self.client.get(original['imageUrl']).status_code, 200)
         view = self.chat(kit)
         self.assertEqual(view['status'], 'review_passed', view.get('error'))
         self.assertEqual(view['kit']['origin'], 'ai')
@@ -538,7 +543,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.client.get(saved[0]['imageUrl']).status_code, 200)
         self.assertTrue((self.path(kit) / 'ai.json').is_file())
         self.assertFalse((self.path(kit) / 'image.json').exists())
-        self.assertFalse((self.path(kit) / 'kit/source.png').exists())
+        self.assertTrue((self.path(kit) / 'kit/source.png').exists())
         self.assertFalse((self.path(kit) / 'kit/_internal').exists())
         self.assertEqual(list(self.path(kit).glob('original.*')), [])
         workspace = self.manager.directory(self.style, kit['id'])
@@ -550,6 +555,28 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
         config = self.client.get(next_view['configUrl']).json()
         self.assertEqual(len(config['presets']), 2)
+
+    def test_original_library_card_can_be_renamed_and_removed_without_losing_reference(self):
+        kit = self.reference()
+        self.manager.close()
+        self.manager = CharacterKitStudio(self.templates, storage=self.root / 'storage', chat_runner=offline_pose)
+        self.addCleanup(self.manager.close)
+        self.app.state.character_kits = self.manager
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs'][0]['outputId'], 'original')
+        output_url = self.url + '/' + kit['id'] + '/outputs/original'
+        renamed = self.client.post(output_url + '/name', json={'name': 'Ảnh đầu vào'})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        cards = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
+        self.assertEqual(cards[0]['name'], 'Ảnh đầu vào')
+        self.assertEqual(self.client.get(cards[0]['imageUrl']).status_code, 200)
+
+        self.assertEqual(self.client.post(output_url + '/delete').status_code, 200)
+        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 200)
+        self.assertEqual(self.chat(kit)['status'], 'review_passed')
+        cards = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
+        self.assertEqual(len(cards), 1)
+        self.assertNotEqual(cards[0]['outputId'], 'original')
 
     def test_uploaded_reference_stays_unchanged_after_static_and_gif_results(self):
         kit = self.reference()
@@ -594,12 +621,12 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
         self.chat(kit, 'Tôi có thể làm gì?')
         self.assertFalse(self.path(kit).exists())
-        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        self.assertEqual([item['outputId'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['original'])
         service.plan = new_plan(view='front')
         service.fail_at = 'chat_review'
         self.assertEqual(self.chat(kit)['status'], 'failed')
         self.assertFalse(self.path(kit).exists())
-        self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
+        self.assertEqual([item['outputId'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['original'])
         service.fail_at = None
         self.client.post(self.url + '/' + kit['id'] + '/resume')
         self.assertEqual(self.wait(kit)['status'], 'review_passed')
@@ -662,7 +689,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(len(next_view['presets']), 2)
         self.assertEqual(self.client.get(self.url).json()['kits'], [])
         self.assertFalse((self.path(kit) / 'image.json').exists())
-        self.assertFalse((self.path(kit) / 'kit/source.png').exists())
+        self.assertTrue((self.path(kit) / 'kit/source.png').exists())
 
 
 if __name__ == '__main__':

@@ -74,7 +74,6 @@
   },
   "character_policy": {
     "preserve_identity": true,
-    "use_template_references": true,
     "allow_costume_changes": true,
     "allow_pose_changes": true,
     "allow_expression_changes": true,
@@ -113,7 +112,7 @@
     ]
   },
   "animation": {
-    "character": "supplied Xeko PNG parts via KitCharacter; continuous calibrated run/jump cycles and planned expression presets; preserve original identity",
+    "character": "complete reviewed character kit PNG poses and GIF actions via KitMedia; preserve original identity",
     "supporting_objects": "independent transforms for mosquitoes, wings, sweat, hearts and diagrams",
     "timing": "seekable deterministic timeline synchronized to measured narration segments",
     "camera": "brief punch-in or shake only for story reactions"

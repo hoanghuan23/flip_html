@@ -31,7 +31,10 @@ def normalize_assets(script, context):
         asset.setdefault('render_mode', default)
         if asset.get('illustration_number') is not None:
             asset['render_mode'] = 'png'
-        elif supplied_character(result, asset, context):
+        elif asset.get('animation_mode') == 'kit_media':
+            asset['render_mode'] = 'png'
+            continue
+        elif asset.get('animation_mode') == 'template_kit' and supplied_character(result, asset, context):
             asset['render_mode'] = 'png'
             asset['animation_mode'] = MODE
             asset['render_reason'] = 'Dùng ảnh bộ phận Xeko gốc và chu kỳ chạy/nhảy đã hiệu chỉnh từ thư viện.'
@@ -166,7 +169,7 @@ def image_specs(script):
     """One local canvas per asset, shared by all its poses and phases."""
     specs = []
     for asset in asset_spec(script):
-        if asset.get('render_mode') == 'code' or asset.get('animation_mode') == 'template_kit':
+        if asset.get('render_mode') == 'code' or asset.get('animation_mode') in ('template_kit', 'kit_media'):
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -380,7 +383,9 @@ class PNGAssetLibrary:
                     on_asset(row)
         from character_kits import prepare_characters
         kit_rows, _ = prepare_characters(self.script, self.context, self.output)
-        self.metadata = metadata + kit_rows
+        from character_media import prepare_media
+        media_rows, _ = prepare_media(self.script, self.context, self.output)
+        self.metadata = metadata + kit_rows + media_rows
         atomic_write(self.output / MANIFEST, json.dumps(
             {'version': 2 if any(r.get('role') for r in metadata) else 1,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size')} for row in metadata]},

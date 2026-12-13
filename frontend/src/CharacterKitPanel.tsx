@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CloudUpload, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
-import { deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, validateReference, type KitImage, type KitSession } from "./characterKitApi";
+import { deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, uploadReference, validateReference, type KitImage, type KitSession } from "./characterKitApi";
 import CharacterKitChat from "./CharacterKitChat";
 import CharacterKitLibrary from "./CharacterKitLibrary";
 import KitThumbnail from "./KitThumbnail";
@@ -19,7 +19,6 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   const [kits, setKits] = useState<KitImage[]>([]);
   const [aiKits, setAiKits] = useState<KitImage[]>([]);
   const [history, setHistory] = useState<KitSession[]>([]);
-  const [reference, setReference] = useState<{ file: File; kit: KitImage }>();
   const [session, setSession] = useState<KitImage>();
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -36,7 +35,6 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   const uploadDisabled = loading || busy || !styleId;
 
   function selectKit(id?: string, outputId?: string) {
-    setReference(undefined);
     setSession(undefined);
     setSelectedKit(id);
     setSelectedOutput(outputId);
@@ -48,10 +46,6 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
     } catch { /* Storage is optional. */ }
   }
 
-  useEffect(() => () => {
-    if (reference) URL.revokeObjectURL(reference.kit.imageUrl);
-  }, [reference]);
-
   const refreshHistory = useCallback(() => {
     const request = ++historyRequest.current;
     listKitSessions(styleId).then(result => {
@@ -60,7 +54,6 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   }, [styleId]);
 
   const openSession = useCallback((kit: KitImage) => {
-    setReference(undefined);
     setSession(kit);
     setSelectedKit(kit.id);
     setSelectedOutput(undefined);
@@ -126,19 +119,19 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
     if (!files.length || uploadDisabled || mutation.current) return;
     if (mode === "ai") {
       const file = files.at(-1)!;
+      mutation.current = true;
+      setBusy(true);
+      setError("");
+      setStatus("Đang lưu ảnh gốc vào thư viện kit…");
       try {
         validateReference(file);
-        const kit: KitImage = { id: `local-${crypto.randomUUID()}`, origin: "local", styleId,
-          name: file.name.replace(/\.[^.]+$/, ""), filename: file.name, format: file.name.split('.').at(-1) || 'png',
-          size: file.size, createdAt: new Date().toISOString(), imageUrl: URL.createObjectURL(file) };
-        setReference({ file, kit });
-        setSession(undefined);
-        setSelectedKit(undefined);
-        setSelectedOutput(undefined);
-        try { localStorage.removeItem(`character-kit-selected:${styleId}`); } catch { /* Optional. */ }
-        setError("");
-        setStatus("");
-      } catch (error) { setError(errorText(error)); }
+        const kit = await uploadReference(styleId, file);
+        openSession(kit);
+        const result = await listKits(styleId, "ai");
+        setAiKits(result.kits);
+        setStatus(`Đã lưu ${kit.name} - ảnh gốc vào thư viện kit.`);
+      } catch (error) { setError(errorText(error)); setStatus(""); }
+      finally { mutation.current = false; setBusy(false); }
       return;
     }
     mutation.current = true;
@@ -252,12 +245,11 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   }
 
   const outputs = aiKits.flatMap(kit => kit.outputs ?? [kit]);
-  const activeKit = reference?.kit
-    || outputs.find(kit => kit.id === selectedKit && kit.outputId === selectedOutput && !!selectedOutput)
+  const activeKit = outputs.find(kit => kit.id === selectedKit && kit.outputId === selectedOutput && !!selectedOutput)
     || (session?.id === selectedKit ? session : undefined)
     || outputs.filter(kit => kit.id === selectedKit).at(-1)
     || [...aiKits, ...kits].find(kit => kit.id === selectedKit);
-  const activeHistory = !reference && activeKit?.origin !== "local" ? activeKit : undefined;
+  const activeHistory = activeKit;
 
   const renderCard = (kit: KitImage) => (
     <article key={cardId(kit)} data-kit-id={kit.id} data-output-id={kit.outputId} className={`${k.card} ${kit.outputId ? k.aiCard : ""}`} aria-label={kit.name}>
@@ -376,8 +368,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
               </details>}
             </div>
           </div>}
-          <CharacterKitChat key={activeKit?.id || "empty"} styleId={styleId} kit={activeKit} referenceFile={reference?.file}
-            onSession={openSession} onSaved={refreshGenerated}
+          <CharacterKitChat key={activeKit?.id || "empty"} styleId={styleId} kit={activeKit} onSaved={refreshGenerated}
             onUpload={() => fileInput.current?.click()} uploadDisabled={uploadDisabled} onWorkingChange={setWorkingKit} />
         </div>
         {loading && <p className={k.message} role="status">Đang tải bộ kit…</p>}

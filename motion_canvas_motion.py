@@ -14,9 +14,9 @@ ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
 SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
 and render_reason explaining the choice for that specific subject's detail and motion.
-For Xeko with supplied presets/kits, preserve template_id and preset_id and use
-render_mode png with animation_mode template_kit. Its verified original parts and
-run/jump cycle are supplied by the application; never redraw him with geometry.
+For @named kit characters use render_mode png and animation_mode kit_media.
+Use complete PNG poses and GIF motion from the style kit library; never assemble
+body parts or redraw a named kit character with geometry.
 Choose independently for other assets in EVERY style, including characters. The selected
 style controls appearance, not the rendering method; ignore legacy style-wide code-only
 or PNG-only restrictions. Preserve these per-asset choices during animation generation.
@@ -46,6 +46,7 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_rigs.py', ENGINE_ROOT / 'runtime/rig.tsx', ENGINE_ROOT / 'runtime/rig-math.ts',
                ROOT / 'character_kits.py', ROOT / 'character_assets.py', ENGINE_ROOT / 'runtime/kit.tsx',
+               ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
@@ -91,16 +92,16 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, rigs=None, characters=None):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, rigs=None, characters=None, media=None):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
                              'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only,
-                             'rigs': rigs or {}, 'characters': characters or {}})
+                             'rigs': rigs or {}, 'characters': characters or {}, 'media': media or {}})
 
 
-def scene_prompt(script, index, context, previous, assets=(), characters=None):
+def scene_prompt(script, index, context, previous, assets=(), characters=None, media=None):
     from render_style import code_only_script
     phase = script['phases'][index - 1]
     image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
@@ -124,6 +125,22 @@ def scene_prompt(script, index, context, previous, assets=(), characters=None):
               'style-wide restrictions in legacy style instructions. Style controls visual appearance only. '
               'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
             + image_rules
+            + ('''\nCOMPLETE CHARACTER KIT MEDIA API (use for every animation_mode kit_media asset):
+Import {KitMedia, characterMedia} from '@flip/media'. Place one persistent
+<KitMedia ref={actor} media={characterMedia("EXACT_ASSET_ID")}
+cue="PLANNED_CUE_ID" height={340} position={[x,y]}/> for each character.
+Its default key is subject:EXACT_ASSET_ID. Position is the image centre in
+Motion Canvas coordinates. Never draw or assemble this character from parts.
+For a still cue call actor().show("CUE_ID"); for a motion cue use
+yield* actor().play("CUE_ID", seconds) for its full action window. Move the
+KitMedia root concurrently when the character travels; frame playback supplies
+the body movement. GIF playback is tied to the scene timeline and seekable.
+The available cues for this phase are listed below. Use their exact IDs and
+their planned time windows; do not substitute a static PNG for a motion cue.
+AVAILABLE CHARACTER MEDIA:\n'''
+               + json.dumps({key: value for key, value in (media or {}).items()
+                             if any(cue.get('assetId') == key for cue in phase.get('character_media', []))}, ensure_ascii=False)
+               if media else '')
             + ('''\nSUPPLIED TEMPLATE CHARACTER API (takes priority over all geometry advice):
 Import {KitCharacter, character} from '@flip/kit'. Every animation_mode template_kit
 subject MUST use <KitCharacter ref={actor} character={character("EXACT_ID")}
@@ -190,7 +207,7 @@ Place all physical character action inside its existing action window.\n'''
                if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else '')
             + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
             + '\nFor every checked target use exactly one persistent root with key="subject:EXACT_ID". '
-              'For template_kit or rigged_png, the KitCharacter/RiggedCharacter itself supplies this root; '
+              'For template_kit, rigged_png or kit_media, the trusted component itself supplies this root; '
               'do not wrap it in another node with the same key. All other instances need unique explicit keys. '
               'Put its visible geometry and joint children inside that root. Animate that root for rigid motion '
               'and its connected child parts/geometry for articulated motion. Keep these nodes attached and '
@@ -263,6 +280,8 @@ def validate_published(output, script, fingerprint, context, completed=None):
     embedded_assets(output, assets)
     from character_kits import load_characters
     load_characters(output, script, context, assets)
+    from character_media import load_media
+    load_media(output, script, assets)
     from character_rigs import load_rigs
     rigs = load_rigs(output, expected=assets) if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {}
     if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) and not rigs:
@@ -303,10 +322,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         write_asset_prompts(script, output, context)
         from character_kits import prepare_characters
         assets, characters = prepare_characters(script, context, output)
+        media = {}
     else:
         assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
         from character_kits import load_characters
         characters = load_characters(output, script, context, assets)
+        from character_media import load_media
+        media = load_media(output, script, assets)
     images = embedded_assets(output, assets)
     from character_rigs import load_rigs
     rigs = (load_rigs(output, expected=assets) if not plan_only and
@@ -337,7 +359,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             {'id': aid, 'pose': pose, 'display_size': [asset['width'], asset['height']]}
             for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
                 *((p['id'], p['description']) for p in asset['poses'])]]
-        prompt = scene_prompt(script, index, context, previous, prompt_assets, characters)
+        prompt = scene_prompt(script, index, context, previous, prompt_assets, characters, media)
         (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
         if plan_only:
             continue
@@ -364,10 +386,10 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 if on_progress:
                     on_progress('compiling', index - 1, len(script['phases']))
                 overlays = illustration_overlays(output, phase)
-                if images or overlays:
+                if images or overlays or media:
                     compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays,
                                              **({'rigs': rigs} if rigs else {}),
-                                             **({'characters': characters} if characters else {}))
+                                             **({'characters': characters} if characters else {}), media=media)
                 else:
                     compiled = compile_scene(code, phase['duration'], output,
                                              code_only=code_only_script(script))

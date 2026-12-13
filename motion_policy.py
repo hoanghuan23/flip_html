@@ -9,12 +9,11 @@ and the instant a prop attaches or releases in action.note. Keep the subject vis
 through the action. A physical process is not a fade, a pose dissolve or a rigid
 character sliding across the frame. Fade is for editorial transitions, UI and
 genuinely appearing/disappearing effects, not picking, cooking, walking or sitting.
-Choose render_mode per subject, independently of style. Characters needing physical
-joint motion use supplied template_kit parts when available, via @flip/kit KitCharacter.
-Never redraw Xeko with primitives when supplied kit parts exist. Other characters use
-connected native geometry until a user-provided PNG kit is available.
+Choose render_mode per subject, independently of style. Characters named with @ use
+complete reviewed kit PNG/GIF through KitMedia. Do not assemble their body parts.
+Other characters use connected native geometry when required.
 Do not generate character body-part PNGs, infer a rig from a full-body image, or set
-animation_mode rigged_png. PNG characters are for static or presentation motion.
+animation_mode rigged_png. Plain PNG characters are for static or presentation motion.
 Deforming code objects still use native geometry. Keep manipulated props separate.
 For walking: alternate stance/swing legs, plant the supporting foot in world
 space, swing the other with toe clearance, transfer weight, then settle. Choose
@@ -41,7 +40,7 @@ def action_motion(action, asset):
         return action['motion']
     if action['type'] == 'fade' or asset.get('category') in ('background', 'ui', 'effect'):
         return 'presentation'
-    if action['type'] == 'morph' and (asset.get('template_id') or is_template_character(asset)):
+    if action['type'] == 'morph' and asset.get('animation_mode') != 'kit_media' and (asset.get('template_id') or is_template_character(asset)):
         return 'presentation'  # Existing template presets also encode expressions.
     if action['type'] == 'morph' or (asset.get('category') == 'character'
                                      and action['type'] in ('move', 'loop')):
@@ -61,6 +60,11 @@ def motion_checks(script, index):
     for number, action in enumerate(script['phases'][index - 1]['actions']):
         asset = assets[action['target']]
         mode = action_motion(action, asset)
+        if asset.get('animation_mode') == 'kit_media':
+            cues = [cue for cue in script['phases'][index - 1].get('character_media', [])
+                    if cue.get('assetId') == asset['id'] and cue.get('start', 0) < action['end']
+                    and cue.get('end', 0) > action['start']]
+            mode = 'articulated' if any(cue['kind'] == 'motion' for cue in cues) else 'rigid'
         if mode == 'presentation' or action['type'] == 'fade':
             continue
         if action['type'] != 'loop' and action['from'] == action['to']:
@@ -70,6 +74,7 @@ def motion_checks(script, index):
                        'start': action['start'], 'end': action['end'],
                        'articulated': mode == 'articulated',
                        **({'template_kit': True} if asset.get('animation_mode') == 'template_kit' else {}),
+                       **({'kit_media': True} if asset.get('animation_mode') == 'kit_media' else {}),
                        **({'rigged': True} if asset.get('animation_mode') == 'rigged_png' else {})})
     # A run preset is a cycle, not a single morph followed by a frozen frame.
     # Check the tail separately when the last planned pose still requires running.

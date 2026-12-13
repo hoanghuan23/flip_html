@@ -496,8 +496,10 @@ def validate(script):
     for asset in assets:
         if asset.get('render_mode', 'png') not in ('png', 'code'):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
-        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png', 'template_kit'):
-            errors.append(f"{asset['id']}: animation_mode phải là static, rigged_png hoặc template_kit.")
+        if asset.get('animation_mode', 'static') not in ('static', 'rigged_png', 'template_kit', 'kit_media'):
+            errors.append(f"{asset['id']}: animation_mode không hợp lệ.")
+        if asset.get('animation_mode') == 'kit_media' and not re.fullmatch(r'[a-f0-9]{32}', asset.get('kit_id', '')):
+            errors.append(f"{asset['id']}: kit_media cần kit_id hợp lệ.")
         if asset.get('animation_mode') == 'template_kit':
             from character_kits import supplied_character
             if not supplied_character(script, asset, {}):
@@ -649,7 +651,7 @@ def validate_character_presets(script):
     errors = []
     by_id = {a.get('id'): a for a in assets if isinstance(a, dict) and isinstance(a.get('id'), str)}
     for asset in by_id.values():
-        template_character = is_template_character(asset, config)
+        template_character = (asset.get('template_id') is not None or asset.get('animation_mode') == 'template_kit') and is_template_character(asset, config)
         if 'template_id' in asset and not template_character:
             errors.append(f"{asset['id']}: template_id không tồn tại.")
         if template_character and 'preset_id' not in asset:
@@ -818,8 +820,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if kind == 'topic':
         stage('researching')
         research = research_topic(original)
-    prompt = (mode_prompt(kind, (visual or voiceover) if voiceover else text)
-              + character_preset_prompt() + prompt_suffix)
+    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text) + prompt_suffix
     if voiceover:
         prompt += ('\nNARRATED INPUT: Add voiceover to each phase. Partition ALL exact source speech '
                    'into nonempty consecutive segments below 1000 characters, without rewriting or omissions. '

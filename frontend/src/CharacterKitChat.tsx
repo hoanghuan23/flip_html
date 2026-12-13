@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ImagePlus, Sparkles, X } from 'lucide-react';
-import { chatKit, getKit, isKitWorking, resumeKit, uploadReference, type KitDetail, type KitImage } from './characterKitApi';
+import { chatKit, getKit, isKitWorking, resumeKit, type KitDetail, type KitImage } from './characterKitApi';
 import k from './CharacterKitPanel.module.css';
 
 const suggestions = ['Nhân vật cười mỉm, hai tay buông, góc nhìn chính diện', 'Tạo chuyển động chạy sang phải', 'Nhân vật nhìn từ phía sau'];
@@ -31,9 +31,9 @@ function ImagePreview({ src, alt, onClose }: { src: string; alt: string; onClose
   </dialog>;
 }
 
-export default function CharacterKitChat({ styleId, kit, referenceFile, onSession, onSaved, onUpload, uploadDisabled, onWorkingChange }: {
+export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uploadDisabled, onWorkingChange }: {
   styleId: string; kit?: KitImage; onUpload: () => void; uploadDisabled: boolean;
-  referenceFile?: File; onSession: (kit: KitImage) => void; onSaved: (kit: KitImage) => void;
+  onSaved: (kit: KitImage) => void;
   onWorkingChange: (kitId: string | undefined) => void;
 }) {
   const [detail, setDetail] = useState<KitDetail>();
@@ -46,21 +46,20 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
   const composer = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   const sending = useRef(false);
-  const referenceSession = useRef<KitImage>(undefined);
-  const referenceImage = referenceFile ? kit : detail ? detail.reference : kit?.origin !== 'ai' ? kit : undefined;
+  const referenceImage = detail ? detail.reference : kit?.origin !== 'ai' ? kit : undefined;
   const working = isKitWorking(detail?.status);
-  const disabled = submitting || working || (!detail && !referenceFile);
-  const canSend = (!!referenceFile || !!detail?.canChat) && !disabled && !uploadDisabled;
+  const disabled = submitting || working || !detail;
+  const canSend = !!detail?.canChat && !disabled && !uploadDisabled;
   const chatHint = !kit ? 'Tải ảnh tham chiếu lên hoặc mở một kit đã tạo ở bên dưới để bắt đầu.'
     : working ? 'Đang xử lý. Bạn có thể gửi yêu cầu tiếp theo khi hoàn tất.'
     : kit.format === 'svg' ? 'Chọn ảnh PNG, JPG hoặc WEBP để tạo kit bằng AI.'
     : detail?.status === 'unsupported' ? 'Hãy chọn ảnh một nhân vật đầy đủ để tạo bộ kit.'
-    : referenceFile || detail?.canChat ? ''
+    : detail?.canChat ? ''
     : 'Đang tải nhân vật…';
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    if (!kit || referenceFile) return;
+    if (!kit) return;
     const controller = new AbortController();
     let active = true;
     let timer: number | undefined;
@@ -77,7 +76,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
     }
     void poll();
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [styleId, kit?.id, referenceFile, refresh]);
+  }, [styleId, kit?.id, refresh]);
   useEffect(() => { onWorkingChange(working ? kit?.id : undefined); }, [working, kit?.id, onWorkingChange]);
   useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [detail?.chat.length, detail?.status]);
   useEffect(() => {
@@ -85,17 +84,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
   }, [detail?.status, detail?.configUrl, onSaved]);
 
   async function sendDescription() {
-    if (!referenceFile) return chatKit(styleId, kit!.id, draft.trim(), kit?.presetId);
-    referenceSession.current ??= await uploadReference(styleId, referenceFile);
-    const session = referenceSession.current;
-    try {
-      const next = await chatKit(styleId, session.id, draft.trim());
-      onSession(next.kit);
-      return next;
-    } catch (error) {
-      onSession(session);
-      throw error;
-    }
+    return chatKit(styleId, kit!.id, draft.trim(), kit?.presetId);
   }
 
   async function mutate(action: () => Promise<KitDetail>, clearDraft = false) {
@@ -142,7 +131,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
           </>}
         </div>
       </div>)}
-      {(referenceFile || detail?.canChat) && !detail?.chat.length && <div className={k.suggestions}>
+      {detail?.canChat && !detail.chat.length && <div className={k.suggestions}>
         {suggestions.map(suggestion => <button key={suggestion} type="button" disabled={disabled} onClick={() => {
           setDraft(suggestion); composer.current?.focus();
         }}>{suggestion}</button>)}
@@ -150,7 +139,7 @@ export default function CharacterKitChat({ styleId, kit, referenceFile, onSessio
     </div>
     {preview && <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(undefined)} />}
     <div className={k.composerArea}>
-      {kit && !referenceFile && !detail && !error && <p className={k.message} role="status">Đang tải nhân vật…</p>}
+      {kit && !detail && !error && <p className={k.message} role="status">Đang tải nhân vật…</p>}
       {detail && working && <p className={k.message} role="status">{statusLabels[detail.status]}{detail.events.length ? ` · ${detail.events.at(-1)?.message}` : ''}</p>}
       {(error || detail?.error) && <p className={`${k.message} ${k.error}`} role="alert">{error || detail?.error}</p>}
       {error && <button type="button" onClick={() => setRefresh(value => value + 1)}>Tải lại nhân vật</button>}

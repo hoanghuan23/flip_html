@@ -105,10 +105,12 @@ def validate_edit_source(output, snapshot):
         raise ValueError('Danh sách phase không khớp snapshot.')
     from png_assets import embedded_assets
     from character_kits import load_characters
+    from character_media import load_media
     from character_rigs import load_rigs
     assets = engine.load_assets(output)
     embedded_assets(output, assets)
     load_characters(output, script, context, assets)
+    load_media(output, script, assets)
     if any(asset.get('animation_mode') == 'rigged_png' for asset in script['assets']):
         load_rigs(output, expected=assets)
     for index, (phase, row) in enumerate(zip(phases, published), 1):

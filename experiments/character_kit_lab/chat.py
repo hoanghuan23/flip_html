@@ -33,7 +33,9 @@ def prepare_context(root, request, turn, *, reference_only=False):
     layout = read_json(layout_path) if layout_path.exists() else {'parts': {}}
     names = {row['presetId']: row['name'] for row in custom_results(root)}
     chosen = request.get('basePresetId')
-    if not chosen:
+    if reference_only and request.get('sourceOnly'):
+        chosen = None
+    elif not chosen:
         previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in config['presets']]
         chosen = previous[-1] if previous else config.get('default_preset')
         if reference_only and chosen == 'master':
@@ -115,9 +117,16 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         planning = direct_reference_prompt(prompts.CHAT_PLAN, references) + '\nCONTEXT:\n' + json.dumps({
             **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
             'original_view': identity.get('view', 'front')}, ensure_ascii=False)
+        if request.get('sourceOnly'):
+            planning += ('\nSOURCE-ONLY MEDIA GENERATION: Use the uploaded original as the sole '
+                         'identity and anatomy reference. Choose mode=new_pose; do not select '
+                         'replace_parts or a previous preset as the base. Produce a complete '
+                         'single-character pose or ordered motion frames as requested.')
         plan_path = turn / 'plan.json'
         plan = (ChatPlan.model_validate(read_json(plan_path)).model_dump() if plan_path.exists()
                 else service.vision('chat_plan', planning, references, ChatPlan))
+        if request.get('sourceOnly') and plan['operation'] == 'create' and plan['mode'] != 'new_pose':
+            raise ValueError('AI chưa tạo kết quả mới trực tiếp từ ảnh gốc.')
         if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
             emit('AI đang lập lại các pha chuyển động theo yêu cầu…')
             correction = (planning + '\nMOTION CORRECTION: The user explicitly requested an action/animation. '

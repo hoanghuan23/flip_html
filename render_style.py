@@ -107,9 +107,6 @@ def load_render_context(style_id, category_id=None):
     if category is None or style_id not in category['allowed_styles']:
         raise ValueError('Phong cách không được phép trong nhóm chủ đề đã chọn.')
     context = load_render_style(style_id)
-    if context['preset'].get('character_policy', {}).get('use_template_references'):
-        from character_assets import catalog_snapshot
-        context['character_library'] = catalog_snapshot()
     return context
 
 

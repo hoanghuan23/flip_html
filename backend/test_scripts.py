@@ -65,9 +65,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(call.call_count, 2)
         prompt = call.call_args.args[0]
         self.assertIn(source, prompt)
-        self.assertIn('"front_angry": "Vui vẻ, mỉm cười nhẹ; trạng thái mặc định"', prompt)
-        self.assertIn('Không chọn preset gần giống', prompt)
-        self.assertIn('"rejection_reason"', prompt)
+        self.assertNotIn('"front_angry": "Vui vẻ, mỉm cười nhẹ; trạng thái mặc định"', prompt)
 
     def test_supported_expression_keeps_ai_selection(self):
         script = screenplay()
@@ -101,8 +99,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(call.call_count, 3)
         prompt = call.call_args_list[1].args[0]
         self.assertIn(source, prompt)
-        for preset_id, preset in planner.load_character_presets()['presets'].items():
-            self.assertIn(json.dumps({preset_id: preset['description']}, ensure_ascii=False)[1:-1], prompt)
+        self.assertNotIn('"front_happy":', prompt)
         repair = call.call_args.args[0].split('LẦN TRƯỚC BỊ LỖI', 1)[1]
         self.assertIn('nhân vật mẫu cần preset_id cho trạng thái mặc định', repair)
         self.assertIn('morph.from cần preset_id', repair)

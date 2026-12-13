@@ -61,7 +61,7 @@ def reference_prompt(paths, output):
 class CharacterAssets:
     def __init__(self, context, output):
         self.context = context or {}
-        self.enabled = bool(self.context.get('preset', {}).get('character_policy', {}).get('use_template_references'))
+        self.enabled = bool(self.context.get('character_library'))
         self.output = Path(output).resolve()
         self.root = self.output / 'assets/characters'
         self.snapshot = self.context.get('character_library') or (catalog_snapshot() if self.enabled else {})

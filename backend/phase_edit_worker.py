@@ -38,6 +38,7 @@ class EditPlan(BaseModel):
     assets: list[AssetChange] = Field(default_factory=list, max_length=10)
     description: str | None = Field(default=None, max_length=3000)
     actions: list[dict] | None = None
+    characterMedia: list[dict] | None = None
 
 
 PLAN_RULES = '''You edit ONE existing video phase in Vietnamese conversation.
@@ -47,6 +48,10 @@ Preserve narration, voiceover, audio, duration, phase ID, phase order and style.
 You may edit visual description/actions and on-screen text, composition and motion.
 Only request new assets when existing assets/code cannot meet the request. Text,
 numbers and charts must remain code. Never redraw original kit character parts.
+For an @named character use complete reviewed kit PNG/GIF and preserve kit_id.
+When changing its pose or action provide characterMedia entries with assetId, kind
+(pose or motion), Vietnamese description, view, start and end. A motion cue covers
+the entire action interval. Do not add an AssetChange for the kit character.
 New assets are phase-local; existing assets are immutable. When replacing artwork,
 request a new asset, then the code step will receive its allocated ID. For generated
 artwork use prompt, size and optional referenceImageIds or referenceAssetIds to preserve identity/style.
@@ -124,12 +129,23 @@ def refresh_characters(output, script, context):
     return definitions
 
 
+def refresh_media(output, script, context):
+    from character_media import prepare_media
+    if not any(asset.get('animation_mode') == 'kit_media' for asset in script['assets']):
+        return {}
+    rows, definitions = prepare_media(script, context, output)
+    existing = [row for row in mc.load_assets(output) if row.get('role') != 'kit_media_frame']
+    write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})
+    return definitions
+
+
 def publish(storage, output, session, script, context, changed_index, code, emit):
     """Restamp wrappers and recheck all phases; retain untouched bundles byte-for-byte."""
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index
     refresh_characters(output, script, context)
+    refresh_media(output, script, context)
     assets = mc.load_assets(output)
     fingerprint = mc.scene_fingerprint(script, context, assets)
     write_json(output / 'kich_ban.json', script)
@@ -139,12 +155,14 @@ def publish(storage, output, session, script, context, changed_index, code, emit
         if index == changed_index and code is not None:
             from png_assets import embedded_assets
             from character_kits import load_characters
+            from character_media import load_media
             from character_rigs import load_rigs
             from render_style import code_only_script
             emit(stage='compiling')
             compiled = mc.compile_scene(code, phase['duration'], output,
                 assets=embedded_assets(output, assets), overlays=mc.illustration_overlays(output, phase),
                 characters=load_characters(output, script, context, assets),
+                media=load_media(output, script, assets),
                 rigs=load_rigs(output, expected=assets) if any(a.get('animation_mode') == 'rigged_png' for a in script['assets']) else {},
                 code_only=code_only_script(script))
             write_json(output / f'phase_{index}.compile.json', compiled)
@@ -206,10 +224,16 @@ def execute(directory, emit, request=None):
                           'conversation': thread['messages'],
                           'attachedImageOrder': ['current-preview', *[key for key, _ in current_images]]}
         prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
+        from character_media import script_prompt
+        prompt += script_prompt(last['text'], context['id'])
+        from character_media import mentions, plain
+        named_kits = mentions(last['text'], context['id'])
         feedback = ''
         for attempt in range(3):
             try:
                 plan = EditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
+                if any(plain(change.name) in named_kits for change in plan.assets):
+                    raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
                 break
             except ValueError as error:
                 if attempt == 2:
@@ -238,13 +262,20 @@ def execute(directory, emit, request=None):
                 phase['description'] = plan.description
             if plan.actions is not None:
                 phase['actions'] = plan.actions
+            if plan.characterMedia is not None:
+                phase['character_media'] = plan.characterMedia
+            from character_media import bind_script
+            bind_script(script, last['text'], context['id'], add_missing=True)
             errors = planner.validate(script)
             if errors:
                 raise ValueError('; '.join(errors))
             refresh_characters(output, script, context)
+            refresh_media(output, script, context)
             from character_kits import load_characters
+            from character_media import load_media
             prompt = (mc.scene_prompt(script, index, context, None, mc.load_assets(output),
-                                      load_characters(output, script, context, mc.load_assets(output)))
+                                      load_characters(output, script, context, mc.load_assets(output)),
+                                      load_media(output, script, mc.load_assets(output)))
                       + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                       + '\nUSER CONVERSATION:\n' + json.dumps(thread['messages'], ensure_ascii=False)
                       + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)

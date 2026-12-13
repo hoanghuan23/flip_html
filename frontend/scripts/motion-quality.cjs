@@ -9,6 +9,16 @@ function reviewMotion(check, samples) {
   const swing = new Set();
   const frames = samples.filter(s => s.t >= check.start && s.t < check.end);
   for (let i = 1; i < frames.length; i++) {
+    if (check.kit_media) {
+      const current = frames[i].media?.[check.key], before = frames[i-1].media?.[check.key];
+      if (!current || current.assetId !== check.target) rigErrors.add('use the verified complete character kit media');
+      if (!(frames[i].subjects?.[check.key] || []).some(node => !node.root && node.opacity >= .05))
+        rigErrors.add('keep the character kit media visible during its action');
+      if (check.articulated && before && current && current.frame !== before.frame) {
+        articulation = true;
+        geometry = true;
+      }
+    }
     if (check.template_kit && frames[i].kits?.[check.key]?.assetId !== check.target) {
       rigErrors.add('use the verified KitCharacter and supplied PNG parts; do not redraw this character');
     }

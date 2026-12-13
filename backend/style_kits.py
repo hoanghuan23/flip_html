@@ -222,7 +222,13 @@ def install_style_kit_routes(app, templates: Path):
                 metadata, _ = read_item(style_id, kit_id)
                 if manager:
                     manager.idle(manager.directory(style_id, kit_id))
+                public = directory(style_id) / kit_id
+                if public != metadata.parent and public.exists():
+                    if public.is_symlink() or not public.resolve().is_relative_to(directory(style_id).resolve()):
+                        raise FileNotFoundError
                 shutil.rmtree(metadata.parent)
+                if public != metadata.parent and public.exists():
+                    shutil.rmtree(public)
                 if manager:
                     manager.remove_workspace(style_id, kit_id)
                     manager.rebuild_index(style_id)

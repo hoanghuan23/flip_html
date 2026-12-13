@@ -14,7 +14,7 @@ Nút **Xuất video** ở mục 3 xuất lại MP4 từ preview đã hoàn tất
 Frontend lưu bản nháp,
 nhập tài liệu/ảnh, xem preview đã lưu và theo dõi/tải MP4. Metadata phong cách của
 bản nháp cũ được giữ để không làm mất liên kết với preview; các ID không có trong
-config không xuất hiện trong lựa chọn mới. Trong `skills/templates/` chỉ còn nguyên bộ asset `character_rig`.
+config không xuất hiện trong lựa chọn mới. Bộ ảnh bộ phận `character_rig` cũ đã được xóa.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
 ## Three.js: video kỹ thuật 3D
@@ -135,12 +135,8 @@ Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh
 Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
 luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
 
-Xeko dùng trực tiếp ảnh bộ phận gốc trong `config/character_presets.json` qua
-`@flip/kit` (`KitCharacter`), gồm chu kỳ chạy, nhảy, đứng và các tư thế ăn mừng.
-Các ảnh trong `kits` được chốt hash theo tác vụ, không gọi AI vẽ lại nhân vật.
-Kịch bản cũ ghi Xeko là `render_mode: code` được chuyển sang kit khi dựng lại;
-preview cũ cần dựng lại để nhận thay đổi. Bộ kiểm tra phát hiện việc vẽ nhân vật
-thay thế và cảnh ngừng chạy ở đoạn cuối. Kiểm thử: `python3 -m unittest backend.test_character_kits`.
+Nhân vật được gọi bằng `@tên` dùng ảnh PNG/GIF hoàn chỉnh trong thư viện kit.
+Các tư thế và chuyển động được chốt theo từng tác vụ để dựng preview và video.
 
 Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
 Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
@@ -388,8 +384,14 @@ Mỗi style có `index.json` tổng hợp nhân vật đã tạo, có thể dự
 Hàng đợi xử lý tuần tự; đóng trang không hủy công việc. Sau restart, lượt đang
 chạy được đánh dấu gián đoạn và có thể **Chạy tiếp** từ cache cùng lượt. Không
 đổi tên hoặc xóa nhân vật khi đang xử lý. Lựa chọn nhân vật được nhớ theo style
-trên trình duyệt. **Bộ kit này chưa được dùng khi phân tích kịch bản hoặc dựng video**;
-không tự nhập các lần chạy cũ trong thư mục experiments.
+trên trình duyệt. Trong văn bản tạo kịch bản và yêu cầu sửa cảnh, `@tên_nhân_vật`
+chọn kit cùng phong cách. Mỗi cảnh khai báo tư thế PNG hoặc hành động GIF bằng mô tả,
+góc nhìn và khoảng thời gian. Hệ thống đối chiếu `presets`/`animations` theo ý nghĩa;
+kết quả đạt `review_passed` được chép vào preview và phát theo timeline. Mục chưa có
+được tạo từ `source.png`, kiểm tra rồi lưu về thư viện. Mục `needs_revision` và kit
+thiếu ảnh gốc sẽ dừng dựng với thông báo cần sửa/bổ sung. Lượt tạo mới không ghép
+ảnh bộ phận; preview cũ vẫn đọc được. Không tự nhập các lần chạy cũ trong thư mục
+experiments.
 
 - `GET /api/styles/<style_id>/kits`: danh sách ảnh tải ở tab **Tải kit có sẵn**.
 - `GET /api/styles/<style_id>/kits?origin=ai`: chỉ các kit do AI tạo, thumbnail là kết quả sinh ra.
@@ -593,70 +595,10 @@ hoặc chọn mã ảnh khác để đổi nền. Với nội dung không chia p
 áp dụng cho mọi phase được tạo. Ảnh minh họa hiển thị theo mốc lời đọc vẫn là
 thẻ ở góc phải và có thể dùng đồng thời với nền.
 
-`config/character_presets.json` chọn ảnh đầu, thân, hai tay và chân cho từng tư thế.
-Ảnh gốc trong `skills/templates/character_rig/` được dùng làm tham chiếu để AI
-sinh nhân vật hoàn chỉnh. Preset không chứa tọa độ khớp hay thông số ghép hình.
-Ảnh bộ phận nằm trực tiếp trong `HAND/`, `LEG/` và `SUIT/`, không chia thư mục con.
-Ảnh chân theo động tác có tiền tố `walk_`, `run_`, `kick_`, `jump_`, `slide_`, `step_`;
-ảnh trang phục có tên chung thêm tiền tố `casual_`, `school_`, `sport_`, `sleepwear_`, `formal_`, `winter_` để tránh trùng tên.
-
-Bộ ảnh nhìn ngang từ `RUN_KIT/` đã được chuyển vào thư viện: đầu vui vẻ là
-`HEAD/variant_happy_side_left.png` và `HEAD/variant_happy_side_right.png`;
-biến thể tập trung khi chạy sang phải là `HEAD/variant_focus_side_right.png`. Thân áo
-hoodie đỏ không dính tay là `SUIT/torso_side_left.png` và
-`SUIT/torso_side_right.png`, còn bốn tư thế tay mỗi hướng nằm trong
-`HAND/`. Bộ chân chạy trong `LEG/` có tiền tố `run_`; ảnh nhảy dùng dáng `02`
-với tiền tố `jump_` để mũi giày luôn hướng theo chiều di chuyển. Mở
-`run_kit_demo.html` trực tiếp trong trình duyệt để xem
-Xeko chạy lấy đà, nhảy qua vật cản rồi tiếp đất bằng các ảnh bộ phận có sẵn.
-Bộ này chưa được tích hợp vào pipeline preset sinh PNG toàn thân.
-
-Mục `kits` trong `config/character_presets.json` khai báo hai bộ chạy `side_run_right`,
-`side_run_left` và hai bộ nhảy `side_jump_right`, `side_jump_left`. Đường dẫn tính từ
-`skills/templates/character_rig/`; mỗi bộ có
-đầu, thân, các tư thế tay dùng cho cả hai tay và các tư thế riêng của chân trái/phải.
-Các mảng `arm_poses`, `leg_L_poses`, `leg_R_poses` là danh sách ảnh có thể chọn,
-không phải thứ tự phát bắt buộc. Config không cố định tọa độ khớp, tỷ lệ, thứ tự lớp
-hay nhịp chạy/nhảy; AI quyết định khi dựng. Bộ nhảy có thêm `stand_legs_pair` cho
-tư thế lấy đà hoặc tiếp đất. `kits` là danh mục bộ phận, còn `presets`
-tiếp tục phục vụ luồng sinh PNG toàn thân. Việc chọn kit trong kịch bản và cấp các
-ảnh rời cho Motion Canvas cần được tích hợp vào pipeline trước khi dùng trong Studio.
-
-Để lập kịch bản đường đua, `presets` có thêm các trạng thái nhìn ngang sang phải:
-`side_run_right`, `side_takeoff_right`, `side_jump_right`, `side_land_right`,
-`side_stand_right` và `side_celebrate_right`. Mô tả chạy bao gồm cả tăng tốc và
-nước rút; vật cản, biển 30m/20m/10m, dây đích và hiệu ứng là các asset riêng.
-Các preset này cấp ảnh tham chiếu khi Studio sinh PNG toàn thân. Bản dựng trực tiếp
-từ các ảnh bộ phận nằm trong `xeko_race_video.html`; MP4 có lời thuyết minh đã xuất
-ở `storage/exports/xeko_race.mp4` (22 giây, 1280×720). Nếu dịch vụ sinh kịch bản
-không phản hồi, `SCRIPT_API_TIMEOUT_SECONDS` giới hạn một lần gọi (mặc định 600 giây).
-
-Bộ ảnh `doctor_rig/` được sao chép vào thư viện theo nhóm: đầu trong `HEAD/`,
-thân trong `SUIT/`, hai tay trong `HAND/` và chân trong
-`LEG/` (giữ nguyên tên file `doc_*.png`). Preset `front_doctor_point`
-chọn đủ năm ảnh cho Xeko mặc trang phục bác sĩ, tay trái cầm bảng hồ sơ và tay
-phải giơ ngón trỏ để giải thích.
-
-Bộ ảnh ghost được lưu theo cùng cấu trúc: đầu trong `HEAD/`, thân
-trong `SUIT/`, hai tay trong `HAND/` và đuôi ma trong
-`LEG/` (giữ nguyên tên file `ghost_*.png`). Preset `front_ghost` chọn
-đủ năm ảnh cho Xeko cosplay ghost (hóa trang ma), với đuôi ma thay cho chân.
-
-Bộ ảnh giáo sư nghiên cứu được lưu với đầu trong `HEAD/`, thân trong
-`SUIT/`, hai tay trong `HAND/` và chân trong
-`LEG/` (giữ nguyên tên file `prof_*.png`). Preset `front_prof_research`
-chọn đủ năm ảnh cho nhân vật mặc trang phục giáo sư nghiên cứu, nét mặt tập
-trung, tay trái cầm kính lúp và tay phải cầm sách. Hai thư mục nhập ảnh ban đầu
-`ghost_rig/` và `prof_research/` đã được xóa sau khi kiểm tra bản sao trong thư viện.
-
-Backend sinh mới PNG nhân vật cho mỗi tác vụ preview và animation. Ảnh dùng làm
-tham chiếu và sprite được giữ trong `storage/previews/<graphics_id>/` để hoàn tất
-tác vụ. Nếu cùng tác vụ phải thử lại, backend kiểm tra prompt, hash và PNG trong
-thư mục tác vụ rồi tiếp tục từ ảnh hợp lệ; tác vụ mới không dùng ảnh của tác vụ cũ.
-Metadata ảnh chỉ phục vụ kiểm tra PNG và tiếp tục tác vụ, không lưu tọa độ khớp.
-
-Khóa `character_library` trong `render_config.json` chứa bản chụp preset và hash
-của ảnh tham chiếu khi tạo tác vụ, giúp phát hiện ảnh mẫu bị thay đổi giữa chừng.
+Nhân vật trong thư viện kit có thể dùng ảnh gốc làm tham chiếu, các ảnh PNG tư thế
+hoàn chỉnh và hoạt ảnh GIF. Kịch bản nhắc đến nhân vật bằng `@tên`; mỗi phase ghi
+các cue tư thế hoặc chuyển động cùng khoảng thời gian. Bộ dựng dùng ảnh đã duyệt
+trong thư viện hoặc tạo đầu ra mới theo yêu cầu và lưu hash từng khung hình.
 
 ## Kiểm thử
 

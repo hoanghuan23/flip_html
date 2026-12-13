@@ -1,4 +1,4 @@
-/** Supplied sprite parts with the calibrated run/jump gait from run_kit_demo.html. */
+/** Legacy supplied sprite parts with a calibrated run/jump gait. */
 import {Img, Line, Node, NodeProps, Rect} from '@motion-canvas/2d';
 import {ThreadGenerator, tween} from '@motion-canvas/core';
 import {definitions, images} from '@flip/kit-data';

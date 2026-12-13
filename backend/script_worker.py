@@ -33,10 +33,16 @@ def run_script(directory):
         context_path = directory / 'render_config.json'
         context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
         prompt_suffix = script_planning_rules(context)
+        from character_media import script_prompt, bind_script
+        style_id = context.get('id') if isinstance(context, dict) else context
+        if style_id:
+            prompt_suffix += script_prompt(content, style_id)
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,
         )
+        if style_id:
+            bind_script(script, content, style_id, strict=True)
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
         attach_events(script, parse_detailed(content), references, content=content)
