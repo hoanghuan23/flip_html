@@ -86,8 +86,11 @@ class CharacterKitStudio:
                                error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
                     write_json(path, job)
                     self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
-        for style in self.root.iterdir() if self.root.exists() else []:
-            if style.is_dir() and not style.is_symlink():
+        styles = {style.name for base in (self.root, self.work_root) if base.exists()
+                  for style in base.iterdir() if style.is_dir() and not style.is_symlink()}
+        for style_id in sorted(styles):
+            style = self.root / style_id
+            if not style.is_symlink():
                 for metadata_path in style.glob('*/outputs.json'):
                     metadata = read_json(metadata_path, {})
                     if any(value.get('hidden') for value in metadata.values()):
@@ -95,7 +98,7 @@ class CharacterKitStudio:
                             self.sync_public(style.name, metadata_path.parent.name)
                         except (FileNotFoundError, KeyError, OSError, ValueError):
                             pass  # A damaged old kit must not prevent other kits from loading.
-                self.rebuild_index(style.name)
+                self.rebuild_index(style_id)
 
     def directory(self, style_id, kit_id):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
@@ -376,6 +379,19 @@ class CharacterKitStudio:
         with self.lock:
             style = self.root / style_id
             rows = []
+            # A saved session can outlive missing publication metadata/config.
+            # Restore its visible outputs before deriving the character lookup.
+            for metadata in sorted((self.work_root / style_id).glob('*/image.json')):
+                public = style / metadata.parent.name
+                if (public / 'ai.json').is_file() and (public / 'kit/character_presets.json').is_file():
+                    continue
+                if (not (metadata.parent / 'kit/character_presets.json').is_file()
+                        or read_json(metadata.parent / 'job.json', {}).get('status') in BUSY):
+                    continue
+                try:
+                    self.sync_public(style_id, metadata.parent.name)
+                except (FileNotFoundError, KeyError, OSError, ValueError):
+                    continue  # One incomplete session must not hide usable characters.
             paths = {path.parent for pattern in ('*/image.json', '*/ai.json') for path in style.glob(pattern)}
             for public in sorted(paths):
                 directory = self.directory(style_id, public.name)

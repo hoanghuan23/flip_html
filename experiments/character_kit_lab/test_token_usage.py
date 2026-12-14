@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from token_usage import (FIELDS, GENERATION_FIELDS, collect_usage, compact_usage,
-                         image_generation_usage, operation_usage, track_request)
+                         image_generation_usage, operation_usage, phase_usage, track_request,
+                         usage_stage)
 
 from .catalog import read_json
 from .chat import run_chat
@@ -54,8 +55,25 @@ class TokenUsageTests(unittest.TestCase):
                  'history': [], 'createdAt': '2026-12-11T10:00:00+00:00'},
                 {'id': 'b' * 32, 'text': 'Tạo dáng chạy 6 ảnh.', 'basePresetId': None,
                  'history': [], 'createdAt': '2026-12-11T10:01:00+00:00'}]
-            for request in requests:
-                run_chat(kit, request, emit=lambda message: None)
+            video = root / 'video'
+            video.mkdir()
+            events = []
+            with collect_usage(video, 'images', lambda **event: events.append(event)):
+                for request in requests:
+                    run_chat(kit, request, emit=lambda message: None)
+            video_usage = read_json(video / 'token_usage.json')
+            images = video_usage['images']
+            self.assertEqual(set(video_usage), {'images'})
+            self.assertEqual(images['requests'], 6)
+            self.assertEqual(images['input_tokens'], 800)
+            self.assertEqual(images['output_tokens'], 280)
+            self.assertEqual(images['cached_input_tokens'], 340)
+            self.assertEqual(images['fresh_input_tokens'], 460)
+            self.assertEqual(images['total_tokens'], 1080)
+            self.assertEqual(images['image_tool_calls'], 2)
+            self.assertEqual(images['shared']['requests'], 6)
+            self.assertNotIn('operations', images)
+            self.assertEqual(events[-1]['tokenUsage'], video_usage)
             path = kit / '_internal/token_usage.json'
             usage = read_json(path)
             self.assertEqual(set(usage), {'character_kit_lab', 'character_chat'})
@@ -74,10 +92,58 @@ class TokenUsageTests(unittest.TestCase):
                 self.assertEqual(operation['generation_attempts'], 1)
                 self.assertEqual(operation['generation_failures'], 0)
                 self.assertEqual(operation['generation_retries'], 0)
-            for request in requests:
-                run_chat(kit, request, emit=lambda message: None)
+            with collect_usage(video, 'images', lambda **event: None):
+                for request in requests:
+                    run_chat(kit, request, emit=lambda message: None)
             self.assertEqual(read_json(path), usage)
+            self.assertEqual(read_json(video / 'token_usage.json'), video_usage)
             self.assertEqual((text_api.call_count, image_api.call_count), (5, 3))
+
+    def test_forwarded_failures_and_retries_keep_parent_attribution(self):
+        measured = {'input_tokens': 100, 'cached_input_tokens': 25, 'output_tokens': 20}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kit = root / 'kit'
+            kit.mkdir()
+            for fails in (True, False):
+                with collect_usage(root, 'images', lambda **event: None, phase_ids=[7]), \
+                        phase_usage(7), operation_usage('video-operation'), \
+                        collect_usage(kit, 'character_chat', lambda **event: None,
+                                      compact=True, forward_to_parent=True), \
+                        operation_usage('kit-turn'), usage_stage('kit-only'):
+                    try:
+                        with image_generation_usage(), track_request() as observe:
+                            observe({'usage': measured,
+                                     'metrics': {'model_steps': 1, 'image_tool_calls': 1}})
+                            if fails:
+                                raise ValueError('interrupted')
+                    except ValueError:
+                        pass
+            stages = read_json(root / 'token_usage.json')
+            self.assertEqual(set(stages), {'images'})
+            row = stages['images']
+            self.assertEqual(row['requests'], 2)
+            self.assertEqual(row['input_tokens'], 200)
+            self.assertEqual(row['output_tokens'], 40)
+            self.assertEqual(row['image_tool_calls'], 2)
+            self.assertEqual(row['phases']['7']['requests'], 2)
+            self.assertEqual(row['shared']['requests'], 0)
+            self.assertEqual(set(row['operations']), {'video-operation'})
+
+    def test_forwarded_missing_usage_stays_unknown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kit = root / 'kit'
+            kit.mkdir()
+            with collect_usage(root, 'images', lambda **event: None), \
+                    collect_usage(kit, 'character_chat', lambda **event: None,
+                                  compact=True, forward_to_parent=True), operation_usage('turn'):
+                with self.assertRaises(ValueError), track_request():
+                    raise ValueError('no usage')
+            row = read_json(root / 'token_usage.json')['images']
+            self.assertEqual(row['requests'], 1)
+            self.assertEqual(row['unknown_requests'], 1)
+            self.assertIsNone(read_json(kit / 'token_usage.json')['character_chat']['turn']['input_tokens'])
 
     def test_failures_and_retries_are_preserved_across_resume(self):
         measured = {'input_tokens': 100, 'cached_input_tokens': 25, 'output_tokens': 20}

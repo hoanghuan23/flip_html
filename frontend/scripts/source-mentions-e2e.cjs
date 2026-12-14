@@ -14,6 +14,7 @@ const draft = {
   referenceImages: [{id: 'uploaded-image', name: 'photo.png', number: 1, dataUrl: pixel}],
 };
 const characters = ['haku', 'Ashitaka_render', 'chihiro'].map((name, index) => ({id: String(index), name}));
+let characterMode = 'ready';
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
   const json = value => {
@@ -22,7 +23,14 @@ const server = http.createServer((request, response) => {
   };
   if (pathname === '/api/style-config') return json(styleConfig);
   if (pathname === '/api/projects') return json({projects: []});
-  if (pathname === '/api/styles/character-cartoon/characters') return json({characters});
+  if (pathname === '/api/styles/character-cartoon/characters') {
+    if (characterMode === 'error') {
+      response.writeHead(503, {'Content-Type': 'application/json'});
+      return response.end(JSON.stringify({detail: 'Không thể đọc thư viện nhân vật.'}));
+    }
+    if (characterMode === 'loading') return setTimeout(() => json({characters}), 700);
+    return json({characters});
+  }
   if (pathname === '/api/styles/art-svg/characters') return json({characters: []});
   if (pathname.endsWith('/kits')) return json({kits: []});
   if (pathname.endsWith('/kit-sessions')) return json({sessions: []});
@@ -61,14 +69,39 @@ const server = http.createServer((request, response) => {
     await page.click('#source-mention-options [role=option]');
     assert.equal(await page.$eval('#source-text', node => node.value), '@Ashitaka_render @chihiro ');
     await page.click('button[aria-label="Art Line"]');
-    await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent === 'Gõ @ để chọn ảnh tham khảo.');
+    await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('phong cách đang chọn'));
     await page.click('#source-text');
     await page.keyboard.down('Control'); await page.keyboard.press('A'); await page.keyboard.up('Control');
     await page.type('#source-text', '@');
     await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 1);
     assert.equal(await page.$eval('#source-mention-options [role=option]', node => node.children[1].textContent), 'image_1');
+
+    // Empty style libraries still explain why no characters are available.
+    await page.evaluateOnNewDocument(value => localStorage.setItem('ai-video-studio:v1', JSON.stringify({
+      version: 1, projects: [value], activeId: value.id,
+    })), {...draft, referenceImages: [], styleId: 'art-svg'});
+    await page.reload({waitUntil: 'networkidle0'});
+    await page.type('#source-text', '@');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('Chưa có nhân vật')));
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$('#source-mention-options'), null);
+
+    // A failed request stays visible and can be retried without leaving the input.
+    characterMode = 'error';
+    await page.click('button[aria-label="Character Cartoon"]');
+    await page.click('#source-text');
+    await page.keyboard.press('End');
+    await page.type('#source-text', 'h');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('Không tải được danh sách nhân vật')));
+    characterMode = 'loading';
+    const retry = await page.$('div[role=status] button');
+    await retry.click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('Đang tải nhân vật')));
+    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 1);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('#source-text', node => node.value), '@haku ');
     assert.deepEqual(errors, []);
-    console.log('Style scoped character mentions and image mentions passed.');
+    console.log('Character/image mentions, empty libraries, loading and retry passed.');
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

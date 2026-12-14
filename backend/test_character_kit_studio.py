@@ -96,6 +96,31 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(response.status_code, 202, response.text)
         return self.wait(kit)
 
+    def test_character_mentions_restore_missing_publication_from_saved_session(self):
+        kit = self.reference()
+        self.chat(kit)
+        public = self.path(kit)
+        for missing in ('ai.json', 'kit/character_presets.json', 'all'):
+            with self.subTest(missing=missing):
+                if missing == 'all':
+                    shutil.rmtree(public.parent)
+                else:
+                    (public / missing).unlink()
+                response = self.client.get(f'/api/styles/{self.style}/characters')
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()['characters'], [{'id': kit['id'], 'name': kit['name']}])
+                self.assertTrue((public / 'ai.json').is_file())
+                self.assertTrue((public / 'kit/character_presets.json').is_file())
+                outputs = self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']
+                self.assertTrue(outputs)
+                self.assertTrue(all(self.client.get(output['imageUrl']).status_code == 200 for output in outputs))
+
+        shutil.rmtree(public.parent)
+        restored = CharacterKitStudio(self.templates, storage=self.root / 'storage')
+        self.addCleanup(restored.close)
+        index = json.loads((public.parent / 'index.json').read_text())
+        self.assertEqual([row['id'] for row in index['characters']], [kit['id']])
+
     def test_direct_static_followup_config_and_index_without_master_generation(self):
         characters_url = f'/api/styles/{self.style}/characters'
         self.assertEqual(self.client.get(characters_url).json(), {'characters': []})

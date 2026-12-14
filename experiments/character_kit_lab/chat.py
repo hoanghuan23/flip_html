@@ -96,7 +96,8 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
     for required in required_files:
         if not (root / required).is_file():
             raise ValueError('Hãy tạo dáng chuẩn trước khi yêu cầu biểu cảm hoặc hành động.')
-    with (collect_usage(root / '_internal', 'character_chat', lambda **event: None, compact=True),
+    with (collect_usage(root / '_internal', 'character_chat', lambda **event: None,
+                        compact=True, forward_to_parent=True),
           operation_usage(turn_id)):
         service = service_factory(turn, resume=True)
         identity_path = root / '_internal/identity.json'

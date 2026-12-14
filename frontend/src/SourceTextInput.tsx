@@ -29,27 +29,41 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const [characterResult, setCharacterResult] = useState<{ styleId: string; characters: Character[] }>();
+  const [reload, setReload] = useState(0);
+  const [characterResult, setCharacterResult] = useState<{
+    styleId: string; characters: Character[]; loading?: boolean; error?: string;
+  }>();
   const characters = characterResult?.styleId === styleId ? characterResult.characters : [];
+  const loading = !!styleId && (characterResult?.styleId !== styleId || !!characterResult.loading);
+  const error = characterResult?.styleId === styleId ? characterResult.error : undefined;
   const mention = mentionAt(value, selection.start, selection.end);
   const context = `${selection.start}:${selection.end}:${value}`;
   const suggestions: Suggestion[] = [
     ...characters.map((character) => ({ id: `character-${character.id}`, name: character.name, kind: "character" as const })),
     ...numberReferenceImages(images).map((image) => ({ id: `image-${image.id}`, name: image.name, kind: "image" as const, imageUrl: image.dataUrl })),
   ];
-  const open = focused && !disabled && !!mention && dismissed !== context && suggestions.length > 0;
+  const open = focused && !disabled && !!mention && dismissed !== context;
   const matches = mention ? suggestions.filter((item) => item.name.toLocaleLowerCase("vi").startsWith(mention.query)) : [];
   const selected = Math.min(active, Math.max(0, matches.length - 1));
-  const mentionLabel = [characters.length && "nhân vật", images.length && "ảnh tham khảo"].filter(Boolean).join(" hoặc ");
+  const mentionLabel = ["nhân vật", images.length && "ảnh tham khảo"].filter(Boolean).join(" hoặc ");
 
   useEffect(() => {
     if (!styleId) return;
     let current = true;
+    setCharacterResult(previous => ({
+      styleId, characters: previous?.styleId === styleId ? previous.characters : [], loading: true,
+    }));
     api<{ characters: Character[] }>(`/api/styles/${encodeURIComponent(styleId)}/characters`)
-      .then(({ characters }) => { if (current) setCharacterResult({ styleId, characters }); })
-      .catch(() => { if (current) setCharacterResult({ styleId, characters: [] }); });
+      .then(({ characters }) => {
+        if (!Array.isArray(characters)) throw new Error("Máy chủ trả về danh sách nhân vật không hợp lệ.");
+        if (current) setCharacterResult({ styleId, characters });
+      })
+      .catch((error: unknown) => {
+        if (current) setCharacterResult({ styleId, characters: [],
+          error: error instanceof Error ? error.message : "Hãy thử lại." });
+      });
     return () => { current = false; };
-  }, [styleId, focused]);
+  }, [styleId, focused, reload]);
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null || !input.current) return;
@@ -79,7 +93,7 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
       id="source-text"
       disabled={disabled}
       value={value}
-      aria-describedby={suggestions.length ? "source-mention-help" : undefined}
+      aria-describedby="source-mention-help"
       aria-autocomplete="list"
       aria-controls={open ? "source-mention-options" : undefined}
       aria-activedescendant={open && matches.length ? `source-mention-option-${matches[selected].id}` : undefined}
@@ -111,7 +125,7 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
       }}
       placeholder={'Mưa đá hình thành như thế nào?\n\nHoặc nhập kịch bản chi tiết:\nPhase 1: Giới thiệu\nHoạt ảnh: Bối cảnh, đối tượng và chuyển động…\nAudio: Lời đọc nguyên văn cho phase này.'}
     />
-    {suggestions.length > 0 && <small id="source-mention-help" className={s.imageMentionHelp}>Gõ @ để chọn {mentionLabel}.</small>}
+    <small id="source-mention-help" className={s.imageMentionHelp}>Gõ @ để chọn {mentionLabel} trong phong cách đang chọn.</small>
     {open && <div className={s.imageMentionPopover}>
       <div className={s.imageMentionHeading}>Chọn {mentionLabel}</div>
       <div id="source-mention-options" role="listbox" aria-label={mentionLabel} className={s.imageMentionOptions}>
@@ -131,9 +145,16 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
           <span>{item.name}</span>
           <small className={s.mentionKind}>{item.kind === "character" ? "Nhân vật" : "Ảnh"}</small>
         </button>)}
-        {!matches.length && <p className={s.imageMentionEmpty} role="status">Không tìm thấy mục phù hợp.</p>}
       </div>
-      <small className={s.imageMentionHelp}>↑ ↓ để chọn · Enter để chèn · Esc để đóng</small>
+      {loading && <p className={s.imageMentionEmpty} role="status">Đang tải nhân vật…</p>}
+      {error && <div className={s.imageMentionEmpty} role="status">
+        Không tải được danh sách nhân vật. {error}{" "}
+        <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => setReload(value => value + 1)}>Thử lại</button>
+      </div>}
+      {!loading && !error && !matches.length && <p className={s.imageMentionEmpty} role="status">
+        {suggestions.length ? "Không tìm thấy mục phù hợp." : "Chưa có nhân vật trong phong cách này. Hãy tạo nhân vật trong “Kit do AI tạo” hoặc chọn phong cách có nhân vật."}
+      </p>}
+      {!!matches.length && <small className={s.imageMentionHelp}>↑ ↓ để chọn · Enter để chèn · Esc để đóng</small>}
     </div>}
   </div>;
 }

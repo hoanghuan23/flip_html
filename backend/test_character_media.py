@@ -10,6 +10,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from character_media import _generate, bind_script, prepare_media, script_prompt
+from token_usage import collect_usage
 
 
 def png(color):
@@ -165,6 +166,71 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertTrue(gif.is_file())
         with Image.open(gif) as opened:
             self.assertGreater(opened.n_frames, 1)
+
+    def test_new_reference_pose_and_gif_count_toward_video_images_once(self):
+        import plant_kurzge as planner
+        from backend.character_kit_studio import CharacterKitStudio
+        from experiments.character_kit_lab.pipeline import CANVAS
+        from experiments.character_kit_lab.test_chat import CycleFixtureService, new_plan, run_plan
+        from experiments.character_kit_lab.test_pipeline import IDENTITY, fixture_image
+
+        configuration = {'url': 'http://fixture/generate-image', 'model': 'fixture',
+                         'key': 'test', 'quality': 'medium'}
+        for kind in ('pose', 'motion'):
+            with self.subTest(kind=kind):
+                templates = self.root / kind / 'templates'
+                storage = self.root / kind / 'storage'
+                manager = CharacterKitStudio(templates, storage=storage)
+                try:
+                    reference = manager.create_reference(self.style, 'xeko.png', fixture_image('master'))
+                finally:
+                    manager.close()
+                plan = (new_plan(description='đứng nhìn phải', view='side_right') if kind == 'pose'
+                        else run_plan())
+                plan['view'] = 'side_right'
+                cue = {'kind': kind, 'description': plan['description'], 'view': plan['view']}
+                text_results = iter([{**IDENTITY, 'view': 'front'}, plan,
+                                     {'passed': True, 'summary': 'Fixture only.', 'issues': []}])
+                raw = (fixture_image('master') if kind == 'pose' else
+                       CycleFixtureService(None).image('chat_cycle_sheet', '', [],
+                                                        (CANVAS[0] * 3, CANVAS[1] * 2)))
+
+                def text_response(*args, **kwargs):
+                    return io.BytesIO(json.dumps({'success': True, 'result': json.dumps(next(text_results)),
+                        'usage': {'input_tokens': 100, 'cached_input_tokens': 60, 'output_tokens': 20}}).encode())
+
+                image_response = json.dumps({'success': True,
+                    'data': [{'b64_json': base64.b64encode(raw).decode()}],
+                    'usage': {'input_tokens': 200, 'cached_input_tokens': 50, 'output_tokens': 100},
+                    'metrics': {'model_steps': 1, 'image_tool_calls': 1}}).encode()
+                output = storage / 'previews' / ('d' * 32)
+                output.mkdir(parents=True)
+                with patch.object(planner, 'API_URL', 'http://fixture/generate'), \
+                        patch.object(planner, 'API_KEY', 'test'), patch.object(planner, 'MODEL', 'fixture'), \
+                        patch.object(planner, 'urlopen', side_effect=text_response) as text_api, \
+                        patch('image_asset_generator.image_config', return_value=configuration), \
+                        patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(image_response)) as image_api:
+                    with collect_usage(output, 'images', lambda **event: None):
+                        _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
+                    path = output / 'token_usage.json'
+                    usage = json.loads(path.read_text())
+                    row = usage['images']
+                    self.assertEqual(set(usage), {'images'})
+                    self.assertEqual(row['requests'], 4)
+                    self.assertEqual(row['input_tokens'], 500)
+                    self.assertEqual(row['output_tokens'], 160)
+                    self.assertEqual(row['cached_input_tokens'], 230)
+                    self.assertEqual(row['image_tool_calls'], 1)
+                    self.assertEqual(row['unknown_requests'], 0)
+                    script = self.script(kind, cue['description'])
+                    script['assets'][0]['kit_id'] = reference['id']
+                    with collect_usage(output, 'images', lambda **event: None):
+                        prepare_media(script, self.context, output, templates=templates)
+                    self.assertEqual(json.loads(path.read_text()), usage)
+                    self.assertEqual((text_api.call_count, image_api.call_count), (3, 1))
+                kit_usage = json.loads((storage / 'character_kit_requests' / self.style /
+                    reference['id'] / 'kit/_internal/token_usage.json').read_text())
+                self.assertEqual(sum(row['input_tokens'] for row in kit_usage['character_chat'].values()), 500)
 
     def test_motion_frames_compile_and_seek_on_scene_timeline(self):
         from backend.app import chrome_available

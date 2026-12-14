@@ -1,6 +1,6 @@
 """Measured AI usage per pipeline stage; cached assets do not incur new usage."""
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 import json
 import threading
 from urllib.error import HTTPError
@@ -46,8 +46,10 @@ def compact_usage(stages):
 
 
 @contextmanager
-def collect_request_usage(directory, stage, emit):
+def collect_request_usage(directory, stage, emit, *, forward_to_parent=False):
     """Compact accounting for character requests; preserve counts across resumes."""
+    parent = _collector.get() if forward_to_parent else None
+    parent_context = copy_context() if parent else None
     path = directory / 'token_usage.json'
     stages = compact_usage(json.loads(path.read_text(encoding='utf-8'))) if path.exists() else {}
     lock = threading.RLock()
@@ -58,7 +60,7 @@ def collect_request_usage(directory, stage, emit):
         temporary.replace(path)
         emit(tokenUsage=stages)
 
-    def record(value, *, initialize=False, generation_event=None, **unused):
+    def record(value, *, initialize=False, generation_event=None, metrics=None, **unused):
         with lock:
             rows = stages.setdefault(_stage.get() or stage, {})
             row = rows.setdefault(_operation.get() or 'unattributed', dict.fromkeys((*FIELDS, *GENERATION_FIELDS), 0))
@@ -73,6 +75,10 @@ def collect_request_usage(directory, stage, emit):
                 for key in FIELDS:
                     row[key] = row[key] + measured[key] if measured and row[key] is not None else None
             publish()
+            if parent and not initialize and not generation_event:
+                # Forward only newly completed API calls, in the video's context.
+                # Kit operation/stage changes must not change their attribution.
+                parent_context.run(parent, value, metrics=metrics)
 
     token = _collector.set(record)
     try:
@@ -98,10 +104,10 @@ def measured_usage(value):
 
 
 @contextmanager
-def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False):
+def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forward_to_parent=False):
     """Persist before emitting absolute totals, so polling/retries cannot double count."""
     if compact:
-        with collect_request_usage(directory, stage, emit):
+        with collect_request_usage(directory, stage, emit, forward_to_parent=forward_to_parent):
             yield
         return
     path = directory / 'token_usage.json'
