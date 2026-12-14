@@ -26,6 +26,19 @@ describe("draft and snapshot contracts", () => {
     ).toThrow();
     expect(() => parseDraft({ ...p, styleId: "../unknown" })).toThrow();
   });
+  it("restores silent video scripts with empty voiceover", () => {
+    const project = {
+      ...newProject(),
+      scriptReview: { input_type: "visual_script", research: { status: "not_required", sources: [] } },
+      scenes: [{ id: "1", name: "Chạy trong rừng", narration: "Cảnh rượt đuổi",
+        description: "Xeko chạy từ trái sang phải, gấu đen đuổi theo.",
+        voiceover: "", annotations: [], duration: 6, duration_status: "estimated" }],
+    };
+    const restored = parseDraft(project);
+    expect(restored.scriptReview?.input_type).toBe("visual_script");
+    expect(restored.scenes[0].voiceover).toBe("");
+    expect(sceneValid(restored.scenes[0])).toBe(true);
+  });
   it("invalidates preview on renderable edits, preserving chat-only changes", () => {
     const p = newProject();
     expect(

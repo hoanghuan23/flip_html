@@ -87,6 +87,18 @@ class V2SchemaTests(unittest.TestCase):
         self.assertEqual(request.call_count,2);research.assert_called_once();self.assertTrue(s['warnings'])
         self.assertEqual(validate_script(s),[])
 
+    def test_planner_keeps_visual_script_silent_without_research(self):
+        with patch.object(planner,'validate_input',return_value={'valid':True,'input_type':'visual_script'}), \
+             patch.object(planner,'research_topic') as research, \
+             patch.object(planner,'request_text',return_value=json.dumps(sample_script())) as request:
+            script=planner.generate_script('Cánh quạt quay, không có audio.',
+                prompt_suffix=script_planning_rules(load_render_context('3d-technical-animation')))
+        research.assert_not_called()
+        self.assertIn('this video has no audio',request.call_args.args[0])
+        self.assertEqual(script['input_type'],'visual_script')
+        self.assertEqual(script['phases'][0]['voiceover'],'')
+        self.assertEqual(validate_script(script),[])
+
     def test_missing_material_errors_identify_every_mesh_and_declared_id(self):
         script=sample_script()
         script['assembly']['parts'][0]['id']='mainShaft'

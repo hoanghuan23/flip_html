@@ -20,7 +20,7 @@ document.getElementById('stage').append(stage.finalBuffer);
 let fatal = null;
 const decoded = new Map();
 const imageReady = Promise.all([...new Set([...Object.values(trustedImages),
-  ...trustedOverlays.filter(row => row.src).map(row => row.src)])].map(async src => {
+  ...trustedOverlays.filter(row => row.src).map(row => row.src)])].filter(src => !src.startsWith('data:image/gif;')).map(async src => {
   const image = new Image();
   image.src = src;
   await image.decode();

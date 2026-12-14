@@ -4,13 +4,14 @@ import base64
 import json
 import tempfile
 import unittest
+import unicodedata
 from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
 
-from character_media import (REVIEW_CORRECTION, _generate, _pending_motion_request, _previous_revision, bind_script,
-                             composition_for_phase, prepare_media, script_prompt)
+from character_media import (REVIEW_CORRECTION, _choose, _entries, _generate, _pending_motion_request, _previous_revision, bind_script, load_media,
+                             composition_for_phase, mentions, prepare_media, script_prompt)
 from token_usage import collect_usage
 
 
@@ -19,6 +20,14 @@ def png(color):
     image = Image.new('RGBA', (32, 32))
     image.paste(color, (4, 4, 28, 28))
     image.save(stream, format='PNG')
+    return stream.getvalue()
+
+
+def gif_bytes(colors=('red', 'blue'), durations=(100, 100)):
+    stream = io.BytesIO()
+    frames = [Image.open(io.BytesIO(png(color))).convert('RGBA') for color in colors]
+    frames[0].save(stream, format='GIF', save_all=True, append_images=frames[1:],
+                   duration=list(durations), disposal=2, transparency=0, loop=0, optimize=False)
     return stream.getvalue()
 
 
@@ -67,7 +76,59 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(script['assets'][0]['id'], 'xeko')
         self.assertEqual(script['assets'][0]['kit_id'], self.kit)
 
-    def test_reuses_reviewed_gif_frames_without_generation(self):
+    def test_vietnamese_multiword_mentions_bind_both_chasing_characters(self):
+        bear_kit = 'c' * 32
+        index = self.public.parent.parent / 'index.json'
+        index.write_text(json.dumps({'characters': [
+            {'id': self.kit, 'name': 'xeko'}, {'id': bear_kit, 'name': 'gấu nâu'},
+        ]}), encoding='utf-8')
+        text = ('cảnh nhân vật @xeko chạy trong rừng từ trái sang phải, '
+                'cách phía sau 1 đoạn là một chú @gấu nâu đuổi theo')
+        for content in (text, text.upper(), unicodedata.normalize('NFD', text)):
+            with self.subTest(content=content):
+                script = self.script('motion', 'chạy sang phải')
+                script['assets'].append({'id': 'BEAR_01', 'name': 'Gấu nâu', 'category': 'character',
+                                         'render_mode': 'code'})
+                script['phases'][0]['character_media'].append({
+                    'assetId': 'BEAR_01', 'kind': 'motion', 'description': 'chạy đuổi theo',
+                    'view': 'side_right', 'start': 0, 'end': 2})
+                prompt = script_prompt(content, self.style, self.root / 'templates')
+                self.assertIn(bear_kit, prompt)
+                self.assertIn(self.kit, prompt)
+                bind_script(script, content, self.style, self.root / 'templates', strict=True)
+                self.assertEqual(script['assets'][1]['kit_id'], bear_kit)
+                self.assertEqual(script['assets'][1]['animation_mode'], 'kit_media')
+                self.assertEqual(script['assets'][1]['render_mode'], 'png')
+
+    def test_multiword_mentions_prefer_longest_name_and_keep_word_boundaries(self):
+        index = self.public.parent.parent / 'index.json'
+        index.write_text(json.dumps({'characters': [
+            {'id': self.kit, 'name': 'gấu'}, {'id': 'c' * 32, 'name': 'gấu nâu'},
+        ]}), encoding='utf-8')
+        found = mentions('(@gấu nâu), rồi @gấu đứng lại; @gấu\tnâu chạy.',
+                         self.style, self.root / 'templates')
+        self.assertEqual({key: row['id'] for key, row in found.items()},
+                         {'gau nau': 'c' * 32, 'gau': self.kit})
+        self.assertEqual(mentions('mail@gấu và @@gấu', self.style, self.root / 'templates'), {})
+        for text in ('@gấux', '@chưa_có', '@missing'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'Không tìm thấy nhân vật'):
+                mentions(text, self.style, self.root / 'templates')
+        script = self.script('pose', 'đứng nhìn phải')
+        script['assets'] = []
+        script['phases'][0]['actions'][0]['target'] = 'gau_nau'
+        script['phases'][0]['character_media'][0]['assetId'] = 'gau_nau'
+        bind_script(script, '@gấu nâu đứng', self.style, self.root / 'templates', add_missing=True)
+        self.assertEqual(script['assets'][0]['id'], 'gau_nau')
+
+    def test_accented_mentions_still_reject_ambiguous_library_names(self):
+        index = self.public.parent.parent / 'index.json'
+        index.write_text(json.dumps({'characters': [
+            {'id': self.kit, 'name': 'gấu nâu'}, {'id': 'c' * 32, 'name': 'GẤU NÂU'},
+        ]}), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Có nhiều nhân vật'):
+            mentions('@gấu nâu chạy', self.style, self.root / 'templates')
+
+    def test_legacy_reviewed_frames_are_encoded_once_and_snapshotted_as_one_gif(self):
         folder = self.public / 'previews/animations' / ('c' * 32)
         folder.mkdir(parents=True)
         for i, color in enumerate(('red', 'blue')):
@@ -82,9 +143,90 @@ class CharacterMediaTests(unittest.TestCase):
         rows, definitions = prepare_media(script, self.context, self.output,
                                           request=lambda _: self.fail('Unexpected AI lookup'),
                                           templates=self.root / 'templates')
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(len(definitions['xeko']['cues']['p1_0']['frames']), 2)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['role'], 'kit_media_gif')
+        cue = definitions['xeko']['cues']['p1_0']
+        self.assertEqual(cue['gif'], rows[0]['id'])
+        self.assertEqual(cue['durations'], [100, 100])
+        self.assertNotIn('frames', cue)
+        self.assertFalse(list((self.output / 'assets/characters/media').glob('*.png')))
         self.assertTrue((self.output / 'character_media.json').is_file())
+
+    def test_existing_gif_is_used_byte_for_byte_without_sprite_or_png_frames(self):
+        from png_assets import embedded_assets
+        raw = gif_bytes(durations=(80, 220))
+        folder = self.public / 'previews'
+        folder.mkdir()
+        (folder / 'existing.gif').write_bytes(raw)
+        self.config['animations']['run'] = {
+            'description': 'chạy sang phải', 'view': 'side_right', 'status': 'review_passed',
+            'loop': True, 'gif': 'previews/existing.gif', 'frames': []}
+        self.save()
+        script = self.script('motion', 'chạy sang phải')
+        with patch('character_media._generate', side_effect=AssertionError('No generation')):
+            rows, media = prepare_media(script, self.context, self.output,
+                templates=self.root / 'templates', request=lambda _: self.fail('Unexpected AI lookup'))
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((self.output / row['file']).read_bytes(), raw)
+        self.assertEqual(media['xeko']['cues']['p1_0']['durations'], [80, 220])
+        self.assertEqual(load_media(self.output, script, rows), media)
+        encoded = embedded_assets(self.output, rows)[row['id']]
+        self.assertEqual(encoded, 'data:image/gif;base64,' + base64.b64encode(raw).decode())
+        (self.output / row['file']).write_bytes(gif_bytes())
+        with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
+            load_media(self.output, script, rows)
+        with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
+            embedded_assets(self.output, rows)
+
+    def test_adjacent_pose_receives_last_gif_frame_as_continuity_reference(self):
+        from character_media import _continuity_reference
+        import hashlib
+        raw = gif_bytes()
+        path = self.output / 'motion.gif'
+        path.write_bytes(raw)
+        reference = _continuity_reference(self.output, {
+            'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest()})
+        with Image.open(path) as gif, Image.open(reference['path']) as still:
+            gif.seek(gif.n_frames - 1)
+            self.assertEqual(still.convert('RGBA').tobytes(), gif.convert('RGBA').tobytes())
+        self.assertEqual(reference['sha256'], hashlib.sha256(Path(reference['path']).read_bytes()).hexdigest())
+        self.assertFalse(list((self.output / 'assets').rglob('*.png')))
+
+    def test_loading_media_restores_cue_ids_for_each_phase_prompt(self):
+        from copy import deepcopy
+        from motion_canvas_motion import scene_prompt
+        folder = self.public / 'previews'
+        folder.mkdir()
+        (folder / 'run.png').write_bytes(png('red'))
+        self.config['animations']['run'] = {
+            'description': 'chạy sang phải', 'view': 'side_right',
+            'status': 'review_passed', 'loop': True,
+            'frames': [{'image': 'previews/run.png', 'durationMs': 100}]}
+        self.save()
+        script = self.script('motion', 'chạy sang phải')
+        script['phases'][0]['actions'][0].update(
+            **{'from': {'x': 0}, 'to': {'x': 100}, 'motion': 'rigid'})
+        second = deepcopy(script['phases'][0])
+        second['id'] = 2
+        script['phases'].append(second)
+        # PNGAssetLibrary prepares a copy; persisted/resumed scripts have no IDs.
+        rows, expected = prepare_media(deepcopy(script), self.context, self.output,
+            templates=self.root / 'templates', request=lambda _: self.fail('Unexpected AI lookup'))
+        loaded = load_media(self.output, script, rows)
+        self.assertEqual(loaded, expected)
+        context = {**self.context, 'skill': '', 'references': {}, 'preset': {}}
+        for index, phase in enumerate(script['phases'], 1):
+            cue_id = f'p{index}_0'
+            self.assertEqual(phase['character_media'][0]['media_id'], cue_id)
+            prompt = scene_prompt(script, index, context, None, rows, loaded)
+            section = prompt.split('AVAILABLE CHARACTER MEDIA:\n', 1)[1].split(
+                '\nScreenplay positions', 1)[0]
+            self.assertEqual(set(json.loads(section)['xeko']['cues']), {cue_id})
+        expected['xeko']['cues'].pop('p2_0')
+        (self.output / 'character_media.json').write_text(json.dumps(expected))
+        with self.assertRaisesRegex(ValueError, 'không khớp media cue p2_0'):
+            load_media(self.output, script, rows)
 
     def test_needs_revision_blocks_reuse(self):
         self.config['presets']['custom_test'] = {'kind': 'image', 'description': 'đứng nhìn phải',
@@ -97,6 +239,106 @@ class CharacterMediaTests(unittest.TestCase):
                               request=lambda _: self.fail('Unexpected AI lookup'),
                               templates=self.root / 'templates')
         generate.assert_called_once()
+
+    def test_three_running_phases_reuse_standalone_or_composed_motion(self):
+        from copy import deepcopy
+        folder = self.public / 'previews'
+        folder.mkdir()
+        for i, color in enumerate(('red', 'blue')):
+            (folder / f'{i}.png').write_bytes(png(color))
+        script = self.script('motion', 'Xeko chạy liên tục sang phải')
+        script['assets'].append({'id': 'BG_FOREST', 'name': 'Rừng',
+                                 'category': 'background', 'description': 'Rừng có mặt đất.'})
+        phase = script['phases'][0]
+        phase['initial_state'] = 'Xeko trên BG_FOREST.'
+        cue = phase['character_media'][0]
+        cue.update(interactions=[{'assetId': 'BG_FOREST', 'owner': 'scene', 'relation': 'support',
+                                  'start': 0, 'end': 1}],
+                   continuity={'start': 'standing', 'end': 'standing', 'instruction': 'Chạy trên đất.'})
+        for i, text in enumerate(('Tiếp tục chạy sang phải.', 'Vẫn chạy khi cảnh dừng.'), 2):
+            following = deepcopy(phase)
+            following['id'] = i
+            following['character_media'][0]['description'] = text
+            following['character_media'][0]['continuity']['instruction'] = text
+            script['phases'].append(following)
+        from character_media import composition_for_cue
+        for composed in (False, True):
+            with self.subTest(composed=composed):
+                motion = {'name': 'Chạy sang phải', 'description': 'Chu kỳ Xeko chạy sang phải, áo đỏ, túi tím.',
+                          'view': 'side_right', 'status': 'review_passed', 'loop': True,
+                          'frames': [{'image': f'previews/{i}.png', 'durationMs': 100} for i in range(2)]}
+                if composed:
+                    motion['composition'] = composition_for_cue(script, phase, cue)
+                    motion['composition']['continuity']['instruction'] = 'Nhịp chạy tự nhiên.'
+                self.config['animations']['run'] = motion
+                self.save()
+                prompts = []
+
+                def choose(prompt):
+                    prompts.append(prompt)
+                    self.assertEqual(json.loads(prompt.split('\nCANDIDATES: ')[1])[0]['id'], 'run')
+                    return '{"id": "run"}'
+
+                with patch('character_media._generate') as generate:
+                    rows, definitions = prepare_media(script, self.context, self.output,
+                        templates=self.root / 'templates', request=choose)
+                generate.assert_not_called()
+                self.assertEqual(len(prompts), 3)
+                self.assertEqual(len(rows), 1)
+                cues = list(definitions['xeko']['cues'].values())
+                self.assertEqual(len(cues), 3)
+                self.assertTrue(all(item['gif'] == cues[0]['gif'] for item in cues))
+                self.assertEqual(cues[2]['composition']['continuity']['instruction'], 'Vẫn chạy khi cảnh dừng.')
+
+    def test_reuse_keeps_props_handoffs_posture_and_support_geometry_distinct(self):
+        from copy import deepcopy
+        base = {'version': 2, 'included_assets': [{'id': 'PHONE', 'description': 'Điện thoại đen'}],
+                'external_assets': [{'id': 'CHAIR', 'category': 'prop'}],
+                'interactions': [{'assetId': 'PHONE', 'owner': 'actor', 'relation': 'held', 'start': 0, 'end': 1},
+                                 {'assetId': 'CHAIR', 'owner': 'scene', 'relation': 'support', 'start': 0, 'end': 1}],
+                'continuity': {'start': 'sitting', 'end': 'sitting', 'instruction': 'Giữ điện thoại.'},
+                'support_references': [{'assetId': 'CHAIR', 'sha256': 'original'}]}
+        cue = {'kind': 'motion', 'view': 'side_right', 'description': 'bấm điện thoại', 'composition': base}
+        entry = {'id': 'tap', **cue, 'status': 'review_passed'}
+        for change in ('prop', 'handoff', 'posture', 'support', 'legacy'):
+            with self.subTest(change=change):
+                other = deepcopy(entry)
+                comp = other['composition']
+                if change == 'prop':
+                    comp['included_assets'][0]['description'] = 'Điện thoại đỏ'
+                elif change == 'handoff':
+                    comp['interactions'][0]['start'] = .5
+                elif change == 'posture':
+                    comp['continuity']['start'] = 'standing'
+                elif change == 'support':
+                    comp['support_references'][0]['sha256'] = 'changed'
+                else:
+                    other.pop('composition')
+                self.assertIsNone(_choose(cue, [other], lambda _: self.fail('Incompatible actor contract')))
+        changed = deepcopy(entry)
+        changed['composition']['continuity']['instruction'] = 'Chuyển điện thoại sang tay kia.'
+        prompts = []
+        self.assertIsNone(_choose(cue, [changed], lambda prompt: prompts.append(prompt) or '{"id": null}'))
+        self.assertIn('Chuyển điện thoại sang tay kia.', prompts[0])
+
+    def test_motion_component_frames_are_not_standalone_pose_candidates(self):
+        config = {'presets': {'frame': {'kind': 'image'}, 'still': {'kind': 'image'}},
+                  'animations': {'run': {'frames': [{'presetId': 'frame'}]}}}
+        self.assertEqual([row['id'] for row in _entries(config)], ['still', 'run'])
+
+    def test_lock_rechecks_new_synonymous_outputs_before_generation(self):
+        (self.public / 'previews').mkdir()
+        (self.public / 'previews/run.png').write_bytes(png('red'))
+        self.config['animations']['run'] = {
+            'description': 'chạy tự nhiên sang phải', 'view': 'side_right',
+            'status': 'review_passed', 'loop': True, 'frames': [{'image': 'previews/run.png'}]}
+        self.save()
+        cue = {'kind': 'motion', 'description': 'tiếp tục chạy sang phải', 'view': 'side_right'}
+        with patch('character_media._generate_locked') as generate:
+            selected = _generate(self.style, self.kit, cue, self.root / 'storage',
+                self.root / 'templates', lambda _: None, request=lambda _: '{"id": "run"}', known_config={})
+        generate.assert_not_called()
+        self.assertEqual(selected['id'], 'run')
 
     def test_v2_motion_retries_failed_review_once_and_preserves_the_gate(self):
         self.save()
@@ -124,7 +366,7 @@ class CharacterMediaTests(unittest.TestCase):
                     if repaired:
                         _, definitions = prepare_media(script, self.context, self.output,
                             templates=self.root / 'templates')
-                        self.assertEqual(len(definitions['xeko']['cues']['p1_0']['frames']), 2)
+                        self.assertEqual(len(definitions['xeko']['cues']['p1_0']['durations']), 2)
                     else:
                         with self.assertRaisesRegex(ValueError, 'Phase 1:.*Frame 4 must hold PHONE'):
                             prepare_media(script, self.context, self.output, templates=self.root / 'templates')
@@ -294,7 +536,7 @@ class CharacterMediaTests(unittest.TestCase):
             'view': 'side_right', 'status': 'review_passed', 'image': 'previews/old.png'}
         self.save()
 
-        def generate(*args):
+        def generate(*args, **kwargs):
             self.assertEqual(args[2]['composition'], composition)
             (self.public / 'previews/new.png').write_bytes(png('blue'))
             entry = {**self.config['presets']['old'], 'image': 'previews/new.png', 'composition': composition}
@@ -341,7 +583,7 @@ class CharacterMediaTests(unittest.TestCase):
         (self.public / 'previews/old.png').write_bytes(png('red'))
         (self.public / 'previews/new.png').write_bytes(png('blue'))
 
-        def generate(*args):
+        def generate(*args, **kwargs):
             self.assertEqual(args[2]['motionReferenceId'], 'old_motion')
             return {'id': 'new_motion', 'kind': 'motion', 'description': 'nằm ngửa rồi ngồi dậy',
                     'status': 'review_passed', 'frames': [{'image': 'previews/new.png'}]}
@@ -354,7 +596,7 @@ class CharacterMediaTests(unittest.TestCase):
     def test_missing_pose_is_generated_and_added(self):
         self.save()
         script = self.script('pose', 'đứng nhìn phải')
-        def generate(*args):
+        def generate(*args, **kwargs):
             (self.public / 'previews').mkdir()
             (self.public / 'previews/new.png').write_bytes(png('green'))
             self.config['presets']['custom_new'] = {'kind': 'image', 'description': 'đứng nhìn phải',
@@ -373,7 +615,7 @@ class CharacterMediaTests(unittest.TestCase):
             'view': 'side_right', 'status': 'review_passed', 'image': 'previews/missing.png'}
         self.save()
         script = self.script('pose', 'đứng nhìn phải')
-        def generate(*args):
+        def generate(*args, **kwargs):
             (self.public / 'previews').mkdir()
             (self.public / 'previews/replacement.png').write_bytes(png('blue'))
             entry = {'kind': 'pose', 'description': 'đứng nhìn phải', 'view': 'side_right',
@@ -516,19 +758,76 @@ export default makeScene2D(function* (view) {
         report = check_page(page, phase, self.output, motion=[check])
         self.assertTrue(report['passed'], report['errors'])
 
+    def test_gif_playback_and_translation_match_decoded_pixels_at_all_export_rates(self):
+        from backend.character_kit_gif import export_motion_gif
+        from backend.app import chrome_available
+        from motion_canvas_motion import ENGINE_ROOT, compile_scene, run_tool, scene_page
+        from backend.jobs import ROOT
+        from PIL import ImageDraw
+        if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
+            self.skipTest('Motion Canvas or Chrome is unavailable')
+        frames = []
+        for index, duration in enumerate((80, 120, 200)):
+            image = Image.new('RGBA', (32, 32))
+            ImageDraw.Draw(image).rectangle((2 + 8 * index, 10, 7 + 8 * index, 20), fill='black')
+            image.save(self.root / f'{index}.png')
+            frames.append({'image': f'{index}.png', 'durationMs': duration})
+        relative = export_motion_gif(self.root, {'manifest': 'motion/animation.json', 'frames': frames})
+        images = {'run': 'data:image/gif;base64,' + base64.b64encode((self.root / relative).read_bytes()).decode()}
+        # Pillow is an independent decoder; match its full RGBA frames pixel for pixel.
+        with Image.open(self.root / relative) as gif:
+            for index in range(gif.n_frames):
+                gif.seek(index)
+                stream = io.BytesIO()
+                gif.convert('RGBA').save(stream, format='PNG')
+                images[str(index)] = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
+        code = '''import {makeScene2D} from '@motion-canvas/2d';
+import {all,createRef,waitFor} from '@motion-canvas/core';
+import {KitMedia,characterMedia} from '@flip/media';
+export default makeScene2D(function* (view) {
+ const actor=createRef<KitMedia>();
+ view.add(<KitMedia ref={actor} media={characterMedia("xeko")} cue="run" x={-100} height={320}/>);
+ yield* waitFor(.1);
+ yield* all(actor().play("run",1),actor().position.x(200,1));
+ yield* waitFor(.1);
+});'''
+        phase = {'id': 1, 'name': 'GIF motion', 'duration': 1.2}
+        for loop in (True, False):
+            reports = []
+            for source in ({'gif': 'run'}, {'frames': ['0', '1', '2']}):
+                media = {'xeko': {'assetId': 'xeko', 'kitId': self.kit, 'cues': {
+                    'run': {'kind': 'motion', **source, 'durations': [80, 120, 200], 'loop': loop}}}}
+                compiled = compile_scene(code, 1.2, self.output, assets=images, media=media)
+                page = scene_page(phase, compiled['bundle'], 'gif-motion')
+                report = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
+                    'html': page, 'root': str(self.output.resolve()), 'duration': 1.2,
+                    'fpses': [24, 30, 60], 'sampleTimes': [.08, .18, .22, .3, .5, .7, 1.15],
+                    'inspectionTargets': ['subject:xeko'],
+                    'motionChecks': [{'action': 0, 'target': 'xeko', 'key': 'subject:xeko',
+                        'type': 'move', 'start': .1, 'end': 1.1, 'articulated': True, 'kit_media': True}]})
+                self.assertTrue(report['passed'], report['errors'])
+                reports.append(report)
+            for gif_sample, png_sample in zip(reports[0]['samples'], reports[1]['samples']):
+                self.assertEqual(gif_sample['hash'], png_sample['hash'],
+                                 (loop, gif_sample['t'], gif_sample['fps']))
+                self.assertEqual(gif_sample['media'], png_sample['media'])
+            roots = [next(node for node in sample['subjects']['subject:xeko'] if node['root'])['geometry']
+                     for sample in reports[0]['samples']]
+            self.assertGreater(len(set(roots)), 1, 'The whole GIF must move along the scene path')
+
     def test_object_ownership_gate_follows_frames_through_pickup_release_storage_and_seek(self):
         from backend.app import chrome_available
         from motion_canvas_motion import ENGINE_ROOT, compile_scene, run_tool, scene_page
         from backend.jobs import ROOT
         if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
             self.skipTest('Motion Canvas or Chrome is unavailable')
-        images = {str(i): 'data:image/png;base64,' + base64.b64encode(png(color)).decode()
-                  for i, color in enumerate(('red', 'blue', 'green', 'orange'))}
+        images = {'pickup': 'data:image/gif;base64,' + base64.b64encode(
+            gif_bytes(('red', 'blue', 'green', 'orange'), (100,) * 4)).decode()}
         interactions = [{'assetId': 'PHONE', 'owner': owner, 'start': start, 'end': end}
                         for owner, start, end in [('scene', 0, .25), ('actor', .25, .5),
                                                    ('scene', .5, .75), ('hidden', .75, 1)]]
         media = {'xeko': {'assetId': 'xeko', 'kitId': self.kit, 'cues': {
-            'pickup': {'kind': 'motion', 'frames': list(images), 'durations': [100] * 4,
+            'pickup': {'kind': 'motion', 'gif': 'pickup', 'durations': [100] * 4,
                        'loop': False, 'composition': {'version': 2, 'interactions': interactions}}}}}
         code = '''import {makeScene2D,Rect,Txt} from '@motion-canvas/2d';
 import {createRef} from '@motion-canvas/core';
@@ -595,13 +894,78 @@ export default makeScene2D(function* (view) {
  view.add(<KitMedia ref={actor} media={characterMedia("xeko")} cue="p1_0" position={[0,0]}/>);
  yield* actor().position([200,0],1);
 });'''
+        def request(prompt):
+            section = prompt.split('AVAILABLE CHARACTER MEDIA:\n', 1)[1].split(
+                '\nScreenplay positions', 1)[0]
+            self.assertEqual(set(json.loads(section)['xeko']['cues']), {'p1_0'})
+            return json.dumps({'code': code})
+
         with patch('character_media.TEMPLATES', self.root / 'templates'):
-            result = build_preview(script, self.output, lambda _: json.dumps({'code': code}),
+            result = build_preview(script, self.output, request,
                                    style_context=load_render_context(self.style), resume=False)
         self.assertTrue(result)
         self.assertTrue((self.output / 'character_media.json').is_file())
         self.assertTrue((self.output / 'phase_1.html').is_file())
         self.assertTrue(json.loads((self.output / 'phase_1.check.json').read_text())['passed'])
+        saved = json.loads((self.output / 'kich_ban.json').read_text())
+        self.assertEqual(saved['phases'][0]['character_media'][0]['media_id'], 'p1_0')
+        with patch('character_media.TEMPLATES', self.root / 'templates'):
+            resumed = build_preview(script, self.output,
+                lambda _: self.fail('Validated scene should resume without AI'),
+                style_context=load_render_context(self.style), resume=True)
+        self.assertEqual(resumed, result)
+
+    def test_preview_and_export_use_one_existing_gif_without_image_generation(self):
+        from backend.app import chrome_available
+        from backend.test_scripts import screenplay
+        from generate_kurzge import build_preview
+        from motion_canvas_motion import ENGINE_ROOT, check_page, motion_checks
+        from render_hyperframes import collect_scenes, prepare_project
+        from render_style import load_render_context
+        if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
+            self.skipTest('Motion Canvas or Chrome is unavailable')
+        folder = self.public / 'previews'
+        folder.mkdir()
+        raw = gif_bytes()
+        (folder / 'run.gif').write_bytes(raw)
+        self.config['animations']['run'] = {'description': 'chạy sang phải', 'view': 'side_right',
+            'status': 'review_passed', 'loop': True, 'gif': 'previews/run.gif'}
+        self.save()
+        script = screenplay()
+        script['assets'] = self.script('motion', 'chạy sang phải')['assets']
+        script['phases'][0]['duration'] = 1
+        script['phases'][0]['actions'][0].update(target='xeko', start=0, end=1,
+            **{'from': {'x': 960, 'y': 540}, 'to': {'x': 1160, 'y': 540}})
+        script['phases'][0]['character_media'] = [{
+            **self.script('motion', 'chạy sang phải')['phases'][0]['character_media'][0], 'end': 1}]
+        script['total_duration'] = 1
+        code = '''import {makeScene2D} from '@motion-canvas/2d';
+import {all,createRef} from '@motion-canvas/core';
+import {KitMedia,characterMedia} from '@flip/media';
+export default makeScene2D(function* (view) {
+ const actor=createRef<KitMedia>();
+ view.add(<KitMedia ref={actor} media={characterMedia("xeko")} cue="p1_0"/>);
+ yield* all(actor().play("p1_0",1),actor().position.x(200,1));
+});'''
+        with patch('character_media.TEMPLATES', self.root / 'templates'), \
+                patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('No image generation')):
+            fingerprint = build_preview(script, self.output, lambda _: json.dumps({'code': code}),
+                style_context=load_render_context(self.style), resume=False)
+        self.assertTrue(fingerprint)
+        assets = list((self.output / 'assets/characters/media').iterdir())
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0].suffix, '.gif')
+        self.assertEqual(assets[0].read_bytes(), raw)
+        preview = json.loads((self.output / 'phase_1.check.json').read_text())
+        export = self.root / 'export'
+        prepare_project(collect_scenes([self.output]), export, 30)
+        exported = export / 'assets/previews/source-001'
+        report = check_page((exported / 'phase_1.html').read_text(), script['phases'][0], exported,
+                            motion=motion_checks(script, 1))
+        self.assertTrue(report['passed'], report)
+        self.assertEqual([sample['hash'] for sample in report['samples']],
+                         [sample['hash'] for sample in preview['samples']])
+        self.assertEqual(next((exported / 'assets/characters/media').glob('*.gif')).read_bytes(), raw)
 
 
 if __name__ == '__main__':

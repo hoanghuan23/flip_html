@@ -1,19 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { numberReferenceImages, type ReferenceImage } from "./referenceImages";
 import { api } from "./services";
+import { characterMentions, mentionAt, mentionName } from "./sourceMentions";
 import s from "./Studio.module.css";
 
 type Character = { id: string; name: string };
 type Suggestion = { id: string; name: string; kind: "character" | "image"; imageUrl?: string };
-
-function mentionAt(value: string, start: number, end: number) {
-  if (start !== end) return null;
-  const match = /(?:^|[\s([{])@([\p{L}\p{N}_-]*)$/u.exec(value.slice(0, start));
-  if (!match) return null;
-  const from = start - match[1].length - 1;
-  const suffix = /^[\p{L}\p{N}_-]*/u.exec(value.slice(start))![0];
-  return { from, to: start + suffix.length, query: match[1].toLowerCase() };
-}
 
 export default function SourceTextInput({ value, images, styleId, disabled, onChange }: {
   value: string;
@@ -37,21 +29,19 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
   const characters = characterResult?.styleId === styleId ? characterResult.characters : [];
   const loading = !!styleId && (characterResult?.styleId !== styleId || !!characterResult.loading);
   const error = characterResult?.styleId === styleId ? characterResult.error : undefined;
-  const mention = mentionAt(value, selection.start, selection.end);
   const context = `${selection.start}:${selection.end}:${value}`;
   const suggestions: Suggestion[] = [
     ...characters.map((character) => ({ id: `character-${character.id}`, name: character.name, kind: "character" as const })),
     ...numberReferenceImages(images).map((image) => ({ id: `image-${image.id}`, name: image.name, kind: "image" as const, imageUrl: image.dataUrl })),
   ];
+  const mention = mentionAt(value, selection.start, selection.end, suggestions.map(item => item.name));
   const open = focused && !disabled && !!mention && dismissed !== context;
-  const matches = mention ? suggestions.filter((item) => item.name.toLocaleLowerCase("vi").startsWith(mention.query)) : [];
+  const matches = mention ? suggestions.filter((item) => mentionName(item.name).startsWith(mention.query)) : [];
   const selected = Math.min(active, Math.max(0, matches.length - 1));
   const mentionLabel = ["nhân vật", images.length && "ảnh tham khảo"].filter(Boolean).join(" hoặc ");
-  const characterNames = new Set(characters.map(character => character.name.toLocaleLowerCase("vi")));
   const highlightedText: ReactNode[] = [];
   let highlightedUntil = 0;
-  for (const match of value.matchAll(/(?<![\p{L}\p{M}\p{N}_@])@([\p{L}\p{M}\p{N}_-]+)/gu)) {
-    if (!characterNames.has(match[1].toLocaleLowerCase("vi"))) continue;
+  for (const match of characterMentions(value, characters.map(character => character.name))) {
     highlightedText.push(value.slice(highlightedUntil, match.index),
       <span key={match.index} className={s.sourceCharacterMention}>{match[0]}</span>);
     highlightedUntil = match.index + match[0].length;

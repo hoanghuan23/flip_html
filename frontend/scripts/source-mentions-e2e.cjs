@@ -13,7 +13,7 @@ const draft = {
   styleId: 'character-cartoon', scenes: [], messages: [], updatedAt: new Date().toISOString(),
   referenceImages: [{id: 'uploaded-image', name: 'photo.png', number: 1, dataUrl: pixel}],
 };
-const characters = ['haku', 'Ashitaka_render', 'chihiro'].map((name, index) => ({id: String(index), name}));
+const characters = ['haku', 'Ashitaka_render', 'chihiro', 'gấu nâu'].map((name, index) => ({id: String(index), name}));
 let characterMode = 'ready';
 const server = http.createServer((request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -58,9 +58,9 @@ const server = http.createServer((request, response) => {
     await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('nhân vật'));
     await page.click('#source-text');
     await page.type('#source-text', '@');
-    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 4);
+    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 5);
     assert.deepEqual(await page.$$eval('#source-mention-options [role=option]', nodes => nodes.map(node => node.children[1].textContent)),
-      ['haku', 'Ashitaka_render', 'chihiro', 'image_1']);
+      ['haku', 'Ashitaka_render', 'chihiro', 'gấu nâu', 'image_1']);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     assert.equal(await page.$eval('#source-text', node => node.value), '@Ashitaka_render ');
@@ -74,6 +74,15 @@ const server = http.createServer((request, response) => {
       {text: '@Ashitaka_render', color: 'rgb(37, 99, 235)'},
       {text: '@chihiro', color: 'rgb(37, 99, 235)'},
     ]);
+    await page.keyboard.sendCharacter('@gấu n');
+    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 1);
+    assert.equal(await page.$eval('#source-mention-options [role=option]', node => node.children[1].textContent), 'gấu nâu');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('#source-text', node => node.value), '@Ashitaka_render @chihiro @gấu nâu ');
+    assert.deepEqual(await page.$eval('#source-text', node => [...node.previousElementSibling.querySelectorAll('span')]
+      .map(span => span.textContent)), ['@Ashitaka_render', '@chihiro', '@gấu nâu']);
+    await page.keyboard.sendCharacter('đuổi theo');
+    assert.equal(await page.$('#source-mention-options'), null);
     await page.keyboard.sendCharacter('\n' + 'Hoạt ảnh: @haku đứng dưới mưa, nhìn về phía trước.\n'.repeat(35));
     await page.setViewport({width: 390, height: 844});
     await page.$eval('#source-text', node => {

@@ -45,6 +45,7 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
+               ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
                ROOT / 'character_composition.py', ROOT / 'experiments/character_kit_lab/chat.py',
                ROOT / 'experiments/character_kit_lab/prompts.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
@@ -108,7 +109,8 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                    'Do not import Img or @flip/assets.\n'
                    if code_only_script(script) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
-                   + json.dumps(list(assets), ensure_ascii=False)
+                   + json.dumps([row for row in assets if row.get('role') not in
+                                 ('kit_media_gif', 'kit_media_frame')], ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
                      'visible_bbox is [left,top,right,bottom] of visible alpha in source pixels. '
                      'Use these bounds for scale, support/contact points and pose transitions. '
@@ -133,8 +135,10 @@ Its default key is subject:EXACT_ASSET_ID. Position is the image centre in
 Motion Canvas coordinates. Never draw or assemble this character from parts.
 For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
-KitMedia root concurrently when the character travels; frame playback supplies
-the body movement. GIF playback is tied to the scene timeline and seekable.
+KitMedia root concurrently when the character travels; the supplied GIF provides
+the body movement. Use the existing GIF as one moving character layer; do not
+select PNG frames, slice a sprite sheet or animate individual body parts.
+GIF playback is tied to the scene timeline and seekable.
 When a cue lists composition.external_assets, these objects are absent from
 the actor PNGs and must be supplied by the listed scene layers. Align body,
 hips, hands and feet with their actual supports/props in those assets; do not
@@ -288,6 +292,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
         from character_media import load_media
         media = load_media(output, script, assets)
+        (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
     images = embedded_assets(output, assets)
     fingerprint = scene_fingerprint(script, context, assets)
     (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': VERSION}), encoding='utf-8')

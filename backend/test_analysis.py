@@ -53,6 +53,8 @@ Video kết thúc bằng hình ảnh cư dân tập trung an toàn bên ngoài c
 Chủ động phòng cháy, bình tĩnh xử lý, thoát hiểm đúng cách.
 '''
 
+VISUAL = 'cảnh nhân vật @xeko chạy trong rừng từ trái sang phải, phía sau là một chú gấu đen đuổi theo'
+
 DATA_STORY = '''Chỉ trong vòng 5 năm, một doanh nghiệp nhỏ đã tăng trưởng doanh thu gấp 8 lần. Hãy cùng nhìn lại hành trình tăng trưởng ấn tượng này.
 
 Năm 2021, doanh thu của doanh nghiệp chỉ đạt 10 tỷ đồng. Năm 2022, con số này tăng lên 18 tỷ đồng. Đến năm 2023, doanh thu tiếp tục tăng mạnh, đạt 32 tỷ đồng.
@@ -82,7 +84,8 @@ def generated(kind='topic', text=DETAIL):
         phase = copy.deepcopy(base)
         phase.update(id=i, name=source['name'] or f'Ý {i}', voiceover=source['voiceover'],
                      annotations=[{'text': 'Độ cao', 'target': 'CLOUD', 'action_index': 0,
-                                   'cue': source['voiceover'].splitlines()[0]}], duration_status='estimated')
+                                   **({'cue': source['voiceover'].splitlines()[0]} if source['voiceover'] else {})}],
+                     duration_status='estimated')
         script['phases'].append(phase)
     script['total_duration'] = sum(p['duration'] for p in script['phases'])
     script['warnings'] = ['Phase 2: kiểm tra lại số liệu.'] if sources else []
@@ -169,10 +172,8 @@ class DetailedTests(unittest.TestCase):
             self.assertEqual(phase['name'], 'Tên')
 
     def test_hybrid_empty_and_ambiguous_sections_rejected_before_generation(self):
-        for text in ['Phase 1: A\nMô tả: X', 'Cảnh 1: A\nAudio: X',
-                     'Phần 1: A\nMô tả: X\nAudio:',
+        for text in ['Cảnh 1: A\nAudio: X',
                      'Phase 1: A\nMô tả: X\nAudio: Y\nThuyết minh: Z',
-                     'Phase 1: A\nDiễn biến: X\nLời bình:',
                      'Phase 1: A\nDiễn biến: X\nAudio - Thuyết minh: Y\nLời bình: Z',
                      'Phase 1: A\nHoạt ảnh: X\nDiễn biến: Y\nLời bình: Z',
                      'Phase 1: A\nHoạt ảnh - Audio: X']:
@@ -180,6 +181,34 @@ class DetailedTests(unittest.TestCase):
                 with self.assertRaises(planner.InputRejectedError):
                     planner.generate_script(text)
                 call.assert_not_called()
+
+    def test_missing_and_empty_audio_keep_silent_scene_boundaries(self):
+        for ending in ('', '\nAudio:', '\nLời bình:'):
+            text = f'Cảnh 1: Chạy trong rừng\nHoạt ảnh: {VISUAL}{ending}'
+            with self.subTest(ending=ending):
+                source = parse_detailed(text)[0]
+                self.assertEqual(source['voiceover'], '')
+                raw = generated('detailed_script', text)
+                with patch.object(planner, 'request_text', side_effect=[
+                        classification('detailed_script'), json.dumps(raw)]) as call:
+                    result = planner.generate_script(text)
+                self.assertEqual(result['phases'][0]['voiceover'], '')
+                self.assertEqual(result['phases'][0]['source']['animation'], VISUAL)
+                self.assertEqual(planner.validate_generated(result), [])
+                self.assertIn('VIDEO KHÔNG AUDIO', call.call_args.args[0])
+
+    def test_mixed_silent_and_narrated_scenes_preserve_source_speech(self):
+        text = (f'Cảnh 1: Chạy trong rừng\nHoạt ảnh: {VISUAL}\n'
+                'Cảnh 2: Thoát khỏi gấu\nHoạt ảnh: Xeko nấp sau cây.\nAudio: Xeko đã an toàn.')
+        raw = generated('detailed_script', text)
+        raw['phases'][0]['voiceover'] = 'Lời đọc không được yêu cầu.'
+        raw['phases'][0]['audio'] = {'src': 'unrequested.wav'}
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('detailed_script'), json.dumps(raw)]):
+            result = planner.generate_script(text)
+        self.assertEqual([p['voiceover'] for p in result['phases']], ['', 'Xeko đã an toàn.'])
+        self.assertNotIn('audio', result['phases'][0])
+        self.assertEqual(planner.validate_generated(result), [])
 
     def test_phase_count_title_audio_and_repeated_sentences_survive_repairs(self):
         correct = generated('detailed_script')
@@ -225,6 +254,38 @@ class DetailedTests(unittest.TestCase):
             script = planner.generate_script(text)
         self.assertEqual(len(script['phases']), 1)
         self.assertGreater(len(script['phases'][0]['voiceover']), 1000)
+
+
+class VisualScriptTests(unittest.TestCase):
+    def test_action_description_generates_silent_video_without_tts(self):
+        from backend.narration import prepare_narration
+        raw = generated('general_script')
+        raw['phases'][0]['audio'] = {'src': 'unrequested.wav'}
+        raw['phases'][0]['sound'] = 'Tiếng bước chân'
+        raw['phases'][0]['actions'][0]['cue'] = raw['phases'][0]['voiceover']
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('visual_script'), json.dumps(raw)]) as call, \
+                patch.object(planner, 'research_topic') as research:
+            result = planner.generate_script(VISUAL)
+        prompt = call.call_args.args[0]
+        self.assertIn('VIDEO KHÔNG AUDIO', prompt)
+        self.assertIn('Video không có giọng đọc hoặc âm thanh.', prompt)
+        research.assert_not_called()
+        self.assertEqual(result['input_type'], 'visual_script')
+        phase = result['phases'][0]
+        self.assertEqual(phase['voiceover'], '')
+        self.assertEqual(phase['sound'], '')
+        self.assertNotIn('audio', phase)
+        self.assertNotIn('cue', phase['actions'][0])
+        self.assertEqual(phase['duration'], raw['phases'][0]['duration'])
+        self.assertEqual(planner.validate_generated(result), [])
+        self.assertEqual(project_script(result)['scenes'][0]['voiceover'], '')
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch('backend.narration.get_tts', side_effect=AssertionError('Silent video must not load TTS')):
+            output = Path(temporary) / 'output'
+            prepare_narration(result, output, Path(temporary) / 'cache')
+            self.assertFalse((output / 'assets' / 'audio').exists())
+        self.assertEqual(result['total_duration'], phase['duration'])
 
 
 class GeneralScriptTests(unittest.TestCase):
@@ -645,6 +706,7 @@ class AnalysisApiTests(unittest.TestCase):
                 root = Path(temporary)
                 with TestClient(create_app(root)) as client:
                     for kind, text in [('topic', 'Mưa đá hình thành như thế nào?'),
+                                       ('visual_script', VISUAL),
                                        ('general_script', GENERAL), ('detailed_script', DETAIL),
                                        ('detailed_script', DETAIL_ALIASES)]:
                         current.update(kind=kind, text=text)
@@ -664,7 +726,10 @@ class AnalysisApiTests(unittest.TestCase):
                         self.assertFalse((directory / 'references.json').exists())
                         canonical = json.loads((directory / 'kich_ban.json').read_text())
                         self.assertEqual(result, project_script(canonical))
-                        self.assertTrue(all(p['voiceover'].strip() for p in canonical['phases']))
+                        if kind == 'visual_script':
+                            self.assertTrue(all(p['voiceover'] == '' for p in canonical['phases']))
+                        else:
+                            self.assertTrue(all(p['voiceover'].strip() for p in canonical['phases']))
                         self.assertEqual([s['voiceover'] for s in result['scenes']],
                                          [p['voiceover'] for p in canonical['phases']])
                         if kind == 'topic':

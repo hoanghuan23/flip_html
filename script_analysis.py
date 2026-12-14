@@ -48,10 +48,9 @@ def parse_detailed(text):
             if key in sections:
                 raise InputRejectedError(f'Phase {index + 1}: có nhiều phần {key}, hãy làm rõ ranh giới.')
             sections[key] = body[marker.end():markers[j + 1].start() if j + 1 < len(markers) else len(body)].strip()
-        for key, label in [('animation', 'Hoạt ảnh/Diễn biến/Mô tả'),
-                           ('voiceover', 'Audio/Thuyết minh/Lời đọc/Lời bình/Voiceover')]:
-            if not sections.get(key):
-                raise InputRejectedError(f'Phase {index + 1}: cần bổ sung phần {label}.')
+        if not sections.get('animation'):
+            raise InputRejectedError(f'Phase {index + 1}: cần bổ sung phần Hoạt ảnh/Diễn biến/Mô tả.')
+        sections.setdefault('voiceover', '')
         # Text before the first section must not be silently dropped.
         if markers and body[:markers[0].start()].strip():
             sections['animation'] = body[:markers[0].start()].strip() + '\n' + sections['animation']
@@ -99,7 +98,7 @@ def review_errors(script):
     """Optional metadata stays readable in legacy JSON; new metadata is checked."""
     errors = []
     kind = script.get('input_type')
-    if kind is not None and kind not in ('general_script', 'topic', 'detailed_script', 'legacy'):
+    if kind is not None and kind not in ('general_script', 'visual_script', 'topic', 'detailed_script', 'legacy'):
         errors.append('input_type không hợp lệ.')
     warnings = script.get('warnings', [])
     if not isinstance(warnings, list) or any(not isinstance(w, str) or not w.strip() for w in warnings):
@@ -128,9 +127,15 @@ def review_errors(script):
     for index, phase in enumerate(script.get('phases', []) if isinstance(script.get('phases'), list) else [], 1):
         if not isinstance(phase, dict):
             continue
-        if kind in ('general_script', 'topic', 'detailed_script'):
-            if not isinstance(phase.get('voiceover'), str) or not phase['voiceover'].strip() or len(phase['voiceover']) > 10000:
-                errors.append(f'Phase {index}: cần voiceover có nội dung, tối đa 10.000 ký tự.')
+        if kind in ('general_script', 'visual_script', 'topic', 'detailed_script'):
+            speech = phase.get('voiceover')
+            if (not isinstance(speech, str) or len(speech) > 10000
+                    or (kind in ('general_script', 'topic') and not speech.strip())):
+                requirement = ('cần voiceover có nội dung' if kind in ('general_script', 'topic')
+                               else 'voiceover phải là chuỗi (có thể rỗng)')
+                errors.append(f'Phase {index}: {requirement}, tối đa 10.000 ký tự.')
+            if kind == 'visual_script' and isinstance(speech, str) and speech.strip():
+                errors.append(f'Phase {index}: video không audio cần voiceover rỗng.')
             if 'annotations' not in phase:
                 errors.append(f'Phase {index}: cần annotations (có thể rỗng).')
             if phase.get('duration_status') != 'estimated':

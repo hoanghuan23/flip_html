@@ -137,6 +137,10 @@ luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
 
 Nhân vật được gọi bằng `@tên` dùng ảnh PNG/GIF hoàn chỉnh trong thư viện kit.
 Các tư thế và chuyển động được chốt theo từng tác vụ để dựng preview và video.
+Chuyển động dùng trực tiếp file GIF đã tạo, chép nguyên file vào
+`assets/characters/media/`; không chép từng PNG chuyển động vào cảnh.
+`KitMedia` phát GIF theo timeline và di chuyển cả nhân vật bằng `x/y`.
+Runtime giải mã GIF trong bộ nhớ để preview, tua và xuất video dùng cùng khung hình.
 
 Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
 Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
@@ -165,7 +169,7 @@ Vite chuyển `/api` tới backend ở cổng 8001. `VIDEO_STORAGE_DIR` đổi n
 
 Trong Studio, nhập văn bản hoặc nạp `.txt`/`.docx`, chọn phong cách đồ họa ở mục 2
 rồi bấm **Tạo**. Không cần xác nhận ảnh hoặc bấm xuất video.
-Backend phân loại nội dung (`general_script`, `topic`, `detailed_script`,
+Backend phân loại nội dung (`general_script`, `visual_script`, `topic`, `detailed_script`,
 `legacy`), sinh các cảnh, kiểm tra và sửa JSON khi cần, sau đó lưu
 `storage/scripts/<ten-du-an>--<id>/input.txt`, `kich_ban.json`, `job.json` và
 `token_usage.json`. Tên thư mục lấy từ tiêu đề kịch bản, chuyển thành chữ thường
@@ -176,6 +180,13 @@ tạo thành công. Kết quả đồ họa và các bản sửa cảnh dùng c�
 thư mục `<id>` tiếp tục hoạt động. Giao diện theo dõi tiến độ và hiển thị các cảnh, lời đọc,
 chú giải, cảnh báo và nguồn do model trả về. Nguồn này chưa được hệ thống xác
 minh độc lập. Bước tạo kịch bản vẫn dùng chung logic độc lập với phong cách; pipeline dùng phong cách đã chọn cho các bước đồ họa sau đó.
+
+Mô tả cảnh hoặc hành động có thể tạo video không audio (`visual_script`), ví dụ
+“cảnh nhân vật @xeko chạy trong rừng từ trái sang phải, phía sau là một chú gấu
+đen đuổi theo”. Có thể ghi rõ “không audio/không lời đọc” để tạo video im lặng.
+Kịch bản chi tiết vẫn cần mục Hoạt ảnh/Diễn biến/Mô tả cho từng cảnh; mục Audio
+là tùy chọn và có thể để trống. Cảnh không có lời đọc giữ `voiceover=""`, không
+tạo giọng bằng VieNeu, và tính thời lượng theo hoạt ảnh cùng chữ trên màn hình.
 
 Cấu hình dịch vụ văn bản trong `.env` hoặc biến môi trường:
 

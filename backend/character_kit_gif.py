@@ -8,6 +8,33 @@ from experiments.character_kit_lab.catalog import safe_file
 from experiments.character_kit_lab.pipeline import write_bytes
 
 
+def validate_motion_gif(data):
+    """Read actual GIF timing and bounds before snapshotting it for rendering."""
+    from image_asset_generator import MAX_BYTES
+    if len(data) > MAX_BYTES or data[:6] not in (b'GIF87a', b'GIF89a'):
+        raise ValueError('Chuyển động phải là GIF hợp lệ, tối đa 20 MiB.')
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != 'GIF' or not all(1 <= n <= 8192 for n in image.size):
+                raise ValueError('Kích thước GIF không hợp lệ.')
+            durations, bounds = [], None
+            for index in range(image.n_frames):
+                image.seek(index)
+                alpha = image.convert('RGBA').getchannel('A')
+                box = alpha.getbbox()
+                if box:
+                    bounds = box if bounds is None else (
+                        min(bounds[0], box[0]), min(bounds[1], box[1]),
+                        max(bounds[2], box[2]), max(bounds[3], box[3]))
+                durations.append(max(10, image.info.get('duration', 100)))
+            if bounds is None:
+                raise ValueError('GIF hoàn toàn trong suốt, không có nội dung.')
+            return {'size': list(image.size), 'durations': durations,
+                    'content_bbox': list(bounds), 'visible_bbox': list(bounds)}
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError(f'GIF không giải mã được: {error}') from error
+
+
 def _repeat_existing_gif(data):
     """Add an infinite loop extension without changing the encoded frames."""
     if len(data) < 13 or data[:6] not in (b'GIF87a', b'GIF89a'):
