@@ -214,9 +214,9 @@ def composition_for_phase(script, phase):
 def _actor_contract(composition):
     """Compare what is baked into the actor, rather than all scene prose.
 
-    A standing actor on a background's ground plane can be placed in another
-    scene. Other support geometry, props and ownership transitions remain part
-    of the contract. Action and continuity instructions are matched by _choose.
+    Scene-only objects and a standing actor's ground plane do not change the
+    actor pixels. Keep held props, posture and physical supports in the contract.
+    Action and continuity instructions are matched by _choose.
     """
     if not composition:
         return None
@@ -230,7 +230,9 @@ def _actor_contract(composition):
               if standing and row['assetId'] in backgrounds
               and row.get('owner') == 'scene' and row.get('relation') == 'support'
               and row.get('start') == 0 and row.get('end') == 1}
-    interactions = [row for row in composition.get('interactions', []) if row['assetId'] not in ground]
+    interactions = [row for row in composition.get('interactions', [])
+                    if row['assetId'] not in ground
+                    and not (row.get('owner') == 'scene' and row.get('relation') == 'independent')]
     contact_ids = {row['assetId'] for row in interactions}
     contract = {'included_assets': composition.get('included_assets', []),
                 'interactions': interactions,
@@ -248,8 +250,7 @@ def _actor_contract(composition):
 
 
 def _compatible(cue, entry):
-    return (not cue.get('composition')
-            or _actor_contract(entry.get('composition')) == _actor_contract(cue['composition']))
+    return _actor_contract(entry.get('composition')) == _actor_contract(cue.get('composition'))
 
 
 def composition_for_cue(script, phase, cue):
@@ -298,10 +299,20 @@ def _choose(cue, entries, request):
     if not choices:
         return None
     requested = plain(cue['description'])
+    actor_contract = _actor_contract(cue.get('composition'))
     exact = [row for row in choices if requested == plain(row['description'])
-             and row.get('composition') == cue.get('composition')]
+             and (actor_contract is None or row.get('composition') == cue.get('composition'))]
     if exact:
         return exact[0]
+    def selection_details(row):
+        contract = _actor_contract(row.get('composition'))
+        details = {'id': row.get('id'), 'description': row['description'],
+                   'actor_contract': contract}
+        if contract is not None:
+            details['continuity_instruction'] = (row.get('composition') or {}).get(
+                'continuity', {}).get('instruction')
+        return details
+
     prompt = ('Choose an existing character-media output only if its description fully '
               'performs the requested action or depicts the requested still pose. Match '
               'direction, view, expression and the substantive action. Synonyms are valid; '
@@ -313,10 +324,8 @@ def _choose(cue, entries, request):
               'a compatible character layer: no baked-in external scenery or extra props. '
               'Return null only for a substantive mismatch, not different wording. '
               'Return JSON {"id": string|null}. '
-              'No prose.\nREQUEST: ' + json.dumps(cue, ensure_ascii=False)
-              + '\nCANDIDATES: ' + json.dumps([{'id': row['id'], 'description': row['description'],
-                                                'composition': row.get('composition')}
-                                                for row in choices], ensure_ascii=False))
+              'No prose.\nREQUEST: ' + json.dumps(selection_details(cue), ensure_ascii=False)
+              + '\nCANDIDATES: ' + json.dumps([selection_details(row) for row in choices], ensure_ascii=False))
     from plant_kurzge import extract_json
     selected = extract_json(request(prompt)).get('id')
     return next((row for row in choices if row['id'] == selected), None)

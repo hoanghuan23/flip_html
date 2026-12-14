@@ -3,7 +3,8 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from .motion_grid import align_grounded_frames, align_stationary_feet, slice_motion_sheet
+from .motion_grid import (align_ground_contacts, align_grounded_frames, align_stationary_feet,
+                          normalize_character_scale, slice_motion_sheet)
 
 
 class MotionGridTests(unittest.TestCase):
@@ -74,6 +75,74 @@ class MotionGridTests(unittest.TestCase):
             with self.subTest(options=options):
                 with self.assertRaises(ValueError):
                     slice_motion_sheet(self.packed_sheet(**options), 8, 3, 3, (80, 100), loop=False)
+
+    def test_underfilled_frames_gain_one_shared_scale_without_losing_root_motion(self):
+        frames = []
+        for x, width in ((30, 24), (33, 26), (27, 22)):
+            frame = Image.new('RGBA', (80, 100))
+            ImageDraw.Draw(frame).rectangle((x, 40, x + width - 1, 63), fill='red')
+            frames.append(frame)
+        resized, scale = normalize_character_scale(frames)
+        self.assertGreater(scale, 1.25)
+        boxes = [frame.getchannel('A').getbbox() for frame in resized]
+        self.assertGreater(min(box[2] - box[0] for box in boxes), 40)
+        self.assertAlmostEqual((boxes[1][0] - boxes[0][0]) / scale, 3, delta=1)
+        self.assertTrue(all(box[2] <= 80 and box[3] <= 100 for box in boxes))
+        self.assertEqual([frame.getchannel('A').getbbox() for frame in frames],
+                         [(30, 40, 54, 64), (33, 40, 59, 64), (27, 40, 49, 64)])
+
+    def test_well_framed_motion_is_not_resized(self):
+        frame = Image.new('RGBA', (80, 100))
+        ImageDraw.Draw(frame).rectangle((12, 12, 67, 88), fill='red')
+        resized, scale = normalize_character_scale([frame])
+        self.assertIsNone(scale)
+        self.assertIs(resized[0], frame)
+
+    def test_running_contact_frames_share_floor_without_flattening_flight(self):
+        bottoms = [90, 87, 78, 75, 78, 75, 73, 77]
+        grounded = [True, True, False, True, True, True, False, True]
+        frames = []
+        for bottom in bottoms:
+            frame = Image.new('RGBA', (80, 100))
+            ImageDraw.Draw(frame).rectangle((20, bottom - 20, 60, bottom - 1), fill='red')
+            frames.append(frame)
+        aligned, offsets = align_ground_contacts(
+            frames, [{'grounded': value} for value in grounded], loop=True)
+        result_bottoms = [frame.getchannel('A').getbbox()[3] for frame in aligned]
+        self.assertEqual([result_bottoms[index] for index, value in enumerate(grounded) if value],
+                         [88] * sum(grounded))
+        self.assertTrue(all(result_bottoms[index] < 88 for index, value in enumerate(grounded) if not value))
+        self.assertEqual(result_bottoms[-1], result_bottoms[0])
+        self.assertEqual(offsets[0], -2)
+
+    def test_old_pose_labels_identify_ground_contacts(self):
+        frames = []
+        for bottom in (90, 78, 76, 74):
+            frame = Image.new('RGBA', (80, 100))
+            ImageDraw.Draw(frame).rectangle((20, bottom - 20, 60, bottom - 1), fill='red')
+            frames.append(frame)
+        poses = [{'name': name} for name in
+                 ('Nén chuẩn bị', 'Bay duỗi dài', 'Chạm đất bằng chân trước', 'Hạ xuống chuẩn bị lặp')]
+        aligned, offsets = align_ground_contacts(frames, poses, loop=True)
+        self.assertIsNotNone(offsets)
+        self.assertEqual([aligned[index].getchannel('A').getbbox()[3] for index in (0, 2, 3)],
+                         [88, 88, 88])
+
+    def test_planned_flight_below_ground_is_lifted_before_loop_closure(self):
+        bottoms = (90, 90, 90, 85, 90, 90, 90, 98)
+        states = (True, True, True, False, True, True, True, False)
+        frames = []
+        for bottom in bottoms:
+            frame = Image.new('RGBA', (80, 100))
+            ImageDraw.Draw(frame).rectangle((20, bottom - 20, 60, bottom - 1), fill='red')
+            frames.append(frame)
+        aligned, offsets = align_ground_contacts(
+            frames, [{'grounded': state} for state in states], loop=True)
+        result = [frame.getchannel('A').getbbox()[3] for frame in aligned]
+        self.assertEqual([result[index] for index, state in enumerate(states) if state], [88] * 6)
+        self.assertLess(result[3], 88)
+        self.assertLess(result[7], 88)
+        self.assertLess(offsets[7], 0)
 
     def test_grounded_frame_shifted_within_sheet_is_aligned_without_resizing(self):
         frames = []

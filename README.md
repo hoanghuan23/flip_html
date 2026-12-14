@@ -62,7 +62,7 @@ Sửa và hoàn tác cảnh tạo snapshot mới.
 
 Cài dependency qua `cd frontend && npm ci`. Máy chạy preview/render cần Chrome
 và WebGL 2. Runtime, mô hình và font được nhúng cục bộ; preview/export không tải
-CDN. Xuất Three.js dùng một worker để giảm số context WebGL đồng thời.
+CDN. Xuất video dùng một worker để giảm RAM và số context WebGL đồng thời.
 
 CLI dùng chung luồng với web:
 
@@ -587,6 +587,7 @@ Mặc định chạy `npx --yes hyperframes@0.9.33` (lần đầu cần mạng).
 `--hyperframes-command hyperframes` nếu đã cài CLI, hoặc đặt `HYPERFRAMES_COMMAND`
 cho backend. Script kiểm tra project, chụp giữa cảnh, render và xác minh MP4.
 Dùng `--quality draft --fps 24` để thử nhanh, `--overwrite` để ghi đè MP4.
+HyperFrames mặc định chạy một worker khi xuất để giảm RAM; thời gian xuất có thể dài hơn.
 
 ## Ảnh nhân vật trong tác vụ
 

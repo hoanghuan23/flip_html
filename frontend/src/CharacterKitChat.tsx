@@ -53,6 +53,7 @@ export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uplo
   const chatHint = !kit ? 'Tải ảnh tham chiếu lên hoặc mở một kit đã tạo ở bên dưới để bắt đầu.'
     : working ? 'Đang xử lý. Bạn có thể gửi yêu cầu tiếp theo khi hoàn tất.'
     : kit.format === 'svg' ? 'Chọn ảnh PNG, JPG hoặc WEBP để tạo kit bằng AI.'
+    : detail?.status === 'unsupported' && detail.canChat ? 'Đã cập nhật hỗ trợ nhân vật bốn chân. Hãy gửi lại mô tả để thử tạo chuyển động.'
     : detail?.status === 'unsupported' ? 'Hãy chọn ảnh một nhân vật đầy đủ để tạo bộ kit.'
     : detail?.canChat ? ''
     : 'Đang tải nhân vật…';

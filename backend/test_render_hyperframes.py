@@ -58,7 +58,7 @@ class RenderHyperframesTests(unittest.TestCase):
         selected = render.collect_scenes([root / "phase_2.html", root / "phase_1.html"])
         self.assertEqual([s.duration for s in selected], [2.5, 1.25])
 
-    def test_three_export_uses_one_worker_and_keeps_2d_default(self):
+    def test_export_uses_one_worker_for_2d_and_three(self):
         root = self.html_preview()
         for three in (False, True):
             with self.subTest(three=three):
@@ -73,9 +73,7 @@ class RenderHyperframesTests(unittest.TestCase):
                                           '--hyperframes-command', 'fixture-cli'])
                 self.assertEqual(result, 0)
                 command = run.call_args_list[-1].args[0]
-                self.assertEqual('--workers' in command, three)
-                if three:
-                    self.assertEqual(command[command.index('--workers') + 1], '1')
+                self.assertEqual(command[command.index('--workers') + 1], '1')
 
     def test_missing_phase_fails_instead_of_silently_shortening_video(self):
         root = self.html_preview()

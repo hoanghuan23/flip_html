@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from experiments.character_kit_lab.pipeline import load_source, sha, write_bytes, write_json
 from experiments.character_kit_lab.chat import run_chat
+from experiments.character_kit_lab import prompts
 from experiments.character_kit_lab.catalog import custom_results, safe_file
 from .jobs import now
 from .character_kit_gif import export_motion_gif
@@ -276,6 +277,8 @@ class CharacterKitStudio:
 
     def visible_config(self, kit_id, config, metadata):
         """Keep private results for chat history, but exclude deleted outputs from publication."""
+        from character_media import _actor_contract
+
         visible = copy.deepcopy(config)
         hidden = {key for key, value in metadata.items() if value.get('hidden')}
         removed_frames = set()
@@ -285,6 +288,13 @@ class CharacterKitStudio:
                 removed_frames.update(frame['presetId'] for frame in animation['frames'])
         visible['presets'] = {key: preset for key, preset in visible.get('presets', {}).items()
                               if key not in removed_frames and preset_output_id(kit_id, key) not in hidden}
+        for item in (*visible['presets'].values(), *visible.get('animations', {}).values()):
+            if 'composition' in item:
+                contract = _actor_contract(item['composition'])
+                if contract is None:
+                    item.pop('composition')
+                else:
+                    item['composition'] = contract
         if visible.get('default_preset') not in visible['presets']:
             visible['default_preset'] = next(iter(visible['presets']), None)
         return visible
@@ -342,6 +352,16 @@ class CharacterKitStudio:
                 raise ValueError('Đường dẫn kết quả AI không hợp lệ.')
             if source != public_kit:
                 write_bytes(public_kit / relative, safe_file(source, relative).read_bytes())
+        for animation in visible.get('animations', {}).values():
+            manifest = animation.get('manifest')
+            if manifest:
+                path = safe_file(public_kit, manifest)
+                if path.is_file():
+                    content = read_json(path)
+                    content.pop('composition', None)
+                    if 'composition' in animation:
+                        content['composition'] = animation['composition']
+                    write_json(path, content)
         previews = public_kit / 'previews'
         if previews.is_dir():
             for path in previews.rglob('*'):
@@ -499,9 +519,12 @@ class CharacterKitStudio:
                        for key, value in visible.get('presets', {}).items() if value.get('kind') == 'image' and key != 'master']
             animations = [{'id': key, **animation_urls(value)}
                           for key, value in visible.get('animations', {}).items()]
+            retry_identity = (job['status'] == 'unsupported'
+                              and read_json(root / '_internal/direct_identity_version.json', {}).get('version')
+                              != prompts.DIRECT_IDENTITY_VERSION)
             return {'kit': image, 'reference': reference, 'status': job['status'], 'error': job.get('error'),
                     'events': job.get('events', []), 'chat': chat, 'presets': presets, 'animations': animations,
-                    'canChat': image['format'] != 'svg' and job['status'] != 'unsupported',
+                    'canChat': image['format'] != 'svg' and (job['status'] != 'unsupported' or retry_identity),
                     'canResume': job['status'] in {'failed', 'interrupted'} and job.get('workKind') == 'chat',
                     'configUrl': prefix + 'character_presets.json' if (public / 'kit/character_presets.json').is_file() else None}
 
@@ -559,6 +582,8 @@ class CharacterKitStudio:
                  'status': 'queued', 'turnId': turn, 'createdAt': created}])
             write_json(directory / 'chat.json', chat)
             previous_status = job.get('status', 'uploaded')
+            if previous_status == 'unsupported':
+                previous_status = 'uploaded'
             if previous_status in {'failed', 'interrupted'}:
                 results = custom_results(directory / 'kit')
                 previous_status = results[-1]['status'] if results else 'uploaded'

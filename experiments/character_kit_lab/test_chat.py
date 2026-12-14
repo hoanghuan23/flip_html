@@ -506,6 +506,97 @@ class RunCycleTests(unittest.TestCase):
         self.assertEqual(self.cycle()['animation'], animation)
         self.assertEqual(self.service.calls, [])
 
+    def test_airborne_run_stabilizes_contact_frames_in_exported_gif_source(self):
+        plan = run_plan()
+        plan['name'] = 'Chu kỳ sáu pha'
+        plan['airborne'] = True
+        for pose, grounded in zip(plan['pose_set'], (True, True, False, True, True, False)):
+            pose['grounded'] = grounded
+        self.service.plan = plan
+        bottoms = (900, 870, 790, 750, 770, 740)
+
+        def image(label, prompt, references, size):
+            self.service.calls.append((label, len(references)))
+            sheet = Image.new('RGBA', size)
+            draw = ImageDraw.Draw(sheet)
+            for index, bottom in enumerate(bottoms):
+                x, y = index % 3 * CANVAS[0], index // 3 * CANVAS[1]
+                draw.rectangle((x + 200, y + bottom - 260, x + 499, y + bottom - 1),
+                               fill=(30 * index, 100, 200, 255))
+            return png_bytes(sheet)
+
+        self.service.image = image
+        result = self.chat(text='Tạo chuyển động sáu pha')
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertIn('groundContactOffsets', result['animation']['sourceGrid'])
+        frames = [Image.open(self.kit / row['image']).convert('RGBA')
+                  for row in result['animation']['frames']]
+        frame_bottoms = [frame.getchannel('A').getbbox()[3] for frame in frames]
+        self.assertEqual([frame_bottoms[index] for index in (0, 1, 3, 4)], [frame_bottoms[0]] * 4)
+        self.assertLess(frame_bottoms[2], frame_bottoms[0])
+        self.assertLess(frame_bottoms[5], frame_bottoms[0])
+
+    def test_walk_with_repeated_leg_shapes_is_regenerated_once(self):
+        plan = motion_plan('Đi bộ', ['Trái trước', 'Phải sau', 'Phải trước', 'Trái sau'], loop=True)
+        plan.update(gait_cycle=True, frame_duration_ms=200)
+        for pose in plan['pose_set']:
+            pose['grounded'] = True
+        self.service.plan = plan
+
+        def image(label, prompt, references, size):
+            self.service.calls.append((label, len(references)))
+            sheet = Image.new('RGBA', size)
+            draw = ImageDraw.Draw(sheet)
+            shifts = ((0, 0), (70, -45), (-40, 70), (40, -70))
+            for index in range(4):
+                x, y = index % 3 * CANVAS[0], index // 3 * CANVAS[1]
+                front, hind = shifts[index] if label == 'chat_cycle_sheet_quality_retry' else (0, 0)
+                draw.rectangle((x + 220, y + 280, x + 520, y + 550), fill='red')
+                draw.rectangle((x + 240 + front, y + 540, x + 285 + front, y + 750), fill='red')
+                draw.rectangle((x + 440 + hind, y + 540, x + 485 + hind, y + 750), fill='red')
+            return png_bytes(sheet)
+
+        self.service.image = image
+        result = self.chat(text='Tạo GIF đi bộ')
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertIn(('chat_cycle_sheet_quality_retry', 2), self.service.calls)
+        self.assertTrue(result['report']['motion_shape_review']['passed'])
+        self.assertEqual([frame['durationMs'] for frame in result['animation']['frames']], [200] * 4)
+        self.assertEqual(result['animation']['fps'], 5)
+
+    def test_walk_with_repeated_leg_shapes_after_retry_needs_revision(self):
+        plan = motion_plan('Đi bộ', ['Bước 1', 'Bước 2', 'Bước 3', 'Bước 4'], loop=True)
+        plan.update(gait_cycle=True, frame_duration_ms=200)
+        for pose in plan['pose_set']:
+            pose['grounded'] = True
+        self.service.plan = plan
+
+        def image(label, prompt, references, size):
+            self.service.calls.append((label, len(references)))
+            sheet = Image.new('RGBA', size)
+            draw = ImageDraw.Draw(sheet)
+            for index in range(4):
+                x, y = index % 3 * CANVAS[0], index // 3 * CANVAS[1]
+                draw.rectangle((x + 220, y + 280, x + 520, y + 550), fill='red')
+                draw.rectangle((x + 240, y + 540, x + 285, y + 750), fill='red')
+                draw.rectangle((x + 440, y + 540, x + 485, y + 750), fill='red')
+            return png_bytes(sheet)
+
+        self.service.image = image
+        result = self.chat(text='Tạo GIF đi bộ')
+        self.assertEqual(result['status'], 'needs_revision')
+        self.assertEqual([label for label, _ in self.service.calls].count('chat_cycle_sheet_quality_retry'), 1)
+        self.assertFalse(result['report']['motion_shape_review']['passed'])
+
+    def test_motion_settings_follow_plan_instead_of_action_name(self):
+        plan = motion_plan('Đi bộ', ['Pha 1', 'Pha 2', 'Pha 3', 'Pha 4'], loop=True)
+        plan.update(gait_cycle=False, frame_duration_ms=150)
+        self.service.plan = plan
+        result = self.chat(text='Tạo GIF đi bộ')
+        self.assertEqual([frame['durationMs'] for frame in result['animation']['frames']], [150] * 4)
+        self.assertNotIn('motion_shape_review', result['report'])
+        self.assertNotIn('chat_cycle_sheet_quality_retry', [label for label, _ in self.service.calls])
+
     def test_resume_reuses_sheet_and_plan_after_review_failure(self):
         self.service.fail_at = 'chat_set_review'
         with self.assertRaisesRegex(ValueError, 'Fixture service failure'):
@@ -535,13 +626,15 @@ class RunCycleTests(unittest.TestCase):
         self.assertEqual(result['status'], 'review_passed')
         self.assertEqual([label for label, _ in self.service.calls], ['chat_plan', 'chat_cycle_sheet', 'chat_set_review'])
         animation = result['animation']
+        self.assertGreater(animation['sourceGrid'].pop('scaleNormalization'), 1.25)
         self.assertEqual(animation['sourceGrid'], {'columns': 4, 'rows': 3,
                                                  'sourceIndices': [0, 2, 4, 6, 8, 10], 'adjusted': True})
         self.assertEqual(len(animation['frames']), 6)
         for index, frame in enumerate(animation['frames']):
             with Image.open(self.kit / frame['image']) as exported:
-                self.assertEqual(exported.getpixel((384, 512))[:3], (40 * index, 80, 100))
                 box = exported.getchannel('A').getbbox()
+                self.assertEqual(exported.getpixel(((box[0] + box[2]) // 2,
+                                                    (box[1] + box[3]) // 2))[:3], (40 * index, 80, 100))
                 self.assertGreater(box[0], 0)
                 self.assertGreater(box[1], 0)
                 self.assertLess(box[2], 768)

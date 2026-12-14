@@ -37,6 +37,7 @@ class PoseSpec(StrictModel):
     description: str = Field(min_length=1, max_length=3000)
     pose_instruction: str = Field(min_length=1, max_length=4000)
     view: View | None = None
+    grounded: bool | None = None
 
     @model_validator(mode='after')
     def valid_pose(self):
@@ -57,6 +58,8 @@ class ChatPlan(StrictModel):
     airborne: bool = False
     align_ground: bool = True
     lock_feet: bool = False
+    gait_cycle: bool = False
+    frame_duration_ms: int = Field(default=100, ge=50, le=1000)
     pose_set: list[PoseSpec] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='after')

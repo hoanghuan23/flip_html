@@ -1,7 +1,8 @@
 """Read transparent sheet gutters before cutting frames from an AI-authored grid."""
 from statistics import median
+import unicodedata
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 def _bands(values, *, bridge=None):
@@ -124,6 +125,145 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
     return images, {'columns': detected_columns, 'rows': detected_rows,
                     'sourceIndices': indices, 'adjusted': changed or recovered,
                     **({'recoveredGutters': True, 'sourceRects': source_rects} if recovered else {})}
+
+
+def normalize_character_scale(frames):
+    """Enlarge an underfilled motion sheet with one transform for every frame."""
+    if not frames:
+        return frames, None
+    canvas_width, canvas_height = frames[0].size
+    bounds = [frame.getchannel('A').point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+              for frame in frames]
+    if not all(bounds):
+        return frames, None
+    left = min(box[0] for box in bounds)
+    top = min(box[1] for box in bounds)
+    right = max(box[2] for box in bounds)
+    bottom = max(box[3] for box in bounds)
+    max_width = max(box[2] - box[0] for box in bounds)
+    max_height = max(box[3] - box[1] for box in bounds)
+    scale = min(3.0, .88 * canvas_width / max_width, .85 * canvas_height / max_height,
+                .94 * canvas_width / (right - left), .94 * canvas_height / (bottom - top))
+    if scale < 1.25:
+        return frames, None
+    center_x = (left + right) / 2
+    target_bottom = min(.88 * canvas_height, canvas_height - .03 * canvas_height)
+    target_bottom = max(target_bottom, .03 * canvas_height + scale * (bottom - top))
+    target_bottom = min(target_bottom, canvas_height - .03 * canvas_height)
+    transformed = []
+    for frame in frames:
+        # Ignore nearly invisible generator residue far outside the character.
+        box = frame.getchannel('A').point(lambda alpha: 255 if alpha >= 4 else 0).getbbox()
+        cropped = frame.crop(box)
+        resized = cropped.resize((round(cropped.width * scale), round(cropped.height * scale)),
+                                 Image.Resampling.LANCZOS)
+        x = round(canvas_width / 2 + (box[0] - center_x) * scale)
+        y = round(target_bottom + (box[1] - bottom) * scale)
+        output = Image.new('RGBA', frame.size)
+        output.alpha_composite(resized, (x, y))
+        transformed.append(output)
+    return transformed, round(scale, 4)
+
+
+def locomotion_shape_review(frames):
+    """Measure visible leg-area changes without counting canvas translation."""
+    masks = []
+    for frame in frames:
+        alpha = frame.getchannel('A').point(lambda value: 255 if value >= 128 else 0)
+        box = alpha.getbbox()
+        if box is None:
+            return {'passed': False, 'adjacentChanges': [], 'reason': 'Khung chuyển động trống.'}
+        lower = (box[0], box[1] + round((box[3] - box[1]) * .45), box[2], box[3])
+        masks.append(alpha.crop(lower).resize((256, 128), Image.Resampling.NEAREST))
+    changes = []
+    for first, second in zip(masks, masks[1:] + masks[:1]):
+        changed = ImageChops.difference(first, second).histogram()[255]
+        union = ImageChops.lighter(first, second).histogram()[255]
+        changes.append(round(changed / union, 3) if union else 0.0)
+    distinct = sum(change >= .18 for change in changes)
+    passed = bool(changes) and median(changes) >= .18 and distinct >= len(changes) / 2
+    return {'passed': passed, 'adjacentChanges': changes,
+            'reason': '' if passed else 'Các dáng chân giữa các khung quá giống nhau để đọc thành nhịp đi/chạy rõ ràng.'}
+
+
+def _ground_contact(pose):
+    if pose.get('grounded') is not None:
+        return pose['grounded']
+    label = ' '.join(str(pose.get(key, '')) for key in ('name', 'description', 'pose_instruction'))
+    plain = ''.join(char for char in unicodedata.normalize('NFD', label.casefold())
+                    if unicodedata.category(char) != 'Mn').replace('đ', 'd')
+    if any(phrase in plain for phrase in ('pha bay', 'bay duoi', 'bay co', 'tren khong',
+                                           'ca bon chan roi dat', 'ca hai chan roi dat',
+                                           'airborne', 'flight')):
+        return False
+    if any(phrase in plain for phrase in ('tiep dat', 'cham dat', 'chong dat', 'dat chan',
+                                           'chiu luc', 'nen chuan bi', 'nen tren',
+                                           'day bang chan', 'ha xuong', 'landing',
+                                           'ground contact', 'ground support')):
+        return True
+    return None
+
+
+def align_ground_contacts(frames, poses, *, loop):
+    """Align contacts and keep every planned flight above the shared floor."""
+    if not frames or len(frames) != len(poses):
+        return frames, None
+    bounds = [frame.getchannel('A').point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+              for frame in frames]
+    if not all(bounds):
+        return frames, None
+    contacts = [index for index, pose in enumerate(poses) if _ground_contact(pose) is True]
+    if not contacts:
+        return frames, None
+    count = len(frames)
+    states = [_ground_contact(pose) for pose in poses]
+    expected_bottoms = []
+    for index in range(count):
+        if index in contacts:
+            expected_bottoms.append(bounds[index][3])
+            continue
+        before = max((item for item in contacts if item < index), default=None)
+        after = min((item for item in contacts if item > index), default=None)
+        if loop:
+            before = before if before is not None else contacts[-1] - count
+            after = after if after is not None else contacts[0] + count
+        elif before is None or after is None:
+            expected_bottoms.append(bounds[after if before is None else before][3])
+            continue
+        fraction = (index - before) / (after - before)
+        expected_bottoms.append(bounds[before % count][3] * (1 - fraction)
+                                + bounds[after % count][3] * fraction)
+    body_height = median(box[3] - box[1] for box in bounds)
+    min_flight = max(8, round(body_height * .025))
+    max_flight = max(min_flight, round(body_height * .12))
+    relative_bottoms = []
+    for state, box, predicted in zip(states, bounds, expected_bottoms):
+        if state is True:
+            relative_bottoms.append(0)
+        elif state is False:
+            lift = max(min_flight, min(max_flight, round(predicted - box[3])))
+            relative_bottoms.append(-lift)
+        else:
+            relative_bottoms.append(min(0, round(box[3] - predicted)))
+    height = frames[0].height
+    margin = round(height * .025)
+    lowest = max(margin - box[1] - relative + box[3]
+                 for box, relative in zip(bounds, relative_bottoms))
+    highest = min(height - margin - relative for relative in relative_bottoms)
+    if lowest > highest:
+        return frames, None
+    baseline = round(max(lowest, min(round(height * .88), highest)))
+    offsets = [round(baseline + relative - box[3])
+               for box, relative in zip(bounds, relative_bottoms)]
+    aligned = []
+    for frame, offset in zip(frames, offsets):
+        if not offset:
+            aligned.append(frame)
+            continue
+        moved = Image.new('RGBA', frame.size)
+        moved.paste(frame, (0, offset))
+        aligned.append(moved)
+    return aligned, offsets
 
 
 def align_grounded_frames(frames):

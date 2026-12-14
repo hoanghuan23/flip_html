@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from character_media import (REVIEW_CORRECTION, _choose, _entries, _generate, _pending_motion_request, _previous_revision, bind_script, load_media,
+from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request, _previous_revision, bind_script, load_media,
                              composition_for_phase, mentions, prepare_media, script_prompt)
 from token_usage import collect_usage
 
@@ -320,6 +320,25 @@ class CharacterMediaTests(unittest.TestCase):
         prompts = []
         self.assertIsNone(_choose(cue, [changed], lambda prompt: prompts.append(prompt) or '{"id": null}'))
         self.assertIn('Chuyển điện thoại sang tay kia.', prompts[0])
+
+    def test_running_motion_ignores_scene_ground_and_independent_car(self):
+        composition = {'version': 2, 'included_assets': [],
+                       'external_assets': [{'id': 'BG_01', 'category': 'background'},
+                                           {'id': 'CAR_01', 'category': 'object'}],
+                       'interactions': [
+                           {'assetId': 'BG_01', 'owner': 'scene', 'relation': 'support', 'start': 0, 'end': 1},
+                           {'assetId': 'CAR_01', 'owner': 'scene', 'relation': 'independent', 'start': 0, 'end': 1}],
+                       'continuity': {'start': 'standing', 'end': 'standing'},
+                       'support_references': [{'assetId': 'BG_01', 'sha256': 'road'}]}
+        self.assertIsNone(_actor_contract(composition))
+        cue = {'kind': 'motion', 'description': 'chạy sang phải', 'view': 'side_right',
+               'composition': {'version': 2, 'included_assets': [], 'external_assets': [],
+                               'interactions': [], 'continuity': {'start': 'standing', 'end': 'standing'}}}
+        entry = {'id': 'run', 'kind': 'motion', 'description': 'chu kỳ chạy sang phải',
+                 'view': 'side_right', 'status': 'review_passed', 'composition': composition}
+        self.assertEqual(_choose(cue, [entry], lambda _: '{"id": "run"}')['id'], 'run')
+        entry['description'] = cue['description']
+        self.assertEqual(_choose(cue, [entry], lambda _: self.fail('Exact action should reuse'))['id'], 'run')
 
     def test_motion_component_frames_are_not_standalone_pose_candidates(self):
         config = {'presets': {'frame': {'kind': 'image'}, 'still': {'kind': 'image'}},

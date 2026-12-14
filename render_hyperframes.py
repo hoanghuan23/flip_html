@@ -543,11 +543,11 @@ def main(argv=None) -> int:
         midpoints = ",".join(number(s["start"] + s["duration"] / 2) for s in manifest["scenes"])
         run(command + ["snapshot", "--at", midpoints], project)
         output.parent.mkdir(parents=True, exist_ok=True)
-        # Each scene owns a WebGL context. Loading the complete composition in
-        # multiple browsers concurrently can exhaust GPU initialization resources.
-        workers = ["--workers", "1"] if any(scene.kind == 'three' for scene in scenes) else []
+        # Each capture worker owns a Chrome instance and loads the full preview.
+        # One worker also lets HyperFrames stream frames to the encoder instead
+        # of retaining parallel captures, reducing peak RAM for every scene type.
         run(command + ["render", "--fps", str(args.fps), "--quality", args.quality,
-                       *workers, "--output", str(output)], project)
+                       "--workers", "1", "--output", str(output)], project)
         print("Xác minh MP4…", flush=True)
         verify_video(output, manifest["duration"], args.fps, manifest["width"], manifest["height"],
                      expected_audio=manifest['audio'] == 'voiceover')

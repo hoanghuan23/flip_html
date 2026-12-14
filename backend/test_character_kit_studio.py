@@ -43,6 +43,21 @@ class DirectCycleService(DirectIdentityMixin, CycleFixtureService):
     pass
 
 
+class QuadrupedCycleService(DirectCycleService):
+    def vision(self, label, prompt, references, schema):
+        if schema is Identity:
+            self.calls.append((label, len(references)))
+            assert 'four-legged animals such as a bear' in prompt
+            return schema.model_validate({
+                'supported': True, 'reason': 'Một chú gấu hoạt hình bốn chân đầy đủ.',
+                'description': 'Gấu nâu nhìn nghiêng sang phải, thân tròn, bốn chân và bàn chân to.',
+                'identity_traits': ['gấu nâu bốn chân', 'hướng sang phải'],
+                'outfit': 'Không mặc trang phục.', 'occluded_regions': [],
+                'view': 'side_right',
+            }).model_dump()
+        return super().vision(label, prompt, references, schema)
+
+
 def offline_pose(*args, **kwargs):
     return run_chat(*args, **kwargs, service_factory=DirectPoseService, reference_only=True)
 
@@ -69,6 +84,21 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.style = 'character-cartoon'
         self.url = f'/api/styles/{self.style}/kits'
         self.image = fixture_image('master')
+
+    def test_public_library_drops_scene_only_animation_constraints(self):
+        composition = {'version': 2, 'included_assets': [],
+                       'external_assets': [{'id': 'ROAD', 'category': 'background'},
+                                           {'id': 'CAR', 'category': 'object'}],
+                       'interactions': [
+                           {'assetId': 'ROAD', 'owner': 'scene', 'relation': 'support', 'start': 0, 'end': 1},
+                           {'assetId': 'CAR', 'owner': 'scene', 'relation': 'independent', 'start': 0, 'end': 1}],
+                       'continuity': {'start': 'standing', 'end': 'standing'},
+                       'support_references': [{'assetId': 'ROAD', 'sha256': 'old-road'}]}
+        original = {'default_preset': None, 'presets': {},
+                    'animations': {'run': {'description': 'run', 'composition': composition}}}
+        visible = self.manager.visible_config('a' * 32, original, {})
+        self.assertNotIn('composition', visible['animations']['run'])
+        self.assertIn('composition', original['animations']['run'])
 
     def upload(self, style=None):
         response = self.client.post(f'/api/styles/{style or self.style}/kits', json={
@@ -522,6 +552,29 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertFalse(result['canChat'])
         self.assertEqual(service.calls, [('identity', 1)])
         self.assertFalse((self.path(kit) / 'kit/master.png').exists())
+
+    def test_legacy_rejected_quadruped_can_retry_and_create_motion_gif(self):
+        kit = self.upload()
+        rejected = DirectPoseService(self.path(kit) / 'kit')
+        rejected.supported = False
+        self.manager.chat_runner = lambda *a, **kw: run_chat(
+            *a, **kw, service_factory=lambda *args, **kwargs: rejected, reference_only=True)
+        self.assertEqual(self.chat(kit)['status'], 'unsupported')
+        internal = self.path(kit) / 'kit/_internal'
+        (internal / 'direct_identity_version.json').unlink()
+        self.assertTrue(self.client.get(self.url + '/' + kit['id']).json()['canChat'])
+
+        service = QuadrupedCycleService(self.path(kit) / 'kit')
+        self.manager.chat_runner = lambda *a, **kw: run_chat(
+            *a, **kw, service_factory=lambda *args, **kwargs: service, reference_only=True)
+        result = self.chat(kit, 'Tạo chuyển động gấu chạy sang phải')
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertTrue(result['canChat'])
+        self.assertEqual(len(result['animations']), 1)
+        self.assertEqual(result['animations'][0]['view'], 'side_right')
+        self.assertEqual(self.client.get(result['animations'][0]['gif']).status_code, 200)
+        self.assertEqual(service.calls[0], ('identity', 1))
+        self.assertIn(('chat_cycle_sheet', 1), service.calls)
 
     def test_question_creates_no_images_and_next_request_can_create(self):
         kit = self.upload()
