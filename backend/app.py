@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .output_paths import resolve_output
 from .jobs import JobManager, PreviewNotFoundError, ROOT
 from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest
 from .scripts import ScriptJobManager
@@ -80,7 +81,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         return value
 
     def snapshot_path(snapshot_id):
-        path = storage / 'previews' / checked_id(snapshot_id)
+        path = resolve_output(storage / 'previews', checked_id(snapshot_id))
         if not any((path / name).is_file() for name in ('snapshot.json', 'preview.json')):
             raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
         return path
@@ -150,7 +151,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ đồ họa.')
         from asset_review import load_review_images
-        output = storage / 'previews' / graphics_id
+        output = resolve_output(storage / 'previews', graphics_id)
         try:
             script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
             images = load_review_images(output, script, digest=match[1])

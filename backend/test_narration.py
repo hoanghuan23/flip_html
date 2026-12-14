@@ -125,6 +125,48 @@ class NarrationTests(unittest.TestCase):
         self.assertEqual(progress.call_args_list[0].args, ('narration', 0, 2))
         self.assertEqual(progress.call_args_list[-1].args, ('narration', 1, 2))
 
+    def test_kit_cues_follow_measured_timeline_and_remain_valid_on_retry(self):
+        from character_media import validate_cues
+
+        for old_duration in (22, 1):
+            with self.subTest(old_duration=old_duration):
+                script = screenplay()
+                script['assets'][0]['animation_mode'] = 'kit_media'
+                phase = script['phases'][0]
+                phase['duration'] = old_duration
+                phase['voiceover'] = 'Mây bay.'
+                phase['actions'][0].update(start=0, end=old_duration)
+                phase['character_media'] = [
+                    {'assetId': 'CLOUD', 'kind': 'motion', 'description': 'Bay sang phải.',
+                     'view': 'side_right', 'start': 0, 'end': old_duration * .75},
+                    {'assetId': 'CLOUD', 'kind': 'pose', 'description': 'Dừng lại.',
+                     'view': 'front', 'start': old_duration * .75, 'end': old_duration},
+                ]
+                unvoiced = copy.deepcopy(phase)
+                unvoiced.pop('voiceover')
+                unvoiced['id'] = 2
+                script['phases'].append(copy.deepcopy(unvoiced))
+                original = copy.deepcopy(phase['character_media'])
+                output = self.root / 'output'
+                validate_cues(script)
+                with self.engine() as factory:
+                    prepare_narration(script, output, self.root / 'cache')
+                    validate_cues(script)
+                    duration = phase['duration']
+                    self.assertAlmostEqual(phase['character_media'][0]['end'], duration * .75)
+                    self.assertAlmostEqual(phase['character_media'][1]['start'], duration * .75)
+                    self.assertEqual(phase['character_media'][0]['start'], 0)
+                    self.assertEqual(phase['character_media'][1]['end'], duration)
+                    for before, after in zip(original, phase['character_media']):
+                        self.assertEqual({k: v for k, v in before.items() if k not in ('start', 'end')},
+                                         {k: v for k, v in after.items() if k not in ('start', 'end')})
+                    synced = copy.deepcopy(script)
+                    prepare_narration(script, output, self.root / 'cache')
+                    validate_cues(script)
+                    self.assertEqual(script, synced)
+                    self.assertEqual(script['phases'][1], unvoiced)
+                    self.assertLessEqual(factory.return_value.infer.call_count, 1)
+
     def test_illustration_cues_use_stitched_audio_boundaries(self):
         script = screenplay()
         phase = script['phases'][0]

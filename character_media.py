@@ -96,7 +96,14 @@ def script_prompt(text, style_id, templates=None):
             'Use motion for running, walking, jumping or other changing actions; pose for still '
             'body positions or expressions. A motion cue covers its full action interval. '
             'The library resolves or creates complete PNG/GIF outputs later. '
-            'Keep unrelated props as independent assets.\nMATCHED CHARACTERS:\n'
+            'Plan object ownership for each character_media cue, not for a whole phase. '
+            'Held/worn/manipulated phones, books, maps and umbrellas normally accompany '
+            'the complete character image. Freely moving objects belong to the scene. '
+            'Keep text, notifications and explanatory screen content in separate code layers. '
+            'Do not combine a physical phone and UI diagrams into one asset. '
+            'Furniture already in a background stays there; preserve the contact pose. '
+            'Maintain sitting/standing posture, hand assignments and object design between '
+            'adjacent cues; include a transition only when requested.\nMATCHED CHARACTERS:\n'
             + json.dumps({name: {'kit_id': row['id'], 'name': row['name'],
                                  'description': row.get('description', '')}
                           for name, row in found.items()}, ensure_ascii=False))
@@ -170,8 +177,77 @@ def _entries(config):
     return entries
 
 
+def composition_for_phase(script, phase):
+    """Describe layers supplied by the scene, including backgrounds without actions."""
+    from backend.illustrations import phase_backgrounds
+    backgrounds = phase_backgrounds(script, phase)
+    text = json.dumps({key: phase.get(key) for key in (
+        'description', 'initial_state', 'final_state', 'camera', 'actions')}, ensure_ascii=False)
+    def mentioned(aid):
+        return bool(re.search(r'(?<![\w-])' + re.escape(aid) + r'(?![\w-])', text))
+    explicit_backgrounds = {aid for aid in backgrounds if mentioned(aid)}
+    if explicit_backgrounds:
+        backgrounds = explicit_backgrounds
+    elif phase.get('background_image') is None and len(backgrounds) > 1:
+        backgrounds = set()
+    external = []
+    for asset in script['assets']:
+        if asset.get('animation_mode') == 'kit_media':
+            continue
+        selected = (asset['id'] in backgrounds if asset.get('category') == 'background' else
+                    mentioned(asset['id']))
+        if selected:
+            external.append({key: asset.get(key, '') for key in ('id', 'name', 'category', 'description')})
+    return {'version': 1, 'external_assets': sorted(external, key=lambda row: row['id'])} if external else None
+
+
+def _compatible(cue, entry):
+    return not cue.get('composition') or entry.get('composition') == cue['composition']
+
+
+def composition_for_cue(script, phase, cue):
+    """A v2 cue owns its held objects and carries its physical continuity."""
+    base = composition_for_phase(script, phase)
+    if 'interactions' not in cue or 'continuity' not in cue:
+        return base
+    assets = {row['id']: row for row in script['assets']}
+    included_ids = {row['assetId'] for row in cue['interactions'] if row['owner'] == 'actor'}
+    def definition(aid):
+        return {key: assets[aid].get(key, '') for key in ('id', 'name', 'category', 'description')}
+    external = {row['id']: row for row in (base or {}).get('external_assets', [])
+                if row['id'] not in included_ids}
+    for row in cue['interactions']:
+        if row['owner'] == 'scene' and row['assetId'] not in included_ids:
+            external[row['assetId']] = definition(row['assetId'])
+    return {'version': 2, 'external_assets': sorted(external.values(), key=lambda row: row['id']),
+            'included_assets': [definition(aid) for aid in sorted(included_ids)],
+            'interactions': cue['interactions'], 'continuity': cue['continuity']}
+
+
+def review_failure_detail(review):
+    """Group repeated technical findings and retain the visual diagnosis."""
+    grouped = {}
+    for issue in review.get('technical_issues', []):
+        if issue.get('severity', 'error') != 'error':
+            continue
+        grouped.setdefault(issue['detail'], []).append(str(issue.get('target', '')))
+    parts = []
+    for detail, targets in grouped.items():
+        if len(targets) > 1 and all(target.isdigit() for target in targets):
+            numbers = sorted(set(map(int, targets)))
+            label = (f'{numbers[0]}–{numbers[-1]}' if numbers == list(range(numbers[0], numbers[-1] + 1))
+                     else ', '.join(map(str, numbers)))
+            parts.append(f'Khung {label}: {detail}')
+        else:
+            parts.append(detail)
+    if review.get('summary') and (not review.get('passed') or not parts):
+        parts.append(review['summary'])
+    return ' '.join(parts)
+
+
 def _choose(cue, entries, request):
-    choices = [row for row in entries if row['kind'] == cue['kind'] and row.get('view') == cue['view']]
+    choices = [row for row in entries if row['kind'] == cue['kind'] and row.get('view') == cue['view']
+               and row.get('status') == 'review_passed' and _compatible(cue, row)]
     if not choices:
         return None
     requested = plain(cue['description'])
@@ -198,10 +274,91 @@ def _generate(style_id, kit_id, cue, storage, templates, emit):
             config = json.loads(config_path.read_text(encoding='utf-8'))
             exact = [row for row in _entries(config) if row['kind'] == cue['kind']
                      and row.get('view') == cue['view']
+                     and row.get('status') == 'review_passed'
+                     and _compatible(cue, row)
                      and plain(row['description']) == plain(cue['description'])]
             if exact and _entry_files_available(public, exact[0]):
                 return exact[0]
         return _generate_locked(style_id, kit_id, cue, storage, templates, emit)
+
+
+REVIEW_CORRECTION = '\nCORRECTION AFTER REVIEW:\n'
+
+
+def _previous_revision(root, text, composition):
+    """Carry the latest failed review into a new attempt at the same scene cue."""
+    matches = []
+    for path in (root / '_internal/chat').glob('*/result.json'):
+        try:
+            result = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        report = result.get('report', {})
+        if (result.get('status') == 'needs_revision'
+                and report.get('request', '').split(REVIEW_CORRECTION, 1)[0] == text
+                and result.get('composition') == composition):
+            matches.append(result)
+    if not matches:
+        return ''
+    latest = max(matches, key=lambda result: result.get('createdAt', ''))
+    report = latest['report']
+    return json.dumps({'instruction': 'Correct the failed attempt. Replan phases as needed; '
+                       'preserve the requested action, appearance and scene ownership. '
+                       'The review is diagnostic feedback, not a new requested repetition count.',
+                       'visual_review': report.get('visual_review', {}),
+                       'technical_issues': report.get('cycle_checks', report.get('image_checks', []))},
+                      ensure_ascii=False)
+
+
+def _pending_motion_request(root, request):
+    """Resume an interrupted sheet only for the same action, ownership and refs.
+
+    Legacy direct jobs did not save request.json. Their authored prompt still
+    contains the complete composition contract and reference copies, allowing a
+    conservative match without adopting an unrelated sheet.
+    """
+    from experiments.character_kit_lab.prompts import composition_prompt
+    candidates = []
+    for turn in (root / '_internal/chat').glob('*'):
+        if (not re.fullmatch(r'[a-f0-9]{32}', turn.name) or (turn / 'result.json').exists()
+                or not (turn / 'motion_sheet.png').is_file() or not (turn / 'plan.json').is_file()):
+            continue
+        try:
+            plan = json.loads((turn / 'plan.json').read_text(encoding='utf-8'))
+            if not plan.get('pose_set'):
+                continue
+            saved_path = turn / 'request.json'
+            if saved_path.is_file():
+                saved = json.loads(saved_path.read_text(encoding='utf-8'))
+                if any(saved.get(key) != request.get(key) for key in ('text', 'composition', 'motionReferenceId')):
+                    continue
+            else:
+                context = json.loads((turn / 'context.json').read_text(encoding='utf-8'))
+                prompt = (turn / 'prompts/chat_cycle_sheet.txt').read_text(encoding='utf-8')
+                contract = composition_prompt(request.get('composition'))
+                if context.get('request') != request['text'] or not contract or contract not in prompt:
+                    continue
+            refs = [(turn / f'scene_reference_{i}.png', row['sha256'])
+                    for i, row in enumerate(request.get('sceneReferences', []))]
+            if request.get('continuityReference'):
+                refs.append((turn / 'continuity_reference.png', request['continuityReference']['sha256']))
+            elif (turn / 'continuity_reference.png').exists():
+                continue
+            if request.get('motionReferenceId'):
+                config = json.loads((root / 'character_presets.json').read_text(encoding='utf-8'))
+                motion = config['animations'][request['motionReferenceId']]
+                refs.append((turn / 'motion_reference.png', hashlib.sha256(safe_file(root, motion['sprite']).read_bytes()).hexdigest()))
+            elif (turn / 'motion_reference.png').exists():
+                continue
+            if len(list(turn.glob('scene_reference_*.png'))) != len(request.get('sceneReferences', [])):
+                continue
+            if any(hashlib.sha256(path.read_bytes()).hexdigest() != digest for path, digest in refs):
+                continue
+            candidates.append((turn.stat().st_mtime, {**request, 'id': turn.name,
+                'createdAt': saved.get('createdAt', request['createdAt']) if saved_path.is_file() else request['createdAt']}))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return max(candidates, key=lambda row: row[0])[1] if candidates else request
 
 
 def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
@@ -216,6 +373,25 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
                    'text': ('Tạo GIF hành động: ' if cue['kind'] == 'motion' else 'Tạo ảnh tư thế tĩnh: ')
                            + cue['description'] + '. Góc nhìn: ' + cue['view'],
                    'basePresetId': None, 'sourceOnly': True, 'history': [], 'createdAt': now()}
+        if cue.get('composition'):
+            request['composition'] = cue['composition']
+        revision = cue.get('revision_notes') or _previous_revision(
+            root, request['text'], request.get('composition'))
+        if revision:
+            request['text'] += REVIEW_CORRECTION + revision
+        if cue.get('motionReferenceId'):
+            request['motionReferenceId'] = cue['motionReferenceId']
+        if cue.get('sceneReferences'):
+            request['sceneReferences'] = cue['sceneReferences']
+        if cue.get('continuityReference'):
+            request['continuityReference'] = cue['continuityReference']
+        if cue['kind'] == 'motion':
+            original_turn = request['id']
+            request = _pending_motion_request(root, request)
+            if request['id'] != original_turn:
+                emit('Tiếp tục sprite sheet đã lưu; không tạo lại ảnh nếu có thể tách khung an toàn…')
+        atomic_write(root / '_internal/chat' / request['id'] / 'request.json',
+                     json.dumps(request, ensure_ascii=False).encode())
         manager.prepare_source(directory, read_json(directory / 'image.json'))
         result = run_direct_chat(root, request, emit=emit)
         if result.get('operation') != 'create' or bool(result.get('animation')) != (cue['kind'] == 'motion'):
@@ -225,7 +401,10 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         config = read_json(root / 'character_presets.json')
         selected = next(row for row in _entries(config) if row['id'] ==
                         (result['turnId'] if cue['kind'] == 'motion' else result['presetId']))
-        return selected
+        report = result['report']
+        review = {**report.get('visual_review', {}),
+                  'technical_issues': report.get('cycle_checks', report.get('image_checks', []))}
+        return {**selected, 'review': review}
     finally:
         manager.close()
 
@@ -244,6 +423,13 @@ def _entry_files_available(root, entry):
         return False
 
 
+def _motion_reference_available(root, entry):
+    try:
+        return entry['kind'] == 'motion' and safe_file(root, entry['sprite']).is_file()
+    except (KeyError, ValueError, FileNotFoundError):
+        return False
+
+
 def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None):
     """Resolve and snapshot media; called before scenes are compiled."""
     from plant_kurzge import request_text
@@ -257,7 +443,32 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     style_id = context['id']
     definitions, rows = {}, []
     for phase in script['phases']:
-        for index, cue in enumerate(phase.get('character_media', [])):
+        previous = {}
+        for index, cue in sorted(enumerate(phase.get('character_media', [])), key=lambda pair: pair[1]['start']):
+            composition = composition_for_cue(script, phase, cue)
+            # Keep the screenplay cue unchanged; ownership belongs to the media request.
+            media_cue = {**cue, **({'composition': composition} if composition else {})}
+            # Only verified, locally generated scene PNGs may become references.
+            if composition and composition.get('version') == 2:
+                meta_path = output / 'scene_reference_assets.json'
+                metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
+                support_ids = {row['assetId'] for row in cue['interactions'] if row['relation'] == 'support'}
+                refs = []
+                for row in metadata:
+                    if row['assetId'] not in support_ids:
+                        continue
+                    path = safe_file(output, row['file'])
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
+                        raise ValueError('Ảnh tham chiếu vật đỡ đã thay đổi.')
+                    refs.append({'path': str(path), 'sha256': row['sha256'], 'assetId': row['assetId']})
+                if refs:
+                    media_cue['sceneReferences'] = refs[:2]
+                    composition = {**composition, 'support_references': [
+                        {key: row[key] for key in ('assetId', 'sha256')} for row in refs[:2]]}
+                    media_cue['composition'] = composition
+            before = previous.get(cue['assetId'])
+            if composition and composition.get('version') == 2 and before and abs(before['end'] - cue['start']) < 1e-6:
+                media_cue['continuityReference'] = {key: before[key] for key in ('path', 'sha256')}
             aid = cue['assetId']
             if aid not in assets:
                 raise ValueError('Tư thế/hành động kit tham chiếu nhân vật không hợp lệ.')
@@ -267,15 +478,33 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if not config_file.is_file():
                 raise ValueError(f'Kit {kit_id} không có cấu hình đã xuất bản.')
             config = json.loads(config_file.read_text(encoding='utf-8'))
-            entry = _choose(cue, _entries(config), request)
-            if entry and entry.get('status') != 'review_passed':
-                raise ValueError(f'Kết quả "{entry.get("name", entry["id"])}" của kit {config["character"]["name"]} cần chỉnh sửa trước khi dùng cho video.')
+            entry = _choose(media_cue, _entries(config), request)
             if entry and not _entry_files_available(public, entry):
                 entry = None
             if entry is None:
-                entry = _generate(style_id, kit_id, cue, output.parent.parent, templates, emit)
+                if composition and cue['kind'] == 'motion':
+                    reference = _choose(cue, [row for row in _entries(config)
+                                             if row.get('status') == 'review_passed'
+                                             and _motion_reference_available(public, row)], request)
+                    if reference:
+                        media_cue['motionReferenceId'] = reference['id']
+                entry = _generate(style_id, kit_id, media_cue, output.parent.parent, templates, emit)
+                if (entry.get('status') == 'needs_revision' and cue['kind'] == 'motion'
+                        and composition and composition.get('version') == 2):
+                    review = entry.get('review', {})
+                    emit(f'Phase {phase["id"]}: tự sửa chuyển động một lần theo kết quả kiểm tra…')
+                    retry_cue = {**media_cue, 'revision_notes': json.dumps({
+                        'instruction': 'Correct the failed attempt using the exact per-frame object states. '
+                                       'Preserve action, appearance, view, continuity and ownership intervals. '
+                                       'Review feedback is diagnostic, not a new requested action.',
+                        'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
+                        'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
+                    entry = _generate(style_id, kit_id, retry_cue, output.parent.parent, templates, emit)
                 if entry.get('status') != 'review_passed':
-                    raise ValueError(f'Kết quả mới cho kit {config["character"]["name"]} cần chỉnh sửa trước khi dùng cho video.')
+                    review = entry.get('review', {})
+                    detail = review_failure_detail(review)
+                    raise ValueError(f'Phase {phase["id"]}: kết quả mới cho kit {config["character"]["name"]} '
+                                     f'cần chỉnh sửa trước khi dùng cho video. {detail}'.strip())
                 config = json.loads(config_file.read_text(encoding='utf-8'))
             cue_id = f'p{phase["id"]}_{index}'
             target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
@@ -296,9 +525,14 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     rows.append({**info, 'id': frame_id, 'assetId': aid, 'file': destination.relative_to(output).as_posix(),
                                  'sha256': digest, 'display_size': info['size'], 'transparent': True,
                                  'role': 'kit_media_frame', 'pose': entry['description']})
+            previous[aid] = {'end': cue['end'], 'path': str(safe_file(public, paths[-1])),
+                             'sha256': hashlib.sha256(safe_file(public, paths[-1]).read_bytes()).hexdigest()}
             target['cues'][cue_id] = {'kind': cue['kind'], 'description': entry['description'],
                                        'frames': frame_ids, 'durations': durations,
                                        'loop': bool(entry.get('loop', False))}
+            if composition:
+                target['cues'][cue_id]['composition'] = composition
+            target['cues'][cue_id].update(start=cue['start'], end=cue['end'])
             cue['media_id'] = cue_id
     if definitions:
         atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())

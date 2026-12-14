@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 
@@ -50,6 +51,38 @@ def reference_view_prompt(prompt, references):
         'Keep the requested output view and pose; do not combine views into panels. '
         'Alternate views are identity guidance, not a previous preset. '
         'Back/side references may naturally hide the face or far limbs; this is not an incomplete portrait.')
+
+
+def fit_reference_attachments(prompt, references, bundle_path):
+    """Keep every logical reference while respecting the API's five-file limit."""
+    references = [Path(path) for path in references]
+    if len(references) <= 5:
+        return prompt, references
+    tiles = []
+    for index, path in enumerate(references[4:], 5):
+        with Image.open(path) as source:
+            tile = source.convert('RGBA')
+        tile.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+        tiles.append((index, tile))
+    columns = math.ceil(math.sqrt(len(tiles)))
+    rows = math.ceil(len(tiles) / columns)
+    width = max(tile.width for _, tile in tiles)
+    height = max(tile.height for _, tile in tiles) + 32
+    bundle = Image.new('RGB', (columns * width, rows * height), '#f7f5fc')
+    draw = ImageDraw.Draw(bundle)
+    for position, (index, tile) in enumerate(tiles):
+        x, y = position % columns * width, position // columns * height
+        draw.text((x + 8, y + 8), f'Reference {index}', fill='black')
+        bundle.paste(tile, (x, y + 32), tile)
+    write_bytes(bundle_path, png_bytes(bundle))
+    prompt += ('\nATTACHMENT LAYOUT OVERRIDE: Reference numbers in these instructions '
+               'are logical reference labels. Attachments 1-4 are References 1-4. '
+               'Attachment 5 is a labeled reference board containing References '
+               + ', '.join(str(index) for index, _ in tiles)
+               + ' in reading order. Use each labeled panel for its original reference role. '
+               'The board is a transport layout, not a requested output layout; '
+               'do not copy its labels, panels or background. No references were omitted.\n')
+    return prompt, [*references[:4], Path(bundle_path)]
 
 
 def sha(data):
@@ -135,6 +168,8 @@ class Service:
 
     def vision(self, label, prompt, references, schema):
         prompt = reference_view_prompt(prompt, references)
+        prompt, references = fit_reference_attachments(
+            prompt, references, self.output / 'prompts' / (label + '_references.png'))
         prompt += '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
         recipe = {'version': prompts.VERSION, 'prompt': prompt,
                   'model': self.planner.MODEL, 'endpoint': self.planner.API_URL,
@@ -157,13 +192,9 @@ class Service:
         return result
 
     def image(self, label, prompt, references, canvas):
-        # The image service accepts five references. Keep pose references
-        # before filling the remaining slots with alternate source views.
-        if len(references) > 5:
-            primary = [path for path in references if Path(path).parent.name != 'references']
-            alternate = [path for path in references if Path(path).parent.name == 'references']
-            references = [*primary, *alternate[:max(0, 5 - len(primary))]]
         prompt = reference_view_prompt(prompt, references)
+        prompt, references = fit_reference_attachments(
+            prompt, references, self.output / 'prompts' / (label + '_references.png'))
         write_bytes(self.output / 'prompts' / (label + '.txt'), prompt.encode())
         self.images.resume = self.resume and label not in self.regenerate
         reference_instructions = (

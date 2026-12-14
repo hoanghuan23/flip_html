@@ -15,6 +15,7 @@ from urllib.error import URLError
 from fastapi.testclient import TestClient
 
 import plant_kurzge as planner
+from backend.output_paths import resolve_output
 from backend.script_worker import run as run_worker
 from backend.app import create_app
 from backend.scripts import project_script
@@ -659,7 +660,7 @@ class AnalysisApiTests(unittest.TestCase):
                         self.assertEqual(result['input_type'], kind)
                         self.assertEqual(result['scenes'][0]['duration_status'], 'estimated')
                         self.assertIsInstance(result['scenes'][0]['annotations'], list)
-                        directory = root / 'scripts' / job['id']
+                        directory = resolve_output(root / 'scripts', job['id'])
                         self.assertFalse((directory / 'references.json').exists())
                         canonical = json.loads((directory / 'kich_ban.json').read_text())
                         self.assertEqual(result, project_script(canonical))

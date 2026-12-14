@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from .scripts import project_script
+from .output_paths import output_id, resolve_output
 
 
 def read_json(path):
@@ -17,9 +18,9 @@ def read_json(path):
 
 def records(storage, kind):
     for path in (storage / kind).glob('*/job.json'):
-        if re.fullmatch(r'[a-f0-9]{32}', path.parent.name):
+        if output_id(path.parent):
             data = read_json(path)
-            if data.get('id') == path.parent.name:
+            if data.get('id') == output_id(path.parent):
                 yield data
 
 
@@ -63,7 +64,7 @@ def list_projects(storage: Path):
         if job:
             project['scriptId'] = script_id
             try:
-                project['sourceContent'] = (storage / 'scripts' / script_id / 'input.txt').read_text(encoding='utf-8')
+                project['sourceContent'] = (resolve_output(storage / 'scripts', script_id) / 'input.txt').read_text(encoding='utf-8')
             except OSError:
                 pass
             if job.get('tokenUsage'):
@@ -76,29 +77,30 @@ def list_projects(storage: Path):
         if project is not None:
             screenplay(project, job['id'])
 
-    # Named development copies cannot be served through the preview API.
+    # Only canonical output folders can be served through the preview API.
     directories = [path for path in (storage / 'previews').glob('*')
-                   if path.is_dir() and re.fullmatch(r'[a-f0-9]{32}', path.name)]
+                   if path.is_dir() and output_id(path)]
     for directory in sorted(directories, key=lambda path: path.stat().st_mtime):
         manifest = directory / 'snapshot.json'
         if not manifest.is_file():
             manifest = directory / 'preview.json'
         snapshot = read_json(manifest)
-        if snapshot.get('id') != directory.name or not snapshot.get('phases'):
+        snapshot_id = output_id(directory)
+        if snapshot.get('id') != snapshot_id or not snapshot.get('phases'):
             continue
-        project_id = snapshot.get('projectId') or graphics.get(directory.name, {}).get('projectId')
+        project_id = snapshot.get('projectId') or graphics.get(snapshot_id, {}).get('projectId')
         updated_at = datetime.fromtimestamp(manifest.stat().st_mtime, timezone.utc).isoformat()
         project = ensure(project_id, updated_at, snapshot.get('styleId'), snapshot.get('categoryId'))
         if project is None:
             continue
-        snapshots[directory.name] = project['id']
+        snapshots[snapshot_id] = project['id']
         for key in ('styleId', 'categoryId', 'scriptId'):
             if snapshot.get(key):
                 project[key] = snapshot[key]
         screenplay(project, snapshot.get('scriptId'), directory)
         project['snapshot'] = snapshot
-        if directory.name in graphics:
-            project['graphicsPreviewId'] = directory.name
+        if snapshot_id in graphics:
+            project['graphicsPreviewId'] = snapshot_id
         if snapshot.get('tokenUsage'):
             project['tokenUsage'] = {**project.get('tokenUsage', {}), **snapshot['tokenUsage']}
 

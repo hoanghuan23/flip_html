@@ -14,6 +14,7 @@ from three_schema import Action, Camera
 from three_motion import validate_script
 from three_v2_schema import Action as V2Action, Camera as V2Camera, PartState
 from three_cues import cue_key
+from .output_paths import named_output, output_id, resolve_output
 from .phase_edits import read_json, write_json
 
 
@@ -51,7 +52,7 @@ def execute_three(directory, emit, request):
     session = read_json(directory / 'job.json')
     operation = session['operation']
     storage = directory.parent.parent
-    source = storage / 'previews' / operation['baseSnapshotId']
+    source = resolve_output(storage / 'previews', operation['baseSnapshotId'])
     script = read_json(source / 'kich_ban.json')
     plan_model = ThreeEditPlanV2 if script.get('schema_version') == 'three-motion-v2' else ThreeEditPlan
     context = read_json(source / 'render_config.json')
@@ -110,11 +111,11 @@ def execute_three(directory, emit, request):
                 if attempt == 2:
                     raise ValueError('Không lập được chỉnh sửa 3D hợp lệ sau 3 lần: ' + str(error)) from error
                 feedback = '\nREPAIR ERROR:\n' + str(error)
-    output = storage / 'previews' / uuid.uuid4().hex
+    output = named_output(storage / 'previews', uuid.uuid4().hex, script['title'])
     try:
         shutil.copytree(source, output, ignore=shutil.ignore_patterns('snapshot.json', 'preview.json', 'prompts', '*.log', '*.bak'))
         if operation['undo']:
-            previous = storage / 'previews' / thread['history'][-1]
+            previous = resolve_output(storage / 'previews', thread['history'][-1])
             script['phases'][index - 1] = copy.deepcopy(read_json(previous / 'kich_ban.json')['phases'][index - 1])
             bundle = read_json(previous / f'phase_{index}.scene.json')['bundle']
             message = 'Đã hoàn tác lần sửa gần nhất của phase này.'
@@ -130,7 +131,7 @@ def execute_three(directory, emit, request):
         write_json(output / 'token_usage.json', usage)
         from .graphics import completed_snapshot
         config = {key: session['snapshot'][key] for key in ('projectId', 'scriptId', 'categoryId', 'styleId')}
-        snapshot = completed_snapshot(storage, {'id': output.name, 'config': config}, fingerprint)
+        snapshot = completed_snapshot(storage, {'id': output_id(output), 'config': config}, fingerprint)
         snapshot.update(editSessionId=session['id'], rootSnapshotId=session['rootSnapshotId'])
         write_json(output / 'snapshot.json', snapshot)
         write_json(work / 'result.json', {'message': message, 'snapshot': snapshot})

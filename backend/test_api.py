@@ -65,6 +65,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(job['config']['filename'], 'video-cua-toi.mp4')
         self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 409)
 
+    def test_named_preview_serves_assets_and_exports_using_original_id(self):
+        snapshot = self.preview()
+        directory = self.root / 'previews' / snapshot['id']
+        directory.rename(directory.with_name('du-an-thu-nghiem--' + snapshot['id']))
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
+        self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id'] + '/index.html').status_code, 200)
+        self.assertEqual(self.export(snapshot).status_code, 202)
+
     def test_partial_preview_serves_only_published_phases_and_cannot_export(self):
         snapshot = self.preview()
         directory = self.root / 'previews' / snapshot['id']

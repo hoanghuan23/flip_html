@@ -17,6 +17,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import GraphicsJobManager
 from backend.models import GraphicsRequest
@@ -46,7 +47,7 @@ def png_response():
 
 
 def seed_script(storage, script=None, script_id='a' * 32, project_id='project-one'):
-    directory = storage / 'scripts' / script_id
+    directory = resolve_output(storage / 'scripts', script_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'job.json').write_text(json.dumps({'id': script_id, 'projectId': project_id, 'status': 'succeeded'}))
     (directory / 'kich_ban.json').write_text(json.dumps(script or graphics_script(), ensure_ascii=False), encoding='utf-8')
@@ -115,16 +116,21 @@ class GraphicsApiTests(unittest.TestCase):
         self.config = request().model_dump()
 
     def test_creates_job_from_canonical_script_without_changing_the_source(self):
-        original = (self.root / 'scripts' / ('a'*32) / 'kich_ban.json').read_bytes()
+        # New previews must accept scripts already saved under a readable name.
+        from backend.output_paths import named_output
+        source = self.root / 'scripts' / ('a' * 32)
+        source.rename(named_output(source.parent, 'a' * 32, graphics_script()['title']))
+        original = (resolve_output(self.root / 'scripts', 'a'*32) / 'kich_ban.json').read_bytes()
         response = self.client.post('/api/graphics', json=self.config)
         self.assertEqual(response.status_code, 202, response.text)
         job = response.json()
+        self.assertEqual(resolve_output(self.root / 'previews', job['id']).name, 'vi-sao-co-mua--' + job['id'])
         self.assertEqual(job['workflow'], 'assets-v1')
         self.assertEqual(job['sourceSignature'], json.dumps(job['config'], ensure_ascii=False, separators=(',', ':')))
         self.assertEqual(self.client.get('/api/graphics/' + job['id']).json(), job)
         self.assertEqual(self.client.post('/api/graphics', json=self.config).json()['id'], job['id'])
-        self.assertEqual((self.root / 'previews' / job['id'] / 'kich_ban.json').read_bytes(), original)
-        self.assertEqual((self.root / 'scripts' / ('a'*32) / 'kich_ban.json').read_bytes(), original)
+        self.assertEqual((resolve_output(self.root / 'previews', job['id']) / 'kich_ban.json').read_bytes(), original)
+        self.assertEqual((resolve_output(self.root / 'scripts', 'a'*32) / 'kich_ban.json').read_bytes(), original)
         self.assertEqual(self.client.post('/api/graphics/' + job['id'] + '/confirm').status_code, 409)
         self.assertEqual(self.client.get('/api/previews/' + job['id']).status_code, 404)
 
@@ -136,7 +142,7 @@ class GraphicsApiTests(unittest.TestCase):
         job=manager.create(request(),style_context=context)
         manager.executor.submit(lambda:None).result(5)
         manager.update(job['id'],status='failed',stage='failed',error='rig calibration')
-        cache=self.root/'previews'/job['id']/'generated_images/existing.png'
+        cache=resolve_output(self.root/'previews', job['id'])/'generated_images/existing.png'
         cache.parent.mkdir();cache.write_bytes(b'cached image stays untouched')
         context['runtime_revision']='after-fix'
         with patch('backend.graphics.completed_snapshot',side_effect=AssertionError('Old runtime scene must rebuild')):
@@ -146,7 +152,7 @@ class GraphicsApiTests(unittest.TestCase):
         self.assertEqual(cache.read_bytes(),b'cached image stays untouched')
         manager.executor.submit(lambda:None).result(5)
         manager.update(retried['id'],status='failed',stage='failed',error='retry')
-        source=self.root/'scripts'/request().scriptId/'kich_ban.json'
+        source=resolve_output(self.root/'scripts', request().scriptId)/'kich_ban.json'
         changed=json.loads(source.read_text());changed['title']='Different story';source.write_text(json.dumps(changed))
         context['runtime_revision']='another-fix'
         self.assertNotEqual(manager.create(request(),style_context=context)['id'],job['id'])
@@ -156,7 +162,7 @@ class GraphicsApiTests(unittest.TestCase):
                               ({'styleId': 'flat'}, 422), ({'categoryId': 'unknown_category'}, 422)]:
             response = self.client.post('/api/graphics', json={**self.config, **changes})
             self.assertEqual(response.status_code, code, response.text)
-        source = self.root / 'scripts' / ('a'*32) / 'job.json'
+        source = resolve_output(self.root / 'scripts', 'a'*32) / 'job.json'
         source.write_text(json.dumps({'id': 'a'*32, 'status': 'running'}))
         self.assertEqual(self.client.post('/api/graphics', json=self.config).status_code, 409)
 

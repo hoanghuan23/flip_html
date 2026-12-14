@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import motion_canvas_motion as mc
 import plant_kurzge as planner
+from .output_paths import named_output, output_id, resolve_output
 from .phase_edits import read_json, write_json, validate_edit_source
 
 
@@ -165,7 +166,7 @@ def publish(storage, output, session, script, context, changed_index, code, emit
     usage = {**session['snapshot'].get('tokenUsage', {}), **read_json(storage / 'phase_edits' / session['id'] / 'token_usage.json')}
     write_json(output / 'token_usage.json', usage)
     config = {key: session['snapshot'][key] for key in ('projectId', 'scriptId', 'categoryId', 'styleId')}
-    snapshot = completed_snapshot(storage, {'id': output.name, 'config': config}, fingerprint)
+    snapshot = completed_snapshot(storage, {'id': output_id(output), 'config': config}, fingerprint)
     snapshot.update(editSessionId=session['id'], rootSnapshotId=session['rootSnapshotId'])
     write_json(output / 'snapshot.json', snapshot)
     return snapshot
@@ -176,7 +177,7 @@ def execute(directory, emit, request=None):
     session = read_json(directory / 'job.json')
     operation = session['operation']
     storage = directory.parent.parent
-    source = storage / 'previews' / operation['baseSnapshotId']
+    source = resolve_output(storage / 'previews', operation['baseSnapshotId'])
     script = read_json(source / 'kich_ban.json')
     context = read_json(source / 'render_config.json')
     if context.get('render_engine') == 'three-motion':
@@ -225,11 +226,11 @@ def execute(directory, emit, request=None):
         if plan.intent == 'answer':
             write_json(work / 'result.json', {'message': plan.message})
             return
-    output = storage / 'previews' / uuid.uuid4().hex
+    output = named_output(storage / 'previews', uuid.uuid4().hex, script['title'])
     try:
         shutil.copytree(source, output, ignore=shutil.ignore_patterns('snapshot.json', 'preview.json', 'prompts', '*.log', '*.bak'))
         if operation['undo']:
-            old = storage / 'previews' / thread['history'][-1]
+            old = resolve_output(storage / 'previews', thread['history'][-1])
             old_script = read_json(old / 'kich_ban.json')
             script['phases'][index - 1] = copy.deepcopy(old_script['phases'][index - 1])
             # Assets are append-only across revisions, so earlier phase bundles remain resolvable.

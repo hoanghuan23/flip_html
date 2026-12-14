@@ -167,8 +167,13 @@ Trong Studio, nhập văn bản hoặc nạp `.txt`/`.docx`, chọn phong cách 
 rồi bấm **Tạo**. Không cần xác nhận ảnh hoặc bấm xuất video.
 Backend phân loại nội dung (`general_script`, `topic`, `detailed_script`,
 `legacy`), sinh các cảnh, kiểm tra và sửa JSON khi cần, sau đó lưu
-`storage/scripts/<id>/input.txt`, `kich_ban.json`, `job.json` và
-`token_usage.json`. Giao diện theo dõi tiến độ và hiển thị các cảnh, lời đọc,
+`storage/scripts/<ten-du-an>--<id>/input.txt`, `kich_ban.json`, `job.json` và
+`token_usage.json`. Tên thư mục lấy từ tiêu đề kịch bản, chuyển thành chữ thường
+không dấu và phân cách bằng dấu gạch ngang; ID giữ các lần tạo cùng tên riêng biệt.
+Khi chưa có tiêu đề, tác vụ kịch bản tạm dùng thư mục `<id>` rồi đổi tên sau khi
+tạo thành công. Kết quả đồ họa và các bản sửa cảnh dùng cùng quy tắc tại
+`storage/previews/<ten-du-an>--<id>/`. API vẫn dùng ID 32 ký tự; dữ liệu cũ trong
+thư mục `<id>` tiếp tục hoạt động. Giao diện theo dõi tiến độ và hiển thị các cảnh, lời đọc,
 chú giải, cảnh báo và nguồn do model trả về. Nguồn này chưa được hệ thống xác
 minh độc lập. Bước tạo kịch bản vẫn dùng chung logic độc lập với phong cách; pipeline dùng phong cách đã chọn cho các bước đồ họa sau đó.
 
@@ -213,10 +218,11 @@ Module `backend/narration.py` được khôi phục từ `main`, dùng thư vi�
 từ kịch bản có `voiceover` bằng CLI:
 
 ```bash
-python3 generate_audio.py --input storage/scripts/ID_KICH_BAN/kich_ban.json --output storage/narration/ID_KICH_BAN
+python3 generate_audio.py --input storage/scripts/TEN_DU_AN--ID_KICH_BAN/kich_ban.json --output storage/narration/ID_KICH_BAN
 ```
 
-Thay `ID_KICH_BAN` bằng ID tác vụ kịch bản thực tế. Lần chạy đầu, VieNeu cần tải model.
+Thay `TEN_DU_AN--ID_KICH_BAN` bằng tên thư mục kịch bản thực tế và `ID_KICH_BAN`
+bằng ID tác vụ. Lần chạy đầu, VieNeu cần tải model.
 Chọn giọng bằng `VIENEU_VOICE` trong `.env` hoặc biến môi trường; mặc định là
 `Hải Đăng`. Lệnh này chỉ tạo giọng đọc, không gọi dịch vụ AI văn bản hoặc ảnh.
 
@@ -342,10 +348,13 @@ vẫn được tải vào thư viện thông thường. Phong cách dùng để 
 hỗ trợ phát/dừng, phát lại và lặp theo yêu cầu.
 
 Ở tab AI, ảnh tham chiếu được xem trước trong trình duyệt và chỉ gửi khi bấm gửi
-mô tả; chọn ảnh không tạo tài nguyên trong thư viện. Thư viện **Kit do AI tạo**
-chỉ nhận kết quả đã hoàn tất kiểm tra, gồm cả bản `needs_revision`. Các ảnh/chuyển
-động sinh ra và `ai.json` được lưu trong thư mục style; ảnh tải lên không được
-chép vào thư viện này.
+mô tả; chọn ảnh không tạo tài nguyên trong thư viện. Khi gửi ảnh lên máy chủ,
+thư viện **Kit do AI tạo** lưu ảnh gốc cùng `ai.json` và cấu hình nhân vật trong
+thư mục style, đồng thời thêm tên vào danh sách gợi ý `@`. Nhân vật chỉ có ảnh gốc
+vẫn gọi được bằng `@`; tư thế/hành động đầu tiên được tạo khi cần dựng video.
+Các kết quả AI đã hoàn tất kiểm tra, gồm cả bản `needs_revision`, được bổ sung
+vào cùng nhân vật. Nếu metadata thư viện bị thiếu, máy chủ khôi phục từ dữ liệu
+tham chiếu và kết quả còn lưu trong thư mục xử lý.
 
 Dữ liệu phục vụ xử lý/chạy tiếp (ảnh tham chiếu, cache, `job.json`, `chat.json`,
 `chat_requests/`) nằm riêng tại
@@ -365,6 +374,16 @@ Chat chỉ hiển thị một ảnh GIF tự phát, không có bộ phát khung 
 thumbnail và đường dẫn ảnh của kit cũng dùng GIF. GIF xem trước luôn phát lặp;
 cấu hình vẫn giữ loại hành động lặp hay một lần cho các bước xử lý khác.
 Các ảnh khung PNG và config vẫn lưu để chỉnh tiếp.
+Khi dựng video có nhân vật kit, `character_composition.json` lưu kế hoạch đồ vật
+theo từng cue trước khi sinh PNG. Điện thoại, sách, bản đồ hoặc ô đang cầm được
+vẽ cùng nhân vật; chữ, thông báo và sơ đồ thuộc lớp code riêng. Vật đỡ đã có trong
+nền được dùng làm tham chiếu tiếp xúc. Cụm nhân vật cùng ghế/giường chỉ dùng khi
+cố định qua cả đoạn và nền không chứa vật đỡ đó. Kịch bản gốc, lời đọc và các kết
+quả kit cũ được giữ nguyên; cache chỉ tái dùng khi hợp đồng đồ vật và tư thế phù hợp.
+Quyền vẽ đồ vật trong `interactions` dùng khoảng 0–1 của cue, không đổi khi căn lời
+đọc. Lớp code dùng `actor().sceneOpacity("OBJECT_ID")` để tránh vẽ trùng ở mốc
+nhặt, đặt hoặc cất đồ, kể cả khi tua. AI duyệt theo độ dễ hiểu của hành động;
+nhịp bấm chưa rõ hoàn hảo và nhiễu alpha dưới 32/255 ở mép chỉ là cảnh báo.
 Luồng xem trước riêng của experiments giữ nguyên.
 Thư viện **Kit do AI tạo** hiển thị từng kết quả thành một thẻ riêng: ảnh tĩnh là
 một thẻ PNG, mỗi chuyển động là một thẻ GIF; không đưa từng khung chuyển động

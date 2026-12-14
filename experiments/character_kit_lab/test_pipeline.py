@@ -118,6 +118,37 @@ class PipelineTests(unittest.TestCase):
 
 
 class ServiceCacheTests(unittest.TestCase):
+    def test_vision_bundles_overflow_without_losing_references_and_resumes(self):
+        import plant_kurzge as planner
+        from .models import Review
+        review = {'passed': True, 'summary': 'Fixture review.', 'issues': []}
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            references = []
+            for index in range(6):
+                path = output / f'ref_{index}.png'
+                path.write_bytes(png_bytes(Image.new('RGB', (40, 50), (index * 30, 10, 20))))
+                references.append(path)
+            with patch.object(planner, 'API_URL', 'http://fixture/generate'), \
+                    patch.object(planner, 'API_KEY', 'test'), patch.object(planner, 'MODEL', 'fixture'), \
+                    patch.object(planner, 'request_text', return_value=json.dumps(review)) as api:
+                service = Service(output, resume=True)
+                service.vision('chat_set_review', 'Image 6 is continuity.', references, Review)
+                sent = api.call_args.kwargs['reference_images']
+                self.assertEqual(len(sent), 5)
+                self.assertEqual(sent[:4], ['data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode()
+                                           for p in references[:4]])
+                with Image.open(io.BytesIO(base64.b64decode(sent[4].split(',', 1)[1]))) as board:
+                    self.assertEqual(board.getpixel((20, 57)), (120, 10, 20))
+                    self.assertEqual(board.getpixel((60, 57)), (150, 10, 20))
+                self.assertIn('Image 6 is continuity.', api.call_args.args[0])
+                self.assertIn('containing References 5, 6', api.call_args.args[0])
+                service.vision('chat_set_review', 'Image 6 is continuity.', references, Review)
+                self.assertEqual(api.call_count, 1)
+                references[-1].write_bytes(png_bytes(Image.new('RGB', (40, 50), 'red')))
+                service.vision('chat_set_review', 'Image 6 is continuity.', references, Review)
+                self.assertEqual(api.call_count, 2)
+
     def test_vision_and_image_resume_hashes_and_selective_regeneration(self):
         import plant_kurzge as planner
         with tempfile.TemporaryDirectory() as temporary:
@@ -157,8 +188,8 @@ class ServiceCacheTests(unittest.TestCase):
                 self.assertNotIn('default outfit', edit_body['prompt'])
                 self.assertIn('Apply explicit USER REQUEST clothing, accessory and prop changes', edit_body['prompt'])
 
-                # Alternate views keep their explicit roles, and a previous pose
-                # and expression guide must fit the image API's five-image cap.
+                # Alternate views and the expression guide retain their roles
+                # inside the image API's five-attachment limit.
                 alternate = output / '_internal/references'
                 alternate.mkdir(parents=True)
                 extra = []
@@ -176,10 +207,13 @@ class ServiceCacheTests(unittest.TestCase):
                 resumed.image('multi_head', 'isolate head', [pose, reference, *extra, head], CANVAS)
                 body = json.loads(images.call_args.args[0].data)
                 self.assertEqual(len(body['reference_images']), 5)
-                self.assertEqual(body['reference_images'][2], 'data:image/png;base64,'
-                                 + base64.b64encode(head.read_bytes()).decode())
-                self.assertIn('Reference 4: back view', body['prompt'])
-                self.assertNotIn('right side view', body['prompt'])
+                self.assertEqual(body['reference_images'][:4], ['data:image/png;base64,'
+                                 + base64.b64encode(path.read_bytes()).decode()
+                                 for path in [pose, reference, *extra[:2]]])
+                self.assertIn('Reference 3: back view', body['prompt'])
+                self.assertIn('Reference 5: right side view', body['prompt'])
+                self.assertIn('containing References 5, 6', body['prompt'])
+                self.assertTrue((service.output / 'prompts/multi_head_references.png').is_file())
 
 
 if __name__ == '__main__':

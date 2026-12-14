@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import motion_canvas_motion as mc
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import completed_snapshot
 from backend.jobs import JobManager
@@ -37,7 +38,7 @@ def image_data():
 
 
 def seed_preview(storage):
-    output = storage / 'previews' / ('a' * 32)
+    output = resolve_output(storage / 'previews', 'a' * 32)
     output.mkdir(parents=True)
     script = short_script(two=True)
     audio = output / 'assets' / 'audio'
@@ -108,7 +109,7 @@ class PhaseEditTests(unittest.TestCase):
             self.manager.open(request.model_copy(update={'projectId': 'other'}))
         other = copy.deepcopy(self.snapshot)
         other['id'] = 'd' * 32
-        write_json(self.storage / 'previews' / other['id'] / 'snapshot.json', other)
+        write_json(resolve_output(self.storage / 'previews', other['id']) / 'snapshot.json', other)
         with self.assertRaisesRegex(ValueError, 'Xuất video'):
             self.manager.open(request.model_copy(update={'snapshotId': other['id']}))
         write_json(self.export, {'snapshotId': other['id'], 'status': 'succeeded'})
@@ -130,7 +131,7 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(len(self.manager.read(self.session['id'])['threads']['1']['messages']), 1)
 
     def test_open_and_edit_checked_snapshot_after_runtime_update(self):
-        output = self.storage / 'previews' / self.snapshot['id']
+        output = resolve_output(self.storage / 'previews', self.snapshot['id'])
         original_source = (output / 'phase_1.tsx').read_bytes()
         (self.directory / 'job.json').unlink()
         with patch.object(mc, 'runtime_fingerprint', return_value='f' * 64):
@@ -141,14 +142,14 @@ class PhaseEditTests(unittest.TestCase):
             self.directory = self.manager.root / self.session['id']
             self.message()
             result = self.process(iter([{'intent': 'edit', 'message': 'Đã sửa.'}, {'code': CODE + '\n// runtime update'}]))
-            revised = self.storage / 'previews' / result['snapshot']['id']
+            revised = resolve_output(self.storage / 'previews', result['snapshot']['id'])
             mc.validate_published(revised, read_json(revised / 'kich_ban.json'), result['snapshot']['revision'],
                                  read_json(revised / 'render_config.json'))
         self.assertEqual((output / 'phase_1.tsx').read_bytes(), original_source)
         self.assertNotEqual(result['snapshot']['id'], self.snapshot['id'])
 
     def test_runtime_compatibility_still_rejects_modified_source_bundle_and_audio(self):
-        output = self.storage / 'previews' / self.snapshot['id']
+        output = resolve_output(self.storage / 'previews', self.snapshot['id'])
         bundle = read_json(output / 'phase_1.scene.json')['bundle']
         audio = read_json(output / 'kich_ban.json')['phases'][0]['audio']['src']
         with patch.object(mc, 'runtime_fingerprint', return_value='f' * 64):
@@ -179,21 +180,21 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(result['tokenUsage']['phase_edits']['phases']['1']['total_tokens'], 15)
 
     def test_edits_and_undo_keep_other_phase_bundle_audio_and_original_unchanged(self):
-        original = self.storage / 'previews' / self.snapshot['id']
+        original = resolve_output(self.storage / 'previews', self.snapshot['id'])
         original_files = {p.name: p.read_bytes() for p in original.glob('phase_*')}
         first_bundle = read_json(original / 'phase_2.scene.json')['bundle']
         self.message('1')
         first = self.process(iter([{'intent': 'edit', 'message': 'Đã đổi màu.'}, {'code': CODE + '\n// first edit'}]))
-        first_output = self.storage / 'previews' / first['snapshot']['id']
+        first_output = resolve_output(self.storage / 'previews', first['snapshot']['id'])
         self.assertEqual(read_json(first_output / 'phase_2.scene.json')['bundle'], first_bundle)
         self.assertEqual(first['snapshot']['phases'][1]['audio']['duration'], 1.25)
         self.message('2')
         second = self.process(iter([{'intent': 'edit', 'message': 'Đã sửa phase 2.'}, {'code': CODE + '\n// second edit'}]))
-        second_output = self.storage / 'previews' / second['snapshot']['id']
+        second_output = resolve_output(self.storage / 'previews', second['snapshot']['id'])
         second_bundle = read_json(second_output / 'phase_2.scene.json')['bundle']
         self.manager.submit(self.session['id'], '1', EditRevision(revision=second['revision'], requestId=uuid.uuid4().hex), undo=True)
         undone = self.process(iter([]))
-        output = self.storage / 'previews' / undone['snapshot']['id']
+        output = resolve_output(self.storage / 'previews', undone['snapshot']['id'])
         self.assertEqual((output / 'phase_1.tsx').read_text(), CODE)
         self.assertEqual(read_json(output / 'phase_2.scene.json')['bundle'], second_bundle)
         self.assertEqual(undone['snapshot']['duration'], self.snapshot['duration'])
@@ -216,13 +217,13 @@ class PhaseEditTests(unittest.TestCase):
         image = current['threads']['2']['messages'][0]['images'][0]
         result = self.process(iter([{'intent': 'edit', 'message': 'Đã thêm ảnh.',
             'assets': [{'name': 'Ảnh người dùng', 'sourceImageId': image['id']}]}, {'code': CODE + '\n// photo'}]))
-        output = self.storage / 'previews' / result['snapshot']['id']
+        output = resolve_output(self.storage / 'previews', result['snapshot']['id'])
         row = mc.load_assets(output)[-1]
         self.assertTrue(row['id'].startswith('edit_'))
         with Image.open(output / row['file']) as stored:
             self.assertEqual(stored.getpixel((0, 0))[:3], (196, 93, 139))
         self.assertEqual(read_json(output / 'phase_1.scene.json')['bundle'],
-                         read_json(self.storage / 'previews' / self.snapshot['id'] / 'phase_1.scene.json')['bundle'])
+                         read_json(resolve_output(self.storage / 'previews', self.snapshot['id']) / 'phase_1.scene.json')['bundle'])
         self.assertEqual(result['snapshot']['assetMode'], 'mixed')
 
     def test_reference_only_image_cannot_be_silently_inserted(self):
@@ -246,8 +247,8 @@ class PhaseEditTests(unittest.TestCase):
             result = self.process(iter([{'intent': 'edit', 'message': 'Đã tạo nền.', 'assets': [{
                 'name': 'Nền mới', 'category': 'background', 'prompt': 'Nền màu tím', 'referenceImageIds': [image['id']]}]}, {'code': CODE}]))
         self.assertEqual(generated.call_count, 1)
-        self.assertEqual(len(mc.load_assets(self.storage / 'previews' / result['snapshot']['id'])), 1)
-        self.assertEqual(mc.load_assets(self.storage / 'previews' / self.snapshot['id']), [])
+        self.assertEqual(len(mc.load_assets(resolve_output(self.storage / 'previews', result['snapshot']['id']))), 1)
+        self.assertEqual(mc.load_assets(resolve_output(self.storage / 'previews', self.snapshot['id'])), [])
 
     def test_failed_compilation_never_publishes_and_retries_three_times(self):
         self.message()
@@ -332,7 +333,7 @@ class PhaseEditWorkerIntegrationTests(unittest.TestCase):
                 self.assertEqual(current['status'], 'succeeded', current.get('error'))
                 self.assertEqual(len(payloads), 2)
                 self.assertEqual(len(payloads[0]['reference_images']), 2, 'Current frame and uploaded image reach the AI')
-                output = storage / 'previews' / current['snapshot']['id']
+                output = resolve_output(storage / 'previews', current['snapshot']['id'])
                 self.assertEqual((output / 'phase_1.tsx').read_text(), CODE)
                 self.assertIn('#172554', (output / 'phase_2.tsx').read_text())
                 self.assertTrue(read_json(output / 'phase_2.check.json')['passed'])

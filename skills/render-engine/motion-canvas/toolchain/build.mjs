@@ -25,6 +25,9 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}) 
   const usedAssets = new Set();
   const mediaNames = new Set(), usedMedia = new Set();
   const subjectComponents = new Set(), nodeKeys = new Set();
+  const gatedObjects = new Set(Object.values(media).flatMap(definition =>
+    Object.values(definition.cues ?? {}).flatMap(cue =>
+      (cue.composition?.interactions ?? []).filter(row => row.owner !== 'scene').map(row => row.assetId))));
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
       if (!allowed.has(statement.moduleSpecifier.text) || !statement.importClause?.namedBindings ||
@@ -80,6 +83,19 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}) 
         }
       }
       if (key !== undefined) {
+        if (key.startsWith('subject:') && gatedObjects.has(key.slice(8))) {
+          const id = key.slice(8);
+          const opacity = attributes.find(attr => attr.name.getText(source) === 'opacity')?.initializer;
+          let gated = false;
+          function findGate(expression) {
+            if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) &&
+                expression.expression.name.text === 'sceneOpacity' && literalText(expression.arguments[0]) === id) gated = true;
+            ts.forEachChild(expression, findGate);
+          }
+          if (opacity) findGate(opacity);
+          if (!gated) throw Error('Object ' + id + ' is included/stored in character frames. ' +
+            'Remove its duplicate scene drawing or gate this root opacity with actor().sceneOpacity("' + id + '").');
+        }
         if (nodeKeys.has(key)) throw Error('Duplicated node key: "' + key + '". ' +
           'KitMedia defaults to key="subject:ASSET_ID" and already is the subject root. ' +
           'Remove a wrapper with the same key; give each additional instance a unique explicit key.');

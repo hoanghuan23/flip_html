@@ -15,6 +15,7 @@ from .models import Scene, ScriptRequest
 from .image_store import resolve_images
 import shutil
 from .illustrations import MENTION
+from .output_paths import named_output, resolve_output
 
 ACTIVE = ('queued', 'running')
 
@@ -85,12 +86,15 @@ class ScriptJobManager:
                 self.update(data['id'], status='failed', stage='failed',
                             error=f'Máy chủ đã khởi động lại. Hãy tạo lại {self.label}.')
 
+    def directory(self, job_id):
+        return resolve_output(self.root, job_id)
+
     def read(self, job_id):
         with self.lock:
-            return json.loads((self.root / job_id / 'job.json').read_text(encoding='utf-8'))
+            return json.loads((self.directory(job_id) / 'job.json').read_text(encoding='utf-8'))
 
     def write(self, job_id, data):
-        path = self.root / job_id / 'job.json'
+        path = self.directory(job_id) / 'job.json'
         temporary = path.with_suffix('.tmp')
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         temporary.replace(path)
@@ -161,7 +165,7 @@ class ScriptJobManager:
                     return
                 self.update(job_id, status='running', stage='validating')
                 process = subprocess.Popen(
-                    [sys.executable, '-u', '-m', 'backend.script_worker', str(self.root / job_id)],
+                    [sys.executable, '-u', '-m', 'backend.script_worker', str(self.directory(job_id))],
                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     text=True, encoding='utf-8', start_new_session=True,
                 )
@@ -182,17 +186,23 @@ class ScriptJobManager:
             if outcome['status'] == 'succeeded':
                 # Success is published only after the canonical JSON exists and passes checks.
                 from plant_kurzge import validate_generated
-                script = json.loads((self.root / job_id / 'kich_ban.json').read_text(encoding='utf-8'))
+                script = json.loads((self.directory(job_id) / 'kich_ban.json').read_text(encoding='utf-8'))
                 errors = validate_generated(script)
                 if errors:
                     raise ValueError('\n'.join(errors))
-                self.update(job_id, status='succeeded', stage='completed',
-                            result=project_script(script), error=None)
+                result = project_script(script)
+                # The worker has exited, so no open output files move beneath it.
+                # Publish success only once the readable directory is in place.
+                with self.lock:
+                    directory = self.directory(job_id)
+                    directory.rename(named_output(self.root, job_id, result['title']))
+                    self.update(job_id, status='succeeded', stage='completed',
+                                result=result, error=None)
             else:
                 self.update(job_id, status=outcome['status'], stage=outcome['status'],
                             error=outcome['error'], result=None)
         except Exception:
-            with (self.root / job_id / 'worker.log').open('a', encoding='utf-8') as log:
+            with (self.directory(job_id) / 'worker.log').open('a', encoding='utf-8') as log:
                 log.write(traceback.format_exc())
             self.update(job_id, status='failed', stage='failed', result=None,
                         error='Không thể hoàn tất hoặc lưu kịch bản. Hãy kiểm tra máy chủ và thử lại.')

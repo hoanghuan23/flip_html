@@ -9,6 +9,7 @@ import traceback
 import uuid
 import shutil
 
+from .output_paths import named_output, resolve_output
 from .jobs import JobManager, ROOT, now
 from .models import GraphicsRequest
 from .scripts import ACTIVE, ScriptJobManager, project_script
@@ -31,7 +32,7 @@ def retry_after_runtime_fix(storage, job, identity):
     matching project or script ID alone is insufficient to reuse this job.
     """
     try:
-        old=json.loads((storage/'previews'/job['id']/'render_config.json').read_text())
+        old=json.loads((resolve_output(storage / 'previews', job['id'])/'render_config.json').read_text())
         current=identity['style']
         if old.get('runtime_revision')==current.get('runtime_revision'):
             return False
@@ -84,7 +85,7 @@ def restore_motion_canvas_pages(output, script, fingerprint, context, completed=
 def completed_snapshot(storage, job, fingerprint, *, completed=None):
     """Publish validated phases for viewing; reserve snapshot.json for export."""
     from plant_kurzge import validate
-    output = storage / 'previews' / job['id']
+    output = resolve_output(storage / 'previews', job['id'])
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
     errors = validate(script)
     if errors:
@@ -173,7 +174,7 @@ class GraphicsJobManager(ScriptJobManager):
 
     def create(self, request: GraphicsRequest, *, style_context=None):
         config = request.model_dump(exclude={'previewOnly'})
-        source = self.storage / 'scripts' / request.scriptId
+        source = resolve_output(self.storage / 'scripts', request.scriptId)
         try:
             script_job = json.loads((source / 'job.json').read_text(encoding='utf-8'))
             if script_job['status'] != 'succeeded':
@@ -220,13 +221,13 @@ class GraphicsJobManager(ScriptJobManager):
             retry = max(previous, key=lambda j: j['updatedAt']) if previous else None
             if retry and request.previewOnly:
                 try:
-                    load_stills(self.storage / 'previews' / retry['id'], complete=bool(retry.get('confirmed')))
+                    load_stills(resolve_output(self.storage / 'previews', retry['id']), complete=bool(retry.get('confirmed')))
                 except (OSError, ValueError, KeyError, TypeError):
                     retry = None
             if retry and retry.get('key') == key and (not request.previewOnly or retry.get('confirmed')):
                 # A worker may finish before publication fails. Validate its saved
                 # output before replacing the narrated script or calling AI again.
-                output = self.storage / 'previews' / retry['id']
+                output = resolve_output(self.storage / 'previews', retry['id'])
                 try:
                     fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
                     if not isinstance(fingerprint, str) or not re.fullmatch(r'[a-f0-9]{64}', fingerprint):
@@ -242,7 +243,9 @@ class GraphicsJobManager(ScriptJobManager):
             directory = self.root / job_id
             # Storage may have been cleaned up since the server started.
             directory.mkdir(parents=True, exist_ok=True)
-            output = self.storage / 'previews' / job_id
+            output = resolve_output(self.storage / 'previews', job_id)
+            if not output.exists():
+                output = named_output(self.storage / 'previews', job_id, script['title'])
             output.mkdir(parents=True, exist_ok=True)
             (output / 'kich_ban.json').write_bytes(raw)
             references = source / 'references.json'
@@ -294,7 +297,7 @@ class GraphicsJobManager(ScriptJobManager):
                 other = json.loads(path.read_text(encoding='utf-8'))
                 if other['id'] != job_id and other['projectId'] == job['projectId'] and other['status'] in ACTIVE:
                     raise GraphicsInputError('Dự án đang có tác vụ đồ họa khác. Hãy chờ hoàn tất.')
-            output = self.storage / 'previews' / job_id
+            output = resolve_output(self.storage / 'previews', job_id)
             try:
                 previews = load_stills(output, complete=True)
             except (OSError, ValueError, KeyError, TypeError) as error:
@@ -308,7 +311,7 @@ class GraphicsJobManager(ScriptJobManager):
         process = None
         try:
             directory = self.root / job_id
-            output = self.storage / 'previews' / job_id
+            output = resolve_output(self.storage / 'previews', job_id)
             job = self.read(job_id)
             mode = 'stills' if job.get('workflow') == 'assets-v1' and not job.get('confirmed') else 'complete'
             with (directory / 'worker.log').open('a', encoding='utf-8') as log:

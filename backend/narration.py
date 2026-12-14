@@ -191,6 +191,10 @@ def prepare_narration(script, output, cache, on_progress=None):
                                             else action['end'] / old * duration))
             if three and action['end'] <= action['start']:
                 raise ValueError('Cue quá sát cuối lời đọc; hãy chia lại hành động.')
+        # Kit cues use phase seconds too; keep them on the measured timeline.
+        for cue in phase.get('character_media', []):
+            cue['start'] = cue['start'] / old * duration
+            cue['end'] = cue['end'] / old * duration
         if three:
             phase['cue_times'] = saved.get('cue_times', {})
             # TTS changes durations; end a previous highlight before the next

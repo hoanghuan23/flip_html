@@ -68,6 +68,26 @@ const server = http.createServer((request, response) => {
     await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 1);
     await page.click('#source-mention-options [role=option]');
     assert.equal(await page.$eval('#source-text', node => node.value), '@Ashitaka_render @chihiro ');
+    const coloredMentions = await page.$eval('#source-text', node => [...node.previousElementSibling.querySelectorAll('span')]
+      .map(span => ({text: span.textContent, color: getComputedStyle(span).color})));
+    assert.deepEqual(coloredMentions, [
+      {text: '@Ashitaka_render', color: 'rgb(37, 99, 235)'},
+      {text: '@chihiro', color: 'rgb(37, 99, 235)'},
+    ]);
+    await page.keyboard.sendCharacter('\n' + 'Hoạt ảnh: @haku đứng dưới mưa, nhìn về phía trước.\n'.repeat(35));
+    await page.setViewport({width: 390, height: 844});
+    await page.$eval('#source-text', node => {
+      node.style.height = '300px';
+      node.scrollTop = node.scrollHeight;
+      node.dispatchEvent(new Event('scroll'));
+    });
+    await page.waitForFunction(() => {
+      const input = document.querySelector('#source-text'), mirror = input.previousElementSibling;
+      return input.clientWidth === mirror.clientWidth && input.clientHeight === mirror.clientHeight
+        && input.scrollTop > 0 && Math.abs(input.scrollTop - mirror.scrollTop) < 1
+        && input.scrollHeight === mirror.scrollHeight;
+    });
+    await page.setViewport({width: 1440, height: 1100});
     await page.click('button[aria-label="Art Line"]');
     await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('phong cách đang chọn'));
     await page.click('#source-text');

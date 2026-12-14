@@ -45,6 +45,8 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
+               ROOT / 'character_composition.py', ROOT / 'experiments/character_kit_lab/chat.py',
+               ROOT / 'experiments/character_kit_lab/prompts.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
@@ -133,6 +135,29 @@ For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
 KitMedia root concurrently when the character travels; frame playback supplies
 the body movement. GIF playback is tied to the scene timeline and seekable.
+When a cue lists composition.external_assets, these objects are absent from
+the actor PNGs and must be supplied by the listed scene layers. Align body,
+hips, hands and feet with their actual supports/props in those assets; do not
+draw a second bed, chair or traffic island. Preserve contact while switching
+between lying, sitting and standing. Do not use the lowest visible pixel as
+a floor anchor for a character lying on a bed or lowering its legs.
+Composition version 2 is authoritative for each cue. Its included_assets are
+already painted into the actor frames: NEVER draw another copy. Interactions
+use fractions 0..1 of the cue window. At pickup, put-down, release or storage,
+switch the scene object's visibility at precisely that ownership boundary;
+there must be one visible copy, or none when owner=hidden. Do not use an old
+mixed UI description to redraw a phone now owned by actor frames. Render text,
+notifications and readable screen content as separate enlarged panels/effects,
+not as overlays following the fingers. Preserve cue continuity start/end posture.
+Actor-owned supports form a fixed composite: keep its root fixed and never
+move the bed/chair to depict the character walking. Use the supplied support
+reference and stable contact anchor when composing scene-owned furniture.
+For every separately drawn interacting object use its own persistent root with
+key="subject:OBJECT_ID" and opacity={() => actor().sceneOpacity("OBJECT_ID")}.
+Multiply that gate by any intentional opacity animation. This trusted gate follows
+the displayed GIF frame and stays correct when seeking; do not approximate it
+with a parallel fade. Do not wrap an entire mixed UI panel in this physical-object
+gate; separate notifications and diagrams from the physical object first.
 The available cues for this phase are listed below. Use their exact IDs and
 their planned time windows; do not substitute a static PNG for a motion cue.
 AVAILABLE CHARACTER MEDIA:\n'''
@@ -242,6 +267,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     context = style_context
     script = normalize_assets(script, context)
     output.mkdir(parents=True, exist_ok=True)
+    if not plan_only:
+        from character_composition import prepare_composition
+        script = prepare_composition(script, output, request=request)
     if not plan_only and not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):

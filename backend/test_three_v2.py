@@ -13,6 +13,7 @@ import plant_kurzge as planner
 import three_motion as three
 from three_v2_schema import Assembly, Screenplay, validate_script
 from render_style import load_render_context, script_planning_rules
+from backend.output_paths import resolve_output
 from backend.graphics import completed_snapshot
 from backend.narration import prepare_narration
 from backend.phase_edits import PhaseEditManager, OpenEdit, EditMessage, EditRevision, read_json, write_json
@@ -211,7 +212,7 @@ class V2SchemaTests(unittest.TestCase):
 class V2PipelineTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.storage=Path(self.temp.name);self.output=self.storage/'previews'/('a'*32)
+        self.storage=Path(self.temp.name);self.output=resolve_output(self.storage/'previews', 'a'*32)
         self.context=load_render_context('3d-technical-animation')
         # Real procedural compiler and bundle; only Chrome is stubbed in these unit integration tests.
         self.check=patch.object(three,'check_page',side_effect=checked).start();self.addCleanup(patch.stopall)
@@ -246,13 +247,13 @@ class V2PipelineTests(unittest.TestCase):
             execute(directory,Mock(),request=Mock(return_value=json.dumps(response)))
             operation=manager.read(session['id'])['operation'];result=read_json(directory/'operations'/operation['id']/'result.json')
             accepted=manager.accept_result(session['id'],operation,result)
-            revised=self.storage/'previews'/accepted['snapshot']['id']
+            revised=resolve_output(self.storage/'previews', accepted['snapshot']['id'])
             self.assertEqual(three.load_assets(self.output),three.load_assets(revised))
             self.assertEqual(read_json(self.output/'assembly.json'),read_json(revised/'assembly.json'))
             manager.submit(session['id'],'1',EditRevision(revision=1,requestId=uuid.uuid4().hex),undo=True)
             execute(directory,Mock(),request=Mock(side_effect=AssertionError('Undo must not call AI')))
             operation=manager.read(session['id'])['operation'];result=read_json(directory/'operations'/operation['id']/'result.json')
-            undone=self.storage/'previews'/result['snapshot']['id']
+            undone=resolve_output(self.storage/'previews', result['snapshot']['id'])
             self.assertEqual(read_json(undone/'phase_1.plan.json'),read_json(self.output/'phase_1.plan.json'))
 
     def test_api_serves_new_renderer_and_pinned_model(self):

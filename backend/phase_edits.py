@@ -12,6 +12,7 @@ from typing import Literal
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
+from .output_paths import resolve_output
 from .image_store import decode_image
 from .jobs import JobManager, ROOT, now
 from .scripts import ACTIVE, ScriptJobManager
@@ -128,7 +129,7 @@ class PhaseEditManager(ScriptJobManager):
 
     def open(self, request):
         with self.lock:
-            snapshot = read_json(self.storage / 'previews' / request.snapshotId / 'snapshot.json')
+            snapshot = read_json(resolve_output(self.storage / 'previews', request.snapshotId) / 'snapshot.json')
             if snapshot.get('projectId') != request.projectId:
                 raise EditConflict('Preview không thuộc dự án hiện tại.')
             for path in self.root.glob('*/job.json'):
@@ -140,7 +141,7 @@ class PhaseEditManager(ScriptJobManager):
             if not succeeded:
                 raise EditConflict('Xuất video thành công trước khi sửa phase.')
             try:
-                output = self.storage / 'previews' / request.snapshotId
+                output = resolve_output(self.storage / 'previews', request.snapshotId)
                 validate_edit_source(output, snapshot)
                 if snapshot.get('complete') is False:
                     raise ValueError('Preview chưa hoàn tất.')

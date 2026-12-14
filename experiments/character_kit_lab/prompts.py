@@ -3,6 +3,18 @@ import json
 
 VERSION = 6
 
+PRACTICAL_REVIEW = """\nPRACTICAL ACCEPTANCE (overrides stricter polish requirements above):
+Judge whether the requested action is understandable at normal playback, not
+whether every sample is a perfect animation study. Small differences between
+tap/release phases, subtle finger gaps, brief holds and minor timing/spacing
+imperfections are warnings, not blockers when the overall action reads clearly.
+Do not demand a repetition count invented by PLAN or previous diagnostic feedback.
+Set passed=true when there are only warnings. Still fail a clearly different or
+missing essential action, missing required held objects, duplicated ownership,
+severe anatomy/identity defects or genuinely cropped body parts. Do not infer
+cropping from faint grid residue around an otherwise complete silhouette.
+"""
+
 BACK_VIEW = """When the output view is back, show the SAME character facing away
 from the viewer, with the back of the head/hair, neck, torso, clothing, legs and shoes.
 Keep the face hidden in a straight rear view; do not turn the head toward the
@@ -173,6 +185,10 @@ A selected still pose is a reference for the character's appearance, not a
 reason to turn a new action into a still.
 
 Use operation=create, mode=new_pose and 2 to 12 ordered PoseSpec entries in pose_set for motion.
+Camera view and body posture are separate: side_right/side_left describes the
+camera/facing, not whether someone lies supine, prone or on their side. Preserve
+the requested lying posture and any approved motion reference. When only scene
+ownership changes, remove the external objects without changing the actor poses.
 Choose the MINIMUM number of poses that clearly represents the requested action,
 never always the maximum: a simple gesture may need 2-4, a sit/stand or single
 strike 4-6, and a complex stride, jump, dance or combination 6-12. These are
@@ -181,6 +197,21 @@ explain the maximum briefly in assistant_message while creating the sequence.
 An explicit single-image request stays static. NEVER return more than twelve poses.
 Describe the actual action's phases, contacts, trajectory and any recovery in
 pose_instruction; each frame needs a distinct name and phase instruction.
+Each PoseSpec is ONE instantaneous drawable state, not several successive
+movements inside one still. Repeated contacts (taps, presses, knocks, claps)
+need alternating contact and release frames: contact -> visible separation ->
+contact. Never describe a frame as 'withdraw then touch again'. For screen taps,
+specify the fingertip position relative to the same screen plane in every phase,
+including a clearly visible gap on release while the holding hand stays stable.
+Motion lines or near-identical touching poses do not establish another tap.
+Preserve an explicit repetition count from USER REQUEST. If it only says
+'nhiều lần' or 'repeatedly', two clearly separated repetitions suffice; do not
+invent an exact count of three. Allocate frames to releases as well as contacts:
+preparation, raise hand, scratch, lower hand, tap, release, tap is seven states;
+three taps need additional release/contact states, not three touching stills.
+Respect an explicit frame budget; simplify optional preparation before dropping
+essential release states. If requested counts cannot fit twelve frames, explain
+the limitation in assistant_message instead of claiming invisible repetitions.
 Use all phases needed to make the action readable within twelve frames; simplify
 a long combination coherently rather than silently replacing it with running.
 
@@ -195,6 +226,17 @@ Set airborne=true only when the action intentionally lifts the character's feet
 off the shared ground baseline. Otherwise set airborne=false so the exported
 frames can be aligned to the same floor. This describes the intended action,
 not accidental placement differences between cells of the sprite sheet.
+Set align_ground=false when feet deliberately change elevation relative to the
+floor, such as lying on a bed then lowering the legs, climbing or stepping onto
+a support. Otherwise use align_ground=true. This is separate from airborne:
+a supported body can change foot height without jumping or flying.
+Set lock_feet=true ONLY when BOTH feet must remain planted at the same positions
+throughout the action, such as looking left/right, shaking the head or a standing
+hand gesture with no steps or weight transfer. This permits horizontal alignment
+using the feet while preserving head/arm motion and the first frame's position.
+Use lock_feet=false for walking, running (even in place), jumping, dancing,
+turning the whole body, sitting/standing, stepping or deliberate weight shifts.
+lock_feet=true requires airborne=false and align_ground=true.
 Frames represent equally spaced times. Preserve camera, anatomical scale and
 ground plane. Locomotion is in place by default; allow action-specific vertical
 or horizontal motion (a jump rises and lands, a sit lowers the hips, a turn
@@ -270,6 +312,9 @@ the body, and dancing/strikes may shift weight. Maintain head size and bone
 lengths; never resize individual poses to fill their cells. Locomotion is in
 place unless the request explicitly changes it. Preserve requested orientations;
 do not mirror the face/clothes to fake a new phase.
+When GRID.lock_feet=true, copy the exact hip, leg and foot placement across all
+cells. Only the requested upper-body parts move; head turns or arm extensions
+must not translate the character sideways or alter the spacing of the feet.
 
 GRID.loop=true: draw one coherent repeatable cycle, samples at phase i/N.
 LAST -> FIRST must continue naturally. Never duplicate the first frame at the
@@ -283,6 +328,12 @@ jumping includes takeoff/flight/landing, sitting bends knees and lowers hips,
 and a strike extends the requested limb with coherent weight transfer.
 For any other action infer its mechanics from the request and PLAN. Preserve
 anatomical limb lengths, head, outfit details and coherent occlusion throughout.
+Each cell shows ONE instant. For repeated contacts, follow the planned alternating
+contact and release states. Release frames must show a visible fingertip gap
+from the same screen/contact plane; keep the holding hand and target location
+stable. Do not draw consecutive nearly identical touching poses and rely on
+motion lines to imply multiple taps. Keep these contact and release silhouettes
+readable at the exported frame size, including when the prop is an external layer.
 """ + BODY_PROPORTIONS + CHAT_APPEARANCE + BACK_VIEW
 
 CHAT_SET_REVIEW = """Review the requested character MOTION, using PLAN and USER REQUEST
@@ -304,8 +355,13 @@ rotate the character consistently; a strike must use the requested limb and
 trajectory. These examples are not a whitelist: assess other actions according
 to their planned phases, physical support and request. Fail a sequence that
 substitutes running for another action, omits essential phases, reverses phase
-order or merely collects unrelated still poses. Flag unintended duplicate holds,
-contact/trajectory jumps, inconsistent limb lengths, identity/outfit/prop drift,
+order or merely collects unrelated still poses.
+For repeated contacts, verify visible release between successive contacts;
+consecutive touching stills or motion lines alone do not prove separate taps.
+An exact repetition count is required only when USER REQUEST specifies one;
+'nhiều lần' or 'repeatedly' requires at least two clearly separated contacts.
+An arbitrary count invented by PLAN is not an additional user requirement.
+Flag unintended duplicate holds, contact/trajectory jumps, inconsistent limb lengths, identity/outfit/prop drift,
 unrequested mirroring, ground-plane changes or independent zoom. Planned root
 motion, flight, weight shifts or rotation are not drift. Check occlusion and
 silhouette consistency. Return Review JSON with Vietnamese summary and
@@ -337,6 +393,88 @@ changes are intentional, not identity drift. Compare unchanged details to the
 selected previous pose when provided. passed=true only if all requested changes
 are present and usable; report issues targeting props, clothing or the affected hand.
 """ + BACK_VIEW_REVIEW
+
+
+def motion_frame_states(count, loop, composition):
+    """Sample the same half-open ownership intervals as KitMedia.sceneOpacity."""
+    interactions = (composition or {}).get('interactions', [])
+    states = []
+    for index in range(count):
+        phase = index / (count if loop else count - 1)
+        owners = {row['assetId']: row['owner'] for row in interactions
+                  if phase >= row['start'] and (phase < row['end'] or phase == row['end'] == 1)}
+        states.append({'index': index, 'phase': phase, 'object_ownership': owners})
+    return states
+
+
+def motion_ownership_prompt(states):
+    if not any(row['object_ownership'] for row in states):
+        return ''
+    return ('\nFRAME OBJECT STATES (authoritative over conflicting pose descriptions, '
+            'PLAN prose and old motion reference images):\n'
+            'Frame numbers below are ONE-BASED. At each listed sample, actor means '
+            'the object MUST be visible inside that character frame with its specified '
+            'grip/contact; scene and hidden mean it MUST NOT be painted in that frame. '
+            'An interval includes its start: a handoff at phase=0.5 applies in the '
+            'frame sampled at 0.5, not the following frame. Rewrite any conflicting '
+            '"no object" pose instruction to match this table. Do not delay a pickup '
+            'until sitting or another pose milestone. Review against this same table; '
+            'missing a required object is still an error.\n'
+            + json.dumps([{'frame': row['index'] + 1, 'phase': row['phase'],
+                           'object_ownership': row['object_ownership']} for row in states],
+                         ensure_ascii=False))
+
+
+def composition_prompt(composition):
+    """One ownership contract for planning, image generation and isolated review."""
+    if not composition:
+        return ''
+    if composition.get('version') == 2:
+        return ('\nSCENE COMPOSITION CONTRACT v2 (overrides generic prop/reference requirements):\n'
+                'Render the COMPLETE CHARACTER WITH its included_assets. Held/manipulated '
+                'phones, books, maps, umbrellas and worn accessories must actually be visible '
+                'with natural grips and coherent occlusion, not empty holding gestures. '
+                'Their design is fixed across cues. external_assets are supplied by scene layers; '
+                'absence of an external object is EXPECTED. Do not duplicate those objects. '
+                'The interactions owner at each normalized cue time overrides both lists: '
+                'actor=inside this frame, scene=absent here and drawn separately, hidden=stored '
+                'and invisible. Draw exactly one state at each sample, including pickup/release '
+                'and put-away transitions. For one-shot frames use phase i/(N-1). '
+                'Intervals include start and exclude end, except the final endpoint 1. '
+                'After choosing N frames, calculate ownership at every sample before '
+                'writing each pose description and pose_instruction. These texts must '
+                'agree with that sample; do not write "no phone" after its actor '
+                'interval has begun, even if the character is still lowering to sit. '
+                'Phone screens may be plain; notifications, legible text and diagrams belong '
+                'to separate enlarged panels, not to a moving-finger overlay. '
+                'CONTINUITY is authoritative: preserve its start/end posture, hands, support '
+                'contact and instruction. A sitting hand gesture stays sitting; do not invent '
+                'standing. Supine/prone is independent of side_right/side_left camera view. '
+                'Scene reference images show support geometry only, not identity or objects '
+                'to copy into this layer. If a support is actor-owned, keep the same fixed '
+                'support and coordinate system in every cue, never move it with the actor. '
+                'Set align_ground=false for deliberate changes in supported foot elevation. '
+                'Review ownership at every phase and judge the requested overall action.\n'
+                + json.dumps(composition, ensure_ascii=False))
+    return ('\nSCENE COMPOSITION CONTRACT (overrides generic prop requirements):\n'
+            'This image is an isolated ACTOR LAYER for a composed video. The external assets '
+            'listed below are rendered separately by the scene. Render only the character, '
+            'clothing and worn identity accessories. Never paint external scenery, furniture, '
+            'beds, mattresses, chairs, traffic islands, screens or separately supplied props '
+            'into the character layer, even when USER REQUEST describes touching, holding, '
+            'sitting or lying on them. Shape empty hands for their contact and preserve the '
+            'body pose and coherent contact trajectory on the invisible support. '
+            'Do not omit requested props that have no external owner. '
+            'Plan and describe only what this actor layer actually contains. '
+            'For visual review, absence of an external object is EXPECTED, not an error. '
+            'Fail if an external object is duplicated in the actor layer. Still assess '
+            'identity, anatomy, orientation, contact poses and every motion transition. '
+            'Composition/contact with the actual background is checked when the scene is assembled. '
+            'Use a fixed camera, body scale and coordinate system for the entire sequence. '
+            'Set align_ground=false when feet intentionally change height relative to the '
+            'floor (lying on a bed, lowering legs, climbing or stepping onto a support). '
+            'Do not align these frames by their lowest visible pixel. '
+            '\nEXTERNAL SCENE ASSETS:\n' + json.dumps(composition['external_assets'], ensure_ascii=False))
 
 
 def chat_review_prompt(rules, request, plan, *, selected_reference_index=None):

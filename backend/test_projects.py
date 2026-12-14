@@ -90,6 +90,19 @@ class ProjectRecoveryTests(unittest.TestCase):
         self.assertEqual(project['jobId'], self.export_id)
         self.assertNotIn('snapshot', project)
 
+    def test_named_script_and_preview_recover_with_stable_ids(self):
+        self.script()
+        snapshot = self.preview()
+        self.export()
+        for kind, job_id in (('scripts', self.script_id), ('previews', self.snapshot_id)):
+            directory = self.storage / kind / job_id
+            directory.rename(directory.with_name('du-an-cu--' + job_id))
+        project, = list_projects(self.storage)
+        self.assertEqual(project['scriptId'], self.script_id)
+        self.assertEqual(project['sourceContent'], 'Ý tưởng gốc')
+        self.assertEqual(project['snapshot'], snapshot)
+        self.assertEqual(project['lastSuccessfulExportId'], self.export_id)
+
     def test_named_preview_copy_connects_export_to_script_without_unplayable_preview(self):
         self.script()
         self.preview('development-copy')

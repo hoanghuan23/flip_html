@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import GraphicsJobManager, signature
 from backend.jobs import JobManager
@@ -62,7 +63,7 @@ class VideoPipelineTests(unittest.TestCase):
                         'sourceSignature': signature(job['config']),
                         'complete': owner.fail_stage != 'partial',
                         'duration': 7.25, 'width': 1920, 'height': 1080, 'phases': []}
-            (manager.storage / 'previews' / job_id / 'snapshot.json').write_text(json.dumps(snapshot))
+            (resolve_output(manager.storage / 'previews', job_id) / 'snapshot.json').write_text(json.dumps(snapshot))
             return manager.update(job_id, status='succeeded', result=snapshot, confirmed=True)
 
         def render(manager, job_id):

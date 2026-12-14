@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from fastapi.testclient import TestClient
 
 from asset_review import MANIFEST, load_review_images, phase_images
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import GraphicsJobManager
 from backend.graphics_worker import run as run_worker
@@ -129,7 +130,7 @@ class StillApiTests(unittest.TestCase):
         self.config = {'projectId': 'still-project', 'scriptId': 'a' * 32,
                        'categoryId': 'education_entertainment', 'styleId': 'character-cartoon', 'previewOnly': True}
         self.job = self.client.post('/api/graphics', json=self.config).json()
-        self.output = self.root / 'previews' / self.job['id']
+        self.output = resolve_output(self.root / 'previews', self.job['id'])
 
     def generate(self, fail_early=False):
         def progress(stage, completed, total):

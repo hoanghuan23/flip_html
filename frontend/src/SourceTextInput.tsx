@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { numberReferenceImages, type ReferenceImage } from "./referenceImages";
 import { api } from "./services";
 import s from "./Studio.module.css";
@@ -23,6 +23,7 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
   onChange: (value: string) => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const highlights = useRef<HTMLDivElement>(null);
   const option = useRef<HTMLButtonElement>(null);
   const pendingCaret = useRef<number | null>(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
@@ -46,6 +47,32 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
   const matches = mention ? suggestions.filter((item) => item.name.toLocaleLowerCase("vi").startsWith(mention.query)) : [];
   const selected = Math.min(active, Math.max(0, matches.length - 1));
   const mentionLabel = ["nhân vật", images.length && "ảnh tham khảo"].filter(Boolean).join(" hoặc ");
+  const characterNames = new Set(characters.map(character => character.name.toLocaleLowerCase("vi")));
+  const highlightedText: ReactNode[] = [];
+  let highlightedUntil = 0;
+  for (const match of value.matchAll(/(?<![\p{L}\p{M}\p{N}_@])@([\p{L}\p{M}\p{N}_-]+)/gu)) {
+    if (!characterNames.has(match[1].toLocaleLowerCase("vi"))) continue;
+    highlightedText.push(value.slice(highlightedUntil, match.index),
+      <span key={match.index} className={s.sourceCharacterMention}>{match[0]}</span>);
+    highlightedUntil = match.index + match[0].length;
+  }
+  highlightedText.push(value.slice(highlightedUntil), "\u200b");
+
+  function syncHighlights() {
+    if (!input.current || !highlights.current) return;
+    highlights.current.style.width = `${input.current.clientWidth}px`;
+    highlights.current.style.height = `${input.current.clientHeight}px`;
+    highlights.current.scrollTop = input.current.scrollTop;
+    highlights.current.scrollLeft = input.current.scrollLeft;
+  }
+
+  useLayoutEffect(() => { syncHighlights(); });
+  useEffect(() => {
+    if (!input.current) return;
+    const observer = new ResizeObserver(syncHighlights);
+    observer.observe(input.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!styleId) return;
@@ -88,11 +115,13 @@ export default function SourceTextInput({ value, images, styleId, disabled, onCh
   }
 
   return <div className={s.sourceEditor}>
+    <div ref={highlights} className={s.sourceHighlights} aria-hidden="true">{highlightedText}</div>
     <textarea
       ref={input}
       id="source-text"
       disabled={disabled}
       value={value}
+      onScroll={syncHighlights}
       aria-describedby="source-mention-help"
       aria-autocomplete="list"
       aria-controls={open ? "source-mention-options" : undefined}

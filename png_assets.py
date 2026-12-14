@@ -300,10 +300,17 @@ class PNGAssetLibrary:
     def prepare(self, *, on_asset=None):
         from asset_review import MANIFEST, load_review_images
         self.output.mkdir(parents=True, exist_ok=True)
+        from character_composition import prepare_composition
+        self.script = prepare_composition(self.script, self.output)
         write_asset_prompts(self.script, self.output, self.context)
         specs = image_specs(self.script)
+        # A previously approved background can still contain a support/object
+        # reassigned by the new plan. Revalidate those recipes through the image
+        # cache rather than blindly accepting the old review's same asset ID.
+        changed = set(self.script.get('composition_changed_assets', []))
+        changed_images = any(asset['id'] in changed for asset in specs)
         reviewed = (load_review_images(self.output, self.script, complete=True)
-                    if specs and on_asset is None and (self.output / MANIFEST).exists() else {})
+                    if specs and not changed_images and on_asset is None and (self.output / MANIFEST).exists() else {})
         if specs:
             migrate_asset_image_cache(self.output / 'generated_images')
         visual_references = uploaded_references(self.output) if specs else []
@@ -358,6 +365,7 @@ class PNGAssetLibrary:
                 metadata.append(row)
                 if on_asset:
                     on_asset(row)
+        atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
         from character_media import prepare_media
         media_rows, _ = prepare_media(self.script, self.context, self.output)
         self.metadata = metadata + media_rows

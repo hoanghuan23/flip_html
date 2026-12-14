@@ -57,15 +57,16 @@ async function main() {
     const samples = [];
     const textLayoutReports = [];
     const motionChecks = input.motionChecks ?? [];
-    const motionTargets = [...new Set(motionChecks.map(check => check.key))];
+    const motionTargets = [...new Set([...motionChecks.map(check => check.key), ...(input.inspectionTargets ?? [])])];
     const motionReports = [];
     for (const fps of input.fpses ?? [30]) {
       const times = [...new Set([0, Math.min(.2, input.duration / 4), input.duration / 2,
-        input.duration * .83, input.duration, ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
+        input.duration * .83, input.duration, ...(input.sampleTimes ?? []), ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
       const actionSamples = [];
       for (const t of times) {
         const sample = await page.evaluate(({t, fps, motionTargets}) => window.motionFrame(t, fps, motionTargets), {t, fps, motionTargets});
-        samples.push({t, fps, hash: sample.hash, different: sample.different});
+        samples.push({t, fps, hash: sample.hash, different: sample.different,
+          ...(input.inspectionTargets ? {media: sample.media, subjects: sample.subjects} : {})});
         const layoutErrors = reviewTextLayout(sample.texts);
         textLayoutReports.push({t, fps, checked: sample.texts?.length ?? 0, errors: layoutErrors,
           ...(input.includeTextBounds ? {texts: sample.texts} : {})});

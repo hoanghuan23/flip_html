@@ -1,9 +1,11 @@
 /** Trusted complete-pose and animation frames from a character kit. */
 import {Img, Node, NodeProps} from '@motion-canvas/2d';
-import {ThreadGenerator, tween} from '@motion-canvas/core';
+import {ThreadGenerator, createSignal, tween} from '@motion-canvas/core';
 import {definitions, images} from '@flip/media-data';
 
-interface Cue {kind: 'pose'|'motion'; frames: string[]; durations: number[]; loop: boolean}
+interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
+interface Cue {kind: 'pose'|'motion'; frames: string[]; durations: number[]; loop: boolean;
+  composition?: {version: number; interactions?: Interaction[]}}
 interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
 interface Props extends NodeProps {media: Definition; cue?: string; height?: number}
 
@@ -16,25 +18,25 @@ export function characterMedia(id: string): Definition {
 export class KitMedia extends Node {
   private readonly definition: Definition;
   private readonly image: Img;
-  private cueId: string;
-  private frameIndex = 0;
+  private readonly cueId = createSignal('');
+  private readonly frameIndex = createSignal(0);
 
   constructor({media, cue, height = 340, ...props}: Props) {
     if (!Object.values(definitions).includes(media)) throw Error('Use a verified characterMedia() definition');
     super({...props, key: props.key ?? 'subject:' + media.assetId});
     if (!Number.isFinite(height) || height <= 0) throw Error('KitMedia height must be positive');
     this.definition = media;
-    this.cueId = cue ?? Object.keys(media.cues)[0];
+    const initialCue = cue ?? Object.keys(media.cues)[0];
     this.image = new Img({key: this.key + ':frame', height, width: height});
     this.add(this.image);
-    this.show(this.cueId);
+    this.show(initialCue);
   }
 
   show(id: string): void {
     const cue = this.definition.cues[id];
     if (!cue) throw Error('Unknown planned character cue: ' + id);
-    this.cueId = id;
-    this.frameIndex = 0;
+    this.cueId(id);
+    this.frameIndex(0);
     this.image.src(images[cue.frames[0]]);
   }
 
@@ -52,12 +54,25 @@ export class KitMedia extends Node {
         running += cue.durations[i];
         if (elapsed < running) {index = i; break;}
       }
-      if (index !== this.frameIndex) {
-        this.frameIndex = index;
+      if (index !== this.frameIndex()) {
+        this.frameIndex(index);
         this.image.src(images[cue.frames[index]]);
       }
     });
   }
 
-  inspectMedia() {return {assetId: this.definition.assetId, cue: this.cueId, frame: this.frameIndex};}
+  inspectMedia() {return {assetId: this.definition.assetId, cue: this.cueId(), frame: this.frameIndex()};}
+
+  /** Gate separately drawn objects against the EXACT frame currently displayed.
+   * Following a tween's raw time would disagree with discretely sampled frames
+   * near a pickup/release boundary, especially after seeking.
+   */
+  sceneOpacity(assetId: string): number {
+    const cue = this.definition.cues[this.cueId()];
+    const count = cue.frames.length;
+    const phase = count < 2 ? 0 : this.frameIndex() / (cue.loop ? count : count - 1);
+    const state = cue.composition?.interactions?.find(row => row.assetId === assetId &&
+      phase >= row.start && (phase < row.end || (phase === 1 && row.end === 1)));
+    return state && state.owner !== 'scene' ? 0 : 1;
+  }
 }

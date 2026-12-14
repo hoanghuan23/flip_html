@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import plant_kurzge as planner
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.models import ScriptRequest
 from backend.script_worker import run as run_worker
@@ -183,7 +184,7 @@ class ScriptApiTests(unittest.TestCase):
         self.assertEqual(job['status'], 'queued')
         self.assertEqual(self.create().json()['id'], job['id'])
         self.assertEqual(self.client.get('/api/scripts/' + job['id']).json(), job)
-        self.assertEqual((self.root / 'scripts' / job['id'] / 'input.txt').read_text(encoding='utf-8'), 'Vì sao có mưa?')
+        self.assertEqual((resolve_output(self.root / 'scripts', job['id']) / 'input.txt').read_text(encoding='utf-8'), 'Vì sao có mưa?')
         self.assertNotIn('content', job)
 
     def test_invalid_requests_and_missing_jobs(self):
@@ -197,7 +198,7 @@ class ScriptApiTests(unittest.TestCase):
 
     def test_restart_recovery_and_new_attempt_keeps_previous_file(self):
         first = self.create().json()
-        old_directory = self.root / 'scripts' / first['id']
+        old_directory = resolve_output(self.root / 'scripts', first['id'])
         (old_directory / 'kich_ban.json').write_text(json.dumps(screenplay()))
         manager = ScriptJobManager(self.root)
         try:
@@ -219,6 +220,27 @@ class ScriptApiTests(unittest.TestCase):
         final = self.client.get('/api/scripts/' + job['id']).json()
         self.assertEqual(final['status'], 'failed')
         self.assertIsNone(final['result'])
+
+    def test_success_renames_output_and_keeps_id_access_after_restart(self):
+        job = self.create().json()
+        directory = self.root / 'scripts' / job['id']
+        script = screenplay()
+        script['title'] = 'Điều gì / xảy ra: Internet?'
+        (directory / 'kich_ban.json').write_text(json.dumps(script), encoding='utf-8')
+        process = unittest.mock.Mock()
+        process.stdout = io.StringIO('{"status":"succeeded"}\n')
+        process.wait.return_value = process.poll.return_value = 0
+        with patch('backend.scripts.subprocess.Popen', return_value=process):
+            self.real_run(self.client.app.state.scripts, job['id'])
+        named = self.root / 'scripts' / ('dieu-gi-xay-ra-internet--' + job['id'])
+        self.assertTrue((named / 'kich_ban.json').is_file())
+        self.assertFalse(directory.exists())
+        self.assertEqual(self.client.get('/api/scripts/' + job['id']).json()['result']['title'], script['title'])
+        manager = ScriptJobManager(self.root)
+        try:
+            self.assertEqual(manager.read(job['id'])['status'], 'succeeded')
+        finally:
+            manager.close()
 
 
 class ProcessIntegrationTests(unittest.TestCase):
@@ -291,7 +313,8 @@ class ProcessIntegrationTests(unittest.TestCase):
                         time.sleep(.05)
                         job = client.get('/api/scripts/' + job['id']).json()
                     self.assertEqual(job['status'], 'succeeded', job)
-                    saved = json.loads((root / 'scripts' / job['id'] / 'kich_ban.json').read_text(encoding='utf-8'))
+                    self.assertEqual(resolve_output(root / 'scripts', job['id']).name, 'vi-sao-co-mua--' + job['id'])
+                    saved = json.loads((resolve_output(root / 'scripts', job['id']) / 'kich_ban.json').read_text(encoding='utf-8'))
                     self.assertEqual(saved, screenplay())
                     self.assertEqual(job['result'], project_script(saved))
                     self.assertEqual(job['tokenUsage']['script']['input_tokens'], 240)

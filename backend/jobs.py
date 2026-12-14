@@ -10,6 +10,7 @@ import sys
 import threading
 import uuid
 
+from .output_paths import resolve_output
 from .models import ExportRequest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,7 +75,7 @@ class JobManager:
 
     def create(self, request: ExportRequest):
         with self.lock:
-            snapshot_root = self.storage / 'previews' / request.snapshotId
+            snapshot_root = resolve_output(self.storage / 'previews', request.snapshotId)
             try:
                 snapshot = json.loads((snapshot_root / 'snapshot.json').read_text(encoding='utf-8'))
             except FileNotFoundError as error:
@@ -113,7 +114,7 @@ class JobManager:
             directory = self.jobs / job_id
             output = directory / 'video.mp4'
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
-                       '--input', str(self.storage / 'previews' / job['snapshotId']),
+                       '--input', str(resolve_output(self.storage / 'previews', job['snapshotId'])),
                        '--output', str(output), '--fps', str(job['config']['fps']),
                        '--quality', job['config']['quality']]
             tool_env = os.environ.copy()

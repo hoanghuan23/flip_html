@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from image_asset_generator import ImageServiceError
 
 from .catalog import read_json
-from .chat import explicitly_requests_motion, run_chat, saved_plan
+from .chat import explicitly_requests_motion, image_checks, run_chat, saved_plan
 from .models import ChatPlan
 from .pipeline import CANVAS, png_bytes, run
 from .test_pipeline import FixtureService, fixture_image
@@ -146,6 +146,161 @@ class ChatTests(unittest.TestCase):
         self.assertIn(result['presetId'], config['presets'])
         image = Image.open(self.kit / result['preset']['image']).convert('RGBA')
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
+
+    def test_only_planted_foot_gestures_correct_horizontal_drift(self):
+        for number, locked in enumerate((False, True), 1):
+            with self.subTest(lock_feet=locked):
+                self.service = CycleFixtureService(self.kit)
+                if locked:
+                    self.service.plan = motion_plan('Xoay đầu', ['Nhìn trước', 'Bắt đầu trái', 'Nhìn trái',
+                        'Về giữa', 'Bắt đầu phải', 'Nhìn phải'], loop=True)
+                self.service.plan['lock_feet'] = locked
+                original = self.service.image
+                def shifted(label, prompt, references, canvas):
+                    source = Image.open(io.BytesIO(original(label, prompt, references, canvas))).convert('RGBA')
+                    result = Image.new('RGBA', source.size)
+                    for i in range(6):
+                        x, y = i % 3 * CANVAS[0], i // 3 * CANVAS[1]
+                        cell = source.crop((x, y, x + CANVAS[0], y + CANVAS[1]))
+                        moved = Image.new('RGBA', cell.size)
+                        moved.paste(cell, (-20 * (i % 3), 0))
+                        result.paste(moved, (x, y))
+                    return png_bytes(result)
+                self.service.image = shifted
+                result = self.chat(number=number, text='Tạo GIF xoay đầu' if locked else 'Tạo GIF chạy tại chỗ')
+                boxes = [Image.open(self.kit / frame['image']).getchannel('A').getbbox()
+                         for frame in result['animation']['frames']]
+                self.assertEqual([box[0] - boxes[0][0] for box in boxes],
+                                 [0] * 6 if locked else [0, -20, -40, 0, -20, -40])
+                grid = result['animation']['sourceGrid']
+                self.assertEqual(grid.get('horizontalOffsets'), [0, 20, 40, 0, 20, 40] if locked else None)
+
+    def test_foot_lock_rejects_airborne_or_changing_support(self):
+        for settings in ({'airborne': True}, {'align_ground': False}):
+            with self.subTest(settings=settings), self.assertRaises(ValidationError):
+                ChatPlan.model_validate({**run_plan(), 'lock_feet': True, **settings})
+
+    def test_alpha_residue_is_warning_but_real_edge_contact_still_blocks(self):
+        source = Image.open(io.BytesIO(fixture_image('master'))).convert('RGBA')
+        for alpha, severity in ((24, 'warning'), (32, 'error'), (255, 'error')):
+            with self.subTest(alpha=alpha):
+                image = source.copy()
+                image.putpixel((0, 500), (255, 0, 0, alpha))
+                checks = image_checks(png_bytes(image), '1')
+                self.assertEqual([row['severity'] for row in checks], [severity])
+        self.assertEqual(image_checks(png_bytes(Image.new('RGBA', CANVAS)), '1')[0]['severity'], 'error')
+
+    def test_warning_only_sheet_is_usable_and_raw_pixels_remain_unchanged(self):
+        self.service = CycleFixtureService(self.kit)
+        original = self.service.image
+        def residue(label, prompt, references, canvas):
+            image = Image.open(io.BytesIO(original(label, prompt, references, canvas))).convert('RGBA')
+            for i in range(6):
+                image.putpixel((i % 3 * CANVAS[0], i // 3 * CANVAS[1] + 500), (255, 0, 0, 24))
+            return png_bytes(image)
+        self.service.image = residue
+        self.service.review = {'passed': True, 'summary': 'Động tác đủ rõ, nhịp hơi nhỏ.',
+            'issues': [{'target': '2→3', 'severity': 'warning', 'detail': 'Khoảng rút ngón hơi nhỏ.'}]}
+        result = self.chat(text='Tạo GIF bấm điện thoại nhiều lần')
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertTrue(result['report']['technical_passed'])
+        self.assertEqual(len(result['report']['cycle_checks']), 6)
+        for frame in result['animation']['frames']:
+            with Image.open(self.kit / frame['image']) as image:
+                self.assertEqual(image.getpixel((0, 500)), (255, 0, 0, 24))
+        self.assertIn('PRACTICAL ACCEPTANCE', self.service.requests['chat_set_review'][0])
+
+    def test_v2_held_phone_and_support_reference_reach_all_stages(self):
+        import hashlib
+        scene = self.root / 'room.png'
+        scene.write_bytes(fixture_image('master'))
+        composition = {'version': 2, 'external_assets': [{'id': 'BG_ROOM'}],
+            'included_assets': [{'id': 'PHONE', 'description': 'Điện thoại đen.'}],
+            'interactions': [{'assetId': 'PHONE', 'owner': 'actor', 'relation': 'held', 'start': 0, 'end': 1}],
+            'continuity': {'start': 'sitting', 'end': 'sitting', 'instruction': 'Giữ ngồi trên giường.'}}
+        self.service = CycleFixtureService(self.kit)
+        result = self.chat(text='Tạo GIF ngồi gãi đầu và bấm điện thoại', composition=composition,
+            sceneReferences=[{'path': str(scene), 'sha256': hashlib.sha256(scene.read_bytes()).hexdigest()}],
+            continuityReference={'path': str(scene), 'sha256': hashlib.sha256(scene.read_bytes()).hexdigest()})
+        for label in ('chat_plan', 'chat_cycle_sheet', 'chat_set_review'):
+            prompt, refs = self.service.requests[label]
+            self.assertIn('COMPLETE CHARACTER WITH its included_assets', prompt)
+            self.assertIn('sitting', prompt)
+            self.assertIn('CONTINUITY REFERENCE', prompt)
+            self.assertIn('SCENE REFERENCE', prompt)
+            self.assertTrue(any(path.name.startswith('scene_reference_') for path in refs))
+        self.assertEqual(result['animation']['composition'], composition)
+
+    def test_seven_frame_phone_handoff_is_identical_in_generation_and_review(self):
+        from . import prompts
+        composition = {'version': 2, 'external_assets': [], 'included_assets': [{'id': 'PHONE'}],
+            'interactions': [
+                {'assetId': 'PHONE', 'owner': 'hidden', 'relation': 'stored', 'start': 0, 'end': .5},
+                {'assetId': 'PHONE', 'owner': 'actor', 'relation': 'held', 'start': .5, 'end': 1}]}
+        self.service = CycleFixtureService(self.kit)
+        self.service.plan = motion_plan('Ngồi rồi nhìn điện thoại', [f'Tư thế {i}' for i in range(7)])
+        self.service.plan['pose_set'][3]['pose_instruction'] = 'Lower hips, no phone.'
+        self.chat(text='Tạo GIF ngồi rồi nhìn điện thoại', composition=composition)
+        image_prompt = self.service.requests['chat_cycle_sheet'][0]
+        review_prompt = self.service.requests['chat_set_review'][0]
+        grid = json.loads(image_prompt.split('\nGRID: ')[1].split('\nIDENTITY:\n')[0])
+        self.assertEqual([frame['object_ownership']['PHONE'] for frame in grid['frames']],
+                         ['hidden'] * 3 + ['actor'] * 4)
+        states = prompts.motion_frame_states(7, False, composition)
+        self.assertEqual(states[3]['phase'], .5)
+        contract = prompts.motion_ownership_prompt(states)
+        for prompt in (image_prompt, review_prompt):
+            self.assertIn(contract, prompt)
+            self.assertIn('authoritative over conflicting pose descriptions', prompt)
+            self.assertIn('missing a required object is still an error', prompt)
+        self.assertGreater(image_prompt.index(contract), image_prompt.index('Lower hips, no phone.'))
+        loop_states = prompts.motion_frame_states(4, True, composition)
+        self.assertEqual([row['phase'] for row in loop_states], [0, .25, .5, .75])
+        self.assertEqual([row['object_ownership']['PHONE'] for row in loop_states],
+                         ['hidden', 'hidden', 'actor', 'actor'])
+
+    def test_composition_reaches_planning_generation_review_and_published_config(self):
+        composition = {'version': 1, 'external_assets': [
+            {'id': 'BG_BEDROOM', 'description': 'Giường và nệm được vẽ ở background.'}]}
+        for number, motion in enumerate((False, True), 1):
+            with self.subTest(motion=motion):
+                if motion:
+                    self.service = CycleFixtureService(self.kit)
+                    self.service.plan['align_ground'] = False
+                with patch('experiments.character_kit_lab.motion_grid.align_grounded_frames',
+                           side_effect=AssertionError('Feet intentionally change elevation')):
+                    result = self.chat(number=number, text='Tạo GIF ngồi dậy' if motion else 'Ngồi trên giường',
+                                       composition=composition)
+                labels = ('chat_plan', 'chat_cycle_sheet', 'chat_set_review') if motion else (
+                    'chat_plan', 'chat_pose', 'chat_review')
+                for label in labels:
+                    prompt, _ = self.service.requests[label]
+                    self.assertIn('SCENE COMPOSITION CONTRACT', prompt)
+                    self.assertIn('absence of an external object is EXPECTED', prompt)
+                    self.assertIn('BG_BEDROOM', prompt)
+                config = read_json(self.kit / 'character_presets.json')
+                self.assertEqual(config['presets'][result['presetId']]['composition'], composition)
+                if motion:
+                    self.assertEqual(config['animations'][result['turnId']]['composition'], composition)
+                    self.assertEqual(read_json(self.kit / result['animation']['manifest'])['composition'], composition)
+
+    def test_regeneration_uses_previous_motion_as_pose_reference_including_review(self):
+        self.service = CycleFixtureService(self.kit)
+        first = self.chat(text='Tạo GIF nằm ngửa rồi ngồi dậy')
+        original = (self.kit / first['animation']['sprite']).read_bytes()
+        self.service.calls.clear()
+        second = self.chat(number=2, text='Giữ nằm ngửa và các pha cũ, bỏ giường.',
+                           sourceOnly=True, motionReferenceId=first['turnId'],
+                           composition={'version': 1, 'external_assets': [{'id': 'BG_BEDROOM'}]})
+        for label in ('chat_plan', 'chat_cycle_sheet', 'chat_set_review'):
+            prompt, refs = self.service.requests[label]
+            motion = next(path for path in refs if path.name == 'motion_reference.png')
+            self.assertEqual(motion.read_bytes(), original)
+            self.assertIn('reject an unrequested change from supine to prone', prompt)
+            index = refs.index(motion) + 1
+            self.assertIn(f'MOTION REFERENCE: Image {index}', prompt)
+        self.assertEqual(second['animation']['motion_reference_id'], first['turnId'])
+        self.assertEqual((self.kit / first['animation']['sprite']).read_bytes(), original)
 
     def test_explicit_action_replans_static_result_as_motion(self):
         self.service = CycleFixtureService(self.kit)

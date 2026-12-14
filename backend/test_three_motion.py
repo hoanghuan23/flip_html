@@ -18,6 +18,7 @@ import plant_kurzge as planner
 import three_motion as three
 from three_schema import VERSION, Screenplay, catalog_snapshot, validate_script
 from diesel_demo import demo_script
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import completed_snapshot
 from backend.models import GraphicsRequest
@@ -140,7 +141,7 @@ class ThreePipelineTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.storage = Path(self.temp.name)
         self.context = legacy_context()
-        self.output = self.storage / 'previews' / ('a' * 32)
+        self.output = resolve_output(self.storage / 'previews', 'a' * 32)
         self.output.mkdir(parents=True)
         def compile_tool(command, *, payload=None, **kwargs):
             path = self.output / 'assets' / ('three-motion-' + 'b' * 24 + '.js')
@@ -205,7 +206,7 @@ class ThreePipelineTests(unittest.TestCase):
             operation = manager.read(session['id'])['operation']
             result = read_json(directory / 'operations' / operation['id'] / 'result.json')
             accepted = manager.accept_result(session['id'], operation, result)
-            revised = self.storage / 'previews' / accepted['snapshot']['id']
+            revised = resolve_output(self.storage / 'previews', accepted['snapshot']['id'])
             self.assertEqual(read_json(revised / 'phase_2.plan.json'), read_json(self.output / 'phase_2.plan.json'))
             bundle = read_json(revised / 'phase_2.scene.json')['bundle']
             self.assertEqual((revised / bundle).read_bytes(), (self.output / bundle).read_bytes())
@@ -218,7 +219,7 @@ class ThreePipelineTests(unittest.TestCase):
             execute(directory, Mock(), request=Mock(side_effect=AssertionError('Undo must not call AI')))
             operation = manager.read(session['id'])['operation']
             result = read_json(directory / 'operations' / operation['id'] / 'result.json')
-            undone = self.storage / 'previews' / result['snapshot']['id']
+            undone = resolve_output(self.storage / 'previews', result['snapshot']['id'])
             self.assertEqual(read_json(undone / 'phase_1.plan.json'), read_json(self.output / 'phase_1.plan.json'))
             three.validate_published(undone, read_json(undone / 'kich_ban.json'), result['snapshot']['revision'], self.context)
 

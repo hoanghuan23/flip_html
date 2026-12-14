@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 import motion_canvas_motion as mc
+from backend.output_paths import resolve_output
 from backend.app import create_app
 from backend.graphics import completed_snapshot, GraphicsJobManager, GraphicsInputError, restore_motion_canvas_pages
 from backend.jobs import JobManager
@@ -120,7 +121,7 @@ class PipelineTests(unittest.TestCase):
     def test_publication_restores_edited_wrappers_and_resume_reuses_validated_scenes(self):
         storage = self.output
         job_id = 'c' * 32
-        self.output = storage / 'previews' / job_id
+        self.output = resolve_output(storage / 'previews', job_id)
         script = short_script(two=True)
         request = Mock(return_value=json.dumps({'code': CODE}))
         fingerprint = self.build(request, script)
@@ -162,7 +163,7 @@ class PipelineTests(unittest.TestCase):
         from generate_kurzge import write_index
         storage = self.output
         job_id = 'd' * 32
-        self.output = storage / 'previews' / job_id
+        self.output = resolve_output(storage / 'previews', job_id)
         script = short_script(two=True)
         request = Mock(return_value=json.dumps({'code': CODE}))
         fingerprint = self.build(request, script)
@@ -186,7 +187,7 @@ class PipelineTests(unittest.TestCase):
     def test_playlist_recovery_requires_all_scenes_to_pass_validation(self):
         storage = self.output
         job_id = 'e' * 32
-        self.output = storage / 'previews' / job_id
+        self.output = resolve_output(storage / 'previews', job_id)
         script = short_script(two=True)
         fingerprint = self.build(Mock(return_value=json.dumps({'code': CODE})), script)
         saved = json.loads((self.output / 'phase_2.scene.json').read_text())
@@ -227,7 +228,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_direct_graphics_request_skips_stills_and_rejects_saved_uploads(self):
         storage = self.output / 'storage'
-        source = storage / 'scripts' / ('a' * 32)
+        source = resolve_output(storage / 'scripts', 'a' * 32)
         source.mkdir(parents=True)
         (source / 'job.json').write_text(json.dumps({'status': 'succeeded', 'projectId': 'code-test'}))
         (source / 'kich_ban.json').write_text(json.dumps(short_script()))
@@ -377,7 +378,7 @@ export default makeScene2D(function* (view) {
         with tempfile.TemporaryDirectory() as directory:
             storage = Path(directory)
             job_id = 'b' * 32
-            output = storage / 'previews' / job_id
+            output = resolve_output(storage / 'previews', job_id)
             context = load_render_context('data-visualization')
             with patch('backend.narration.prepare_narration', side_effect=narration), \
                     patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=AssertionError('No images')):
@@ -435,7 +436,7 @@ export default makeScene2D(function* (view) {
             manager.update(job_id, status='succeeded', result=project_script(script))
         def export(manager, job_id):
             job = manager.read(job_id)
-            prepare_project(collect_scenes([manager.storage / 'previews' / job['snapshotId']]), manager.jobs / job_id / 'project', 30)
+            prepare_project(collect_scenes([resolve_output(manager.storage / 'previews', job['snapshotId'])]), manager.jobs / job_id / 'project', 30)
             (manager.jobs / job_id / 'video.mp4').write_bytes(b'export-fixture')
             manager.update(job_id, status='succeeded', result={'videoUrl': f'/api/exports/{job_id}/video'})
         with tempfile.TemporaryDirectory() as directory, \

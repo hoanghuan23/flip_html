@@ -140,8 +140,11 @@ class CharacterKitStudio:
             try:
                 write_bytes(directory / 'kit/source.png', source)
                 write_json(directory / 'image.json', image)
+                self.sync_public(style_id, kit_id)
+                self.rebuild_index(style_id)
             except OSError:
                 shutil.rmtree(directory, ignore_errors=True)
+                shutil.rmtree(self.root / style_id / kit_id, ignore_errors=True)
                 raise
             return image
 
@@ -191,7 +194,7 @@ class CharacterKitStudio:
                     if item is None:
                         continue
                     chat = read_json(directory / 'chat.json', {}) or {}
-                    if not published and not chat.get('messages'):
+                    if (not published or published.get('origin') == 'reference') and not chat.get('messages'):
                         continue
                     job = read_json(directory / 'job.json', {})
                     sessions.append({'id': kit_id, 'name': item['name'],
@@ -302,6 +305,11 @@ class CharacterKitStudio:
                                        if key not in hidden})
         source = directory / 'kit'
         config = read_json(source / 'character_presets.json', {})
+        image = read_json(directory / 'image.json') or read_json(target / 'ai.json')
+        if not config:
+            config = {'version': 1, 'character': {'id': 'kit-' + kit_id, 'name': image['name'],
+                                                'description': ''},
+                      'presets': {}, 'animations': {}}
         metadata = self.output_metadata(style_id, kit_id)
         visible = self.visible_config(kit_id, config, metadata)
         frame_ids = {frame['presetId'] for animation in visible.get('animations', {}).values()
@@ -311,7 +319,10 @@ class CharacterKitStudio:
         public_kit = target / 'kit'
         if public_kit.is_symlink() or not resolved_path(public_kit).is_relative_to(resolved_path(self.root)):
             raise FileNotFoundError
-        if not has_outputs:
+        reference = source / 'source.png'
+        has_reference = (image.get('origin') == 'reference' and reference.is_file()
+                         and not metadata.get('original', {}).get('hidden'))
+        if not has_outputs and not has_reference:
             (target / 'ai.json').unlink(missing_ok=True)
             if public_kit.is_dir():
                 shutil.rmtree(public_kit)
@@ -320,7 +331,6 @@ class CharacterKitStudio:
             animation['gif'] = export_motion_gif(source, animation)
         paths = published_preview_paths(visible)
         write_json(public_kit / 'character_presets.json', visible)
-        reference = source / 'source.png'
         published_reference = public_kit / 'source.png'
         if reference.is_file() and not metadata.get('original', {}).get('hidden'):
             if reference != published_reference:
@@ -344,10 +354,13 @@ class CharacterKitStudio:
                 if not any(path.iterdir()):
                     path.rmdir()
         outputs = self.output_items(style_id, kit_id)
-        latest = next(output for output in reversed(outputs) if output['outputId'] != 'original')
-        image = self.generated_metadata(style_id, kit_id, directory, latest['preview'])
-        image['status'] = (visible.get('animations', {}).get(latest['outputId'], {})
-                           or visible['presets'].get(latest['presetId'], {})).get('status', 'review_passed')
+        latest = next((output for output in reversed(outputs) if output['outputId'] != 'original'), None)
+        if latest:
+            image = self.generated_metadata(style_id, kit_id, directory, latest['preview'])
+            image['status'] = (visible.get('animations', {}).get(latest['outputId'], {})
+                               or visible['presets'].get(latest['presetId'], {})).get('status', 'review_passed')
+        else:
+            image = {**image, 'preview': 'source.png'}
         write_json(target / 'ai.json', image)
 
     def generated_metadata(self, style_id, kit_id, directory, relative):
@@ -385,7 +398,10 @@ class CharacterKitStudio:
                 public = style / metadata.parent.name
                 if (public / 'ai.json').is_file() and (public / 'kit/character_presets.json').is_file():
                     continue
-                if (not (metadata.parent / 'kit/character_presets.json').is_file()
+                reference = read_json(metadata, {})
+                has_reference = (reference.get('origin') == 'reference'
+                                 and (metadata.parent / 'kit/source.png').is_file())
+                if ((not (metadata.parent / 'kit/character_presets.json').is_file() and not has_reference)
                         or read_json(metadata.parent / 'job.json', {}).get('status') in BUSY):
                     continue
                 try:
@@ -575,12 +591,12 @@ class CharacterKitStudio:
         if config:
             config['character']['name'] = metadata['name']
             write_json(path, config)
-            if public != directory and (public / 'ai.json').exists():
-                public_path = public / 'kit/character_presets.json'
-                public_config = read_json(public_path)
-                if public_config:
-                    public_config['character']['name'] = metadata['name']
-                    write_json(public_path, public_config)
+        if public != directory and (public / 'ai.json').exists():
+            public_path = public / 'kit/character_presets.json'
+            public_config = read_json(public_path)
+            if public_config:
+                public_config['character']['name'] = metadata['name']
+                write_json(public_path, public_config)
         self.rebuild_index(style_id)
 
     def work(self, style_id, kit_id):

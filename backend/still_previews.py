@@ -3,6 +3,7 @@ import json
 
 from asset_review import MANIFEST, load_review_images, phase_images
 from image_asset_generator import atomic_write
+from .output_paths import output_id
 
 
 def load_stills(output, *, complete=False):
@@ -33,7 +34,7 @@ def load_stills(output, *, complete=False):
             _, info = images[asset['id']]
             assets.append({**asset, 'width': info['size'][0], 'height': info['size'][1],
                            'sha256': info['sha256'],
-                           'url': f"/api/graphics/{output.name}/previews/{info['sha256']}.png"})
+                           'url': f"/api/graphics/{output_id(output) or output.name}/previews/{info['sha256']}.png"})
         rows.append({**phase, 'assets': assets,
                      'complete': all(a['id'] in images for a in phase['assets'])})
     return rows
@@ -42,6 +43,8 @@ def load_stills(output, *, complete=False):
 def build_stills(script, output, context, on_progress):
     from png_assets import PNGAssetLibrary, image_specs, normalize_assets
     script = normalize_assets(script, context)
+    from character_composition import prepare_composition
+    script = prepare_composition(script, output)
     (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False), encoding='utf-8')
     rows = []
 

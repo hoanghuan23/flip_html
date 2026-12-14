@@ -55,10 +55,14 @@ class ChatPlan(StrictModel):
     view: View | None = None
     loop: bool = True
     airborne: bool = False
+    align_ground: bool = True
+    lock_feet: bool = False
     pose_set: list[PoseSpec] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='after')
     def consistent_plan(self):
+        if self.lock_feet and (self.airborne or not self.align_ground):
+            raise ValueError('Chỉ khóa vị trí chân khi chân đứng yên trên cùng mặt đất.')
         if self.pose_set:
             if self.operation != 'create' or self.mode != 'new_pose' or len(self.pose_set) < 2:
                 raise ValueError('Chuyển động cần từ 2 đến 12 khung hình trong một yêu cầu tạo.')
