@@ -751,6 +751,38 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.wait(kit)['status'], 'review_passed')
         self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
 
+    def test_original_only_characters_appear_in_picker_without_chat_after_restart(self):
+        expected = {}
+        for name in ('xeko', 'gấu nâu'):
+            kit = self.reference()
+            response = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': name})
+            self.assertEqual(response.status_code, 200, response.text)
+            expected[kit['id']] = name
+        self.upload()  # An unused kit upload is not a character conversation.
+
+        for stage in ('uploaded', 'restarted', 'processing_cache_removed'):
+            with self.subTest(stage=stage):
+                if stage != 'uploaded':
+                    self.manager.close()
+                    if stage == 'processing_cache_removed':
+                        shutil.rmtree(self.manager.work_root)
+                    self.manager = CharacterKitStudio(self.templates, storage=self.root / 'storage')
+                    self.addCleanup(self.manager.close)
+                    self.app.state.character_kits = self.manager
+                response = self.client.get(f'/api/styles/{self.style}/kit-sessions')
+                self.assertEqual(response.status_code, 200, response.text)
+                sessions = response.json()['sessions']
+                self.assertEqual({item['id']: item['name'] for item in sessions}, expected)
+                self.assertTrue(all(item['status'] == 'uploaded' for item in sessions))
+                library = self.client.get(self.url + '?origin=ai').json()['kits']
+                self.assertEqual({item['id'] for item in library}, set(expected))
+                for kit_id in expected:
+                    detail = self.client.get(self.url + '/' + kit_id)
+                    self.assertEqual(detail.status_code, 200, detail.text)
+                    self.assertEqual(detail.json()['chat'], [])
+                    self.assertEqual(detail.json()['presets'], [])
+        self.assertEqual(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions'], [])
+
     def test_unpublished_chat_can_be_found_and_deleted_with_its_workspace(self):
         kit = self.reference()
         service = DirectPoseService(self.manager.directory(self.style, kit['id']) / 'kit')

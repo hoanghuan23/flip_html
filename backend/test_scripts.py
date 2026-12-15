@@ -125,6 +125,59 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn('actions', row)
         self.assertFalse((self.root / 'kich_ban.tmp').exists())
 
+    def prepare_character_script(self):
+        templates = self.root / 'templates'
+        library = templates / 'style_kits/character-cartoon'
+        library.mkdir(parents=True)
+        kit_id = 'a' * 32
+        (library / 'index.json').write_text(json.dumps({
+            'characters': [{'id': kit_id, 'name': 'xeko'}]}), encoding='utf-8')
+        (self.root / 'input.txt').write_text(
+            'Nhân vật @xeko chạy từ trái sang phải trên đường marathon.', encoding='utf-8')
+        (self.root / 'render_config.json').write_text(
+            json.dumps({'id': 'character-cartoon'}), encoding='utf-8')
+        script = screenplay()
+        script['assets'][0].update(name='Xeko', category='character')
+        script['phases'][0]['character_media'] = [{
+            'assetId': 'CLOUD', 'kind': 'motion', 'description': 'Xeko chạy sang phải',
+            'view': 'side_right', 'start': 0, 'end': 7.25}]
+        return templates, kit_id, script
+
+    def test_missing_character_binding_and_cues_participate_in_repair(self):
+        templates, kit_id, correct = self.prepare_character_script()
+        for defect in ('binding', 'cues'):
+            broken = copy.deepcopy(correct)
+            if defect == 'binding':
+                broken['assets'][0]['name'] = 'Nhân vật chạy'
+                expected_error = 'Kịch bản AI chưa liên kết @xeko'
+            else:
+                del broken['phases'][0]['character_media']
+                expected_error = 'thiếu mô tả tư thế/hành động'
+            with self.subTest(defect=defect), patch('character_media.TEMPLATES', templates), \
+                    patch.object(planner, 'request_text', side_effect=[
+                        ACCEPTED, json.dumps(broken), json.dumps(correct)]) as call:
+                events = self.run_events()
+                self.assertEqual(events[-1], {'status': 'succeeded'})
+                self.assertEqual(call.call_count, 3)
+                repair = call.call_args.args[0].split('LẦN TRƯỚC BỊ LỖI', 1)[1]
+                self.assertIn(expected_error, repair)
+                saved = json.loads((self.root / 'kich_ban.json').read_text(encoding='utf-8'))
+                self.assertEqual(saved['assets'][0]['kit_id'], kit_id)
+                self.assertEqual(saved['assets'][0]['animation_mode'], 'kit_media')
+                self.assertEqual(saved['assets'][0]['render_mode'], 'png')
+                self.assertEqual(saved['phases'][0]['character_media'], correct['phases'][0]['character_media'])
+
+    def test_unlinked_character_exhausts_repairs_without_saving_script(self):
+        templates, _, broken = self.prepare_character_script()
+        broken['assets'][0]['name'] = 'Nhân vật chạy'
+        with patch('character_media.TEMPLATES', templates), patch.object(
+                planner, 'request_text', side_effect=[ACCEPTED] + [json.dumps(broken)] * 3) as call:
+            events = self.run_events()
+        self.assertEqual(events[-1]['status'], 'failed')
+        self.assertIn('Kịch bản AI chưa liên kết @xeko', events[-1]['error'])
+        self.assertEqual(call.call_count, 4)
+        self.assertFalse((self.root / 'kich_ban.json').exists())
+
     def test_rejection_has_no_script_file(self):
         with patch.object(planner, 'request_text', return_value=json.dumps({'valid': False, 'reason': 'Thiếu bối cảnh.', 'topic': ''})):
             events = self.run_events()

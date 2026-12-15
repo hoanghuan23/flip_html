@@ -32,6 +32,13 @@ Luồng xử lý: lập kế hoạch các pha → sinh một sprite sheet → Py
 
 Các khung dùng chung canvas, camera, tỷ lệ cơ thể và mặt đất, với chuyển vị phù hợp hành động: nhảy lên rồi hạ xuống, ngồi làm hông thấp xuống, xoay người đổi hướng. Kiểm tra cục bộ phát hiện khung rỗng, cắt cụt và khung trùng lặp ngoài ý muốn; tư thế đầu/cuối giống nhau được phép với hành động một lần trở về trạng thái nghỉ. AI kiểm tra đúng pha và cơ học của hành động đã yêu cầu; chỉ kiểm tra đoạn nối cuối về đầu khi phát lặp. Kết quả có lỗi vẫn xem được nhưng mang trạng thái **Cần chỉnh sửa**.
 
+Prompt chuyển động giữ tay gắn đúng vai, chiều dài cánh tay/cẳng tay ổn định và
+cổ tay đi theo cung liên tục; tay gần/xa không đổi bên khi đánh tay. Bước duyệt
+ưu tiên hành động dễ hiểu khi phát: lệch nhịp tay–chân nhẹ, biên độ tay nhỏ,
+khung nghiêng giống nhau hoặc sai lệch nhỏ ở cổ tay/khuỷu tay chỉ là cảnh báo.
+Chỉ chặn lỗi rõ làm kết quả không dùng được, như sai hoặc thiếu hành động chính,
+tay chân thừa/rời, đổi nhận diện nghiêm trọng, thiếu đồ vật bắt buộc hoặc cắt cụt.
+
 Trước khi cắt, kiểm tra đường chia ô có đi qua nhân vật không. Nếu model vẽ lưới
 khác kế hoạch nhưng có khoảng trong suốt phân tách rõ ràng, dùng lưới thực tế và
 lấy các pha cách đều để giữ số khung đã yêu cầu; mọi khung được đặt trên cùng

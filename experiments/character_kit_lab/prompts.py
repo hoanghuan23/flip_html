@@ -9,7 +9,18 @@ Judge whether the requested action is understandable at normal playback, not
 whether every sample is a perfect animation study. Small differences between
 tap/release phases, subtle finger gaps, brief holds and minor timing/spacing
 imperfections are warnings, not blockers when the overall action reads clearly.
+For walking/running, accept a readable travel gait despite imperfect arm/leg
+coordination, limited arm swing, similar half-stride outlines, brief repeated
+poses or an unclear near/far limb in profile. These are warnings when the action
+still reads clearly. Do not require textbook gait mechanics or exact agreement
+with every phase invented by PLAN. Minor hand-position, elbow-angle, limb-length
+or body-proportion variation is also a warning unless it visibly breaks anatomy.
+Use severity=error only for a clear defect that makes the result unusable or
+changes/misses an essential user-requested action. An uncertain hidden limb or
+a subtle difference visible only in individual stills is not enough to fail.
 Do not demand a repetition count invented by PLAN or previous diagnostic feedback.
+Previous review comments suggest improvements; they do not add mandatory polish
+requirements. Apply this same practical acceptance bar to corrected attempts.
 Set passed=true when there are only warnings. Still fail a clearly different or
 missing essential action, missing required held objects, duplicated ownership,
 severe anatomy/identity defects or genuinely cropped body parts. Do not infer
@@ -91,6 +102,109 @@ between frames and still fail because ALL frames slim down or shrink the body
 relative to the original. Normal occlusion, knee bends and a shorter crouched
 bounding box alone are not proportion errors. Report the affected body region
 and frame(s); passed=false for unrequested changes to the character's build.
+"""
+
+ARM_MOTION = """\nARM CONTINUITY (for any motion involving arms):
+Keep each arm attached to the SAME shoulder throughout the sequence. Rotate
+the upper arm at that shoulder and bend the elbow; the wrist follows the
+forearm. Preserve upper-arm/forearm lengths, hand size, sleeve attachment and
+the character's anatomical left/right. Do not slide shoulders across the
+chest, detach a hand, exchange wrists or attach both hands to the same arm.
+Describe hand positions relative to the torso, not the cell edges, so normal
+body bobbing does not cause the hands to drift away from their shoulders.
+Use smooth, compact arcs with gradual changes between adjacent frames,
+including LAST -> FIRST for loops. Keep the far arm behind the torso/near arm
+where they overlap; partial natural occlusion is preferable to moving its
+shoulder or inventing another hand to make it visible. A strap or bag stays
+attached to the body and must not become an arm or lock the free wrist to it.
+For gestures, preserve the requested hand assignment and contact target while
+the other arm follows its own planned pose. For locomotion, apply the running
+or walking swing only to free arms; a hand holding an object keeps its grip.
+"""
+
+RUN_CYCLE_MOTION = """\nBIPED RUN MECHANICS (only for a running gait on two legs):
+Animate one complete stride with TWO alternating steps, not a collection of
+running illustrations. Track anatomical left/right limbs through the whole
+cycle, including the far limbs in profile. Half a cycle later, exchange the
+leading/supporting leg AND the opposing arm without mirroring the character.
+At right-foot landing, the left arm is forward and the right arm back; at
+left-foot landing, reverse those arm positions. Between these anchors, let
+the arms pass gradually rather than imposing a new extreme whenever a knee
+starts recovering. Each free arm travels forward, passes near the torso
+and travels backward over a cycle. Do not keep the same fist forward in every
+cell or merely change elbow bend. Adapt this swing to held props and explicit
+arm constraints; preserve the grip and anatomical hand assignment.
+Keep elbows comfortably bent, with hands tracing short forward/back arcs
+beside the lower chest and waist. The upper arms swing from stable shoulders;
+do not move only the fists while the upper arms stay frozen. The two free
+arms counter-swing with a similar range, without sudden jumps across the chest.
+
+PROFILE LIMB TRACKING: For side_right, anatomical RIGHT arm/leg are NEAR the
+camera and anatomical LEFT arm/leg are FAR. For side_left, LEFT is NEAR and
+RIGHT is FAR. Near/far identify depth, not which limb currently points forward.
+Forward is image-right in side_right and image-left in side_left; backward is
+the reverse. Keep these identities and the depth ordering fixed through a
+profile cycle. The near limb stays in front at overlaps while swinging BOTH
+forward and backward; the far limb stays behind at overlaps while doing the
+opposing swing. Do not keep the near fist or near shoe permanently forward.
+Write these visible near/far positions into each planned frame as well as the
+anatomical hand/foot names. Keep the original colors; do not add identity labels,
+colored limb markers or extra outlines to distinguish the limbs.
+
+For the six-frame right-contact-first layout, the visible depth tracks are:
+side_right frames 0,1,2,3,4,5:
+  NEAR leg = contact ahead, toe behind, folded behind, folded behind, knee ahead, knee ahead;
+  FAR leg = folded behind, knee ahead, knee ahead, contact ahead, toe behind, folded behind;
+  NEAR free arm = back, passing torso, forward, forward, passing torso, back;
+  FAR free arm = forward, passing torso, back, back, passing torso, forward.
+For side_left exchange NEAR/FAR in this layout, not the anatomical identities.
+For an EIGHT-frame right-contact-first run, keep the planned leg phases and
+use this gradual anatomical arm track (0..7):
+  RIGHT free arm = back, back-to-middle, middle, middle-to-forward,
+                   forward, forward-to-middle, middle, middle-to-back;
+  LEFT free arm = the opposite position at each sample.
+For side_right the RIGHT arm is near; for side_left the LEFT arm is near.
+These are torso-relative swing positions, not extra gestures or cell offsets.
+These tracks guide only the matching six/eight-frame right-contact-first run.
+For a left-contact-first plan, exchange anatomical LEFT/RIGHT in the track.
+For other actions, frame counts, constrained arms or approved motion references,
+follow their planned phases instead of imposing these tracks.
+When correcting a failed attempt, translate diagnostic feedback into these
+concrete limb states. A complaint about similar half-stride silhouettes is not
+a request to redesign the body, reverse the camera or invent an asymmetric gait.
+
+For each step, show contact with a softly bent leading knee, weight absorption
+as the support foot travels under the hip, backward toe push-off while the
+other knee swings forward, then a brief low flight before the opposite foot
+lands. Keep the recovering heel lifted; do not drag the trailing foot along
+the floor. In an in-place run, the support foot moves backward relative to the
+hips during stance; the airborne foot recovers forward. Do not pin one shoe in
+place for the whole cycle or swap limb identities between frames.
+Use a modest consistent forward torso lean and small rhythmic hip/head rise
+and fall, with the same ground baseline on every contact. Flight is a short
+transition between steps, not a sustained tucked-leg jump. Make compression,
+push-off, flight and opposite landing legible through the actual limb poses.
+Hair, sleeves and attached accessories follow with restrained secondary motion;
+they must not substitute for the arm/leg cycle. Preserve the original build:
+adapt stride length and knee lift to short stocky legs or long slender legs.
+Do not stretch short limbs or shrink a rounded torso to imitate a taller runner.
+"""
+
+RUN_CYCLE_REVIEW = """\nBIPED RUN REVIEW (only for a running gait on two legs):
+Accept a recognizably running sequence with readable leg movement and a usable
+loop. The planned contacts, toe-off, flight and opposing arm swing are drawing
+guidance, not a checklist that every exported still must prove perfectly.
+Similar silhouettes in the two half-strides are normal in profile. Near/far
+occlusion can hide which anatomical limb leads; do not assume an identity swap.
+Limited or uneven arm swing, small wrist/elbow drift, imperfect opposition to
+the legs, brief holds and a mildly uneven loop seam are warnings if the overall
+run remains readable. Do not fail solely because the second half is less
+distinct or because a fist appears forward in several samples. Respect held
+objects and explicit arm constraints. Recommend improvements without blocking.
+Fail only a clearly unusable sequence: effectively static poses replacing the
+requested run, a sustained floating/jumping action replacing steps, obvious
+extra/detached limbs or large discontinuities that break the action. Support
+an error with specific visible frames/transitions, not uncertain hidden limbs.
 """
 
 CHAT_APPEARANCE = """PROPS AND CLOTHING: Adding, replacing and removing handheld props,
@@ -249,6 +363,32 @@ requested pace. Use the same duration for each frame of this plan.
 For a running cycle, alternate distinct ground-contact and brief flight phases;
 the character must return to ground before the loop closes. Airborne=true for
 the action does not mean every frame is airborne.
+For an ordinary biped run with no explicit frame count, prefer a compact SIX
+frame full stride: (0) right-foot contact, left arm forward; (1) right-foot
+late toe support BEHIND the hip, left knee recovering forward, arms passing
+near the torso;
+(2) low flight, left knee forward, right arm forward; (3) left-foot contact,
+right arm forward; (4) left-foot late toe support BEHIND the hip, right knee
+recovering forward, arms passing near the torso; (5) low flight, right knee
+forward, left arm forward.
+Set grounded flags to [true, true, false, true, true, false], gait_cycle=true,
+airborne=true, align_ground=true and lock_feet=false. At about 100 ms per frame
+this gives a brisk loop; adjust duration for the requested pace. Each entry is
+one instant: contact has the landing foot slightly ahead of the hip; late
+support has the toe behind the hip and the recovering knee ahead. Do not ask
+the same support foot to be ahead of, under AND behind the hip in one frame,
+or combine maximum compression and fully extended push-off in one drawable pose.
+If eight frames are requested or needed, use matching contact, compression,
+toe push-off and low-flight phases for EACH side. Honor other explicit counts
+within 2-12 and approved motion references; do not impose this six-frame layout
+on them. Allocate comparable time to both steps for a normal symmetric run.
+Write the supporting leg, recovering leg and anatomical arm positions into
+EVERY phase instruction, including their NEAR/FAR depth and visible forward/back
+positions for a profile; never rely on 'opposite arms' alone. Paired half-stride
+frames may have similar outer outlines with near/far limb roles exchanged;
+do not request 'completely different silhouettes' for the paired contacts.
+Do not append an extra return-to-start pose that repeats the opening contact
+and causes a hold.
 Preserve an explicit repetition count from USER REQUEST. If it only says
 'nhiều lần' or 'repeatedly', two clearly separated repetitions suffice; do not
 invent an exact count of three. Allocate frames to releases as well as contacts:
@@ -317,7 +457,7 @@ loop is smooth before review. Static images and a sprite loop are the outputs.
 In the shared pose_instruction, describe the observed build and the proportions
 that must survive the requested view change, especially torso fullness, profile
 depth and head-to-body ratio. Do not merely say 'same proportions across frames'.
-""" + CHAT_APPEARANCE + BACK_VIEW
+""" + ARM_MOTION + RUN_CYCLE_MOTION + CHAT_APPEARANCE + BACK_VIEW
 
 
 def chat_pose_prompt(plan, identity, request=''):
@@ -387,7 +527,7 @@ from the same screen/contact plane; keep the holding hand and target location
 stable. Do not draw consecutive nearly identical touching poses and rely on
 motion lines to imply multiple taps. Keep these contact and release silhouettes
 readable at the exported frame size, including when the prop is an external layer.
-""" + BODY_PROPORTIONS + CHAT_APPEARANCE + BACK_VIEW
+""" + ARM_MOTION + RUN_CYCLE_MOTION + BODY_PROPORTIONS + CHAT_APPEARANCE + BACK_VIEW
 
 CHAT_SET_REVIEW = """Review the requested character MOTION, using PLAN and USER REQUEST
 to determine the action and whether it repeats. Image 1 is ORIGINAL;
@@ -396,15 +536,16 @@ image 3 shows the sequence with frame 1 repeated ONLY when PLAN.loop=true;
 for PLAN.loop=false it shows the start and end poses for endpoint inspection.
 The labels are frame indexes. Require exactly the planned number/order of
 frames (2-12) and coherent equal-time progress through the requested action.
-Inspect every adjacent transition. ONLY for loop=true inspect N -> 1 closure;
+Assess transitions for overall readability, allowing stylized spacing and
+small pose differences from PLAN. ONLY for loop=true inspect N -> 1 closure;
 for loop=false check a readable start, action and completed final pose without
 requiring the end to connect to the start. A completed jump or strike may return
 to its original rest pose; identical first/last poses alone are not an error.
-For a running loop, compare the lowest paws/feet against one shared floor. Verify
-each PLAN grounded=true frame really bears weight on that floor, with short flight
-between contacts. A repeated or steadily rising airborne pose, missing contact,
-or a vertical jump from the last frame back to the first is an error. Judge the
-whole sequence at normal playback, not merely each attractive still frame.
+For a running loop, look for plausible ground support and travel rhythm over
+the whole sequence. A subtle contact gap or imperfect planned grounded flag is
+a warning when the gait reads clearly. Sustained floating or a large vertical
+jump at the loop seam that visibly breaks the action can fail. Judge apparent
+playback continuity from the ordered samples, not perfection in each still.
 
 Evaluate mechanics for the actual action. Walking must not be judged by running
 flight requirements; waves do not require leg movement; jumping should leave
@@ -419,14 +560,16 @@ consecutive touching stills or motion lines alone do not prove separate taps.
 An exact repetition count is required only when USER REQUEST specifies one;
 'nhiều lần' or 'repeatedly' requires at least two clearly separated contacts.
 An arbitrary count invented by PLAN is not an additional user requirement.
-Flag unintended duplicate holds, contact/trajectory jumps, inconsistent limb lengths, identity/outfit/prop drift,
-unrequested mirroring, ground-plane changes or independent zoom. Planned root
+Treat brief duplicate holds, small trajectory/timing differences, minor
+hand/limb/proportion drift and subtle ground/scale variation as warnings when
+the result remains usable. Reserve errors for clear action-breaking jumps,
+severe anatomy/identity changes or unrequested mirroring. Planned root
 motion, flight, weight shifts or rotation are not drift. Check occlusion and
 silhouette consistency. Return Review JSON with Vietnamese summary and
 issues targeting frame indexes/transitions. passed=true only if the sequence
 fulfills the requested motion and playback mode; this is a visual assessment,
 not proof from a video.
-""" + BODY_PROPORTIONS_REVIEW + CHAT_APPEARANCE + """
+""" + RUN_CYCLE_REVIEW + BODY_PROPORTIONS_REVIEW + CHAT_APPEARANCE + """
 Verify all requested props, hand assignments and clothing details against USER
 REQUEST and PLAN. Missing, duplicated or swapped-hand props, floating grips,
 unrequested clothing changes, or items disappearing between frames are errors.
@@ -435,14 +578,15 @@ selected previous pose is provided, compare unchanged clothing and props to it.
 """ + BACK_VIEW_REVIEW
 
 
-LOCOMOTION_REVIEW = """\nLOCOMOTION ACCEPTANCE: A walk or run fails if most adjacent
-frames keep nearly the same lower-body silhouette, even when the face and body
-look attractive. Check the order of front and hind paw swings, landings and
-weight-bearing contacts at normal playback. Abruptly fused, duplicated or
-disappearing legs are errors. A quadruped walk needs visible sequential paw
-placement and no flight. A run needs distinct support and short flight phases.
-Classify a stalled or anatomically broken gait as an error, not a minor timing
-warning. Set passed=false when such an error is present.\n"""
+LOCOMOTION_REVIEW = """\nLOCOMOTION ACCEPTANCE: Accept a readable walk or run when
+the overall leg movement supports the requested action. Similar profile
+silhouettes, partial far-limb occlusion, imperfect foot contacts, modest swing
+and uneven timing are warnings, not automatic failures. Do not demand exact
+biomechanics or a separately proven contact/flight phase in every sample.
+Fail a sequence that is effectively static, clearly performs a different action
+or has severe fused/extra/detached limbs or major jumps that make playback
+unusable. When only polish warnings remain, use severity=warning and passed=true.
+"""
 
 
 IMAGE_POSE_REVIEW = """Inspect the requested complete character image. Reference 1 is

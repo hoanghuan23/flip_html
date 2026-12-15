@@ -37,12 +37,22 @@ def run_script(directory):
         style_id = context.get('id') if isinstance(context, dict) else context
         if style_id:
             prompt_suffix += script_prompt(content, style_id)
+
+        def validate_script(script):
+            errors = validate_for_ui(script)
+            if errors:
+                return errors
+            if style_id:
+                try:
+                    bind_script(script, content, style_id, strict=True)
+                except ValueError as error:
+                    return [str(error)]
+            return []
+
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
-            extra_validate=validate_for_ui, prompt_suffix=prompt_suffix,
+            extra_validate=validate_script, prompt_suffix=prompt_suffix,
         )
-        if style_id:
-            bind_script(script, content, style_id, strict=True)
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
         attach_events(script, parse_detailed(content), references, content=content)

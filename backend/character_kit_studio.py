@@ -195,7 +195,8 @@ class CharacterKitStudio:
                     if item is None:
                         continue
                     chat = read_json(directory / 'chat.json', {}) or {}
-                    if (not published or published.get('origin') == 'reference') and not chat.get('messages'):
+                    # An uploaded character is selectable before its first chat or generated pose.
+                    if not published and item.get('origin') != 'reference' and not chat.get('messages'):
                         continue
                     job = read_json(directory / 'job.json', {})
                     sessions.append({'id': kit_id, 'name': item['name'],

@@ -97,6 +97,10 @@ def script_prompt(text, style_id, templates=None):
     return ('\nCHARACTER KIT MEDIA CONTRACT: @names below are exact characters from the '
             'selected style library. Use each named character as ONE character asset. '
             'Set assets[].kit_id to its exact id, render_mode="png", animation_mode="kit_media". '
+            'Use the canonical library name as asset.name even when asset.id is a different '
+            'ASCII identifier. Before returning JSON, verify that EVERY MATCHED CHARACTER '
+            'has an asset with its exact kit_id and character_media cues referencing that '
+            'asset.id. Mentioning the character only in prose is insufficient. '
             'For EACH visible phase provide character_media entries with assetId, kind '
             '("pose" or "motion"), description in Vietnamese, view '
             '(front, side_left or side_right), start and end in phase seconds. '
@@ -141,8 +145,13 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
                                          'kit_id': row['id'], 'render_mode': 'png',
                                          'animation_mode': 'kit_media'})
                 bound.add(aid)
-    if len({script_asset.get('kit_id') for script_asset in script['assets']} & {row['id'] for row in found.values()}) < len(found):
-        raise ValueError('Kịch bản chưa gắn đủ nhân vật @ từ thư viện kit.')
+    linked = {asset.get('kit_id') for asset in script['assets']}
+    missing = [row for row in found.values() if row['id'] not in linked]
+    if missing:
+        names = ', '.join('@' + row['name'] for row in missing)
+        raise ValueError(f'Kịch bản AI chưa liên kết {names} với kit trong thư viện. '
+                         'Cần khai báo asset với kit_id đúng trong MATCHED CHARACTERS '
+                         'và character_media tham chiếu asset đó.')
     if strict and any(asset.get('animation_mode') == 'kit_media' and asset.get('kit_id') not in
                       {row['id'] for row in found.values()} for asset in script['assets']):
         raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
