@@ -5,6 +5,7 @@ import hashlib
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
 ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
+LEARNABLE_2D_STYLES = frozenset(('character-cartoon', 'art-svg', 'data-visualization'))
 
 
 def code_only_script(script):
@@ -38,7 +39,20 @@ def script_planning_rules(style_id):
         from motion_canvas_motion import SCRIPT_RULES
         from motion_policy import MOTION_RULES
         context = context or load_render_style(style_id)
-        return context.get('planning_rules', '') + SCRIPT_RULES + MOTION_RULES
+        if context.get('id') not in LEARNABLE_2D_STYLES:
+            return context.get('planning_rules', '') + SCRIPT_RULES + MOTION_RULES
+        # Feed reusable visual/motion defaults to planning as well as scene
+        # generation. In particular Character Cartoon has no planning.md.
+        # Never copy SKILL's renderer-output instructions into a screenplay prompt.
+        preset = context.get('preset', {})
+        defaults = {key: preset[key] for key in ('background', 'visual', 'palette', 'composition', 'animation')
+                    if key in preset}
+        style_defaults = ('\nSELECTED 2D STYLE DEFAULTS (appearance, composition and motion only):\n'
+                          + json.dumps(defaults, ensure_ascii=False)
+                          + '\nApply these defaults when the user has not given an explicit requirement. '
+                            'Keep source data, speech and character-kit identity. Rendering methods and '
+                            'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
+        return context.get('planning_rules', '') + style_defaults + SCRIPT_RULES + MOTION_RULES
     return ''
 
 

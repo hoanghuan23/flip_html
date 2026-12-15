@@ -80,6 +80,11 @@ export function reducer(state: State, action: Action): State {
       // Preserve browser edits and current selection; only reconnect missing results.
       projects[index] = {
         ...local,
+        ...(!local.videoJobId && recovered.videoJobId && local.scriptId &&
+          local.scriptId === recovered.scriptId && local.sourceContent === recovered.sourceContent &&
+          local.styleId === recovered.styleId && local.categoryId === recovered.categoryId
+          ? { videoJobId: recovered.videoJobId,
+            graphicsPreviewId: local.graphicsPreviewId || recovered.graphicsPreviewId } : {}),
         ...(!local.jobId && recovered.jobId ? { jobId: recovered.jobId } : {}),
         ...(!local.lastSuccessfulExportId && recovered.lastSuccessfulExportId
           ? { lastSuccessfulExportId: recovered.lastSuccessfulExportId } : {}),

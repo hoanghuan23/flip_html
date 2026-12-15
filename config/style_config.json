@@ -10,7 +10,8 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "3d-technical-animation"
+        "3d-technical-animation",
+        "nguoi-que"
       ]
     },
     {
@@ -66,6 +67,21 @@
       "revision": 4,
       "publication": "f47bfaac0676439cb7cda16aba28c178",
       "saved_draft_id": "5c05da5dce0f41ffa5aa11ee69192f0e",
+      "saved_draft_revision": 1
+    },
+    {
+      "id": "nguoi-que",
+      "name": "Người que",
+      "description": "Phong cách minh họa hoạt hình người que với nhân vật, động vật và đồ vật được vẽ bằng nét mực đậm, biểu cảm phóng đại, màu sắc tươi ấm và bố cục kể chuyện trực quan.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/nguoi-que/SKILL.md",
+      "style_path": "skills/styles/nguoi-que/style.json",
+      "preview_path": "skills/styles/nguoi-que/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "a9041a5156384e3a9ae67d5d90832914",
+      "saved_draft_id": "42a7a7b00608437ebb8850add94fe291",
       "saved_draft_revision": 1
     }
   ]

@@ -90,6 +90,38 @@ class ProjectRecoveryTests(unittest.TestCase):
         self.assertEqual(project['jobId'], self.export_id)
         self.assertNotIn('snapshot', project)
 
+    def test_recovers_unfinished_pipeline_before_any_phase_preview_exists(self):
+        self.script()
+        video_id = 'f' * 32
+        self.write(f'graphics/{self.snapshot_id}/job.json', {
+            'id': self.snapshot_id, 'projectId': 'old-project', 'status': 'failed',
+            'config': {'scriptId': self.script_id},
+        })
+        for status in ('failed', 'running', 'queued'):
+            with self.subTest(status=status):
+                self.write(f'videos/{video_id}/job.json', {
+                    'id': video_id, 'projectId': 'old-project', 'status': status,
+                    'scriptJobId': self.script_id, 'graphicsJobId': self.snapshot_id,
+                    'styleId': 'pixel-art', 'categoryId': 'all_styles',
+                })
+                project, = list_projects(self.storage)
+                self.assertEqual(project['videoJobId'], video_id)
+                self.assertEqual(project['graphicsPreviewId'], self.snapshot_id)
+                self.assertEqual(project['sourceContent'], 'Ý tưởng gốc')
+                self.assertNotIn('snapshot', project)
+
+    def test_does_not_reconnect_pipeline_for_another_script_style_or_cancelled_job(self):
+        self.script()
+        for changes in ({'scriptJobId': 'e' * 32}, {'styleId': 'other-style'}, {'status': 'cancelled'}):
+            with self.subTest(changes=changes):
+                self.write('videos/' + 'f' * 32 + '/job.json', {
+                    'id': 'f' * 32, 'projectId': 'old-project', 'status': 'failed',
+                    'scriptJobId': self.script_id, 'styleId': 'pixel-art',
+                    'categoryId': 'all_styles', **changes,
+                })
+                project, = list_projects(self.storage)
+                self.assertNotIn('videoJobId', project)
+
     def test_named_script_and_preview_recover_with_stable_ids(self):
         self.script()
         snapshot = self.preview()

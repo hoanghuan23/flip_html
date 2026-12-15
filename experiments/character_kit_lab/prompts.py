@@ -5,6 +5,20 @@ VERSION = 6
 DIRECT_IDENTITY_VERSION = 2
 
 PRACTICAL_REVIEW = """\nPRACTICAL ACCEPTANCE (overrides stricter polish requirements above):
+REQUIRED CONSTRAINTS VS PLAN CHOICES: USER REQUEST and explicit scene ownership,
+contact and continuity requirements define what is mandatory. PLAN supplies
+drawing guidance; a detail chosen only by PLAN is not an additional requirement.
+For example, if USER REQUEST says 'one hand gestures toward the timeline' and
+PLAN chooses the anatomical right hand, a usable left-hand gesture also satisfies
+the request. Do not fail or demand mirroring solely to match that PLAN choice;
+at most report severity=warning and passed=true when no other errors exist.
+Still enforce an anatomical hand explicitly requested by the user, an established
+hand/prop assignment from a selected reference or continuity, and a gesture's
+required direction toward its scene target. Unspecified handedness does not
+permit a broken grip, duplicated object or missed interaction.
+Text under CORRECTION AFTER REVIEW is diagnostic feedback, not a new user
+requirement. Compare it to the original request before enforcing it; a previous
+review cannot make a PLAN-only hand choice mandatory on a retry.
 Judge whether the requested action is understandable at normal playback, not
 whether every sample is a perfect animation study. Small differences between
 tap/release phases, subtle finger gaps, brief holds and minor timing/spacing
@@ -301,6 +315,12 @@ Write a self-contained Vietnamese description for the complete pose or action,
 and for each motion frame. Include expression, view, arm/leg pose, relevant props
 and clothing, based on USER REQUEST and the selected reference. Resolve follow-up
 edits into the resulting appearance rather than describing only the change.
+Preserve flexibility in unspecified details: if the request says 'one hand'
+without fixing a side, keep the gesture side unspecified unless scene direction
+or existing hand/prop continuity requires it. A side chosen just to draw the pose
+is an implementation choice, not an extra user requirement. Diagnostic text under
+CORRECTION AFTER REVIEW must not promote a previous PLAN-only choice into a
+mandatory hand assignment; preserve explicit original constraints and continuity.
 Do not invent details that contradict the references or user request. The parent
 description of a motion describes the entire action; each PoseSpec description
 describes its own phase. These descriptions will be used to find reusable assets.
@@ -571,7 +591,8 @@ fulfills the requested motion and playback mode; this is a visual assessment,
 not proof from a video.
 """ + RUN_CYCLE_REVIEW + BODY_PROPORTIONS_REVIEW + CHAT_APPEARANCE + """
 Verify all requested props, hand assignments and clothing details against USER
-REQUEST and PLAN. Missing, duplicated or swapped-hand props, floating grips,
+REQUEST and explicit scene/continuity constraints; PLAN-only choices are optional.
+Missing or duplicated props, violated required hand assignments, floating grips,
 unrequested clothing changes, or items disappearing between frames are errors.
 Requested outfit/accessory changes are intentional, not identity drift. When a
 selected previous pose is provided, compare unchanged clothing and props to it.
@@ -598,9 +619,10 @@ There are no isolated parts or attachment points to check. Return Review JSON,
 with Vietnamese summary and issues. passed=true only if the image is usable.
 """ + BODY_PROPORTIONS_REVIEW + CHAT_APPEARANCE + """
 Verify every requested prop, accessory, clothing item and color against USER
-REQUEST and PLAN. Missing objects, empty holding gestures, duplicated objects,
-wrong anatomical hands, floating grips, or an outfit that ignores the request
-are errors even if the face and pose are correct. Requested clothing/accessory
+REQUEST and explicit scene/continuity constraints; use PLAN as drawing guidance.
+Missing objects, empty holding gestures, duplicated objects,
+violated required anatomical hand assignments, floating grips, or an outfit that
+ignores the request are errors even if the face and pose are correct. Requested clothing/accessory
 changes are intentional, not identity drift. Compare unchanged details to the
 selected previous pose when provided. passed=true only if all requested changes
 are present and usable; report issues targeting props, clothing or the affected hand.

@@ -49,12 +49,15 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     from .character_kit_studio import CharacterKitStudio
     from .phase_edits import PhaseEditManager
     from .phase_edit_routes import install_phase_edit_routes
+    from .skill_improvements import SkillImprovementManager
+    from .skill_improvement_routes import install_skill_improvement_routes
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.styles = StyleStudioManager(storage)
         app.state.character_kits = CharacterKitStudio(templates, storage=storage)
         app.state.phase_edits = PhaseEditManager(storage)
+        app.state.skill_improvements = SkillImprovementManager(storage, app.state.phase_edits)
         app.state.jobs = JobManager(storage)
         app.state.scripts = ScriptJobManager(storage)
         app.state.graphics = GraphicsJobManager(storage)
@@ -64,6 +67,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         finally:
             app.state.character_kits.close()
             app.state.videos.close()
+            app.state.skill_improvements.close()
             app.state.phase_edits.close()
             app.state.graphics.close()
             app.state.scripts.close()
@@ -74,6 +78,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     install_style_routes(app)
     install_style_kit_routes(app, templates)
     install_phase_edit_routes(app)
+    install_skill_improvement_routes(app)
 
     def checked_id(value):
         if not re.fullmatch(r'[a-f0-9]{32}', value):

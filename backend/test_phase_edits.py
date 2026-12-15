@@ -180,6 +180,11 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(self.compile.call_count, before)
         self.assertEqual(result['threads']['1']['history'], [])
         self.assertEqual(result['tokenUsage']['phase_edits']['phases']['1']['total_tokens'], 15)
+        operation = read_json(self.directory / 'operations' / result['operation']['id'] / 'operation.json')
+        self.assertEqual(operation['type'], 'answer')
+        self.assertEqual(operation['status'], 'succeeded')
+        self.assertIsNone(operation['resultSnapshotId'])
+        self.assertEqual(operation['assistantMessageId'], result['threads']['1']['messages'][-1]['id'])
 
     def test_edits_and_undo_keep_other_phase_bundle_audio_and_original_unchanged(self):
         original = resolve_output(self.storage / 'previews', self.snapshot['id'])
@@ -203,6 +208,11 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(undone['threads']['1']['history'], [])
         self.assertEqual({p.name: p.read_bytes() for p in original.glob('phase_*')}, original_files)
         self.assertEqual(undone['tokenUsage']['phase_edits']['total_tokens'], 60)
+        operations = sorted((read_json(path) for path in (self.directory / 'operations').glob('*/operation.json')),
+                            key=lambda operation: operation['sequence'])
+        self.assertEqual([operation['type'] for operation in operations], ['edit', 'edit', 'undo'])
+        self.assertEqual(operations[-1]['baseSnapshotId'], second['snapshot']['id'])
+        self.assertEqual(operations[-1]['resultSnapshotId'], undone['snapshot']['id'])
         script = read_json(output / 'kich_ban.json')
         mc.validate_published(output, script, undone['snapshot']['revision'], read_json(output / 'render_config.json'))
         with patch.object(JobManager, 'render'):
@@ -381,6 +391,9 @@ class PhaseEditTests(unittest.TestCase):
             self.assertEqual(restored['status'], 'failed')
             self.assertEqual(restored['snapshot'], self.snapshot)
             self.assertEqual(len(restored['threads']['1']['messages']), 1)
+            record = read_json(self.directory / 'operations' / restored['operation']['id'] / 'operation.json')
+            self.assertEqual(record['status'], 'failed')
+            self.assertIn('khởi động lại', record['error'])
         finally:
             other.close()
 

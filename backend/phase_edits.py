@@ -126,6 +126,29 @@ class PhaseEditManager(ScriptJobManager):
     def __init__(self, storage):
         super().__init__(storage, kind='phase_edits', label='chỉnh sửa phase')
         self.storage = storage
+        for path in self.root.glob('*/job.json'):
+            session = read_json(path)
+            operation = session.get('operation')
+            if operation and session['status'] == 'failed':
+                record = path.parent / 'operations' / operation['id'] / 'operation.json'
+                if record.exists() and read_json(record).get('status') in ACTIVE:
+                    self.record_operation(session, status='failed', error=session.get('error'))
+
+    def record_operation(self, session, **changes):
+        """Append operation evidence for 2D only; old conversations remain readable."""
+        if not session['snapshot'].get('renderer', '').startswith('motion-canvas-'):
+            return
+        operation = session['operation']
+        path = self.root / session['id'] / 'operations' / operation['id'] / 'operation.json'
+        record = read_json(path) if path.exists() else {
+            **operation, 'sequence': session['revision'], 'createdAt': now(),
+            'userMessageId': None if operation['undo'] else operation['id'],
+            'type': 'undo' if operation['undo'] else 'message',
+            'request': next((m['text'] for m in reversed(session['threads'][operation['phaseId']]['messages'])
+                             if m['id'] == operation['id']), None),
+        }
+        record.update(changes, updatedAt=now())
+        write_json(path, record)
 
     def open(self, request):
         with self.lock:
@@ -199,6 +222,7 @@ class PhaseEditManager(ScriptJobManager):
             session.update(revision=session['revision'] + 1, status='queued', stage='queued', error=None,
                            operation={'id': request.requestId, 'phaseId': phase_id, 'undo': undo,
                                       'baseSnapshotId': session['snapshot']['id']})
+            self.record_operation(session, status='queued')
             self.write(session_id, session)
             self.executor.submit(self.run, session_id)
             return session
@@ -211,6 +235,7 @@ class PhaseEditManager(ScriptJobManager):
                 if self.stopping:
                     return
                 session = self.update(session_id, status='running', stage='analyzing')
+                self.record_operation(session, status='running')
                 operation = session['operation']
                 process = subprocess.Popen([sys.executable, '-u', '-m', 'backend.phase_edit_worker',
                                             str(self.root / session_id)], cwd=ROOT, stdout=subprocess.PIPE,
@@ -233,8 +258,10 @@ class PhaseEditManager(ScriptJobManager):
             result = read_json(self.root / session_id / 'operations' / operation['id'] / 'result.json')
             self.accept_result(session_id, operation, result)
         except Exception as error:
-            self.update(session_id, status='failed', stage='failed',
-                        error=str(error).replace(str(self.storage), '[lưu trữ]').replace(str(ROOT), '[dự án]'))
+            with self.lock:
+                failed = self.update(session_id, status='failed', stage='failed',
+                            error=str(error).replace(str(self.storage), '[lưu trữ]').replace(str(ROOT), '[dự án]'))
+                self.record_operation(failed, status='failed', error=failed['error'])
         finally:
             if timer:
                 timer.cancel()
@@ -263,8 +290,21 @@ class PhaseEditManager(ScriptJobManager):
                     thread['history'].append(operation['baseSnapshotId'])
                 session['snapshot'] = snapshot
                 session['snapshotIds'].append(snapshot['id'])
-            thread['messages'].append({'id': uuid.uuid4().hex, 'role': 'assistant',
+            message_id = uuid.uuid4().hex
+            thread['messages'].append({'id': message_id, 'role': 'assistant',
                                        'text': result['message'], 'images': []})
             session.update(status='succeeded', stage='completed', error=None, updatedAt=now())
+            self.record_operation(session, status='succeeded', assistantMessageId=message_id,
+                                  resultSnapshotId=result.get('snapshot', {}).get('id'),
+                                  type='undo' if operation['undo'] else 'edit' if result.get('snapshot') else 'answer')
             self.write(session_id, session)
             return session
+
+    def close(self):
+        super().close()
+        for path in self.root.glob('*/job.json'):
+            session = read_json(path)
+            if session.get('operation') and session['status'] == 'failed':
+                record = path.parent / 'operations' / session['operation']['id'] / 'operation.json'
+                if record.exists() and read_json(record).get('status') in ACTIVE:
+                    self.record_operation(session, status='failed', error=session.get('error'))

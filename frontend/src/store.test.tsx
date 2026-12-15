@@ -66,6 +66,25 @@ describe("server project recovery", () => {
     expect(recovered.jobId).toBe(local.jobId);
   });
 
+  it("reconnects the saved pipeline before a preview is available", () => {
+    const local = { ...saved(), snapshot: undefined, jobId: undefined, lastSuccessfulExportId: undefined };
+    const server = { ...local, videoJobId: "d".repeat(32), graphicsPreviewId: "e".repeat(32) };
+    const recovered = reducer(stateFor(local), { type: "recover", projects: [server] }).projects[0];
+    expect(recovered.videoJobId).toBe(server.videoJobId);
+    expect(recovered.graphicsPreviewId).toBe(server.graphicsPreviewId);
+    expect(recovered.scenes).toEqual(local.scenes);
+  });
+
+  it("does not reconnect an old pipeline over browser edits or another pipeline", () => {
+    const server = { ...saved(), videoJobId: "d".repeat(32) };
+    for (const change of [{ sourceContent: "Nội dung mới" }, { scriptId: "e".repeat(32) },
+      { styleId: "pixel-art" }, { categoryId: "education_entertainment" }, { videoJobId: "f".repeat(32) }]) {
+      const local = { ...saved(), ...change };
+      const recovered = reducer(stateFor(local), { type: "recover", projects: [server] }).projects[0];
+      expect(recovered.videoJobId).toBe(local.videoJobId);
+    }
+  });
+
   it("keeps deleted projects hidden after reload and recovery", () => {
     const deleted = reducer(stateFor(saved()), { type: "delete", id: "old-project" });
     const reloaded = JSON.parse(JSON.stringify(deleted));

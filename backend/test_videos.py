@@ -148,6 +148,41 @@ class VideoPipelineTests(unittest.TestCase):
         self.assertNotEqual(final['export']['id'], first['export']['id'])
         self.assertEqual(self.calls, {'script': 1, 'images': 1, 'confirm': 1, 'export': 2})
 
+    def test_retry_after_runtime_fix_keeps_pipeline_screenplay_and_preview_ids(self):
+        from render_style import load_render_context
+        self.fail_stage = 'graphics'
+        first = self.finish(self.start()['id'], 'failed')
+        context = load_render_context(self.payload['styleId'], self.payload['categoryId'])
+        context['runtime_revision'] = 'updated-review-prompt'
+        self.fail_stage = None
+        with patch('render_style.load_render_context', return_value=context):
+            retried = self.start()
+            self.assertEqual(retried['id'], first['id'])
+            final = self.finish(retried['id'])
+        self.assertEqual(final['script']['id'], first['script']['id'])
+        self.assertEqual(final['graphics']['id'], first['graphics']['id'])
+        self.assertEqual(self.calls, {'script': 1, 'images': 2, 'confirm': 1, 'export': 1})
+
+    def test_runtime_retry_does_not_reuse_changed_content_or_style(self):
+        from render_style import load_render_context
+        self.fail_stage = 'graphics'
+        first = self.finish(self.start()['id'], 'failed')
+        context = load_render_context(self.payload['styleId'], self.payload['categoryId'])
+        context['runtime_revision'] = 'updated-review-prompt'
+        for change in ('content', 'style'):
+            with self.subTest(change=change):
+                updated = json.loads(json.dumps(context))
+                payload = dict(self.payload)
+                if change == 'content':
+                    payload['content'] = 'Một chủ đề khác'
+                else:
+                    updated['preset']['prompt'] = 'A different visual direction'
+                with patch('render_style.load_render_context', return_value=updated):
+                    response = self.client.post('/api/videos', json=payload)
+                    self.assertEqual(response.status_code, 202, response.text)
+                    self.assertNotEqual(response.json()['id'], first['id'])
+                    self.finish(response.json()['id'], 'failed')
+
     def test_errors_stop_later_stages_and_partial_html_cannot_export(self):
         for stage, images, confirms in [('script', 0, 0), ('graphics', 1, 0), ('partial', 1, 1)]:
             with self.subTest(stage=stage):

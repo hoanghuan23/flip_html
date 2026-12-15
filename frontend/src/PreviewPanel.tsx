@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Film, Pencil,
-  CheckCircle2, AlertCircle, Trash2 } from "lucide-react";
+  CheckCircle2, AlertCircle, Trash2, Sparkles } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
 import { type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
@@ -11,6 +11,9 @@ import { previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
 import PhaseChat from "./PhaseChat";
 import type { PhaseEditing } from "./usePhaseEdits";
+import SkillImprovementChat from "./SkillImprovementChat";
+import { getStyle } from "./styleCatalog";
+import { improvementStyles } from "./useSkillImprovements";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false, editing }: {
   project: ProjectDraft;
@@ -30,6 +33,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [frameError, setFrameError] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [skillChatOpen, setSkillChatOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
@@ -39,14 +43,21 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-") || threePreview;
   const codeOnly = snapshot?.assetMode === "code" || snapshot?.assetMode === "model";
   const aiPreview = motionPreview;
+  const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
+    (!snapshot || !!snapshot.renderer?.startsWith("motion-canvas-"));
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
   const editBlocked = previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
     stale ? "Bấm “Tạo” để cập nhật preview trước khi sửa." : editing?.unavailable ||
     (!editing?.session ? "Xuất video thành công để mở sửa phase." : undefined);
+  const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
+    ? "Cần có bản HTML animation hoàn chỉnh để cải tiến Skill."
+    : previewBusy ? "Chờ quá trình tạo video hoàn tất."
+    : editing?.busy || project.phaseEditBusy ? "Chờ chỉnh sửa phase hoàn tất." : undefined;
 
   useEffect(() => {
     setPlaying(false); setTime(0); setPhaseIndex(0);
     setChatOpen(false);
+    setSkillChatOpen(false);
   }, [project.id]);
   useEffect(() => {
     setPlaying(false); setTime(0);
@@ -187,7 +198,15 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         </div>
       </details>}
       <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
+        beforeExportAction={supportsImprovement && <button type="button" className={s.secondary} disabled={!!skillBlocked}
+          title={skillBlocked} aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
+          <Sparkles size={16} />Cải tiến Skill
+        </button>}
         disabledReason={editing?.busy ? "Chờ sửa phase hoàn tất trước khi xuất video." : previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
+      {skillChatOpen && supportsImprovement && snapshot && <SkillImprovementChat key={`${project.id}-${snapshot.rootSnapshotId ?? snapshot.id}`}
+        projectId={project.id} snapshotId={snapshot.id}
+        styleName={getStyle(snapshot.styleId ?? project.styleId).name} disabledReason={skillBlocked}
+        onClose={() => setSkillChatOpen(false)} />}
       {snapshot && phase ? <PhaseUsage phaseId={phase.id} label={`Phase ${phaseIndex + 1} — ${phase.name}`}
         codeOnly={codeOnly} usage={stale ? snapshot.tokenUsage : { ...snapshot.tokenUsage, ...project.tokenUsage }} /> :
         <StageUsage label="Preview HTML animation" usage={project.tokenUsage?.animation} codeOnly={codeOnly} />}

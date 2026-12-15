@@ -104,6 +104,23 @@ def list_projects(storage: Path):
         if snapshot.get('tokenUsage'):
             project['tokenUsage'] = {**project.get('tokenUsage', {}), **snapshot['tokenUsage']}
 
+    # Reconnect unfinished pipelines even when no phase preview was published yet.
+    for video in sorted(videos, key=lambda row: row.get('updatedAt', '')):
+        project = projects.get(video.get('projectId'))
+        if (project is None or video.get('status') not in ('queued', 'running', 'failed')
+                or not video.get('scriptJobId') or video['scriptJobId'] != project.get('scriptId')
+                or video.get('styleId') != project['styleId']):
+            continue
+        if project.get('snapshot') and video.get('categoryId') != project['categoryId']:
+            continue
+        project['videoJobId'] = video['id']
+        if video.get('categoryId'):
+            project['categoryId'] = video['categoryId']
+        child = graphics.get(video.get('graphicsJobId'), {})
+        if (child.get('projectId') == project['id']
+                and child.get('config', {}).get('scriptId') == project['scriptId']):
+            project['graphicsPreviewId'] = child['id']
+
     export_owners = {video['exportJobId']: video for video in videos if video.get('exportJobId')}
     for job in sorted(records(storage, 'exports'), key=lambda row: row.get('updatedAt', '')):
         if job.get('status') != 'succeeded' or not (storage / 'exports' / job['id'] / 'video.mp4').is_file():

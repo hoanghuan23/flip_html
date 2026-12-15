@@ -1624,6 +1624,17 @@
   font-weight: 550;
   color: #81718f;
 }
+.exportActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .exportActions { width: 100%; }
+  .exportActions > button { flex: 1; min-height: 44px; }
+}
 .exportFooter p {
   font-size: 10px;
   color: #b0a4bb;

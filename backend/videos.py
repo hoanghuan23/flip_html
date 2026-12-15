@@ -10,6 +10,23 @@ from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest,
 from .scripts import ACTIVE, ScriptJobManager
 
 
+def retry_after_runtime_fix(directory, job, payload, context):
+    """Match the saved request and style while allowing updated renderer code."""
+    try:
+        previous = json.loads((directory / 'render_config.json').read_text(encoding='utf-8'))
+        request = json.loads((directory / 'request.json').read_text(encoding='utf-8'))
+        if request != payload or previous.get('runtime_revision') == context.get('runtime_revision'):
+            return False
+        if ({k: v for k, v in previous.items() if k != 'runtime_revision'} !=
+                {k: v for k, v in context.items() if k != 'runtime_revision'}):
+            return False
+        identity = {'request': payload, 'style': previous}
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return job.get('key') == key
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
 class VideoJobManager(ScriptJobManager):
     def __init__(self, storage, scripts, graphics, exports):
         super().__init__(storage, kind='videos', label='video')
@@ -45,7 +62,8 @@ class VideoJobManager(ScriptJobManager):
                 job = json.loads(path.read_text(encoding='utf-8'))
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
                     return job
-                if job.get('key') == key and job['status'] == 'failed':
+                if job['status'] == 'failed' and (job.get('key') == key or
+                        retry_after_runtime_fix(path.parent, job, payload, context)):
                     previous.append(job)
             retry = max(previous, key=lambda row: row['updatedAt']) if previous else None
             job_id = retry['id'] if retry else uuid.uuid4().hex

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Download, Film, LoaderCircle } from "lucide-react";
 import type { ProjectDraft, RenderJob } from "./types";
 import s from "./Studio.module.css";
@@ -11,11 +11,12 @@ const stages: Record<string, string> = {
 
 export interface ExportState { job?: RenderJob; lastSuccessful?: RenderJob; busy: boolean; error?: string }
 
-export default function ExportControls({ project, exporting, onExport, disabledReason }: {
+export default function ExportControls({ project, exporting, onExport, disabledReason, beforeExportAction }: {
   project: ProjectDraft;
   exporting: ExportState;
   onExport?: () => void;
   disabledReason?: string;
+  beforeExportAction?: ReactNode;
 }) {
   const [videoError, setVideoError] = useState(false);
   const { job, busy, error } = exporting;
@@ -26,11 +27,14 @@ export default function ExportControls({ project, exporting, onExport, disabledR
     <div className={s.exportFooter}>
       <div><strong>Xuất video từ preview hiện tại</strong>
         <p>{disabledReason || "Xuất lại MP4 sau khi cập nhật preview."}</p></div>
-      <button type="button" className={s.primary} onClick={onExport}
-        disabled={busy || !!disabledReason || !onExport} aria-busy={busy} title={disabledReason}>
-        {busy ? <LoaderCircle size={17} className={s.spin} /> : <Film size={17} />}
-        {busy ? "Đang xuất video…" : "Xuất video"}
-      </button>
+      <div className={s.exportActions}>
+        {beforeExportAction}
+        <button type="button" className={s.primary} onClick={onExport}
+          disabled={busy || !!disabledReason || !onExport} aria-busy={busy} title={disabledReason}>
+          {busy ? <LoaderCircle size={17} className={s.spin} /> : <Film size={17} />}
+          {busy ? "Đang xuất video…" : "Xuất video"}
+        </button>
+      </div>
     </div>
     {busy && <div className={s.renderProgress} role="status" aria-live="polite">
       <span className={s.renderIcon}><LoaderCircle size={24} className={s.spin} /></span>

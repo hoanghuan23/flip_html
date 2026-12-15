@@ -147,6 +147,43 @@ npm run test:phase-edits
 npm run test:exports
 ```
 
+### Cải tiến Skill từ chỉnh sửa 2D
+
+Nút **Cải tiến Skill** bên cạnh **Xuất video** hỗ trợ Character Cartoon,
+Art Line và Data Visualization. Mở khung chat để AI đối chiếu snapshot gốc với
+source TSX, kịch bản và tài nguyên đang sử dụng của bản hiện tại. Chọn nội dung
+bằng chat, ví dụ “Cập nhật mục 1 và 2” hoặc “Cập nhật tất cả trừ mục 3”. Câu hỏi
+giải thích không ghi Skill. Nếu video tiếp tục được sửa, bấm **Phân tích lại**
+trước khi cập nhật. Đóng khung chat hoặc tải lại trang không hủy tác vụ.
+
+Chức năng dùng cùng cấu hình dịch vụ AI văn bản với bước sửa phase, không sinh
+ảnh hoặc dựng video mới. Các quy tắc được chọn được cập nhật từng phần vào
+`SKILL.md`, `style.json` và tài liệu tham chiếu liên quan của đúng phong cách.
+Video hiện tại giữ nguyên; lần tạo mới đọc phong cách mới nhất. Ảnh mẫu phong
+cách chưa được tạo lại. Phong cách 3D và các phong cách khác chưa được hỗ trợ.
+
+Phiên, bằng chứng đối chiếu và token riêng nằm trong
+`storage/skill_improvements/<id>/`. Bản trước/sau, patch và biên nhận lưu nằm
+trong `storage/style_versions/<styleId>/<requestId>/`; có thể dùng các tệp
+`before/` cùng `catalog.before.json` làm nguồn khôi phục kỹ thuật dưới khóa
+catalog. Chưa có giao diện khôi phục phiên bản. Không chép đè toàn bộ catalog
+cũ nếu các phong cách khác đã thay đổi. Nhật ký các lượt sửa Motion Canvas
+mới được lưu ở `phase_edits/<id>/operations/<requestId>/operation.json`.
+Dữ liệu cũ vẫn được phân tích từ source/snapshot sẵn có; phần thiếu bằng chứng
+được thông báo thay vì suy đoán trạng thái chỉnh sửa.
+
+API: `POST /api/skill-improvements` nhận `{projectId, snapshotId}`;
+`GET /api/skill-improvements/<id>` đọc phiên;
+`POST .../messages` nhận `{revision, requestId, analysisId, text}`;
+`POST .../reanalyze` nhận `{revision, requestId}`. Server kiểm tra quyền sở hữu,
+danh sách phong cách cho phép, snapshot và revision/hash trước khi commit.
+Lưu lỗi được rollback; journal và biên nhận hỗ trợ phục hồi sau khi server dừng.
+
+Kiểm thử với AI giả lập: `python3 -m unittest backend.test_skill_improvements`;
+trong `frontend/`, chạy `npm run build && npm run test:skill-improvements`.
+
+### Engine Motion Canvas
+
 Các style 2D dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
 Art Line và Data Visualization chỉ dùng node, path và text TypeScript/TSX của
 Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh hoặc nhúng ảnh.
