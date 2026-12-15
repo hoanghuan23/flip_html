@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ImagePlus, Sparkles, X } from 'lucide-react';
+import { ArrowUp, ImagePlus, Sparkles } from 'lucide-react';
 import { chatKit, getKit, isKitWorking, resumeKit, type KitDetail, type KitImage } from './characterKitApi';
+import ImagePreview from './KitImagePreview';
 import k from './CharacterKitPanel.module.css';
 
 const suggestions = ['Nhân vật cười mỉm, hai tay buông, góc nhìn chính diện', 'Tạo chuyển động chạy sang phải', 'Nhân vật nhìn từ phía sau'];
@@ -10,26 +11,6 @@ const statusLabels: Record<string, string> = {
   master_ready: 'Sẵn sàng tạo theo mô tả', review_passed: 'Đạt kiểm tra', needs_revision: 'Cần chỉnh sửa',
   failed: 'Lượt tạo bị lỗi', interrupted: 'Lượt tạo bị gián đoạn', unsupported: 'Ảnh chưa phù hợp',
 };
-
-function ImagePreview({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  return <dialog ref={dialog} className={k.imagePreview} aria-label={alt || 'Xem ảnh lớn'}
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => {
-      if (event.target !== event.currentTarget) return;
-      const bounds = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
-    }}>
-    <button type="button" className={k.previewClose} aria-label="Đóng ảnh" onClick={onClose}><X size={20} /></button>
-    <img className={k.previewImage} src={src} alt={alt} />
-  </dialog>;
-}
 
 export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uploadDisabled, onWorkingChange }: {
   styleId: string; kit?: KitImage; onUpload: () => void; uploadDisabled: boolean;

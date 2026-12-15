@@ -1,7 +1,12 @@
 .library { margin-top: 24px; padding: 20px; border: 1px solid #e6e2ee; border-radius: 14px; background: #fff; }
-.heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .heading h4 { margin: 0; font-size: 15px; font-weight: 600; color: #302943; }
-.heading > span { color: #8b829a; font-size: 12px; white-space: nowrap; }
+.headingActions { display: flex; align-items: center; gap: 10px; }
+.headingActions > span { color: #8b829a; font-size: 12px; white-space: nowrap; }
+.collapseButton { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 1px solid #e5dfed; border-radius: 8px; background: #faf8ff; color: #726480; cursor: pointer; }
+.collapseButton:hover { background: #f0ebfb; color: #6750b5; }
+.collapseButton:focus-visible { outline: 2px solid #6750d6; outline-offset: 3px; }
+.content { padding-top: 16px; }
 .search { display: flex; align-items: center; gap: 9px; padding: 10px 13px; border: 1px solid #e1dce8; border-radius: 24px; color: #98909f; }
 .search:focus-within { border-color: #a28bd4; box-shadow: 0 0 0 2px #f2edfc; }
 .search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #302943; font: inherit; font-size: 13px; }

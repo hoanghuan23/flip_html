@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Search } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronUp, Search } from 'lucide-react';
 import type { KitImage } from './characterKitApi';
 import k from './CharacterKitPanel.module.css';
 import s from './CharacterKitLibrary.module.css';
@@ -12,6 +12,8 @@ const types = [{ id: 'all', name: 'Tất cả' }, { id: 'pose', name: 'Tư thế
 export default function CharacterKitLibrary({ characters, loading, failed, renderCard }: {
   characters: KitImage[]; loading: boolean; failed: boolean; renderCard: (kit: KitImage) => ReactNode;
 }) {
+  const contentId = useId();
+  const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [character, setCharacter] = useState('all');
   const [type, setType] = useState<(typeof types)[number]['id']>('all');
@@ -27,7 +29,19 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
     .filter(group => group.outputs.length);
 
   return <section className={s.library} aria-label="Thư viện kit nhân vật">
-    <div className={s.heading}><h4>Thư viện kit nhân vật</h4><span>{count} kit</span></div>
+    <div className={s.heading}>
+      <h4>Thư viện kit nhân vật</h4>
+      <div className={s.headingActions}>
+        <span>{count} kit</span>
+        <button type="button" className={s.collapseButton} aria-expanded={!collapsed} aria-controls={contentId}
+          aria-label={collapsed ? 'Mở rộng thư viện kit' : 'Thu gọn thư viện kit'}
+          title={collapsed ? 'Mở rộng thư viện kit' : 'Thu gọn thư viện kit'}
+          onClick={() => setCollapsed(value => !value)}>
+          {collapsed ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
+        </button>
+      </div>
+    </div>
+    <div id={contentId} className={s.content} hidden={collapsed}>
     <label className={s.search}>
       <Search size={17} aria-hidden="true" />
       <input type="search" aria-label="Tìm kit nhân vật" placeholder="Tìm tên kit, hành động, cảm xúc…"
@@ -63,5 +77,6 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
       <p>Không có kit phù hợp với bộ lọc.</p>
       <button type="button" onClick={() => { setQuery(''); setCharacter('all'); setType('all'); }}>Xóa bộ lọc</button>
     </div>}
+    </div>
   </section>;
 }

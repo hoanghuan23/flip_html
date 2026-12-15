@@ -4,6 +4,7 @@ import { deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, upl
 import CharacterKitChat from "./CharacterKitChat";
 import CharacterKitLibrary from "./CharacterKitLibrary";
 import KitThumbnail from "./KitThumbnail";
+import KitImagePreview from "./KitImagePreview";
 import s from "./Studio.module.css";
 import k from "./CharacterKitPanel.module.css";
 
@@ -32,6 +33,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   const [workingKit, setWorkingKit] = useState<string>();
   const [mode, setMode] = useState<"upload" | "ai">("ai");
   const [dragging, setDragging] = useState(false);
+  const [preview, setPreview] = useState<KitImage>();
   const uploadDisabled = loading || busy || !styleId;
 
   function selectKit(id?: string, outputId?: string) {
@@ -254,7 +256,10 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
   const renderCard = (kit: KitImage) => (
     <article key={cardId(kit)} data-kit-id={kit.id} data-output-id={kit.outputId} className={`${k.card} ${kit.outputId ? k.aiCard : ""}`} aria-label={kit.name}>
       <div className={k.preview}>
-        <KitThumbnail kit={kit} />
+        <button type="button" className={k.libraryPreviewTrigger} aria-label={`Xem lớn ảnh ${kit.name}`}
+          aria-haspopup="dialog" onClick={() => setPreview(kit)}>
+          <KitThumbnail kit={kit} />
+        </button>
         <button type="button" className={k.deleteButton} disabled={busy || editingKit === cardId(kit) || workingKit === kit.id}
           aria-label={`Xóa kit ${kit.name}`} title="Xóa ảnh khỏi bộ kit" onClick={() => void removeKit(kit)}>
           <X size={15} strokeWidth={1.8} aria-hidden="true" />
@@ -387,6 +392,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
         {!loading && !loadFailed && !kits.length && <p className={k.message}>Chưa có ảnh trong bộ kit. Tải ảnh lên để bắt đầu.</p>}
         <div className={k.grid}>{kits.map(renderCard)}</div>
       </>}
+      {preview && <KitImagePreview src={preview.imageUrl} alt={preview.name} onClose={() => setPreview(undefined)} />}
     </section>
   );
 }
