@@ -10,7 +10,6 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "mo-phong-giai-phau-y-khoa",
         "3d-technical-animation"
       ]
     },
@@ -53,21 +52,6 @@
       "preview_path": "skills/styles/data-visualization/preview_data.png",
       "skill_path": "skills/styles/data-visualization/SKILL.md",
       "style_path": "skills/styles/data-visualization/style.json"
-    },
-    {
-      "id": "mo-phong-giai-phau-y-khoa",
-      "name": "Mô phỏng giải phẫu y khoa",
-      "description": "Phong cách minh họa giải phẫu y khoa 3D bán trong suốt, kết hợp cơ thể người, nội tạng, hệ tuần hoàn và cận cảnh tế bào với ánh sáng phòng thí nghiệm xanh lạnh, vật liệu bóng sạch và độ chính xác trực quan cao.",
-      "asset_mode": "mixed",
-      "render_engine": "motion-canvas",
-      "skill_path": "skills/styles/mo-phong-giai-phau-y-khoa/SKILL.md",
-      "style_path": "skills/styles/mo-phong-giai-phau-y-khoa/style.json",
-      "preview_path": "skills/styles/mo-phong-giai-phau-y-khoa/preview_style.png",
-      "user_created": true,
-      "revision": 1,
-      "publication": "8757cd16144c46baa6a239a36d923ea0",
-      "saved_draft_id": "2d715649a1464b3299a173c77d13513e",
-      "saved_draft_revision": 1
     },
     {
       "id": "3d-technical-animation",
