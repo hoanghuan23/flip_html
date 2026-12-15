@@ -15,4 +15,18 @@ function reviewTextLayout(texts = [], width = 1920, height = 1080) {
   return issues;
 }
 
-module.exports = {reviewTextLayout};
+/** Checks concern rendered native text at sampled times, not source string matches. */
+function reviewTextChecks(checks = [], samples = []) {
+  const normalize = value => String(value).normalize('NFKC').replace(/\s+/gu, ' ').trim();
+  return checks.flatMap(check => {
+    const frames = check.time == null ? samples : samples.filter(sample => Math.abs(sample.t - check.time) < 1e-6);
+    const found = frames.some(sample => (sample.texts ?? []).some(text => normalize(text.text) === normalize(check.text)));
+    if (!frames.length) return [`Text check has no sampled frame for ${JSON.stringify(check.text)}.`];
+    if ((check.state === 'present') !== found) {
+      return [`Text ${JSON.stringify(check.text)} must be ${check.state}${check.time == null ? '' : ` at ${check.time}s`}. Correct the requested text edit.`];
+    }
+    return [];
+  });
+}
+
+module.exports = {reviewTextLayout, reviewTextChecks};

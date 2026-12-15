@@ -7,6 +7,8 @@ import { newProject, parseDraft, signature, type RenderJob } from "./types";
 import type { PhaseEditing, PhaseEditSession } from "./usePhaseEdits";
 import { exportBlockReason } from "./useExportJobs";
 import { TokenSummary } from "./TokenUsage";
+import { previewNeedsUpdate } from "./previewState";
+import { styleRevision } from "./styleConfig";
 
 const project = newProject();
 project.scriptId = "b".repeat(32);
@@ -64,4 +66,44 @@ it("restores workspace IDs and absolute edit usage without allowing export durin
   expect(draft.tokenUsage?.phase_edits).toEqual(counts);
   expect(exportBlockReason({ ...project, phaseEditBusy: true })).toContain("Chờ sửa phase");
   expect(renderToStaticMarkup(<TokenSummary usage={draft.tokenUsage}/>)).toContain("Chỉnh sửa phase");
+});
+
+it("keeps a completed phase edit ready and exportable with its saved source and style", () => {
+  const edited = { ...project, phaseEditSessionId: session.id, snapshot: {
+    ...project.snapshot!, editSessionId: session.id, rootSnapshotId: project.snapshot!.id,
+    styleId: project.styleId, styleRevision: styleRevision(project.styleId) - 1,
+  }};
+  // Generation controls can differ from the frozen revision currently being edited.
+  edited.scriptId = "f".repeat(32);
+  edited.styleId = "art-svg";
+  expect(previewNeedsUpdate(edited)).toBe(false);
+  expect(exportBlockReason(edited)).toBeUndefined();
+  const html = renderToStaticMarkup(<PreviewPanel project={edited} previewBusy={false}
+    exporting={{busy: false}} onExport={() => {}} editing={{...editing, session: {...session, snapshot: edited.snapshot}}}/>);
+  expect(html).not.toContain("Kịch bản hoặc phong cách đã thay đổi");
+  expect(html).not.toContain("Cần cập nhật preview");
+  expect(html).not.toContain("cập nhật preview trước khi");
+  expect(editButton(html)).not.toContain("disabled");
+  const exportButton = html.match(/<button[^>]*aria-busy="false"[^>]*>[\s\S]*?Xuất video<\/button>/)?.[0];
+  expect(exportButton).toBeTruthy();
+  expect(exportButton).not.toContain('disabled=""');
+  expect(exportBlockReason({...edited, phaseEditBusy: true})).toContain("Chờ sửa phase");
+  expect(exportBlockReason({...edited, snapshot: {...edited.snapshot, complete: false}})).toContain("Chờ bản preview");
+});
+
+it("does not treat an unrelated edit session as the current rendered revision", () => {
+  const edited = {...project, phaseEditSessionId: "e".repeat(32), snapshot: {
+    ...project.snapshot!, editSessionId: session.id, rootSnapshotId: project.snapshot!.id,
+    styleRevision: styleRevision(project.styleId) - 1,
+  }};
+  expect(previewNeedsUpdate(edited)).toBe(true);
+  expect(exportBlockReason(edited)).toContain("cập nhật preview");
+});
+
+it("compares source fields independently of JSON formatting and still detects new generation inputs", () => {
+  const snapshot = {...project.snapshot!, sourceSignature: JSON.stringify({
+    styleId: project.styleId, categoryId: project.categoryId, scriptId: project.scriptId, projectId: project.id,
+  }, null, 2)};
+  expect(exportBlockReason({...project, snapshot})).toBeUndefined();
+  expect(exportBlockReason({...project, snapshot, scriptId: "f".repeat(32)})).toContain("cập nhật preview");
 });

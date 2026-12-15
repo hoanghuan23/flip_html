@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, exportVideo, getRenderJob } from "./services";
 import { useStudio } from "./store";
-import { signature, type ExportConfig, type ProjectDraft, type RenderJob } from "./types";
-import { styleRevision } from "./styleConfig";
+import { type ExportConfig, type ProjectDraft, type RenderJob } from "./types";
+import { previewNeedsUpdate } from "./previewState";
 
 const finished = (job?: RenderJob) => !!job && ["succeeded", "failed", "cancelled"].includes(job.status);
 
@@ -12,8 +12,7 @@ export function exportBlockReason(project: ProjectDraft): string | undefined {
   if (project.phaseEditBusy) return "Chờ sửa phase hoàn tất trước khi xuất video.";
   if (snapshot.complete === false || !snapshot.phases.length || project.scriptJobId || project.graphicsJobId)
     return "Chờ bản preview hoàn tất trước khi xuất video.";
-  if (snapshot.sourceSignature !== signature(project) ||
-      (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId))
+  if (previewNeedsUpdate(project))
     return "Bấm “Tạo” ở mục 2 để cập nhật preview trước khi xuất.";
 }
 

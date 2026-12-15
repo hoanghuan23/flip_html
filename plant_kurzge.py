@@ -475,7 +475,7 @@ def is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def validate(script):
+def validate(script, *, allow_empty_actions=False):
     """Trả về danh sách lỗi; rỗng nghĩa là kịch bản hợp lệ."""
     if isinstance(script, dict) and 'schema_version' in script:
         if script['schema_version'] == 'three-motion-v2':
@@ -538,7 +538,7 @@ def validate(script):
         if not valid_duration:
             errors.append(f"Phase {pid}: duration phải là số dương hữu hạn.")
         actions = p.get("actions")
-        if not isinstance(actions, list) or not actions:
+        if not isinstance(actions, list) or (not actions and not allow_empty_actions):
             errors.append(f"Phase {pid}: thiếu actions.")
             continue
         for a in actions:

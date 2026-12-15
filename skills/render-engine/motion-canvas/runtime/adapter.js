@@ -136,7 +136,12 @@ function inspect(motionTargets = []) {
     const box = BBox.fromPoints(...BBox.fromSizeCentered(node.size()).transformCorners(matrix));
     return [box.left, box.top, box.right, box.bottom];
   };
-  const texts = view.findAll(node => node instanceof Txt && !node.parentTxt())
+  const textNodes = view.findAll(node => node instanceof Txt && !node.parentTxt());
+  const visibleTexts = textNodes.filter(node => node.absoluteOpacity() > .01 && node.text().trim())
+    .map(node => ({text: node.text(), bounds: boundsIn(node, view)}))
+    .filter(({bounds: [left, top, right, bottom]}) =>
+      right > -960 && left < 960 && bottom > -540 && top < 540);
+  const texts = textNodes
     .filter(node => node.absoluteOpacity() >= .95 && node.text().trim())
     .map(node => {
       // Only structural Rect ancestors define a text container. A sibling bar,
@@ -149,7 +154,7 @@ function inspect(motionTargets = []) {
           size: [container.width(), container.height()],
         }} : {})};
     });
-  return {hash: (hash >>> 0).toString(16), different, subjects, media, texts};
+  return {hash: (hash >>> 0).toString(16), different, subjects, media, texts, visibleTexts};
 }
 const sendError = error => parent.postMessage({type: 'preview-error', message: String(error.message ?? error)}, '*');
 window.previewReady.then(() => parent.postMessage({type: 'preview-ready'}, '*')).catch(sendError);

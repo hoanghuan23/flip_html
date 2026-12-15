@@ -22,6 +22,7 @@ from .phase_edits import read_json, write_json, validate_edit_source
 
 class AssetChange(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    assetId: str | None = Field(default=None, pattern=r'^[A-Za-z_][A-Za-z0-9_-]{0,159}$')
     name: str = Field(min_length=1, max_length=160)
     category: Literal['background', 'character', 'object', 'ui', 'effect'] = 'object'
     prompt: str = Field(default='', max_length=6000)
@@ -32,12 +33,35 @@ class AssetChange(BaseModel):
     size: tuple[int, int] = (1024, 1024)
 
 
+class SceneChange(BaseModel):
+    """An open-ended source edit, independent of screenplay motion actions."""
+    model_config = ConfigDict(extra='forbid')
+    operation: str = Field(min_length=1, max_length=80)
+    target: str = Field(min_length=1, max_length=1000)
+    instruction: str = Field(min_length=1, max_length=6000)
+    start: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    end: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class TextCheck(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(min_length=1, max_length=1000)
+    state: Literal['present', 'absent']
+    time: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class EditPlan(BaseModel):
     model_config = ConfigDict(extra='forbid')
     intent: Literal['answer', 'edit']
     message: str = Field(min_length=1, max_length=4000)
     assets: list[AssetChange] = Field(default_factory=list, max_length=10)
     description: str | None = Field(default=None, max_length=3000)
+    caption: str | None = Field(default=None, max_length=3000)
+    initialState: str | None = Field(default=None, max_length=6000)
+    finalState: str | None = Field(default=None, max_length=6000)
+    camera: dict | None = None
+    sceneChanges: list[SceneChange] = Field(default_factory=list, max_length=100)
+    textChecks: list[TextCheck] = Field(default_factory=list, max_length=100)
     actions: list[dict] | None = None
     characterMedia: list[dict] | None = None
 
@@ -47,6 +71,33 @@ Classify a question or ambiguous request as answer (ask clarification if needed)
 For an explicit edit return intent edit and a concise Vietnamese explanation.
 Preserve narration, voiceover, audio, duration, phase ID, phase order and style.
 You may edit visual description/actions and on-screen text, composition and motion.
+Use sceneChanges for arbitrary visual source edits: add/remove/replace elements,
+rewrite text, change typography/colors, rearrange layers, reframe the camera,
+change paths, timing, transitions or effects, and combine multiple requests.
+operation is an open-ended description, NOT the screenplay action vocabulary.
+target identifies an exact existing source key/ref, literal text, asset ID, or a
+clear visual description; code-only nodes do NOT need to be declared as assets.
+instruction must say what to change and what nearby details to preserve. Optional
+start/end limit the edit to a window within this phase; omit both for the full phase.
+For example removing a title uses sceneChanges with operation remove, target the
+literal title and instruction remove its Txt and dedicated panel throughout the
+phase, preserving other signs/background text. Leave actions null if unrelated.
+For text edits add textChecks: absent for removed/replaced old text, present for
+new text. time optionally checks a specific phase second; absent without time
+checks every sampled frame, present without time requires at least one sample.
+These checks inspect native text nodes, not lettering baked into PNG artwork.
+Use the full native node text; comparisons normalize whitespace and match exactly.
+Keep description/caption/initialState/finalState consistent with requested edits
+when they mention affected content. Do not change caption for unrelated titles.
+actions, when supplied, REPLACE the complete screenplay motion list. Only use
+move/rotate/scale/fade/morph/loop, target a declared screenplay asset ID, provide
+start/end within duration and object-valued from/to (move x/y, rotate angle,
+scale scale, fade opacity, morph pose, loop offsetX/offsetY/period).
+Never put remove, text editing, or an invented title ID into actions. Remove
+obsolete motion actions/cues if deleting a subject; actions may be [] for a still
+scene. For a new PNG, optionally assign assets[].assetId and use that exact ID in
+actions/sceneChanges; it must not collide with existing IDs. Other new PNG IDs
+are allocated by the application. Native text/shapes need no PNG asset request.
 Only request new assets when existing assets/code cannot meet the request. Text,
 numbers and charts must remain code. Never redraw original kit character parts.
 For an @named character use complete reviewed kit PNG/GIF and preserve kit_id.
@@ -67,15 +118,68 @@ def attachment_paths(directory, messages):
             for message in messages for image in message.get('images', [])}
 
 
-def add_assets(output, directory, script, phase, plan, messages):
+def prepare_edit(script, index, plan, text, style_id, messages=(), assets=()):
+    """Validate a fresh candidate before generating images or touching a snapshot."""
+    from character_media import bind_script, validate_cues
+    candidate = copy.deepcopy(script)
+    phase = candidate['phases'][index - 1]
+    asset_ids = []
+    known = {asset['id'] for asset in candidate['assets']}
+    images = {image['id']: image for message in messages for image in message.get('images', [])}
+    referenceable = {asset['id'] for asset in assets}
+    for change in plan.assets:
+        asset_id = change.assetId or 'edit_' + uuid.uuid4().hex
+        if asset_id in known:
+            raise ValueError(f'Asset mới trùng ID đã có: {asset_id}. Hãy dùng ID mới.')
+        if any(type(n) is not int or not 1 <= n <= 4096 for n in change.size):
+            raise ValueError('Kích thước ảnh mới phải nằm trong 1..4096.')
+        if change.sourceImageId:
+            image = images.get(change.sourceImageId)
+            if not image or image['useAs'] != 'asset':
+                raise ValueError('Ảnh này chỉ dùng tham khảo. Chọn “Dùng ảnh này trong phase” rồi gửi lại.')
+        else:
+            if not change.prompt.strip():
+                raise ValueError('Thiếu mô tả ảnh cần tạo.')
+            if set(change.referenceImageIds) - images.keys():
+                raise ValueError('Ảnh tham khảo không thuộc hội thoại này.')
+            if set(change.referenceAssetIds) - referenceable:
+                raise ValueError('Tài nguyên tham khảo không thuộc preview hoặc chưa được tạo.')
+            if len(change.referenceImageIds) + len(change.referenceAssetIds) > 5:
+                raise ValueError('Mỗi ảnh mới nhận tối đa 5 ảnh tham khảo.')
+        known.add(asset_id)
+        referenceable.add(asset_id)
+        asset_ids.append(asset_id)
+        candidate['assets'].append({'id': asset_id, 'name': change.name, 'category': change.category,
+            'description': change.prompt or change.name, 'render_mode': 'png',
+            'render_reason': 'Phase-local chat revision.', 'image_size': list(change.size)})
+    for source, destination in (('description', 'description'), ('caption', 'caption'),
+            ('initialState', 'initial_state'), ('finalState', 'final_state'), ('camera', 'camera'),
+            ('actions', 'actions'), ('characterMedia', 'character_media')):
+        value = getattr(plan, source)
+        if value is not None:
+            phase[destination] = copy.deepcopy(value)
+    for change in plan.sceneChanges:
+        if (change.start is None) != (change.end is None):
+            raise ValueError('sceneChanges cần cả start và end hoặc bỏ cả hai.')
+        if change.start is not None and not 0 <= change.start < change.end <= phase['duration']:
+            raise ValueError('Khoảng sửa sceneChanges phải nằm trong thời lượng phase.')
+    for check in plan.textChecks:
+        if not check.text.strip() or (check.time is not None and check.time > phase['duration']):
+            raise ValueError('textChecks cần nội dung chữ và thời điểm nằm trong phase.')
+    bind_script(candidate, text, style_id, add_missing=True)
+    errors = planner.validate(candidate, allow_empty_actions=True)
+    if errors:
+        raise ValueError('; '.join(errors))
+    validate_cues(candidate)
+    return candidate, asset_ids
+
+
+def add_assets(output, directory, script, phase, plan, messages, asset_ids):
     from image_asset_generator import ImageAssetGenerator, validate_png
     assets = mc.load_assets(output)
     originals = {image['id']: image for message in messages for image in message.get('images', [])}
     added = []
-    for change in plan.assets:
-        if any(type(n) is not int or not 1 <= n <= 4096 for n in change.size):
-            raise ValueError('Kích thước ảnh mới phải nằm trong 1..4096.')
-        asset_id = 'edit_' + uuid.uuid4().hex
+    for change, asset_id in zip(plan.assets, asset_ids):
         destination = output / 'assets' / (asset_id + '.png')
         if change.sourceImageId:
             image = originals.get(change.sourceImageId)
@@ -92,8 +196,8 @@ def add_assets(output, directory, script, phase, plan, messages):
                 if image_id not in originals:
                     raise ValueError('Ảnh tham khảo không thuộc hội thoại này.')
                 refs.append(directory / 'images' / image_id / 'reference.png')
-            for asset_id in change.referenceAssetIds:
-                row = next((row for row in assets if row['id'] == asset_id), None)
+            for reference_id in change.referenceAssetIds:
+                row = next((row for row in assets if row['id'] == reference_id), None)
                 if row is None:
                     raise ValueError('Tài nguyên tham khảo không thuộc preview.')
                 refs.append(output / row['file'])
@@ -111,9 +215,8 @@ def add_assets(output, directory, script, phase, plan, messages):
                'display_size': info['size'], 'transparent': change.transparent}
         assets.append(row)
         added.append({'id': asset_id, 'name': change.name, 'size': info['size']})
-        script['assets'].append({'id': asset_id, 'name': change.name, 'category': change.category,
-                                 'description': change.prompt or change.name, 'render_mode': 'png',
-                                 'render_reason': 'Phase-local chat revision.', 'image_size': info['size']})
+        definition = next(asset for asset in script['assets'] if asset['id'] == asset_id)
+        definition['image_size'] = info['size']
     write_json(output / 'png_assets.json', {'version': 1, 'assets': assets})
     return added
 
@@ -128,7 +231,7 @@ def refresh_media(output, script, context):
     return definitions
 
 
-def publish(storage, output, session, script, context, changed_index, code, emit):
+def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=()):
     """Restamp wrappers and recheck all phases; retain untouched bundles byte-for-byte."""
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
@@ -155,7 +258,8 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             saved = read_json(output / f'phase_{index}.scene.json')
         page = mc.scene_page(phase, saved['bundle'], fingerprint)
         emit(stage='checking')
-        report = mc.check_page(page, phase, output, motion=motion_checks(script, index))
+        report = mc.check_page(page, phase, output, motion=motion_checks(script, index),
+                               text_checks=text_checks if index == changed_index else ())
         report.update(fingerprint=fingerprint, artifact=mc.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
@@ -203,7 +307,8 @@ def execute(directory, emit, request=None):
         attachments = ['data:image/png;base64,' + base64.b64encode(screenshot.read_bytes()).decode()]
         attachments += ['data:image/png;base64,' + base64.b64encode((path / 'reference.png').read_bytes()).decode()
                         for _, path in current_images]
-        visual_context = {'phase': phase, 'assets': mc.load_assets(source), 'style': context,
+        visual_context = {'phase': phase, 'assets': mc.load_assets(source),
+                          'screenplayAssets': script['assets'], 'style': context,
                           'source': (source / f'phase_{index}.tsx').read_text(encoding='utf-8'),
                           'conversation': thread['messages'],
                           'attachedImageOrder': ['current-preview', *[key for key, _ in current_images]]}
@@ -218,11 +323,18 @@ def execute(directory, emit, request=None):
                 plan = EditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
                 if any(plain(change.name) in named_kits for change in plan.assets):
                     raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
+                if plan.intent == 'edit':
+                    candidate, asset_ids = prepare_edit(script, index, plan, last['text'], context['id'],
+                                                        thread['messages'], visual_context['assets'])
                 break
             except ValueError as error:
                 if attempt == 2:
-                    raise ValueError('AI chưa trả được kế hoạch sửa hợp lệ.') from error
-                feedback = '\nRepair JSON: ' + str(error)
+                    raise ValueError('Không lập được kế hoạch sửa hợp lệ sau 3 lần: ' + str(error)) from error
+                feedback = ('\nPREVIOUS PLAN:\n' + plan.model_dump_json() if plan else '')
+                feedback += ('\nREPAIR PLAN ERROR:\n' + str(error)
+                             + '\nUse sceneChanges for source/node edits; actions are only valid screenplay motion. '
+                               'Return the complete corrected plan as JSON.')
+        write_json(work / 'plan.json', plan.model_dump(mode='json'))
         if plan.intent == 'answer':
             write_json(work / 'result.json', {'message': plan.message})
             return
@@ -240,19 +352,10 @@ def execute(directory, emit, request=None):
             snapshot = publish(storage, output, session, script, context, index, None, emit)
             message = 'Đã hoàn tác lần sửa gần nhất của phase này.'
         else:
+            script = candidate
+            phase = script['phases'][index - 1]
             emit(stage='images')
-            added = add_assets(output, directory, script, phase, plan, thread['messages'])
-            if plan.description is not None:
-                phase['description'] = plan.description
-            if plan.actions is not None:
-                phase['actions'] = plan.actions
-            if plan.characterMedia is not None:
-                phase['character_media'] = plan.characterMedia
-            from character_media import bind_script
-            bind_script(script, last['text'], context['id'], add_missing=True)
-            errors = planner.validate(script)
-            if errors:
-                raise ValueError('; '.join(errors))
+            added = add_assets(output, directory, script, phase, plan, thread['messages'], asset_ids)
             refresh_media(output, script, context)
             from character_media import load_media
             prompt = (mc.scene_prompt(script, index, context, None, mc.load_assets(output),
@@ -260,7 +363,12 @@ def execute(directory, emit, request=None):
                       + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                       + '\nUSER CONVERSATION:\n' + json.dumps(thread['messages'], ensure_ascii=False)
                       + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)
-                      + '\nUse allocated IDs for new assets. Keep original kit character identity and reuse existing artwork unless requested.')
+                      + '\nUse allocated IDs for new assets. Keep original kit character identity and reuse existing artwork unless requested.'
+                      + '\nApply EVERY sceneChanges instruction directly to the current source, including code-only nodes. '
+                        'Targets may be literal text or source refs, not just asset IDs. Make the smallest source changes '
+                        'that fulfill the latest request; preserve unrelated geometry, motion and timing. '
+                        'Do not restore content removed by prior successful edits. The latest request supersedes '
+                        'conflicting earlier requests. Return the complete TSX module. Satisfy all textChecks.')
             feedback = ''
             for attempt in range(3):
                 emit(stage='generating')
@@ -269,7 +377,8 @@ def execute(directory, emit, request=None):
                     result = planner.extract_json(raw)
                     if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                         raise ValueError('Cần JSON chỉ chứa chuỗi code TSX.')
-                    snapshot = publish(storage, output, session, script, context, index, result['code'], emit)
+                    snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
+                                       text_checks=[check.model_dump(mode='json') for check in plan.textChecks])
                     break
                 except (ValueError, KeyError) as error:
                     (output / 'snapshot.json').unlink(missing_ok=True)

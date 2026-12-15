@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, Clock3, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { SectionHeading } from "./components";
-import { safeSourceUrl, signature, type ProjectDraft } from "./types";
+import { safeSourceUrl, type ProjectDraft } from "./types";
+import { isPhaseEditPreview, previewMatchesSource } from "./previewState";
 import s from "./Studio.module.css";
 
 export default function ScenePanel({ project, selectedId, onSelect }: {
@@ -11,7 +12,7 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
-  const resolved = project.snapshot?.sourceSignature === signature(project) ? project.snapshot : undefined;
+  const resolved = previewMatchesSource(project) || isPhaseEditPreview(project) ? project.snapshot : undefined;
   const durationOf = (id: string, fallback: number) => resolved?.phases.find(p => p.id === id)?.duration ?? fallback;
   const total = project.scenes.reduce((sum, scene) => sum + durationOf(scene.id, scene.duration), 0);
   const estimated = !resolved && project.scenes.some(scene => scene.voiceover || scene.duration_status === "estimated");

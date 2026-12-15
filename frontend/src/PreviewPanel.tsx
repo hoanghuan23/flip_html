@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Film, Pencil,
   CheckCircle2, AlertCircle, Trash2 } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
-import { signature, type ProjectDraft } from "./types";
+import { type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
-import { styleRevision, useStyleCatalog } from "./styleConfig";
+import { useStyleCatalog } from "./styleConfig";
+import { previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
 import PhaseChat from "./PhaseChat";
 import type { PhaseEditing } from "./usePhaseEdits";
@@ -32,8 +33,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
-  const stale = !!snapshot && (snapshot.sourceSignature !== signature(project) ||
-    (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId));
+  const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
   const threePreview = snapshot?.renderer?.startsWith("three-motion-");
   const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-") || threePreview;

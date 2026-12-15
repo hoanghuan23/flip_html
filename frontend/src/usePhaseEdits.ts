@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./services";
 import { useStudio } from "./store";
-import { signature, type PipelineUsage, type PreviewSnapshot, type ProjectDraft, type RenderJob } from "./types";
+import { type PipelineUsage, type PreviewSnapshot, type ProjectDraft, type RenderJob } from "./types";
+import { previewMatchesSource } from "./previewState";
 
 export interface PendingPhaseImage { filename: string; dataUrl: string; useAs: "reference" | "asset" }
 export interface PhaseChatImage { id: string; filename: string; url: string; useAs: "reference" | "asset" }
@@ -35,7 +36,9 @@ export function usePhaseEdits(project: ProjectDraft, successfulExport?: RenderJo
     const current = projectRef.current;
     const previous = sessionRef.current;
     if (previous?.id === value.id && value.revision < previous.revision) return;
-    if (value.projectId !== current.id || value.snapshot.sourceSignature !== signature(current) ||
+    const continuingEdit = value.snapshotIds.includes(current.snapshot?.id || "") &&
+      (current.phaseEditSessionId === value.id || current.snapshot?.editSessionId === value.id);
+    if (value.projectId !== current.id || (!previewMatchesSource(current, value.snapshot) && !continuingEdit) ||
         (!value.snapshotIds.includes(current.snapshot?.id || "") && current.phaseEditSessionId !== value.id)) return;
     setSession(value); sessionRef.current = value;
     setUnavailable("");

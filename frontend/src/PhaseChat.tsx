@@ -44,7 +44,7 @@ export default function PhaseChat({ phaseId, phaseName, time, editing, disabledR
       <button type="button" className={s.iconButton} onClick={onClose} aria-label="Đóng chat sửa phase"><X size={16} /></button></div>
     <p className={s.phaseChatHint}>Mô tả điều muốn sửa hoặc gửi ảnh để AI dễ hình dung. Lời đọc và thời lượng được giữ nguyên.</p>
     <div className={s.phaseConversation} aria-label="Hội thoại sửa phase" aria-live="polite">
-      {!thread?.messages.length && <p>Ví dụ: “Đưa nhân vật sang trái và cho tiêu đề xuất hiện chậm hơn.”</p>}
+      {!thread?.messages.length && <p>Bạn có thể yêu cầu nhiều thay đổi cùng lúc. Ví dụ: “Xóa tiêu đề, đưa nhân vật sang trái và thêm hiệu ứng bụi khi chạy.”</p>}
       {thread?.messages.map(message => <div key={message.id} className={message.role === "user" ? s.phaseUserMessage : s.phaseAssistantMessage}>
         <strong>{message.role === "user" ? "Bạn" : "AI"}</strong><p>{message.text}</p>
         {message.images.map(image => <a key={image.id} href={image.url} target="_blank" rel="noreferrer">

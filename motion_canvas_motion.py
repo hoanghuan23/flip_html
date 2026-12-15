@@ -210,10 +210,11 @@ def scene_page(phase, bundle, fingerprint):
             'window.previewReady.then(window.__motionResolve,window.__motionReject);</script></body></html>')
 
 
-def check_page(page, phase, output, *, screenshot=None, motion=None):
+def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=()):
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
                                'motionChecks': motion or [],
+                               'textChecks': list(text_checks),
                                **({'screenshot': str(screenshot)} if screenshot else {})}, timeout=120)
     if not result.get('passed'):
         raise ValueError('Motion Canvas: ' + '; '.join(result.get('errors', ['Browser check failed'])))

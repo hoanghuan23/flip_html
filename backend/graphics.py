@@ -87,7 +87,8 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     from plant_kurzge import validate
     output = resolve_output(storage / 'previews', job['id'])
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
-    errors = validate(script)
+    # An edited phase may intentionally become still after its last subject is removed.
+    errors = validate(script, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
     project_script(script)

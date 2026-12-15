@@ -4,7 +4,7 @@ const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
 const {actionTimes, reviewMotion} = require('./motion-quality.cjs');
-const {reviewTextLayout} = require('./text-layout.cjs');
+const {reviewTextLayout, reviewTextChecks} = require('./text-layout.cjs');
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const root = path.resolve(input.root);
@@ -56,13 +56,18 @@ async function main() {
     await mount();
     const samples = [];
     const textLayoutReports = [];
+    const textChecks = input.textChecks ?? [];
+    const textCheckReports = [];
     const motionChecks = input.motionChecks ?? [];
     const motionTargets = [...new Set([...motionChecks.map(check => check.key), ...(input.inspectionTargets ?? [])])];
     const motionReports = [];
     for (const fps of input.fpses ?? [30]) {
       const times = [...new Set([0, Math.min(.2, input.duration / 4), input.duration / 2,
-        input.duration * .83, input.duration, ...(input.sampleTimes ?? []), ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
+        input.duration * .83, input.duration, ...(input.sampleTimes ?? []),
+        ...textChecks.filter(check => check.time != null).map(check => check.time),
+        ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
       const actionSamples = [];
+      const textSamples = [];
       for (const t of times) {
         const sample = await page.evaluate(({t, fps, motionTargets}) => window.motionFrame(t, fps, motionTargets), {t, fps, motionTargets});
         samples.push({t, fps, hash: sample.hash, different: sample.different,
@@ -71,8 +76,12 @@ async function main() {
         textLayoutReports.push({t, fps, checked: sample.texts?.length ?? 0, errors: layoutErrors,
           ...(input.includeTextBounds ? {texts: sample.texts} : {})});
         errors.push(...layoutErrors.map(error => `${t.toFixed(2)}s: ${error}`));
+        textSamples.push({t, texts: sample.visibleTexts ?? sample.texts});
         actionSamples.push({t, subjects: sample.subjects, media: sample.media});
       }
+      const textErrors = reviewTextChecks(textChecks, textSamples);
+      textCheckReports.push({fps, checks: textChecks, passed: !textErrors.length, errors: textErrors});
+      errors.push(...textErrors);
       for (const check of motionChecks) {
         const report = reviewMotion(check, actionSamples);
         motionReports.push({...report, fps});
@@ -95,7 +104,7 @@ async function main() {
       await page.screenshot({path: input.screenshot});
     }
     process.stdout.write(JSON.stringify({passed: !errors.length, errors: [...new Set(errors)],
-      sampledFrames: samples.length, samples, motionReports, textLayoutReports, visualReview: 'requires_frame_inspection'}));
+      sampledFrames: samples.length, samples, motionReports, textLayoutReports, textCheckReports, visualReview: 'requires_frame_inspection'}));
   } finally {await browser.close();}
 }
 main().catch(error => {process.stderr.write(String(error.stack ?? error)); process.exitCode = 1;});

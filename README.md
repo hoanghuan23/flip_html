@@ -103,8 +103,26 @@ hoặc tài nguyên hợp lệ cần bấm **Tạo** để có bản hỗ trợ 
 vẫn giữ nguyên; hai nút cũ **Tạo lại animation** và **Chat với AI** trong preview,
 cùng nút chat kịch bản, đã được thay bằng luồng sửa phase này.
 
+Bản sửa phase là một preview đã dựng độc lập, dùng kịch bản và phong cách đã
+lưu trong snapshot. Khi sửa xong, giao diện không yêu cầu tạo lại preview và
+cho phép xuất lại ngay, kể cả sau khi tải lại trang hoặc danh mục phong cách
+được cập nhật. Các lựa chọn ở mục tạo video không làm mất quyền xuất bản sửa
+đang xem. Trong lúc worker đang sửa, nút xuất vẫn chờ đến khi sửa hoàn tất.
+
 Hội thoại, ảnh gốc, ảnh tham khảo thu nhỏ, tác vụ và thống kê token nằm trong
 `storage/phase_edits/<id>/`; các snapshot mới nằm trong `storage/previews/`.
+Với Motion Canvas, kế hoạch sửa tách `sceneChanges` (thêm/xóa/thay phần tử,
+sửa chữ, bố cục, màu sắc, layer, chuyển động và hiệu ứng trong source) khỏi
+`actions` chuyển động của kịch bản. Phần tử viết bằng code có thể được chỉ định
+bằng nội dung chữ, ref/key hoặc mô tả trực quan, không cần giả thành asset ảnh.
+Một lượt có thể chứa nhiều thay đổi và giới hạn từng thay đổi bằng `start/end`.
+Kế hoạch được kiểm tra và tự sửa tối đa ba lần trước khi tạo ảnh; bản kế hoạch
+hợp lệ được lưu tại `operations/<requestId>/plan.json`. Ảnh mới có thể dùng
+`assetId` riêng để actions tham chiếu ngay trong kế hoạch, không thay ảnh gốc.
+Các `textChecks` kiểm tra chữ code cần xuất hiện/biến mất trên những khung hình
+được lấy mẫu (hoặc tại `time` cụ thể), rồi đưa lỗi trở lại bước sửa code.
+Kiểm tra này không đọc chữ đã nằm trong ảnh PNG và không thay thế việc xem lại
+toàn bộ hình ảnh. Lời đọc, audio, thời lượng và thứ tự phase vẫn được giữ nguyên.
 Tải lại trang hoặc chuyển dự án không hủy worker. Tác vụ dang dở khi server
 khởi động lại được đánh dấu lỗi; preview tốt gần nhất vẫn được giữ. Mỗi phiên
 chỉ xử lý một yêu cầu và dùng revision cùng `requestId` để chống xung đột/gửi trùng.

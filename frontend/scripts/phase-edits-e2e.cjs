@@ -107,12 +107,18 @@ function finish() {
     const waitReady = () => page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Sửa phase này' && !button.disabled));
     const waitWorking = () => page.waitForFunction(() => document.querySelector('[class*="phaseChatStatus"]')?.textContent.includes('AI đang phân tích'));
     const openDetails = () => page.$eval('details[class*="animationDetails"]', node => {node.open = true;});
+    const chooseOtherPhase = async () => {
+      const selector = 'button[aria-pressed="false"][class*="phaseButton"]';
+      // Keep the click below the sticky header, including after chat layout changes.
+      await page.$eval(selector, node => node.scrollIntoView({block: 'center', behavior: 'instant'}));
+      await page.click(selector);
+    };
     await openDetails();
     assert.equal(await disabled('Sửa phase này'), true);
     await click('Xuất video');
     await waitReady();
     assert.equal(renderJobs.size, 1);
-    await page.click('button[aria-pressed="false"][class*="phaseButton"]');
+    await chooseOtherPhase();
     await click('Sửa phase này');
     await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Dùng ảnh này làm nền');
     const chooserPromise = page.waitForFileChooser(); await click('Thêm ảnh');
@@ -134,16 +140,24 @@ function finish() {
     assert.equal(await page.$eval('button[aria-pressed="true"][class*="phaseButton"]', node => node.textContent.includes('Phase 2')), true);
     assert.equal(renderJobs.size, 1, 'Chat never auto-exports');
     assert.ok((await page.content()).includes('Có chỉnh sửa chưa xuất video'));
+    assert.ok(!(await page.content()).includes('Cần cập nhật preview'));
+    assert.equal(await disabled('Xuất video'), false, 'A checked edit can be exported immediately');
+    // The saved edit keeps its style even if the library is updated before reload.
+    styles.styles.find(style => style.id === root.styleId).revision = root.styleRevision + 1;
     const reloadSeed = await page.evaluateOnNewDocument(id => {
       if (window.top !== window) return;
       const state = JSON.parse(localStorage.getItem('ai-video-studio:v1')); state.projects[0].videoJobId = id;
+      state.projects[0].styleId = 'art-svg'; // Generation controls are independent of the edited snapshot.
       localStorage.setItem('ai-video-studio:v1', JSON.stringify(state));
     }, pipelineId);
     await page.reload({waitUntil: 'networkidle0'}); await page.removeScriptToEvaluateOnNewDocument(reloadSeed.identifier); await openDetails(); await waitReady();
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].snapshot.id === id, {}, first);
+    assert.ok(!(await page.content()).includes('Cần cập nhật preview'));
+    assert.ok(!(await page.content()).includes('Kịch bản hoặc phong cách đã thay đổi'));
+    assert.equal(await disabled('Xuất video'), false, 'Reload must retain export access to the edited revision');
     await click('Sửa phase này');
     assert.equal(await page.$eval('[aria-label="Hội thoại sửa phase"]', node => node.textContent.includes('Dùng ảnh này làm nền')), false);
-    await page.click('button[aria-pressed="false"][class*="phaseButton"]');
+    await chooseOtherPhase();
     await page.waitForFunction(() => document.querySelector('[aria-label="Hội thoại sửa phase"]')?.textContent.includes('Dùng ảnh này làm nền'));
     await click('Hoàn tác lần sửa gần nhất');
     await waitWorking();
@@ -154,7 +168,8 @@ function finish() {
     const latest = finish(); await waitReady();
     assert.notEqual(latest, undone);
     rejectExport = true; await click('Xuất video');
-    await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent.includes('Render fixture failed'));
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')]
+      .some(node => node.textContent.includes('Render fixture failed')));
     assert.equal(await page.$$('video[aria-label="Video MP4 đã xuất"]').then(v => v.length), 1, 'Prior MP4 stays visible');
     await click('Xuất video');
     await page.waitForFunction(() => !document.body.textContent.includes('Có chỉnh sửa chưa xuất video'));
