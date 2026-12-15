@@ -112,9 +112,9 @@ def cue_time(alignment, phrase):
     return alignment['character_start_times_seconds'][index] if index >= 0 else None
 
 
-def synthesize_at_cues(text, cues, cache, *, positions=None):
+def synthesize_at_cues(text, cues, cache):
     """Synthesize at exact visual cue boundaries; the stitched WAV has exact cue times."""
-    positions = positions or {cue: text.index(cue) for cue in cues}
+    positions = {cue: text.index(cue) for cue in cues}
     boundaries = sorted(set(positions.values()))
     starts = [0, *(index for index in boundaries if index > 0)]
     pieces = [text[start:end] for start, end in zip(starts, [*starts[1:], len(text)])]
@@ -157,18 +157,7 @@ def prepare_narration(script, output, cache, on_progress=None):
             on_progress('narration', index, len(phases))
         events = phase.get('illustration_events', [])
         cues = [event['cue'] for event in events if event['operation'] != 'hide']
-        three = script.get('schema_version', '').startswith('three-motion-')
-        if three:
-            cues += [item['cue'] for key in ('actions', 'annotations') for item in phase.get(key, []) if item.get('cue')]
-            cues = list(dict.fromkeys(cues))
-            if any(cue not in phase['voiceover'] or phase['voiceover'].find(cue) != phase['voiceover'].rfind(cue) for cue in cues):
-                raise ValueError('Cue 3D phải xuất hiện đúng một lần trong lời đọc.')
-        cue_positions = None
-        if script.get('schema_version') == 'three-motion-v2' and cues:
-            from three_cues import cue_key
-            cue_positions = {cue_key(item): phase['voiceover'].index(item['cue']) + item.get('cue_offset', 0)
-                             for key in ('actions','annotations') for item in phase.get(key,[]) if item.get('cue')}
-        audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache, **({'positions':cue_positions} if cue_positions else {})) if cues else
+        audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
                         synthesize(phase['voiceover'], cache))
         duration = math.ceil(saved['duration'] * 30) / 30
         if duration > 120:
@@ -181,29 +170,14 @@ def prepare_narration(script, output, cache, on_progress=None):
         metadata.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
         old = phase['duration']
         for action in phase['actions']:
-            timing_key = cue_key(action) if cue_positions and action.get('cue') else action.get('cue')
-            start = (saved.get('cue_times', {}).get(timing_key) if three else
-                     cue_time(saved['alignment'], action.get('cue')))
-            old_window = action['end'] - action['start']
+            start = cue_time(saved['alignment'], action.get('cue'))
             action['start'] = start if start is not None else action['start'] / old * duration
             action['end'] = min(duration, max(action['start'] + 1 / 30,
-                                            action['start'] + old_window / old * duration if three and start is not None
-                                            else action['end'] / old * duration))
-            if three and action['end'] <= action['start']:
-                raise ValueError('Cue quá sát cuối lời đọc; hãy chia lại hành động.')
+                                            action['end'] / old * duration))
         # Kit cues use phase seconds too; keep them on the measured timeline.
         for cue in phase.get('character_media', []):
             cue['start'] = cue['start'] / old * duration
             cue['end'] = cue['end'] / old * duration
-        if three:
-            phase['cue_times'] = saved.get('cue_times', {})
-            # TTS changes durations; end a previous highlight before the next
-            # mention of that same part so repeated names stay valid.
-            for target_id in {a['target'] for a in phase['actions'] if a['type'] == 'highlight'}:
-                ordered = sorted((a for a in phase['actions'] if a['type'] == 'highlight' and a['target'] == target_id),
-                                 key=lambda a: a['start'])
-                for left, right in zip(ordered, ordered[1:]):
-                    left['end'] = min(left['end'], right['start'])
         for event in events:
             if event['operation'] == 'hide':
                 event['time'] = event.get('fraction', 0) * duration

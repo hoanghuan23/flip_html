@@ -95,9 +95,6 @@ def validate_edit_source(output, snapshot):
     context = read_json(output / 'render_config.json')
     script = read_json(output / 'kich_ban.json')
     engine = engine_for_context(context)
-    if context.get('render_engine', 'motion-canvas') != 'motion-canvas':
-        engine.validate_published(output, script, snapshot['revision'], context)
-        return
     if snapshot.get('renderer') != engine.VERSION or snapshot.get('complete') is False:
         raise ValueError('Preview không phải bản Motion Canvas hoàn chỉnh.')
     phases = script['phases']

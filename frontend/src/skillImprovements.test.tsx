@@ -19,12 +19,12 @@ const trigger = (html: string) => html.match(/<button[^>]*aria-haspopup="dialog"
 it("limits learning to the three bundled Motion Canvas styles, using snapshot identity", () => {
   for (const id of ["character-cartoon", "art-svg", "data-visualization"]) {
     const project = projectFor(id);
-    project.styleId = "3d-technical-animation"; // Generation controls do not choose the learning target.
+    project.styleId = "nguoi-que"; // Generation controls do not choose the learning target.
     expect(trigger(render(project))).toBeTruthy();
   }
-  expect(trigger(render(projectFor("3d-technical-animation", "three-motion-v2")))).toBeUndefined();
+  expect(trigger(render(projectFor("nguoi-que", "legacy-renderer-v1")))).toBeUndefined();
   expect(trigger(render(projectFor("mo-phong-giai-phau-y-khoa")))).toBeUndefined();
-  expect(trigger(render(projectFor("art-svg", "three-motion-v2")))).toBeUndefined();
+  expect(trigger(render(projectFor("art-svg", "legacy-renderer-v1")))).toBeUndefined();
 });
 
 it("blocks learning for incomplete previews and active creation/editing", () => {

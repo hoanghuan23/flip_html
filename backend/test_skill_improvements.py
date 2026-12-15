@@ -130,7 +130,7 @@ class ImprovementTests(unittest.TestCase):
         with self.assertRaises(EditConflict):
             self.manager.open(OpenImprovement(projectId='other', snapshotId=self.current_id))
         snapshot = read_json(self.storage / 'previews' / self.current_id / 'snapshot.json')
-        snapshot.update(styleId='3d-technical-animation', renderer='three-motion-v2')
+        snapshot.update(styleId='nguoi-que', renderer='legacy-renderer-v1')
         write_json(self.storage / 'previews' / self.current_id / 'snapshot.json', snapshot)
         with self.assertRaises(ValueError):
             self.open()

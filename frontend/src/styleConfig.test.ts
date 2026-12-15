@@ -16,6 +16,7 @@ it("loads the character cartoon choice and skill paths from the shared config", 
   expect(newProject()).toMatchObject({ categoryId: defaultCategoryId, styleId: defaultStyleId });
   for (const category of categories)
     expect(category.allowedStyles.every((id) => styles.some((style) => style.id === id))).toBe(true);
+  expect(styles.some((style) => style.id === "3d-technical-animation")).toBe(false);
 });
 
 it("restores saved draft styles and labels for unconfigured IDs", () => {

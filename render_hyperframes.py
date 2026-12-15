@@ -127,7 +127,6 @@ def read_scene(path: Path, entry=None) -> Scene:
     data = meta.data("scene-data")
     has_metadata = isinstance(data, dict) and isinstance(data.get("phase"), dict)
     kind = ('motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
-            else 'three' if has_metadata and data.get('renderer', '').startswith('three-motion-')
             else 'html' if has_metadata and data.get('renderer', '')
             else 'png' if has_metadata else 'html')
     is_png = kind == 'png'
@@ -217,7 +216,7 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
     (() => {{
       const iframe = document.getElementById("{scene_id}-preview");
       const duration = {number(scene.duration)};
-      const motionCanvas = {str(scene.kind in ('motion-canvas', 'three')).lower()};
+      const motionCanvas = {str(scene.kind == 'motion-canvas').lower()};
       let requestId = 0;
       const requests = new Map();
       if (motionCanvas) window.addEventListener("message", event => {{
@@ -317,7 +316,7 @@ def export_source(source: str) -> str:
     """Chỉ thay bố cục bản sao xuất video, giữ runtime và preview gốc."""
     metadata = MetadataParser(source)
     data = metadata.data('scene-data')
-    if isinstance(data, dict) and data.get('renderer', '').startswith(('motion-canvas-', 'three-motion-')):
+    if isinstance(data, dict) and data.get('renderer', '').startswith('motion-canvas-'):
         # Motion Canvas measures shapes/text in an off-screen DOM tree outside #stage.
         # Hiding those nodes collapses every filled shape and text to zero size.
         # Its trusted page is already a full-frame canvas without playback UI.

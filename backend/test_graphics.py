@@ -159,7 +159,8 @@ class GraphicsApiTests(unittest.TestCase):
 
     def test_rejects_missing_foreign_or_unfinished_script_and_wrong_style(self):
         for changes, code in [({'scriptId': 'b'*32}, 409), ({'projectId': 'another-project'}, 409),
-                              ({'styleId': 'flat'}, 422), ({'categoryId': 'unknown_category'}, 422)]:
+                              ({'styleId': 'flat'}, 422), ({'styleId': '3d-technical-animation'}, 422),
+                              ({'categoryId': 'unknown_category'}, 422)]:
             response = self.client.post('/api/graphics', json={**self.config, **changes})
             self.assertEqual(response.status_code, code, response.text)
         source = resolve_output(self.root / 'scripts', 'a'*32) / 'job.json'

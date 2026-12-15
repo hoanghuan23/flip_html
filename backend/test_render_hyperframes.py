@@ -58,18 +58,18 @@ class RenderHyperframesTests(unittest.TestCase):
         selected = render.collect_scenes([root / "phase_2.html", root / "phase_1.html"])
         self.assertEqual([s.duration for s in selected], [2.5, 1.25])
 
-    def test_export_uses_one_worker_for_2d_and_three(self):
+    def test_export_uses_one_worker_for_html_and_motion_canvas(self):
         root = self.html_preview()
-        for three in (False, True):
-            with self.subTest(three=three):
+        for motion in (False, True):
+            with self.subTest(motion=motion):
                 scene = root / 'phase_1.html'
-                if three:
+                if motion:
                     scene.write_text('<html><body><script type="application/json" id="scene-data">'
-                                     '{"renderer":"three-motion-v1","phase":{"duration":1.25}}'
+                                     '{"renderer":"motion-canvas-v1","phase":{"duration":1.25}}'
                                      '</script><script>window.renderAt=function(t){};</script></body></html>')
                 with patch.object(render, 'run') as run, patch.object(render, 'verify_video'), \
                         patch.object(render.shutil, 'which', return_value='/bin/tool'), contextlib.redirect_stdout(io.StringIO()):
-                    result = render.main(['--input', str(scene), '--output', str(self.root / f'video-{three}.mp4'),
+                    result = render.main(['--input', str(scene), '--output', str(self.root / f'video-{motion}.mp4'),
                                           '--hyperframes-command', 'fixture-cli'])
                 self.assertEqual(result, 0)
                 command = run.call_args_list[-1].args[0]

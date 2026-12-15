@@ -131,13 +131,13 @@ const server = http.createServer(async (req, res) => {
     assert.ok(fits,'Mobile dialog fits viewport');
     await page.screenshot({path:'/tmp/skill-improvements-mobile.png'});
     await page.click('button[aria-label="Đóng chat cải tiến Skill"]');
-    root={...root,styleId:'3d-technical-animation',renderer:'three-motion-v2'};
+    root={...root,styleId:'nguoi-que',renderer:'legacy-renderer-v1'};
     const unsupported=await page.evaluateOnNewDocument(root=>{
       const state=JSON.parse(localStorage.getItem('ai-video-studio:v1'));state.projects[0].snapshot=root;
       localStorage.setItem('ai-video-studio:v1',JSON.stringify(state));
     },root);
     await page.reload({waitUntil:'networkidle0'});await page.removeScriptToEvaluateOnNewDocument(unsupported.identifier);
-    assert.equal(await page.$(trigger),null,'3D must not expose the improvement action');
+    assert.equal(await page.$(trigger),null,'Unsupported style must not expose the improvement action');
     assert.deepEqual(errors,[]);
     console.log('PASS: 2D gating, actual snapshot style, initial analysis, explanations, explicit update, close/reopen/reload, stale analysis and reanalysis, mobile layout, no browser errors.');
   } finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}

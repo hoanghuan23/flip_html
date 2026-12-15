@@ -284,9 +284,6 @@ def execute(directory, emit, request=None):
     source = resolve_output(storage / 'previews', operation['baseSnapshotId'])
     script = read_json(source / 'kich_ban.json')
     context = read_json(source / 'render_config.json')
-    if context.get('render_engine') == 'three-motion':
-        from .three_phase_edits import execute_three
-        return execute_three(directory, emit, request)
     validate_edit_source(source, session['snapshot'])
     index = next(i for i, phase in enumerate(script['phases'], 1) if str(phase['id']) == operation['phaseId'])
     phase = script['phases'][index - 1]

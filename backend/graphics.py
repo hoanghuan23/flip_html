@@ -99,8 +99,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))
     if metadata.get('renderer') != VERSION:
         raise ValueError('Preview không khớp engine đã chọn. Hãy tạo lại đồ họa.')
-    if context.get('render_engine', 'motion-canvas') == 'motion-canvas':
-        restore_motion_canvas_pages(output, script, fingerprint, context, completed)
+    restore_motion_canvas_pages(output, script, fingerprint, context, completed)
     validate_published(output, script, fingerprint, context, completed)
     partial = completed is not None
     if partial and not 1 <= completed <= len(script['phases']):
@@ -159,7 +158,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
                 'complete': not partial, 'totalPhases': len(script['phases']),
                 'width': 1920, 'height': 1080, 'phases': rows,
                 'styleRevision': context.get('style_revision', 1),
-                'assetMode': 'model' if VERSION.startswith('three-motion-') else 'code' if code_only_script(script) else 'mixed',
+                'assetMode': 'code' if code_only_script(script) else 'mixed',
                 **({'tokenUsage': usage} if usage is not None else {})}
     target = output / ('preview.json' if partial else 'snapshot.json')
     temporary = target.with_suffix('.tmp')
@@ -195,11 +194,7 @@ class GraphicsJobManager(ScriptJobManager):
         from render_engines import engine_for_context
         VERSION = engine_for_context(context).VERSION
         from png_assets import normalize_assets, image_specs
-        if context.get('render_engine') == 'three-motion':
-            if script.get('schema_version') != VERSION:
-                raise GraphicsInputError('Phong cách 3D cần kịch bản 3D mới. Bấm Tạo để lập lại kịch bản theo mô hình.')
-            request = request.model_copy(update={'previewOnly': False})
-        elif not image_specs(normalize_assets(script, context)):
+        if not image_specs(normalize_assets(script, context)):
             request = request.model_copy(update={'previewOnly': False})
         identity = {'config': config, 'script': hashlib.sha256(raw).hexdigest(),
                     'style': context, 'renderer': VERSION}
@@ -342,8 +337,7 @@ class GraphicsJobManager(ScriptJobManager):
                         self.update(job_id, stage=event['stage'], completed=event.get('completed', current.get('completed', 0)),
                                     total=event.get('total', current.get('total', 0)),
                                     **result,
-                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases')
-                                       and not job.get('renderer', '').startswith('three-motion-') else {}))
+                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases') else {}))
                     if event.get('status') in ('succeeded', 'failed'):
                         outcome = event
                 code = process.wait()

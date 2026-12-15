@@ -17,67 +17,6 @@ bản nháp cũ được giữ để không làm mất liên kết với preview
 config không xuất hiện trong lựa chọn mới. Mã tạo kit nhân vật từ bộ phận đã được gỡ.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
-## Three.js: video kỹ thuật 3D
-
-Phong cách **3D Technical Animation** (revision 4) dùng `three-motion-v2` cho video
-mới. Nhập chủ đề hoặc kịch bản từng cảnh, chọn phong cách và bấm **Tạo**: nghiên
-cứu → thiết kế mô hình và kịch bản → tạo GLB cục bộ → audio → preview → MP4.
-Không cần thêm mô hình vào thư viện cho từng chủ đề. Bộ dựng nhận dữ liệu hình
-học có giới hạn, không thực thi mã do AI sinh và không sinh PNG cho bộ phận.
-
-Tất cả mô hình dùng **studio trắng** dựng sẵn, ánh sáng mềm, vật liệu kim loại,
-sơn, đồng và bóng đổ. Không tạo ray, cây, cỏ, nhà hoặc phong cảnh. Bộ phận được
-nhắc trong lời đọc phát sáng vàng rõ bằng emissive và bloom rồi trở lại vật liệu
-gốc. Highlight có cue nguyên văn; nhãn và tên gọi trong `speech_names` giúp bổ sung
-những lượt nhắc bị thiếu. VieNeu ghép audio ở các ranh giới cue để có mốc chính xác.
-Khi câu giống nhau lặp lại, `cue_offset` giữ mốc ngay tại tên bộ phận bên trong
-cụm từ đã phân biệt. Runtime tạm làm trong những lớp chắn giữa camera và bộ
-phận đang highlight, rồi trả lại trạng thái gốc khi hết lượt nhắc.
-
-AI nghiên cứu cấu tạo, bộ phận và nguyên lý cho cả chủ đề ngắn và kịch bản chi
-tiết. Công cụ web phụ thuộc dịch vụ văn bản đã cấu hình: có tra cứu thì lưu nguồn;
-không có thì đánh dấu `unverified`, không coi là dữ kiện đã được kiểm chứng.
-Kịch bản chi tiết giữ nguyên số cảnh, tên và lời đọc gốc.
-
-`assembly` chứa bộ phận có ID ổn định, vật liệu, phân cấp, điểm neo, trục chuyển
-động và hướng tách. Bộ dựng hỗ trợ box, cylinder, cone, sphere, torus, capsule,
-annular sector, tube, extrude, lathe và sao chép theo hàng/vòng. Chuyển động gồm
-quay, tịnh tiến, dao động, quan hệ driver/tỷ số và hành trình piston slider-crank
-(riêng hành trình, chưa giải hướng thanh truyền). AI nhận lỗi schema và lỗi biên
-dịch hình học để sửa tối đa hai lần. Giới hạn: 64 bộ phận logic, 1500 mesh,
-600.000 tam giác và 32 MB GLB. Đây là mô hình giáo dục, chưa phải CAD hoặc mô
-phỏng lực, điện từ, lưu chất, nhiệt hay biến dạng. Những chi tiết đơn giản hóa
-được lưu trong `assembly.limitations`.
-
-Camera có tọa độ tương đối theo bán kính mô hình hoặc tọa độ tuyệt đối cho cận
-cảnh. Hành động gồm `operate`, `rotate`, `translate`, `explode`, `section`,
-`opacity`, `visibility`, `highlight`. Trạng thái tính từ thời gian tuyệt đối,
-không phụ thuộc thứ tự render. Toàn bộ cảnh dùng chung một mô hình.
-
-Snapshot lưu `assembly.json`, GLB, catalog, bundle và kế hoạch từng cảnh, được
-kiểm tra hash. Preview và MP4 dùng cùng tài nguyên. Chỉnh cảnh cho phép đổi camera,
-chuyển động, trạng thái nhìn thấy và highlight với cue audio đã có; giữ lời đọc,
-audio và hình học bất biến. Muốn đổi cấu tạo thì tạo lại kịch bản bằng luồng chính.
-Sửa và hoàn tác cảnh tạo snapshot mới.
-
-Cài dependency qua `cd frontend && npm ci`. Máy chạy preview/render cần Chrome
-và WebGL 2. Runtime, mô hình và font được nhúng cục bộ; preview/export không tải
-CDN. Xuất video dùng một worker để giảm RAM và số context WebGL đồng thời.
-
-CLI dùng chung luồng với web:
-
-```bash
-python3 generate_kurzge.py --input noi_dung.txt --style 3d-technical-animation --output storage/previews/technical-moi
-python3 render_hyperframes.py --input storage/previews/technical-moi --output videos/technical-moi.mp4
-python3 -m unittest backend.test_three_v2 backend.test_three_motion
-```
-
-Preview `three-motion-v1` cũ vẫn dùng runtime và mô hình đầu máy đã lưu, bao gồm
-khung cảnh đường sắt cũ. Thư viện diesel ở `assets/models/diesel-electric/` và
-`diesel_demo.py` được giữ để kiểm tra tương thích; chúng không giới hạn chủ đề
-của nhánh mới. Khi đổi từ kịch bản 2D/v1 sang phong cách hiện tại, bấm **Tạo** để
-lập lại mô hình và kịch bản v2.
-
 ## Motion Canvas + PNG
 
 ### Sửa từng phase bằng chat
@@ -317,8 +256,7 @@ phong cách đồ họa**:
 
 - `categories`: ID, nhãn hiển thị và `allowed_styles` của từng nhóm chủ đề.
 - `styles`: ID, tên, mô tả và đường dẫn tới `SKILL.md` / `style.json` của phong cách.
-  `render_engine: "motion-canvas"` dùng engine 2D; `"three-motion"` dùng mô hình
-  GLB và schema 3D trong thư viện. Tên/phong cách ảnh không tự đổi engine.
+  `render_engine: "motion-canvas"` dùng engine 2D. Tên/phong cách ảnh không tự đổi engine.
   `preview_path` trỏ tới ảnh `preview_*.png` trong thư mục phong cách để hiển thị trên thẻ.
   Các đường dẫn tính từ thư mục gốc repository; `character-cartoon` trỏ tới
   `skills/styles/character-cartoon/`.

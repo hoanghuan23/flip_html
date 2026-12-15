@@ -10,7 +10,6 @@
         "character-cartoon",
         "art-svg",
         "data-visualization",
-        "3d-technical-animation",
         "nguoi-que"
       ]
     },
@@ -53,21 +52,6 @@
       "preview_path": "skills/styles/data-visualization/preview_data.png",
       "skill_path": "skills/styles/data-visualization/SKILL.md",
       "style_path": "skills/styles/data-visualization/style.json"
-    },
-    {
-      "id": "3d-technical-animation",
-      "name": "3D Technical Animation",
-      "description": "AI thiết kế mô hình và cấu tạo 3D trên nền studio trắng; cắt vỏ, tách/lắp, vận hành và phát sáng vàng theo lời đọc.",
-      "asset_mode": "mixed",
-      "render_engine": "three-motion",
-      "skill_path": "skills/styles/3d-technical-animation/SKILL.md",
-      "style_path": "skills/styles/3d-technical-animation/style.json",
-      "preview_path": "skills/styles/3d-technical-animation/preview_style.png",
-      "user_created": true,
-      "revision": 4,
-      "publication": "f47bfaac0676439cb7cda16aba28c178",
-      "saved_draft_id": "5c05da5dce0f41ffa5aa11ee69192f0e",
-      "saved_draft_revision": 1
     },
     {
       "id": "nguoi-que",

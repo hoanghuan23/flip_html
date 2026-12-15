@@ -39,9 +39,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [audioReady, setAudioReady] = useState(false);
   const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
-  const threePreview = snapshot?.renderer?.startsWith("three-motion-");
-  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-") || threePreview;
-  const codeOnly = snapshot?.assetMode === "code" || snapshot?.assetMode === "model";
+  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
+  const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview;
   const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
     (!snapshot || !!snapshot.renderer?.startsWith("motion-canvas-"));
@@ -165,7 +164,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
                 }}
                 onError={() => setFrameError("Không tải được animation. Hãy tạo lại đồ họa ở mục 2.")} />}
               {frameError && <div className={s.playerError}>{frameError}</div>}
-              <span className={s.playerBadge}>{threePreview ? "3D · THREE.JS" : motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
+              <span className={s.playerBadge}>{motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
             </div>
             {phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
               onCanPlay={() => setAudioReady(true)} onError={() => {

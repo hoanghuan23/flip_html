@@ -96,7 +96,7 @@ export interface PreviewSnapshot {
   editSessionId?: string;
   rootSnapshotId?: string;
   styleRevision?: number;
-  assetMode?: "code" | "mixed" | "model";
+  assetMode?: "code" | "mixed";
   complete?: boolean;
   totalPhases?: number;
   tokenUsage?: PipelineUsage;

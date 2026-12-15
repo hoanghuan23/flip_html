@@ -299,7 +299,7 @@ Ví dụ:
 
 **Đã cập nhật Skill thành công.**
 
-Skill: 3D Technical Animation.
+Skill: Character Cartoon.
 
 Các nội dung đã đồng bộ:
 
@@ -309,7 +309,7 @@ Các nội dung đã đồng bộ:
 
 **2. Chuyển động camera**
 
-Ưu tiên camera xoay nhẹ quanh đối tượng để thể hiện cấu trúc 3D.
+Ưu tiên camera tiến nhẹ để làm rõ nhân vật trong cảnh.
 
 Các nội dung khác của Skill được giữ nguyên.
 

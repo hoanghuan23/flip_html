@@ -47,6 +47,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.post('/api/graphics/' + 'b' * 32 + '/confirm').status_code, 404)
         self.assertEqual(self.client.get('/api/styles/flat/preview').status_code, 404)
+        self.assertEqual(self.client.get('/api/styles/3d-technical-animation/preview').status_code, 404)
         self.assertTrue(hasattr(self.client.app.state, 'graphics'))
         self.assertTrue(hasattr(self.client.app.state, 'scripts'))
         self.assertEqual(self.client.post('/api/scripts', json={}).status_code, 422)
