@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, cancelVideoJob, createVideoJob, getVideoJob, scriptStages, uploadImage } from "./services";
 import { useStudio } from "./store";
-import type { ProjectDraft, VideoJob } from "./types";
+import { usesRevisedScript, type ProjectDraft, type VideoJob } from "./types";
 import { videoUsage } from "./videoUsage";
 
 const graphicsStages: Record<string, string> = {
@@ -44,7 +44,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
         try {
           const job = await getVideoJob(jobId);
           const project = stateRef.current.projects.find((p) => p.id === projectId);
-          if (cancelled || project?.videoJobId !== jobId) return;
+          if (cancelled || project?.videoJobId !== jobId || project.pendingScriptRevision) return;
           const previousJob = jobsRef.current[jobId];
           // A poll started before the stop response must not revive the job.
           if (previousJob?.status === "cancelled") return "cancelled";
@@ -66,7 +66,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           // A manual export remains the latest result when this pipeline is polled again.
           if (job.export && (!project.jobId || project.jobId === job.export.id ||
               project.jobId === previousJob?.export?.id)) patch.jobId = job.export.id;
-          dispatch({ type: "patch", id: projectId, patch });
+          dispatch({ type: "patch", id: projectId, guard: { videoJobId: jobId }, patch });
           if (stateRef.current.activeId === projectId && previousStatus !== job.status) {
             if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo để thử lại.", true);
             if (job.status === "succeeded") {
@@ -150,7 +150,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
 
   async function create() {
     const project = current;
-    if (busy || !project.sourceContent.trim() || starting.current.has(project.id)) return;
+    if (busy || project.pendingScriptRevision || !project.sourceContent.trim() || starting.current.has(project.id)) return;
     starting.current.add(project.id);
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));
@@ -163,12 +163,16 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
         return;
       }
       const result = await createVideoJob(project, images);
+      const reuse = usesRevisedScript({ ...project, referenceImages: images });
       setJobs((values) => ({ ...values, [result.id]: result }));
       dispatch({ type: "patch", id: project.id, patch: {
-        videoJobId: result.id, referenceImages: images, scriptId: undefined, scriptJobId: undefined,
+        videoJobId: result.id, referenceImages: images, scriptId: reuse ? project.scriptId : undefined, scriptJobId: undefined,
+        scriptRevision: reuse ? project.scriptRevision : undefined,
         graphicsJobId: undefined, graphicsPreviewId: undefined, jobId: undefined,
-        snapshot: undefined, scenes: [], scriptReview: undefined,
-        phaseEditSessionId: undefined, phaseEditBusy: false, lastSuccessfulExportId: undefined,
+        snapshot: reuse ? project.snapshot : undefined, scenes: reuse ? project.scenes : [], scriptReview: reuse ? project.scriptReview : undefined,
+        phaseEditSessionId: undefined, phaseEditBusy: false,
+        lastSuccessfulExportId: project.lastSuccessfulExportId || (jobsRef.current[project.videoJobId || ""]?.export?.status === "succeeded"
+          ? jobsRef.current[project.videoJobId || ""]?.export?.id : undefined),
         tokenUsage: videoUsage({ ...project, videoJobId: result.id, tokenUsage: undefined, snapshot: undefined }, result) ?? {}, messages: [],
       } });
       if (stopping.current.has(project.id)) await stopJob(project.id, result.id);

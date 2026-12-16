@@ -49,14 +49,27 @@ class VideoJobManager(ScriptJobManager):
         return job
 
     def create(self, request: VideoRequest):
-        payload = request.model_dump()
+        # Preserve identities saved before the optional scriptId field existed.
+        payload = request.model_dump(exclude_none=True)
         from render_style import load_render_context
         context = load_render_context(request.styleId, request.categoryId)
         identity = {'request': payload, 'style': context}
         key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        with self.lock:
+        with self.lock, self.scripts.lock:
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
+            from .script_revisions import RevisionConflict
+            for path in self.scripts.root.glob('*/job.json'):
+                pending = json.loads(path.read_text(encoding='utf-8'))
+                if (pending.get('projectId') == request.projectId and pending.get('baseScriptId')
+                        and pending['status'] in ACTIVE):
+                    raise RevisionConflict('Chờ sửa kịch bản hoàn tất trước khi dựng video.')
+            if request.scriptId:
+                script = self.scripts.read(request.scriptId)
+                if script['projectId'] != request.projectId or script['status'] != 'succeeded':
+                    raise RevisionConflict('Kịch bản không thuộc dự án hoặc chưa hoàn tất.')
+                if not (self.scripts.directory(request.scriptId) / 'kich_ban.json').is_file():
+                    raise ValueError('Không tìm thấy JSON kịch bản đã lưu.')
             previous = []
             for path in self.root.glob('*/job.json'):
                 job = json.loads(path.read_text(encoding='utf-8'))
@@ -75,6 +88,8 @@ class VideoJobManager(ScriptJobManager):
                    'categoryId': request.categoryId, 'styleId': request.styleId,
                    'status': 'queued', 'stage': 'script', 'error': None,
                    'createdAt': retry['createdAt'] if retry else now(), 'updatedAt': now()}
+            if request.scriptId:
+                job['scriptJobId'] = request.scriptId
             self.write(job_id, job)
             self.executor.submit(self.run, job_id)
             return job
@@ -129,6 +144,8 @@ class VideoJobManager(ScriptJobManager):
             with self.lock:
                 self.ensure_active(job_id)
                 script = self.existing(job_id, 'scriptJobId', self.scripts)
+                if request.scriptId and (not script or script['status'] != 'succeeded'):
+                    raise ValueError('Kịch bản đã chọn không còn khả dụng. Hãy chọn lại kịch bản.')
                 if not script or script['status'] not in (*ACTIVE, 'succeeded'):
                     script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
                 self.update(job_id, scriptJobId=script['id'])

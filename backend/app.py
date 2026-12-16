@@ -11,7 +11,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .output_paths import resolve_output
 from .jobs import JobManager, PreviewNotFoundError, ROOT
-from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest
+from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest, ScriptRevisionRequest
+from .script_revisions import RevisionConflict, create_revision
 from .scripts import ScriptJobManager
 from .image_store import ImageUpload, save_image
 from .graphics import GraphicsInputError, GraphicsJobManager
@@ -178,10 +179,39 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     def video(request: VideoRequest):
         try:
             return app.state.videos.view(app.state.videos.create(request)['id'])
+        except RevisionConflict as error:
+            raise HTTPException(409, str(error))
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy kịch bản đã lưu.')
         except ValueError as error:
             raise HTTPException(422, str(error))
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể bắt đầu tạo video. Hãy thử lại.')
+
+    @app.post('/api/script-revisions', status_code=202)
+    def revise_script(request: ScriptRevisionRequest):
+        # Same lock order as video creation/child submission; no new pipeline can
+        # start between checking activity and reserving the script revision job.
+        with app.state.videos.lock, app.state.scripts.lock:
+            try:
+                active = ('queued', 'running')
+                for path in (storage / 'videos').glob('*/job.json'):
+                    job = json.loads(path.read_text(encoding='utf-8'))
+                    if job.get('projectId') == request.projectId and job['status'] in active:
+                        raise RevisionConflict('Chờ tạo video hoàn tất hoặc dừng tác vụ trước khi sửa kịch bản.')
+                for path in (storage / 'phase_edits').glob('*/job.json'):
+                    session = json.loads(path.read_text(encoding='utf-8'))
+                    if session.get('projectId') == request.projectId and session.get('status') in active:
+                        raise RevisionConflict('Chờ sửa phase hoàn tất trước khi sửa kịch bản.')
+                return create_revision(app.state.scripts, request)
+            except RevisionConflict as error:
+                raise HTTPException(409, str(error))
+            except FileNotFoundError:
+                raise HTTPException(404, 'Không tìm thấy kịch bản gốc để sửa.')
+            except ValueError as error:
+                raise HTTPException(422, str(error))
+            except (OSError, RuntimeError):
+                raise HTTPException(503, 'Không thể bắt đầu sửa kịch bản. Hãy thử lại.')
 
     @app.get('/api/videos/{video_id}')
     def get_video(video_id: str):

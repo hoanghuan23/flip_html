@@ -4,6 +4,7 @@ import type {
   RenderJob,
   VideoJob,
 } from "./types";
+import { usesRevisedScript } from "./types";
 import type { ReferenceImage } from "./referenceImages";
 
 export class ApiError extends Error {
@@ -55,6 +56,7 @@ export const createVideoJob = (p: ProjectDraft, images: ReferenceImage[]) =>
   api<VideoJob>("/api/videos", {
     projectId: p.id, content: p.sourceContent, categoryId: p.categoryId, styleId: p.styleId,
     images: images.map((image) => ({ number: image.number, kind: image.kind || "reference", imageId: image.serverId })),
+    ...(usesRevisedScript({ ...p, referenceImages: images }) ? { scriptId: p.scriptId } : {}),
   });
 export const getVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}`);
 export const cancelVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}/cancel`, {});

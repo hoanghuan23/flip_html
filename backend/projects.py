@@ -105,6 +105,32 @@ def list_projects(storage: Path):
             project['tokenUsage'] = {**project.get('tokenUsage', {}), **snapshot['tokenUsage']}
 
     # Reconnect unfinished pipelines even when no phase preview was published yet.
+    # An older preview remains viewable, but must never restore an older script
+    # over a successful screenplay revision that has not been rendered yet.
+    latest = {}
+    for job in scripts.values():
+        if job.get('status') == 'succeeded' and job.get('result'):
+            pid = job.get('projectId')
+            if pid not in latest or job.get('createdAt', job.get('updatedAt', '')) > latest[pid].get('createdAt', latest[pid].get('updatedAt', '')):
+                latest[pid] = job
+    for pid, job in latest.items():
+        if job.get('baseScriptId') and pid in projects:
+            project = projects[pid]
+            if project.get('scriptId') != job['id']:
+                screenplay(project, job['id'])
+            project['scriptRevision'] = {'parentId': job['baseScriptId'], 'sourceSignature': json.dumps({
+                'content': project['sourceContent'], 'images': [],
+            }, ensure_ascii=False, separators=(',', ':'))}
+    for job in scripts.values():
+        project = projects.get(job.get('projectId'))
+        if (project is not None and job.get('baseScriptId') == project.get('scriptId')
+                and job.get('status') in ('queued', 'running')):
+            project['pendingScriptRevision'] = {key: job[key] for key in (
+                'projectId', 'baseScriptId', 'requestId', 'instruction', 'scope', 'sceneId', 'operation')}
+            project['pendingScriptRevision'].update(jobId=job['id'], sourceSignature=json.dumps({
+                'content': project['sourceContent'], 'images': [],
+            }, ensure_ascii=False, separators=(',', ':')))
+
     for video in sorted(videos, key=lambda row: row.get('updatedAt', '')):
         project = projects.get(video.get('projectId'))
         if (project is None or video.get('status') not in ('queued', 'running', 'failed')

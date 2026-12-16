@@ -164,8 +164,9 @@ class ScriptJobManager:
                 if self.stopping or self.read(job_id)['status'] == 'cancelled':
                     return
                 self.update(job_id, status='running', stage='validating')
+                worker = 'backend.script_revision_worker' if self.read(job_id).get('baseScriptId') else 'backend.script_worker'
                 process = subprocess.Popen(
-                    [sys.executable, '-u', '-m', 'backend.script_worker', str(self.directory(job_id))],
+                    [sys.executable, '-u', '-m', worker, str(self.directory(job_id))],
                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     text=True, encoding='utf-8', start_new_session=True,
                 )
@@ -194,6 +195,13 @@ class ScriptJobManager:
                 # The worker has exited, so no open output files move beneath it.
                 # Publish success only once the readable directory is in place.
                 with self.lock:
+                    job = self.read(job_id)
+                    if job.get('baseScriptId'):
+                        from .script_revisions import latest_script
+                        latest = latest_script(self, job['projectId'])
+                        if not latest or latest['id'] != job['baseScriptId']:
+                            raise ValueError('Kịch bản đã thay đổi trong lúc sửa. Bản sửa này chưa được áp dụng.')
+                        result['sourceContent'] = (self.directory(job_id) / 'input.txt').read_text(encoding='utf-8')
                     directory = self.directory(job_id)
                     directory.rename(named_output(self.root, job_id, result['title']))
                     self.update(job_id, status='succeeded', stage='completed',
@@ -201,11 +209,12 @@ class ScriptJobManager:
             else:
                 self.update(job_id, status=outcome['status'], stage=outcome['status'],
                             error=outcome['error'], result=None)
-        except Exception:
+        except Exception as error:
             with (self.directory(job_id) / 'worker.log').open('a', encoding='utf-8') as log:
                 log.write(traceback.format_exc())
             self.update(job_id, status='failed', stage='failed', result=None,
-                        error='Không thể hoàn tất hoặc lưu kịch bản. Hãy kiểm tra máy chủ và thử lại.')
+                        error=str(error) if isinstance(error, ValueError) else
+                        'Không thể hoàn tất hoặc lưu kịch bản. Hãy kiểm tra máy chủ và thử lại.')
         finally:
             if process is not None:
                 JobManager.kill_process(process)

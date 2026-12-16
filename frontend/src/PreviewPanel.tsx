@@ -45,7 +45,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
     (!snapshot || !!snapshot.renderer?.startsWith("motion-canvas-"));
   const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
-  const editBlocked = previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
+  const editBlocked = project.pendingScriptRevision ? "Chờ sửa kịch bản hoàn tất." : previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
     stale ? "Bấm “Tạo” để cập nhật preview trước khi sửa." : editing?.unavailable ||
     (!editing?.session ? "Xuất video thành công để mở sửa phase." : undefined);
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
@@ -136,7 +136,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
       {!codeOnly && <StageUsage label="Sinh ảnh PNG" usage={project.tokenUsage?.images} />}
       {stale && <div className={s.warning}>
         <AlertCircle size={17} />
-        <span>Kịch bản hoặc phong cách đã thay đổi. Bấm “Tạo” ở mục 2 để cập nhật.</span>
+        <span>Kịch bản hoặc phong cách đã thay đổi. Bản preview này thuộc phiên bản trước. Bấm “Tạo” ở mục 2 để cập nhật.</span>
       </div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>

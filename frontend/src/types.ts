@@ -79,13 +79,14 @@ export function validTokenUsage(value: unknown): value is PipelineUsage {
 }
 
 export interface ScriptJob {
+  baseScriptId?: string;
   tokenUsage?: PipelineUsage;
   id: string;
   projectId: string;
   status: "queued" | "running" | "succeeded" | "rejected" | "failed" | "cancelled";
   stage: string;
   error: string | null;
-  result: ({ title: string; scenes: Scene[] } & ScriptReview) | null;
+  result: ({ title: string; scenes: Scene[]; sourceContent?: string } & ScriptReview) | null;
 }
 export interface ChatMessage {
   id: string;
@@ -173,6 +174,8 @@ export interface VideoJob {
   export?: RenderJob;
 }
 export interface ProjectDraft {
+  scriptRevision?: { parentId: string; sourceSignature: string };
+  pendingScriptRevision?: ScriptRevisionRequest & { sourceSignature: string; jobId?: string };
   phaseEditSessionId?: string;
   phaseEditBusy?: boolean;
   lastSuccessfulExportId?: string;
@@ -197,6 +200,21 @@ export interface ProjectDraft {
   graphicsPreviewId?: string;
   videoJobId?: string;
 }
+export interface ScriptRevisionRequest {
+  projectId: string;
+  baseScriptId: string;
+  requestId: string;
+  instruction: string;
+  scope: "all" | "scene";
+  sceneId?: string;
+  operation: "edit" | "undo";
+}
+export const scriptSourceSignature = (p: Pick<ProjectDraft, "sourceContent" | "referenceImages">) => JSON.stringify({
+  content: p.sourceContent,
+  images: (p.referenceImages ?? []).map(image => ({ number: image.number, kind: image.kind || "reference", imageId: image.serverId })),
+});
+export const usesRevisedScript = (p: ProjectDraft) => !!p.scriptId &&
+  p.scriptRevision?.sourceSignature === scriptSourceSignature(p);
 export const defaultConfig: ExportConfig = {
   filename: "video-cua-toi",
   fps: 30,
@@ -330,6 +348,8 @@ export function parseDraft(value: unknown): ProjectDraft {
     scriptId:
       typeof p.scriptId === "string" && /^[a-f0-9]{32}$/.test(p.scriptId)
         ? p.scriptId : undefined,
+    scriptRevision: p.scriptRevision && /^[a-f0-9]{32}$/.test(p.scriptRevision.parentId) &&
+      typeof p.scriptRevision.sourceSignature === "string" ? p.scriptRevision : undefined,
     categoryId,
     // Fill previously empty selections while retaining nonempty legacy style IDs.
     styleId: savedStyle || styleForCategory(categoryId, defaultStyleId),

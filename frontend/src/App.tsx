@@ -32,6 +32,7 @@ import s from "./Studio.module.css";
 import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
 import { usePhaseEdits } from "./usePhaseEdits";
+import { useScriptRevisions } from "./useScriptRevisions";
 
 export default function App() {
   useStyleCatalog();
@@ -55,7 +56,8 @@ export default function App() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
   const video = useVideoJobs(notify);
-  const exporting = useExportJobs(video.busy || !!project.phaseEditBusy, video.exporting.job);
+  const revisions = useScriptRevisions(notify);
+  const exporting = useExportJobs(video.busy || revisions.busy || !!project.phaseEditBusy, video.exporting.job);
   const editing = usePhaseEdits(project, exporting.lastSuccessful);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
@@ -203,7 +205,7 @@ export default function App() {
           project={project}
           patch={patch}
           notify={notify}
-          busy={video.busy}
+          busy={video.busy || revisions.busy}
           onReadingChange={(reading) => setReadingFiles((values) => ({ ...values, [project.id]: reading }))}
         >
           <StageUsage label="Tạo kịch bản" usage={video.tokenUsage?.script} />
@@ -213,6 +215,13 @@ export default function App() {
               project={project}
               selectedId={selectedId}
               onSelect={setSelectedId}
+              locked={video.busy || editing.busy || exporting.busy || !!readingFiles[project.id]}
+              revisionBusy={revisions.busy}
+              revisionError={revisions.error}
+              onRevise={revisions.send}
+              onUndo={revisions.undo}
+              onRebuild={() => void video.create()}
+              onReloadLatest={() => void revisions.reloadLatest()}
             />
           )}
         </InputPanel>
@@ -231,8 +240,8 @@ export default function App() {
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
           stopping={video.stopping}
-          locked={editing.busy || (exporting.busy && !video.busy)}
-          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !editing.busy && !exporting.busy}
+          locked={revisions.busy || editing.busy || (exporting.busy && !video.busy)}
+          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !editing.busy && !exporting.busy}
           hasScript={!!project.scriptId}
           status={video.status}
           statusError={video.error}

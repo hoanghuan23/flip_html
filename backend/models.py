@@ -120,9 +120,31 @@ class ScriptRequest(BaseModel):
 class VideoRequest(ScriptRequest):
     categoryId: str
     styleId: str
+    scriptId: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
 
     @model_validator(mode='after')
     def valid_style(self):
         GraphicsRequest(projectId=self.projectId, scriptId='0' * 32,
                         categoryId=self.categoryId, styleId=self.styleId)
+        return self
+
+
+class ScriptRevisionRequest(BaseModel):
+    projectId: str = Field(pattern=r'^[a-zA-Z0-9_-]{1,100}$')
+    baseScriptId: str = Field(pattern=r'^[a-f0-9]{32}$')
+    requestId: str = Field(pattern=r'^[a-f0-9]{32}$')
+    instruction: str = Field(default='', max_length=10000)
+    scope: Literal['all', 'scene'] = 'all'
+    sceneId: str | None = Field(default=None, min_length=1, max_length=100)
+    operation: Literal['edit', 'undo'] = 'edit'
+
+    @model_validator(mode='after')
+    def valid_revision(self):
+        self.instruction = self.instruction.strip()
+        if self.operation == 'edit' and not self.instruction:
+            raise ValueError('Hãy mô tả nội dung cần sửa.')
+        if (self.scope == 'scene') != (self.sceneId is not None):
+            raise ValueError('Sửa một cảnh cần sceneId; sửa toàn bộ không nhận sceneId.')
+        if self.operation == 'undo' and self.scope != 'all':
+            raise ValueError('Hoàn tác áp dụng cho phiên bản kịch bản.')
         return self

@@ -34,6 +34,7 @@ export function usePhaseEdits(project: ProjectDraft, successfulExport?: RenderJo
 
   function accept(value: PhaseEditSession) {
     const current = projectRef.current;
+    if (current.pendingScriptRevision || (current.scriptRevision && value.snapshot.scriptId !== current.scriptId)) return;
     const previous = sessionRef.current;
     if (previous?.id === value.id && value.revision < previous.revision) return;
     const continuingEdit = value.snapshotIds.includes(current.snapshot?.id || "") &&

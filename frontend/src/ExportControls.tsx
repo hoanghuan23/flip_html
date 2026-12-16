@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Download, Film, LoaderCircle } from "lucide-react";
 import type { ProjectDraft, RenderJob } from "./types";
+import { previewNeedsUpdate } from "./previewState";
 import s from "./Studio.module.css";
 
 const stages: Record<string, string> = {
@@ -54,7 +55,7 @@ export default function ExportControls({ project, exporting, onExport, disabledR
         <CheckCircle2 className={s.resultIcon} size={25} />
         <div><h3>Video đã sẵn sàng</h3><p>{successful.config.filename}</p></div>
       </div>
-      {successful.snapshotId !== project.snapshot?.id && <p className={s.resultNotice}>Có chỉnh sửa chưa xuất video. Video này được xuất từ bản preview trước của dự án.</p>}
+      {(successful.snapshotId !== project.snapshot?.id || previewNeedsUpdate(project)) && <p className={s.resultNotice}>Có chỉnh sửa chưa xuất video. Video này được xuất từ bản preview trước của dự án.</p>}
       <video key={successful.id} controls preload="metadata" src={result.videoUrl} aria-label="Video MP4 đã xuất"
         onError={() => setVideoError(true)} onLoadedMetadata={() => setVideoError(false)} />
       {videoError && <p className={s.resultNotice} role="alert">Không tải được video. Hãy thử tải MP4 hoặc bấm Xuất video để xuất lại.</p>}

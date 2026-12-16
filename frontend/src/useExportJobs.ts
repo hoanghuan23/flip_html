@@ -9,6 +9,7 @@ const finished = (job?: RenderJob) => !!job && ["succeeded", "failed", "cancelle
 export function exportBlockReason(project: ProjectDraft): string | undefined {
   const snapshot = project.snapshot;
   if (!snapshot) return "Tạo video để có bản preview trước khi xuất.";
+  if (project.pendingScriptRevision) return "Chờ sửa kịch bản hoàn tất trước khi xuất video.";
   if (project.phaseEditBusy) return "Chờ sửa phase hoàn tất trước khi xuất video.";
   if (snapshot.complete === false || !snapshot.phases.length || project.scriptJobId || project.graphicsJobId)
     return "Chờ bản preview hoàn tất trước khi xuất video.";

@@ -1,16 +1,26 @@
 import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, Clock3, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
-import { SectionHeading } from "./components";
-import { safeSourceUrl, type ProjectDraft } from "./types";
-import { isPhaseEditPreview, previewMatchesSource } from "./previewState";
+import { Modal, SectionHeading } from "./components";
+import { safeSourceUrl, usesRevisedScript, type ProjectDraft } from "./types";
+import { isPhaseEditPreview, previewMatchesSource, previewNeedsUpdate } from "./previewState";
 import s from "./Studio.module.css";
 
-export default function ScenePanel({ project, selectedId, onSelect }: {
+export default function ScenePanel({ project, selectedId, onSelect, locked = false, revisionBusy = false,
+  revisionError, onRevise, onUndo, onRebuild, onReloadLatest }: {
   project: ProjectDraft;
   selectedId: string;
   onSelect: (id: string) => void;
+  locked?: boolean;
+  revisionBusy?: boolean;
+  revisionError?: string;
+  onRevise?: (instruction: string, sceneId?: string) => void;
+  onUndo?: () => void;
+  onRebuild?: () => void;
+  onReloadLatest?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [edit, setEdit] = useState<{ sceneId?: string }>();
+  const [instruction, setInstruction] = useState("");
   const contentId = useId();
   const resolved = previewMatchesSource(project) || isPhaseEditPreview(project) ? project.snapshot : undefined;
   const durationOf = (id: string, fallback: number) => resolved?.phases.find(p => p.id === id)?.duration ?? fallback;
@@ -18,13 +28,18 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
   const estimated = !resolved && project.scenes.some(scene => scene.voiceover || scene.duration_status === "estimated");
   const research = project.scriptReview?.research;
   const warnings = project.scriptReview?.warnings ?? [];
-  const readonlyNote = "Phiên bản hiện tại chỉ hỗ trợ xem kịch bản.";
+  const readonlyNote = "Thêm hoặc xóa cảnh chưa được hỗ trợ.";
+  const canEdit = !!project.scriptId && !!onRevise && !locked && !revisionBusy;
+  const needsRebuild = !project.snapshot || previewNeedsUpdate(project);
+  function openEdit(sceneId?: string) { setInstruction(""); setEdit({ sceneId }); }
   return (
     <section className={s.embeddedScript} id="kich-ban">
       <SectionHeading
         title="Dựng kịch bản từ câu chuyện của bạn"
         subtitle="Đọc nội dung và hình ảnh dự kiến của từng cảnh."
         action={<div className={s.scriptHeadingActions}>
+          {onRevise && <button type="button" className={s.secondarySmall} disabled={!canEdit}
+            onClick={() => openEdit()}><Pencil size={14} /> Sửa đổi kịch bản</button>}
           <button
             type="button"
             className={s.scriptToggle}
@@ -44,9 +59,22 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
           <span>{project.scriptId
             ? "Kịch bản đã được AI phân tích. Bảng dưới đây trích từ bản JSON chi tiết. "
             : "Đang xem kịch bản từ bản nháp đã lưu. "}
-            {readonlyNote}
+            {onRevise ? "Bạn có thể yêu cầu AI sửa toàn bộ kịch bản hoặc từng cảnh." : "Phiên bản hiện tại chỉ hỗ trợ xem kịch bản."}
           </span>
         </div>
+        {revisionBusy && <p className={s.scriptStatus} role="status">Đang sửa kịch bản… Bạn có thể chuyển dự án hoặc tải lại trang.</p>}
+        {revisionError && <div className={s.warning} role="alert"><span>{revisionError}</span>
+          {revisionError.includes("đã thay đổi") && onReloadLatest && <button type="button" className={s.secondarySmall}
+            disabled={locked || revisionBusy} onClick={onReloadLatest}>Nạp kịch bản mới nhất</button>}
+        </div>}
+        {project.scriptRevision && <div className={s.scriptRevisionActions}>
+          <span>{!usesRevisedScript(project) ? "Nội dung đầu vào đã thay đổi. Bấm Tạo để tạo từ nội dung mới."
+            : needsRebuild ? "Kịch bản đã được sửa. Dựng lại video để áp dụng nội dung mới." : "Video đang dùng kịch bản đã sửa."}</span>
+          {onRebuild && needsRebuild && usesRevisedScript(project) && <button type="button" className={s.secondarySmall} disabled={locked || revisionBusy}
+            onClick={onRebuild}>Tạo video từ kịch bản đã sửa</button>}
+          {onUndo && <button type="button" className={s.textButton} disabled={!canEdit}
+            onClick={onUndo}>Hoàn tác lần sửa gần nhất</button>}
+        </div>}
         {(warnings.length > 0 || (research && research.status !== "not_required")) && (
           <details className={s.scriptReview}>
             <summary>Nguồn tham khảo và cảnh báo{warnings.length > 0 ? ` (${warnings.length})` : ""}</summary>
@@ -87,7 +115,8 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
                 </div>
                 <span className={s.duration}>{Number(durationOf(scene.id, scene.duration).toFixed(2))}s</span>
                 <div className={s.rowActions}>
-                  <button className={s.iconButton} disabled title={readonlyNote} aria-label={`Sửa cảnh ${index + 1}`}><Pencil size={16} /></button>
+                  <button className={s.iconButton} disabled={!canEdit} title="Yêu cầu AI sửa cảnh này"
+                    onClick={() => openEdit(scene.id)} aria-label={`Sửa cảnh ${index + 1}`}><Pencil size={16} /></button>
                   <button className={s.iconButton} disabled title={readonlyNote} aria-label={`Xóa cảnh ${index + 1}`}><Trash2 size={16} /></button>
                 </div>
               </div>
@@ -99,6 +128,22 @@ export default function ScenePanel({ project, selectedId, onSelect }: {
           </div>
         </div>
       </div>
+      {edit && <Modal title={edit.sceneId ? `Sửa cảnh ${project.scenes.find(s => s.id === edit.sceneId)?.name || edit.sceneId}` : "Sửa đổi kịch bản"}
+        onClose={() => setEdit(undefined)}>
+        <form className={s.scriptRevisionForm} onSubmit={event => {
+          event.preventDefault();
+          if (!canEdit || !instruction.trim()) return;
+          onRevise?.(instruction.trim(), edit.sceneId); setEdit(undefined); setExpanded(true);
+        }}>
+          <label htmlFor={`${contentId}-instruction`}>Bạn muốn thay đổi điều gì?</label>
+          <textarea id={`${contentId}-instruction`} autoFocus rows={5} maxLength={10000} required
+            placeholder="Ví dụ: Thay con chó thành con mèo, giữ nguyên bối cảnh và diễn biến."
+            value={instruction} onChange={event => setInstruction(event.target.value)} />
+          <p>{edit.sceneId ? "Chỉ sửa cảnh đã chọn; các cảnh khác được giữ nguyên." : "Áp dụng yêu cầu trên toàn bộ kịch bản."}
+            {" "}Bản sửa sẽ cập nhật kịch bản trước. Video được dựng lại khi bạn bấm Tạo.</p>
+          <button type="submit" className={s.primary} disabled={!canEdit || !instruction.trim()}>Áp dụng sửa đổi</button>
+        </form>
+      </Modal>}
     </section>
   );
 }

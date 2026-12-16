@@ -2677,3 +2677,7 @@
 .studioMode { font-size: 12px; line-height: 1.5; color: #75628e; background: #faf8fe; border-radius: 8px; padding: 10px; }
 .studioStartNew { display: flex; align-items: center; justify-content: center; gap: 5px; color: #8065cb; background: transparent; border: 0; font-size: 12px; padding: 5px; }
 .studioPreviewCaption button:disabled, .studioStartNew:disabled { opacity: .45; cursor: default; }
+.scriptRevisionForm { display: grid; gap: 14px; }
+.scriptRevisionForm textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid #ded9ed; border-radius: 10px; font: inherit; color: inherit; }
+.scriptRevisionForm p { color: #7a6e90; font-size: 13px; line-height: 1.6; }
+.scriptRevisionActions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 16px 0; font-size: 13px; }

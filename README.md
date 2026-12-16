@@ -19,6 +19,42 @@ Dữ liệu preview và video đã sinh trong các thư mục local không bị 
 
 ## Motion Canvas + PNG
 
+### Sửa đổi kịch bản
+
+Sau khi có kịch bản, bấm **Sửa đổi kịch bản** để yêu cầu AI sửa toàn bộ, hoặc bấm
+bút chì của một cảnh để chỉ sửa cảnh đó. Ví dụ “Thay con chó thành con mèo,
+giữ nguyên bối cảnh và diễn biến”. Backend sửa JSON chi tiết gồm tài nguyên,
+hành động, lời đọc và nguồn của từng cảnh rồi kiểm tra trước khi cập nhật bảng.
+Sửa một cảnh giữ nguyên các cảnh khác và các asset gốc; phần thay thế dùng ID
+asset mới để không làm đổi nhân vật dùng chung. Hiện chưa hỗ trợ thêm/xóa cảnh.
+
+Mỗi lần sửa tạo một `scriptId` mới trong `storage/scripts/`, lưu `baseScriptId`,
+yêu cầu và bản nguồn để truy vết. **Hoàn tác lần sửa gần nhất** tạo một phiên bản
+khôi phục từ bản trước, không gọi AI. Bản gốc và các MP4 cũ được giữ nguyên.
+Tải lại trang hoặc chuyển dự án vẫn tiếp tục theo dõi tác vụ. Yêu cầu có
+`requestId` chống gửi trùng và `baseScriptId` để từ chối sửa trên phiên bản cũ.
+
+Sau khi sửa, bấm **Tạo video từ kịch bản đã sửa** hoặc **Tạo** ở mục 2. Pipeline
+dùng trực tiếp JSON đã sửa để dựng lại ảnh/audio/animation/MP4, không sinh lại
+kịch bản từ văn bản cũ. Nếu người dùng thay văn bản hoặc ảnh đầu vào sau đó,
+nút Tạo sẽ tạo kịch bản từ đầu vào mới. Preview/MP4 cũ vẫn xem và tải được,
+được đánh dấu thuộc phiên bản trước trong lúc chờ bản mới.
+
+API `POST /api/script-revisions` nhận `{projectId, baseScriptId, requestId,
+instruction, scope: "all" | "scene", sceneId?, operation: "edit" | "undo"}`,
+trả tác vụ theo dõi qua `GET /api/scripts/<id>`. `POST /api/videos` nhận thêm
+`scriptId` tùy chọn để dựng từ kịch bản đã lưu thuộc đúng dự án.
+
+Kiểm thử bằng AI giả lập, không tốn token:
+
+```bash
+python3 -m unittest backend.test_script_revisions backend.test_scripts backend.test_videos backend.test_projects
+cd frontend
+npm test
+npm run build
+npm run test:script-revisions
+```
+
 ### Sửa từng phase bằng chat
 
 Sau lần xuất MP4 thành công đầu tiên, mở **Xem HTML animation theo cảnh**, chọn
