@@ -65,7 +65,10 @@ def direct_reference_prompt(prompt, references):
     for index, path in enumerate(references, 1):
         if path.name == 'selected_reference.png':
             roles.append(f'Reference {index} is the selected previous pose; preserve its current clothing '
-                         'and props unless changed by USER REQUEST.')
+                         'and props unless changed by USER REQUEST. For CORRECTION AFTER REVIEW, '
+                         'edit this image: preserve the pose, orientation and details that already '
+                         'satisfy the original request; repair the flagged defects. Do not copy a '
+                         'flagged wrong posture or expression. The original request remains authoritative.')
     if len(references) == 1:
         roles.append('Only the uploaded source image is attached. No selected previous pose is attached.')
     return prompt + '\n'.join(roles)

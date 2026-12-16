@@ -262,7 +262,7 @@ class CharacterMediaTests(unittest.TestCase):
                 prepare_media(self.script('pose', 'đứng nhìn phải'), self.context, self.output,
                               request=lambda _: self.fail('Unexpected AI lookup'),
                               templates=self.root / 'templates')
-        generate.assert_called_once()
+        self.assertEqual(generate.call_count, 2, 'One correction attempt must still pass review.')
 
     def test_three_running_phases_reuse_standalone_or_composed_motion(self):
         from copy import deepcopy
@@ -447,6 +447,85 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertNotIn('Thiếu pha rút ngón.', notes)
         self.assertEqual(_previous_revision(self.root, 'Hành động khác', composition), '')
         self.assertEqual(_previous_revision(self.root, text, {'external_assets': []}), '')
+
+    def test_pose_retries_review_once_and_still_blocks_unrepaired_output(self):
+        self.save()
+        (self.public / 'previews').mkdir()
+        (self.public / 'previews/repaired.png').write_bytes(png('blue'))
+        failure = {'status': 'needs_revision', 'review': {
+            'passed': False, 'summary': 'Miệng còn há lớn.',
+            'issues': [{'target': 'face', 'severity': 'error', 'detail': 'Miệng còn há lớn.'}]}}
+        for repaired in (True, False):
+            with self.subTest(repaired=repaired):
+                script = self.script('pose', 'nằm ngửa thư giãn')
+                accepted = {'id': 'repaired', 'kind': 'pose', 'status': 'review_passed',
+                    'view': 'side_right', 'description': 'nằm ngửa thư giãn', 'image': 'previews/repaired.png'}
+                with patch('character_media._generate', side_effect=[failure, accepted if repaired else failure]) as api:
+                    if repaired:
+                        rows, _ = prepare_media(script, self.context, self.output,
+                                                templates=self.root / 'templates')
+                        self.assertEqual((self.output / rows[0]['file']).read_bytes(), png('blue'))
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'Phase 1:.*Miệng còn há lớn'):
+                            prepare_media(script, self.context, self.output, templates=self.root / 'templates')
+                    self.assertEqual(api.call_count, 2)
+                    retry = api.call_args_list[1].args[2]
+                    self.assertEqual(retry['description'], 'nằm ngửa thư giãn')
+                    self.assertEqual(json.loads(retry['revision_notes'])['visual_review'], failure['review'])
+
+    def test_failed_pose_is_attached_to_correction_and_approved_result_is_reused(self):
+        from backend.character_kit_studio import CharacterKitStudio
+        from backend.test_character_kit_studio import DirectPoseService
+        from backend.character_kit.chat import run_chat
+        from backend.character_kit.test_chat import new_plan
+        from backend.character_kit.test_pipeline import fixture_image
+        templates, storage = self.root / 'templates', self.root / 'storage'
+        manager = CharacterKitStudio(templates, storage=storage)
+        try:
+            reference = manager.create_reference(self.style, 'xeko.png', fixture_image('master'))
+        finally:
+            manager.close()
+        cue = {'kind': 'pose', 'description': 'nằm ngửa thư giãn', 'view': 'side_right'}
+        services, requests = [], []
+
+        def offline(root, request, **kwargs):
+            service = DirectPoseService(root)
+            view = request['text'].split(REVIEW_CORRECTION, 1)[0].rsplit(': ', 1)[1]
+            service.plan = new_plan(description=cue['description'], view=view,
+                                    pose_instruction='Nằm ngang, mắt dịu, miệng khép.')
+            service.review = {'passed': bool(services), 'summary': 'Đạt.' if services else 'Miệng còn há lớn.',
+                              'issues': [] if services else [
+                                  {'target': 'face', 'severity': 'error', 'detail': 'Miệng còn há lớn.'}]}
+            services.append(service)
+            requests.append(dict(request))
+            return run_chat(root, request, **kwargs, service_factory=lambda *a, **k: service,
+                            reference_only=True)
+
+        with patch('backend.character_kit_studio.run_direct_chat', side_effect=offline) as generate:
+            first = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
+            self.assertEqual(first['status'], 'needs_revision')
+            unrelated = _generate(self.style, reference['id'], {**cue, 'view': 'front'},
+                                  storage, templates, lambda _: None)
+            self.assertEqual(unrelated['status'], 'review_passed')
+            self.assertIsNone(requests[1]['basePresetId'])
+            self.assertTrue(requests[1]['sourceOnly'])
+            second = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
+            self.assertEqual(second['status'], 'review_passed')
+            reused = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
+            self.assertEqual(reused['id'], second['id'])
+            self.assertEqual(generate.call_count, 3)
+        self.assertEqual(requests[2]['basePresetId'], first['id'])
+        self.assertFalse(requests[2]['sourceOnly'])
+        self.assertIn('Miệng còn há lớn.', requests[2]['text'])
+        original = services[0].requests['chat_review'][1][1].read_bytes()
+        for label in ('chat_plan', 'chat_pose', 'chat_review'):
+            prompt, refs = services[2].requests[label]
+            selected = next(path for path in refs if path.name == 'selected_reference.png')
+            self.assertEqual(selected.read_bytes(), original)
+            self.assertIn('Miệng còn há lớn.', prompt)
+        # The failed preset remains a draft; only the new reviewed result is usable.
+        self.assertEqual(first['status'], 'needs_revision')
+        self.assertEqual(services[0].requests['chat_review'][1][1].read_bytes(), original)
 
     def test_pending_sheet_resumes_only_matching_request_and_reference_pixels(self):
         from backend.character_kit.prompts import composition_prompt

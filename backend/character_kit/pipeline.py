@@ -199,7 +199,9 @@ class Service:
         self.images.resume = self.resume and label not in self.regenerate
         reference_instructions = (
             'Follow the reference roles in the prompt and use the actual images in the image generation tool. '
-            'Preserve character identity, face, hair, proportions and drawing style. '
+            'Preserve character identity, facial structure, hair, proportions and drawing style. '
+            'Apply the requested expression, including mouth, eyelids and eyebrows; '
+            'the reference facial state is not a fixed identity trait. '
             'Apply explicit USER REQUEST clothing, accessory and prop changes; preserve all other '
             'appearance details from the selected previous pose when provided. Do not copy backgrounds.'
         ) if label.startswith('chat_') else None

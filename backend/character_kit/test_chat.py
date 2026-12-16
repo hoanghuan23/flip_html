@@ -429,6 +429,20 @@ class ChatTests(unittest.TestCase):
         plan = json.loads(review_prompt.split('\nPLAN:\n')[1].split('\nUSER REQUEST:\n')[0])
         self.assertEqual(plan['pose_instruction'], self.service.plan['pose_instruction'])
 
+    def test_expression_in_description_survives_incomplete_pose_instruction(self):
+        # Regression: the failed hammock plan specified the mouth only in description.
+        expression = 'Mắt dịu, lông mày thả lỏng, miệng khép hoặc hé nhẹ tự nhiên.'
+        self.service.plan = new_plan(view='side_right', name='Nằm ngửa thư giãn',
+            description='Nằm ngửa, hai tay thả lỏng. ' + expression,
+            pose_instruction='Nằm ngửa side_right, đầu xoay nhẹ về máy quay, biểu cảm thư giãn.')
+        text = 'Nằm ngửa trên ghế võng, hai tay thả lỏng, biểu cảm thư giãn. Góc nhìn: side_right'
+        self.chat(text=text)
+        for label in ('chat_pose', 'chat_review'):
+            with self.subTest(label=label):
+                prompt, _ = self.service.requests[label]
+                self.assertIn(expression, prompt)
+                self.assertIn('\nUSER REQUEST:\n' + text, prompt)
+
     def test_followup_prop_removal_and_outfit_edit_use_same_base_for_generation_and_review(self):
         first = self.chat(text='Mặc áo blouse trắng, tay trái cầm sách, tay phải cầm kính lúp.')
         before = (self.kit / first['image']).read_bytes()

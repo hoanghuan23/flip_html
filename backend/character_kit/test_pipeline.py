@@ -187,6 +187,8 @@ class ServiceCacheTests(unittest.TestCase):
                 edit_body = json.loads(images.call_args.args[0].data)
                 self.assertNotIn('default outfit', edit_body['prompt'])
                 self.assertIn('Apply explicit USER REQUEST clothing, accessory and prop changes', edit_body['prompt'])
+                self.assertIn('Apply the requested expression, including mouth, eyelids and eyebrows', edit_body['prompt'])
+                self.assertIn('the reference facial state is not a fixed identity trait', edit_body['prompt'])
 
                 # Alternate views and the expression guide retain their roles
                 # inside the image API's five-attachment limit.

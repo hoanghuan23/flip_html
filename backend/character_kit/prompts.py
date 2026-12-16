@@ -36,7 +36,8 @@ Do not demand a repetition count invented by PLAN or previous diagnostic feedbac
 Previous review comments suggest improvements; they do not add mandatory polish
 requirements. Apply this same practical acceptance bar to corrected attempts.
 Set passed=true when there are only warnings. Still fail a clearly different or
-missing essential action, missing required held objects, duplicated ownership,
+missing essential action or requested expression, missing required held objects,
+duplicated ownership,
 severe anatomy/identity defects or genuinely cropped body parts. Do not infer
 cropping from faint grid residue around an otherwise complete silhouette.
 """
@@ -221,10 +222,27 @@ extra/detached limbs or large discontinuities that break the action. Support
 an error with specific visible frames/transitions, not uncertain hidden limbs.
 """
 
-CHAT_APPEARANCE = """PROPS AND CLOTHING: Adding, replacing and removing handheld props,
+CHAT_EXPRESSION = """EXPRESSION AND IDENTITY: Preserve facial structure, feature design,
+hair, colors and drawing style while changing the expression requested by USER
+REQUEST. Mouth opening, eyelid position and eyebrow pose are changeable states,
+not fixed identity traits. Descriptions in IDENTITY may record the reference's
+current open mouth, smile or raised eyebrows; these observations do not override
+the requested emotion. The same applies to ORIGINAL, MASTER and selected poses.
+For 'thư giãn' / relaxed, use soft eyes, resting eyebrows and a relaxed closed
+mouth or small gentle smile, without a wide surprised O-shaped mouth, unless
+the user explicitly requests a different facial state. Preserve expression when
+the request does not change it. For motion, follow any requested expression
+changes over the action. Do not expose a naturally hidden face in a back view.
+When reviewing, compare the visible expression to USER REQUEST, not to the
+reference's emotion. An expression clearly conflicting with the requested emotion
+is an error even when the body pose is correct; minor stylistic differences are warnings. Do not
+require an exact mouth shape chosen only by PLAN when the requested emotion reads.
+"""
+
+CHAT_APPEARANCE = CHAT_EXPRESSION + """PROPS AND CLOTHING: Adding, replacing and removing handheld props,
 accessories and clothing are supported. Fulfill every explicit requested item,
 color and placement. USER REQUEST overrides the original outfit and accessories
-only where a change is requested; keep the same face, hair, proportions and style.
+only where a change is requested; keep the same facial structure, hair, proportions and style.
 If a selected previous pose is attached, it is the current appearance: preserve
 its clothing and props unless the user changes or removes them. ORIGINAL and
 MASTER establish identity, not a requirement to revert to the original clothes.
@@ -315,6 +333,10 @@ Write a self-contained Vietnamese description for the complete pose or action,
 and for each motion frame. Include expression, view, arm/leg pose, relevant props
 and clothing, based on USER REQUEST and the selected reference. Resolve follow-up
 edits into the resulting appearance rather than describing only the change.
+Put every essential requested detail in pose_instruction too, including drawable
+mouth, eye and eyebrow states for a requested emotion. Do not leave these only
+in description or assistant_message. Requested expression overrides the facial
+state observed in the identity reference while preserving facial structure.
 Preserve flexibility in unspecified details: if the request says 'one hand'
 without fixing a side, keep the gesture side unspecified unless scene direction
 or existing hand/prop continuity requires it. A side chosen just to draw the pose
@@ -491,6 +513,7 @@ def chat_pose_prompt(plan, identity, request=''):
         'separate layers, sprite grids, labels, floor or shadows. Keep generous transparent margins. '
         'Reconstruct occluded limbs naturally. Anatomical L/R.\nVIEW: '
         + (plan.get('view') or identity.get('view', 'front'))
+        + '\nPOSE DESCRIPTION:\n' + plan['description']
         + '\nPOSE:\n' + instruction + '\nIDENTITY:\n' + json.dumps(identity, ensure_ascii=False)
         + '\n' + BODY_PROPORTIONS + '\n' + CHAT_APPEARANCE + '\n' + BACK_VIEW
         + '\nUSER REQUEST:\n' + request)

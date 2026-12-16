@@ -368,8 +368,8 @@ def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, 
 REVIEW_CORRECTION = '\nCORRECTION AFTER REVIEW:\n'
 
 
-def _previous_revision(root, text, composition):
-    """Carry the latest failed review into a new attempt at the same scene cue."""
+def _previous_failed_result(root, text, composition):
+    """Find a failed attempt for this exact request and scene contract."""
     matches = []
     for path in (root / '_internal/chat').glob('*/result.json'):
         try:
@@ -381,16 +381,24 @@ def _previous_revision(root, text, composition):
                 and report.get('request', '').split(REVIEW_CORRECTION, 1)[0] == text
                 and result.get('composition') == composition):
             matches.append(result)
-    if not matches:
-        return ''
-    latest = max(matches, key=lambda result: result.get('createdAt', ''))
-    report = latest['report']
+    return max(matches, key=lambda result: result.get('createdAt', '')) if matches else None
+
+
+def _revision_feedback(result):
+    report = result['report']
     return json.dumps({'instruction': 'Correct the failed attempt. Replan phases as needed; '
                        'preserve the requested action, appearance and scene ownership. '
+                       'Preserve details that already satisfy the request; repair the flagged defects. '
                        'The review is diagnostic feedback, not a new requested repetition count.',
                        'visual_review': report.get('visual_review', {}),
                        'technical_issues': report.get('cycle_checks', report.get('image_checks', []))},
                       ensure_ascii=False)
+
+
+def _previous_revision(root, text, composition):
+    """Carry the latest failed review into a new attempt at the same scene cue."""
+    previous = _previous_failed_result(root, text, composition)
+    return _revision_feedback(previous) if previous else ''
 
 
 def _pending_motion_request(root, request):
@@ -458,8 +466,18 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
                    'basePresetId': None, 'sourceOnly': True, 'history': [], 'createdAt': now()}
         if cue.get('composition'):
             request['composition'] = cue['composition']
-        revision = cue.get('revision_notes') or _previous_revision(
-            root, request['text'], request.get('composition'))
+        previous = _previous_failed_result(root, request['text'], request.get('composition'))
+        revision = cue.get('revision_notes') or (_revision_feedback(previous) if previous else '')
+        if cue['kind'] == 'pose' and previous and not previous.get('animation'):
+            config_path = root / 'character_presets.json'
+            config = read_json(config_path) if config_path.is_file() else {}
+            preset_id = previous.get('presetId')
+            preset = config.get('presets', {}).get(preset_id, {})
+            if (preset.get('kind') == 'image' and preset.get('view') == cue['view']
+                    and preset.get('image') == previous.get('image')
+                    and _entry_files_available(root, {**preset, 'kind': 'pose'})):
+                request.update(basePresetId=preset_id, sourceOnly=False)
+                emit('Dùng ảnh tư thế lần trước làm tham chiếu để sửa theo kết quả kiểm tra…')
         if revision:
             request['text'] += REVIEW_CORRECTION + revision
         if cue.get('motionReferenceId'):
@@ -599,14 +617,18 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         media_cue['motionReferenceId'] = reference['id']
                 entry = _generate(library_id, kit_id, media_cue, output.parent.parent, templates, emit,
                                   request=request, known_config=config)
-                if (entry.get('status') == 'needs_revision' and cue['kind'] == 'motion'
-                        and composition and composition.get('version') == 2):
+                if (entry.get('status') == 'needs_revision'
+                        and (cue['kind'] == 'pose' or (composition and composition.get('version') == 2))):
                     review = entry.get('review', {})
-                    emit(f'Phase {phase["id"]}: tự sửa chuyển động một lần theo kết quả kiểm tra…')
+                    emit(f'Phase {phase["id"]}: tự sửa {"tư thế" if cue["kind"] == "pose" else "chuyển động"} '
+                         'một lần theo kết quả kiểm tra…')
                     retry_cue = {**media_cue, 'revision_notes': json.dumps({
-                        'instruction': 'Correct the failed attempt using the exact per-frame object states. '
-                                       'Preserve action, appearance, view, continuity and ownership intervals. '
-                                       'Review feedback is diagnostic, not a new requested action.',
+                        'instruction': ('Correct the failed attempt using the requested pose and object states. '
+                                        if cue['kind'] == 'pose' else
+                                        'Correct the failed attempt using the exact per-frame object states. ')
+                                       + 'Preserve action, appearance, view, continuity and ownership intervals. '
+                                         'Keep details that already satisfy the request; repair the flagged defects. '
+                                         'Review feedback is diagnostic, not a new requested action.',
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
                     entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
