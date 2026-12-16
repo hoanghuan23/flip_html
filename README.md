@@ -195,6 +195,132 @@ Vite chuyển `/api` tới backend ở cổng 8001. `VIDEO_STORAGE_DIR` đổi n
 (mặc định `storage/`). API export sử dụng các preview có `snapshot.json` và ID
 32 ký tự hex đã lưu; CLI bên dưới hỗ trợ mọi thư mục/tên preview hợp lệ.
 
+## Tích hợp giao diện riêng với backend
+
+Luồng tạo video đầy đủ dùng `POST /api/videos`: backend tự tạo kịch bản, đồ họa,
+audio, HTML preview và MP4. Giao diện có thể theo dõi toàn bộ màn hình bằng
+`GET /api/projects/{project_id}/state`, gồm cả sửa phase và xuất lại độc lập.
+Các API thành phần vẫn hoạt động để hỗ trợ màn hình duyệt kịch bản hoặc ảnh riêng.
+
+| API | Mục đích | Input | Output |
+| --- | --- | --- | --- |
+| `GET /api/style-config` | Hiển thị nhóm chủ đề và phong cách | Không có | `{categories, styles}` |
+| `GET /api/projects` | Mở lại các dự án đã lưu | Không có | `{projects: [...]}` |
+| `POST /api/images` | Lưu ảnh đầu vào | `{projectId, number, kind, filename, dataUrl}`; `kind` là `reference` hoặc `illustration` | `{id, number, kind, sha256}` |
+| `POST /api/videos` | Chạy toàn bộ pipeline | `{projectId, content, categoryId, styleId, images?: [{number, kind, imageId}], scriptId?}` | HTTP 202, tác vụ video có `id`, `status`, `stage` và các tác vụ con khi đã có |
+| `GET /api/projects/{project_id}/state` | Theo dõi tác vụ và lấy kết quả hiện tại của dự án | Path `project_id`, cùng ID đã gửi khi tạo video/kịch bản | HTTP 200, `ProjectState` bên dưới; HTTP 404 nếu dự án chưa có dữ liệu trên server |
+| `POST /api/videos/{video_id}/cancel` | Dừng pipeline | Path `video_id`; body `{}` | Tác vụ video sau yêu cầu dừng |
+| `POST /api/exports` | Xuất lại từ preview hoàn chỉnh | `{snapshotId, config: {filename?, fps?: 30, quality?: "delivery"}}` | HTTP 202, tác vụ xuất; theo dõi bằng API trạng thái dự án |
+| `GET /api/exports/{job_id}/file` | Phát hoặc tải MP4 | Path `job_id`; query `download=false` (mặc định) hoặc `true` | MP4 inline hoặc attachment; hỗ trợ HTTP Range để tua video |
+
+Ví dụ trạng thái khi đang xuất lại video:
+
+```json
+{
+  "projectId": "my-project",
+  "activeTask": {
+    "id": "11111111111111111111111111111111",
+    "type": "export",
+    "status": "running",
+    "stage": "rendering",
+    "progress": 42,
+    "error": null
+  },
+  "activeTasks": [
+    {
+      "id": "11111111111111111111111111111111",
+      "type": "export",
+      "status": "running",
+      "stage": "rendering",
+      "progress": 42,
+      "error": null
+    }
+  ],
+  "video": null,
+  "script": null,
+  "graphics": null,
+  "preview": null,
+  "export": {
+    "id": "11111111111111111111111111111111",
+    "projectId": "my-project",
+    "status": "running",
+    "stage": "rendering",
+    "progress": 42,
+    "fileAvailable": false,
+    "result": null
+  },
+  "lastSuccessfulExport": {
+    "id": "22222222222222222222222222222222",
+    "projectId": "my-project",
+    "status": "succeeded",
+    "fileAvailable": true,
+    "result": {
+      "videoUrl": "/api/exports/22222222222222222222222222222222/file",
+      "downloadUrl": "/api/exports/22222222222222222222222222222222/file?download=true",
+      "bytes": 123456
+    }
+  },
+  "phaseEdit": null,
+  "error": null
+}
+```
+
+Các đối tượng tác vụ trong ví dụ được rút gọn. Quy tắc đọc `ProjectState`:
+
+- `video`, `script`, `graphics`, `export` là lần tạo gần nhất của từng loại,
+  hoặc `null`. Tác vụ lỗi/hủy vẫn được trả để giao diện hiển thị trạng thái.
+  Lần tạo được chọn bằng `createdAt` (dữ liệu cũ dùng `updatedAt` nếu thiếu);
+  tác vụ cũ cập nhật muộn không thay thế lần tạo mới hơn.
+- `preview` là snapshot được công bố gần nhất, có thể mới hoàn thành một phần
+  (`complete: false`). Snapshot đang được worker sửa nhưng chưa commit vào phiên
+  sửa chưa xuất hiện ở đây. `phaseEdit` tóm tắt phiên sửa của snapshot đang xem,
+  gồm `id`, `revision`, `status`, `stage`, `error`, `operation`, `tokenUsage`.
+  Khi cần hội thoại chi tiết, dùng `GET /api/phase-edits/{id}`.
+- `activeTasks` chứa các tác vụ `queued`, `running` hoặc `awaiting_confirmation`;
+  các bước con của pipeline được đại diện bằng tác vụ `video` để tránh trùng lặp.
+  `type` nhận `video`, `script`, `graphics`, `export`, `phase_edit`. Danh sách
+  sắp theo thời điểm cập nhật giảm dần; `activeTask` là mục đầu hoặc `null`.
+  Tiến độ từng bước của video nằm trong các đối tượng `script`, `graphics`, `export`.
+- `export.fileAvailable` cho biết MP4 của lần xuất gần nhất còn đọc được và khác
+  rỗng hay không. `result` chỉ chứa URL khi file sẵn sàng. `lastSuccessfulExport`
+  là lần xuất thành công gần nhất còn file; giữ video này khi lần xuất mới đang
+  chạy hoặc lỗi. Hai trường có thể cùng trỏ một tác vụ.
+- `error` là lỗi của tác vụ độc lập được cập nhật gần nhất nếu tác vụ đó
+  `failed`/`rejected` và không còn tác vụ hoạt động; từng tác vụ vẫn có `error` riêng.
+  Tác vụ sửa kịch bản được theo dõi như `script`. Các phiên chat phong cách,
+  kit và cải tiến Skill tiếp tục dùng API riêng của chúng.
+
+Giao diện nên poll `/api/projects/{project_id}/state` khoảng 1,5 giây khi có tác vụ
+hoạt động, và gọi lại sau mỗi thao tác tạo/sửa/xuất. Lưu ID tác vụ trả về từ POST
+để biết yêu cầu nào vừa được tạo. Preview và MP4 tốt gần nhất có thể thuộc phiên
+bản kịch bản cũ; so sánh `preview.scriptId` với `script.id`, và
+`export.snapshotId`/`revision` với `preview.id`/`revision` trước khi hiển thị là
+kết quả của phiên bản hiện tại. API chỉ đọc dữ liệu đã lưu, không khởi chạy worker.
+Các tác vụ cập nhật độc lập; nếu thao tác ghi trả HTTP 409, đọc lại trạng thái
+và revision mới nhất trước khi gửi lại.
+
+Dùng `preview.phases[].url` cho iframe và `preview.phases[].audio.url` cho audio.
+Các URL ảnh, HTML và MP4 là đường dẫn tương đối `/api/...`: giao diện ở domain
+khác cần proxy `/api` về backend hoặc cấu hình CORS và ghép URL với địa chỉ backend.
+Backend hiện chưa bật CORS. API mới có schema tại `/openapi.json` và `/docs`.
+Helper TypeScript `getProjectState(projectId)` cùng kiểu `ProjectState` được cung
+cấp trong `frontend/src/services.ts` và `frontend/src/types.ts` để tham khảo tích hợp.
+
+Tương thích: `POST /api/previews` vẫn là alias của `POST /api/graphics`;
+`GET /api/exports/{id}/video` và `/download` vẫn hoạt động. Ba đường dẫn này được
+đánh dấu deprecated trong OpenAPI. MP4 mới trả URL `/file` và
+`/file?download=true`; trạng thái dự án cũng chuẩn hóa URL của MP4 cũ sang dạng
+này mà không sửa dữ liệu lịch sử. Các GET trạng thái tác vụ riêng vẫn giữ nguyên.
+Export mới lưu thêm `projectId` để giữ liên kết dự án khi preview nguồn bị dọn.
+Dữ liệu cũ được đối chiếu qua preview hoặc pipeline; export mất mọi liên kết có
+ID dự án khôi phục `recovered-{snapshotId}`, giống thư viện dự án.
+
+Kiểm thử tích hợp không gọi AI hoặc render video:
+
+```bash
+python3 -m unittest backend.test_project_state backend.test_api backend.test_projects backend.test_videos backend.test_script_revisions
+```
+
 ## Từ văn bản đến kịch bản
 
 Trong Studio, nhập văn bản hoặc nạp `.txt`/`.docx`, chọn phong cách đồ họa ở mục 2
@@ -226,11 +352,8 @@ CODEX_API_TOKEN=your-api-key
 CODEX_MODEL=your-text-model
 ```
 
-Chạy cùng logic qua CLI:
-
-```bash
-python3 plant_kurzge.py --input noi_dung.txt --output storage/kich_ban.json
-```
+`plant_kurzge.py` cung cấp hàm `generate_script(content)` dùng chung cho backend;
+module không có nội dung mẫu hoặc chế độ chạy độc lập.
 
 Web gọi `POST /api/scripts` với `{projectId, content}` để tạo tác vụ và
 `GET /api/scripts/<id>` để đọc trạng thái/kết quả. API key chỉ dùng ở backend.

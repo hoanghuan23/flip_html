@@ -1,4 +1,4 @@
-"""Contract tests for the shared text-only web/CLI analysis pipeline."""
+"""Contract tests for the shared text-only analysis pipeline and web worker."""
 import contextlib
 import copy
 import io
@@ -639,7 +639,7 @@ Audio: Nước được giữ lại.
         self.assertIn('Hình 9', result['phases'][0]['voiceover'])
         self.assertNotIn('image_refs', result['phases'][0])
 
-    def test_cli_and_web_share_text_and_scene_output(self):
+    def test_planner_and_web_share_text_and_scene_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             text = DETAIL.replace('Vệ tinh chuyển động phía trên Trái Đất.',
@@ -653,15 +653,13 @@ Audio: Nước được giữ lại.
                 run_worker(root)
             web = json.loads((root / 'kich_ban.json').read_text())
             self.assertNotIn('REFERENCE IMAGES', api.call_args.args[0])
-            with patch.object(planner, 'request_text', side_effect=replies), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                planner.main(['--input', str(content), '--output', str(root / 'cli.json')])
-            # The web worker attaches illustration metadata; the text-only CLI
-            # has no illustration manifest. Both retain the same screenplay.
-            cli = json.loads((root / 'cli.json').read_text())
+            with patch.object(planner, 'request_text', side_effect=replies):
+                script = planner.generate_script(text)
+            # The web worker attaches illustration metadata to the screenplay.
             normalized = copy.deepcopy(web)
             for phase in normalized['phases']:
                 self.assertEqual(phase.pop('illustration_events', []), [])
-            self.assertEqual(cli, normalized)
+            self.assertEqual(script, normalized)
             self.assertIn('Dòng chữ “Độ cao quỹ đạo” xuất hiện phía trên vệ tinh.',
                           web['phases'][0]['description'])
             self.assertNotIn('Độ cao quỹ đạo', web['phases'][1]['description'])

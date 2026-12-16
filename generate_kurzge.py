@@ -1,4 +1,4 @@
-"""Dựng video preview HTML từ kịch bản JSON của plant_kurzge.py.
+"""Dựng video preview HTML từ kịch bản JSON.
 
 API generate_image vẽ các asset PNG; Motion Canvas dựng hình học, chữ và animation.
 Trình phát ghép các phase theo timeline, có Play/Pause và tua, không có phụ đề.
@@ -134,7 +134,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sources = parser.add_mutually_exclusive_group(required=True)
-    sources.add_argument("--script", type=Path, help="File kịch bản JSON đã lưu từ plant_kurzge.py.")
+    sources.add_argument("--script", type=Path, help="File kịch bản JSON đã lưu.")
     sources.add_argument("--input", type=Path,
                          help="File nội dung: gọi AI sinh kịch bản và tự chọn thời lượng, sau đó dựng preview.")
     parser.add_argument("--renderer", choices=("auto", "ai", "motion-canvas"), default="auto",

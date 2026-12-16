@@ -1,13 +1,11 @@
-"""Sinh kịch bản video giải thích dạng JSON, phong cách hình do skill quyết định.
-Dùng --input để đọc văn bản, --output để lưu kịch bản JSON."""
+"""Logic dùng chung để sinh kịch bản video giải thích dạng JSON.
+Phong cách hình do skill quyết định."""
 
-import argparse
 import json
 import math
 import os
 from pathlib import Path
 import re
-import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from scene_logic import REAL_WORLD_RULES
@@ -36,18 +34,6 @@ load_env()
 API_URL = os.getenv("CODEX_API_URL")
 API_KEY = os.getenv("CODEX_API_TOKEN")
 MODEL = os.getenv("CODEX_MODEL")
-
-NOI_DUNG = """
- # Vụ cháy căn hộ chung cư tại Hà Nội
-Khoảng 5 giờ sáng ngày 18/11/2026, một vụ hỏa hoạn xảy ra tại căn hộ tầng 8, tòa C2 chung cư Mandarin Garden, số 5 Nguyễn Thị Thập, phường Yên Hòa, Hà Nội.
-Thời điểm xảy ra vụ cháy, bên trong căn hộ có bốn người. Khi phát hiện hỏa hoạn, một người đã tự thoát ra ngoài. Ba người còn lại, gồm một người lớn và hai trẻ em, bị mắc kẹt bên trong.
-Sau khi nhận được tin báo, lực lượng Công an Hà Nội điều động 5 xe chữa cháy, một xe chỉ huy cùng 34 cán bộ, chiến sĩ đến hiện trường.
-Các chiến sĩ cứu hỏa nhanh chóng tiếp cận tòa nhà, phá cửa căn hộ để triển khai chữa cháy. Đồng thời, lực lượng cứu hộ hướng dẫn ba người mắc kẹt di chuyển ra ngoài bằng cầu thang bộ.
-Đến 5 giờ 40 phút, đám cháy được dập tắt hoàn toàn, không lan sang các khu vực lân cận.
-Cả bốn người trong căn hộ đều an toàn, sức khỏe ổn định. Tuy nhiên, nhiều đồ đạc bên trong bị thiêu rụi, các bức tường ám khói đen.
-Nguyên nhân vụ cháy đang được cơ quan chức năng điều tra.
-"""
-
 
 VALIDATE_PROMPT = """\
 Đánh giá nội dung đầu vào có đủ thông tin để phát triển
@@ -839,27 +825,3 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         problems = errors
         prompt += "\n\nLẦN TRƯỚC BỊ LỖI, hãy sửa và trả lại JSON đầy đủ:\n- " + "\n- ".join(problems)
     raise ValueError("Kịch bản không đạt kiểm tra:\n" + "\n".join(problems))
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, help="File nội dung thay cho NOI_DUNG.")
-    parser.add_argument("--output", type=Path, help="Lưu kịch bản JSON để phân tích và dựng preview sau.")
-    args = parser.parse_args(argv)
-    content = args.input.read_text(encoding="utf-8") if args.input else NOI_DUNG
-    screenplay = generate_script(content)
-    text_out = json.dumps(screenplay, ensure_ascii=False, indent=2)
-    print(text_out, flush=True)
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(text_out + "\n", encoding="utf-8")
-        print(f"Đã lưu kịch bản: {args.output}", file=sys.stderr)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except HTTPError as error:
-        raise SystemExit(f"API trả HTTP {error.code}.")
-    except (URLError, TimeoutError, ValueError, OSError) as error:
-        raise SystemExit(f"Lỗi: {error}")
