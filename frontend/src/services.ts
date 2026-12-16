@@ -3,6 +3,7 @@ import type {
   ExportConfig,
   RenderJob,
   VideoJob,
+  ProjectState,
 } from "./types";
 import { usesRevisedScript } from "./types";
 import type { ReferenceImage } from "./referenceImages";
@@ -59,6 +60,8 @@ export const createVideoJob = (p: ProjectDraft, images: ReferenceImage[]) =>
     ...(usesRevisedScript({ ...p, referenceImages: images }) ? { scriptId: p.scriptId } : {}),
   });
 export const getVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}`);
+export const getProjectState = (projectId: string) =>
+  api<ProjectState>(`/api/projects/${encodeURIComponent(projectId)}/state`);
 export const cancelVideoJob = (id: string) => api<VideoJob>(`/api/videos/${id}/cancel`, {});
 export const scriptStages: Record<string, string> = {
   queued: "Đang chờ tạo kịch bản…",

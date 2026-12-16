@@ -18,6 +18,7 @@ from .image_store import ImageUpload, save_image
 from .graphics import GraphicsInputError, GraphicsJobManager
 from .videos import VideoJobManager
 from .projects import list_projects
+from .project_state import ProjectState, get_project_state
 
 
 def chrome_available():
@@ -115,7 +116,16 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     def projects():
         return {'projects': list_projects(storage)}
 
-    @app.post('/api/previews', status_code=202)
+    @app.get('/api/projects/{project_id}/state', response_model=ProjectState)
+    def project_state(project_id: str):
+        try:
+            return get_project_state(storage, project_id)
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy dự án trên máy chủ.')
+        except OSError:
+            raise HTTPException(503, 'Không thể đọc trạng thái dự án. Hãy thử lại.')
+
+    @app.post('/api/previews', status_code=202, deprecated=True)
     @app.post('/api/graphics', status_code=202)
     def graphics(request: GraphicsRequest):
         try:
@@ -301,11 +311,19 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         return FileResponse(path, media_type='video/mp4', filename=job['config']['filename'],
                             content_disposition_type='attachment' if download else 'inline')
 
-    @app.get('/api/exports/{job_id}/video')
+    @app.get('/api/exports/{job_id}/file', response_class=FileResponse,
+             responses={200: {'content': {'video/mp4': {'schema': {'type': 'string', 'format': 'binary'}}}},
+                        206: {'description': 'Partial MP4 content for HTTP Range requests.'},
+                        404: {'description': 'Export or MP4 file not found.'},
+                        409: {'description': 'Export has not succeeded yet.'}})
+    def export_file(job_id: str, download: bool = False):
+        return video_response(job_id, download)
+
+    @app.get('/api/exports/{job_id}/video', deprecated=True)
     def video(job_id: str):
         return video_response(job_id, False)
 
-    @app.get('/api/exports/{job_id}/download')
+    @app.get('/api/exports/{job_id}/download', deprecated=True)
     def download(job_id: str):
         return video_response(job_id, True)
 

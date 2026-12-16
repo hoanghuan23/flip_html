@@ -121,6 +121,10 @@ class VideoPipelineTests(unittest.TestCase):
         self.assertEqual(pending['stage'], 'export')
         self.assertEqual(pending['script']['status'], 'succeeded')
         self.assertTrue(pending['graphics']['confirmed'])
+        state = self.client.get('/api/projects/one-click/state').json()
+        self.assertEqual(state['activeTask']['id'], first['id'])
+        self.assertEqual(state['script']['id'], pending['script']['id'])
+        self.assertEqual(state['export']['id'], pending['export']['id'])
         self.release_export.set()
         final = self.finish(first['id'])
         self.assertEqual(self.calls, {'script': 1, 'images': 1, 'confirm': 1, 'export': 1})
@@ -131,6 +135,11 @@ class VideoPipelineTests(unittest.TestCase):
         self.assertEqual(video.headers['content-type'], 'video/mp4')
         self.assertEqual(video.content, b'fixture-video')
         self.assertEqual(self.client.get(final['export']['result']['downloadUrl']).status_code, 200)
+        state = self.client.get('/api/projects/one-click/state').json()
+        self.assertIsNone(state['activeTask'])
+        self.assertEqual(state['lastSuccessfulExport']['id'], final['export']['id'])
+        self.assertEqual(self.client.get(state['lastSuccessfulExport']['result']['videoUrl']).content,
+                         b'fixture-video')
         # A new server can reconstruct the full result from the saved child IDs.
         with TestClient(create_app(self.root)) as restored:
             self.assertEqual(restored.get('/api/videos/' + first['id']).json(), final)

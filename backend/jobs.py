@@ -95,6 +95,8 @@ class JobManager:
                    'createdAt': now(), 'updatedAt': now(), 'config': config,
                    'duration': snapshot['duration'], 'width': snapshot['width'],
                    'height': snapshot['height'], 'error': None, 'result': None, 'progress': None}
+            if snapshot.get('projectId'):
+                job['projectId'] = snapshot['projectId']
             self.write(job_id, job)
             self.executor.submit(self.render, job_id)
             return job
@@ -186,8 +188,8 @@ class JobManager:
             if size == 0:
                 raise RuntimeError('Video xuất ra rỗng. Hãy thử lại.')
             self.update(job_id, status='succeeded', stage='complete', completedAt=now(), progress=100,
-                        result={'videoUrl': f'/api/exports/{job_id}/video',
-                                'downloadUrl': f'/api/exports/{job_id}/download', 'bytes': size})
+                        result={'videoUrl': f'/api/exports/{job_id}/file',
+                                'downloadUrl': f'/api/exports/{job_id}/file?download=true', 'bytes': size})
         except Exception as exc:
             self.update(job_id, status='failed', stage='failed', error=str(exc), completedAt=now())
         finally:

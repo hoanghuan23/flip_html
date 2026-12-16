@@ -173,6 +173,35 @@ export interface VideoJob {
   graphics?: GraphicsJob;
   export?: RenderJob;
 }
+export interface ProjectTask {
+  id: string;
+  type: "video" | "script" | "graphics" | "export" | "phase_edit";
+  status: string;
+  stage: string | null;
+  progress: number | null;
+  error: string | null;
+}
+export interface ProjectState {
+  projectId: string;
+  activeTask: ProjectTask | null;
+  activeTasks: ProjectTask[];
+  video: VideoJob | null;
+  script: ScriptJob | null;
+  graphics: GraphicsJob | null;
+  preview: PreviewSnapshot | null;
+  export: (RenderJob & { fileAvailable: boolean }) | null;
+  lastSuccessfulExport: (RenderJob & { fileAvailable: true }) | null;
+  phaseEdit: {
+    id: string;
+    revision: number;
+    status: string;
+    stage: string;
+    error: string | null;
+    operation: { id: string; phaseId: string; undo: boolean; baseSnapshotId: string } | null;
+    tokenUsage: PipelineUsage | null;
+  } | null;
+  error: string | null;
+}
 export interface ProjectDraft {
   scriptRevision?: { parentId: string; sourceSignature: string };
   pendingScriptRevision?: ScriptRevisionRequest & { sourceSignature: string; jobId?: string };

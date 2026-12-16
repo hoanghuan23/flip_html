@@ -150,6 +150,36 @@ class ApiTests(unittest.TestCase):
         output.unlink()
         self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 404)
 
+    def test_unified_export_file_supports_playback_download_and_legacy_routes(self):
+        snapshot = self.preview()
+        path = self.root / 'previews' / snapshot['id'] / 'snapshot.json'
+        snapshot['projectId'] = 'file-project'
+        path.write_text(json.dumps(snapshot))
+        job = self.export(snapshot, filename='Câu chuyện').json()
+        self.assertEqual(job['projectId'], 'file-project')
+        url = f"/api/exports/{job['id']}/file"
+        self.assertEqual(self.client.get(url).status_code, 409)
+        self.assertEqual(self.client.get(url + '?download=invalid').status_code, 422)
+        output = self.root / 'exports' / job['id'] / 'video.mp4'
+        output.write_bytes(b'0123456789' * 100)
+        self.client.app.state.jobs.update(job['id'], status='succeeded')
+        for suffix in ('/file', '/file?download=false', '/video'):
+            response = self.client.get(f"/api/exports/{job['id']}" + suffix,
+                                       headers={'Range': 'bytes=5-14'})
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, b'5678901234')
+            self.assertEqual(response.headers['content-type'], 'video/mp4')
+            self.assertTrue(response.headers['content-disposition'].startswith('inline'))
+        for suffix in ('/file?download=true', '/download'):
+            response = self.client.get(f"/api/exports/{job['id']}" + suffix)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, output.read_bytes())
+            self.assertTrue(response.headers['content-disposition'].startswith('attachment'))
+        self.assertEqual(self.client.get('/api/exports/' + 'f' * 32 + '/file').status_code, 404)
+        self.assertEqual(self.client.get('/api/exports/invalid/file').status_code, 404)
+        output.unlink()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_restart_marks_incomplete_jobs_failed_but_preserves_success(self):
         snapshot = self.preview()
         complete = self.export(snapshot).json()
