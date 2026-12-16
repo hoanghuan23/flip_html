@@ -106,7 +106,10 @@ def script_prompt(text, style_id, templates=None):
             '(front, side_left or side_right), start and end in phase seconds. '
             'Describe each requested pose or full action, including direction and expression. '
             'Use motion for running, walking, jumping or other changing actions; pose for still '
-            'body positions or expressions. A motion cue covers its full action interval. '
+            'body positions or expressions. Camera pan/zoom alone is a pose, never a motion cue. '
+            'Prefer a fixed foreground arrangement for a still character and nearby static '
+            'props; composition planning can generate them together from the original character reference. '
+            'A motion cue covers its full action interval. '
             'The library resolves or creates complete PNG/GIF outputs later. '
             'Plan object ownership for each character_media cue, not for a whole phase. '
             'Held/worn/manipulated phones, books, maps and umbrellas normally accompany '
@@ -231,6 +234,12 @@ def _actor_contract(composition):
         return None
     if composition.get('version') != 2:
         return composition
+    if composition.get('static_composite'):
+        return {'static_composite': composition['static_composite'],
+                'included_assets': composition.get('included_assets', []),
+                'interactions': sorted((item for item in composition.get('interactions', [])
+                                        if item['owner'] == 'actor'), key=lambda item: item['assetId']),
+                'posture': composition.get('continuity', {}).get('start')}
     continuity = composition.get('continuity', {})
     standing = continuity.get('start') == continuity.get('end') == 'standing'
     backgrounds = {row['id'] for row in composition.get('external_assets', [])
@@ -276,9 +285,13 @@ def composition_for_cue(script, phase, cue):
     for row in cue['interactions']:
         if row['owner'] == 'scene' and row['assetId'] not in included_ids:
             external[row['assetId']] = definition(row['assetId'])
-    return {'version': 2, 'external_assets': sorted(external.values(), key=lambda row: row['id']),
+    result = {'version': 2, 'external_assets': sorted(external.values(), key=lambda row: row['id']),
             'included_assets': [definition(aid) for aid in sorted(included_ids)],
             'interactions': cue['interactions'], 'continuity': cue['continuity']}
+    if cue.get('static_composite'):
+        result['static_composite'] = cue['static_composite']
+        result['continuity'] = {**cue['continuity'], 'instruction': cue['static_composite']['description']}
+    return result
 
 
 def review_failure_detail(review):
@@ -307,6 +320,10 @@ def _choose(cue, entries, request):
                and row.get('status') == 'review_passed' and _compatible(cue, row)]
     if not choices:
         return None
+    if (cue.get('composition') or {}).get('static_composite'):
+        # The canonical pose/layout and original source hash already match.
+        # Camera prose and unrelated scenery cannot require new actor pixels.
+        return choices[0]
     requested = plain(cue['description'])
     actor_contract = _actor_contract(cue.get('composition'))
     exact = [row for row in choices if requested == plain(row['description'])
@@ -358,7 +375,8 @@ def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, 
             exact = [row for row in available if row['kind'] == cue['kind']
                      and row.get('view') == cue['view']
                      and row.get('status') == 'review_passed'
-                     and row.get('composition') == cue.get('composition')
+                     and (row.get('composition') == cue.get('composition') or
+                          ((cue.get('composition') or {}).get('static_composite') and _compatible(cue, row)))
                      and plain(row['description']) == plain(cue['description'])]
             if exact and _entry_files_available(public, exact[0]):
                 return exact[0]
@@ -567,17 +585,30 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     validate_cues(script)
     style_id = context['id']
     definitions, rows = {}, []
+    source_hashes = {}
     for phase in script['phases']:
         previous = {}
         for index, cue in sorted(enumerate(phase.get('character_media', [])), key=lambda pair: pair[1]['start']):
             composition = composition_for_cue(script, phase, cue)
+            if composition and composition.get('static_composite'):
+                kit_id = assets[cue['assetId']]['kit_id']
+                if kit_id not in source_hashes:
+                    public = kit_path(library_root(templates), kit_id,
+                                      output.parent.parent / 'character_kit_requests') / 'kit'
+                    source_hashes[kit_id] = hashlib.sha256((public / 'source.png').read_bytes()).hexdigest()
+                composition['static_composite'] = {**composition['static_composite'],
+                                                   'source_sha256': source_hashes[kit_id]}
             # Keep the screenplay cue unchanged; ownership belongs to the media request.
             media_cue = {**cue, **({'composition': composition} if composition else {})}
+            if composition and composition.get('static_composite'):
+                media_cue['description'] = composition['static_composite']['description']
             # Only verified, locally generated scene PNGs may become references.
             if composition and composition.get('version') == 2:
                 meta_path = output / 'scene_reference_assets.json'
                 metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
-                support_ids = {row['assetId'] for row in cue['interactions'] if row['relation'] == 'support'}
+                support_ids = {row['assetId'] for row in cue['interactions']
+                               if row['relation'] == 'support'
+                               and (row['owner'] == 'scene' or not composition.get('static_composite'))}
                 refs = []
                 for row in metadata:
                     if row['assetId'] not in support_ids:
@@ -592,7 +623,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         {key: row[key] for key in ('assetId', 'sha256')} for row in refs[:2]]}
                     media_cue['composition'] = composition
             before = previous.get(cue['assetId'])
-            if composition and composition.get('version') == 2 and before and abs(before['end'] - cue['start']) < 1e-6:
+            if (composition and composition.get('version') == 2 and not composition.get('static_composite')
+                    and before and abs(before['end'] - cue['start']) < 1e-6):
                 media_cue['continuityReference'] = _continuity_reference(output, before)
             aid = cue['assetId']
             if aid not in assets:

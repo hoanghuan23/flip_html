@@ -2,7 +2,7 @@
 import json
 
 VERSION = 6
-DIRECT_IDENTITY_VERSION = 2
+DIRECT_IDENTITY_VERSION = 3
 
 PRACTICAL_REVIEW = """\nPRACTICAL ACCEPTANCE (overrides stricter polish requirements above):
 REQUIRED CONSTRAINTS VS PLAN CHOICES: USER REQUEST and explicit scene ownership,
@@ -288,7 +288,12 @@ or say that there is none; do not invent human clothing. Record truly occluded
 parts without treating a far-side leg hidden by the body as an incomplete image.
 Report view as front, back, side_left or side_right according to the character's
 facing direction. A profile facing image-right is side_right. Set supported=true
-for a complete four-legged cartoon animal. Return JSON matching SCHEMA.
+for a complete four-legged cartoon animal. Record distinctive head shape,
+face construction, head-to-body ratio, torso shape, limb thickness, hands/feet,
+line weight and original palette. A minimal stick figure must remain a minimal
+stick figure, not a clothed chibi person. Distinguish solid dark stroke limbs
+from enclosed white-filled shapes; do not mistake background between two legs
+for a white fill inside each leg. Return JSON matching SCHEMA.
 """
 
 DIRECT_ANIMAL_MOTION = """\nANIMAL ANATOMY: Preserve the species and observed number of limbs. For a
@@ -682,10 +687,59 @@ def motion_ownership_prompt(states):
                          ensure_ascii=False))
 
 
+STATIC_COMPOSITE_IDENTITY = """\nSTATIC COMPOSITE — ORIGINAL CHARACTER AUTHORITY:
+Reference 1, the actual uploaded original character, is the source of truth for
+identity, not a generic character style or a previous generated image. Preserve
+its face/head construction, head-to-body ratio, torso silhouette, limb lengths
+and thickness, hands/feet, palette and line weight while changing the pose.
+Simple stick limbs remain simple stick limbs. Do not replace the character
+with a chibi, mascot or generic vacation cartoon. Preserve the original outfit
+or lack of clothing. Never invent a hat, shirt, shorts, shoes or accessories
+because of the setting; change appearance only when USER REQUEST explicitly
+requires it. Previous generated images guide layout and corrections, never
+override original identity with their unrequested clothing or anatomy.
+Environmental style applies to props only and must not redesign the character.
+If IDENTITY or PLAN prose misdescribes an anatomical detail, follow the actual
+source pixels: never turn a solid dark stroke limb into a white-filled tube.
+"""
+
+STATIC_COMPOSITE_REVIEW = """\nSTATIC COMPOSITE REVIEW:
+Reference 2 shows the exact final PNG composited over a neutral checkerboard
+solely to make its real transparency visible; the checkerboard is diagnostic
+matting, not painted scenery. The original PNG's alpha is checked separately.
+Judge only visible pixels, not colors hidden behind fully transparent pixels.
+Compare the visible character directly with ORIGINAL reference 1, allowing the
+requested pose, expression and explicit outfit changes. Reject a different
+face/head design, body build, stick-limb thickness, palette or line weight,
+unrequested clothing/accessories, extra characters, missing/duplicated props,
+floating body or incoherent support contact/occlusion. The back, hips and
+limbs must rest naturally on the requested support. The entire foreground
+arrangement must fit the canvas with transparent margins and no painted scenery.
+A pleasing overall illustration is insufficient if character identity drifts.
+Report these defects as errors and set passed=false.
+"""
+
+
 def composition_prompt(composition):
     """One ownership contract for planning, image generation and isolated review."""
     if not composition:
         return ''
+    if composition.get('static_composite'):
+        return ('\nSTATIC FOREGROUND COMPOSITE (overrides generic isolated-character, no-floor '
+                'and prop-separation instructions): Generate exactly ONE still PNG, not frames '
+                'or a GIF. Draw the complete original character together with ALL included_assets '
+                'as one coherent fixed arrangement. actor ownership here means painted in this '
+                'PNG, not held or carried: tables, umbrellas and supports stand independently. '
+                'Keep natural body/support contact and object-on-table contact. Small support '
+                'shadows are allowed, but no painted ground patch, landscape, background, labels '
+                'or extra people. Leave transparent margins around the whole group. Descriptions '
+                'of individual props may forbid other objects for their old isolated images; '
+                'those restrictions do not split this explicit group. External_assets belong '
+                'to separate scene layers and must be absent. Camera pan/zoom is performed '
+                'later and does not change this pose. PLAN must create a single pose with '
+                'pose_set=[] and align_ground=false.\n'
+                + STATIC_COMPOSITE_IDENTITY
+                + '\nCOMPOSITION:\n' + json.dumps(composition, ensure_ascii=False))
     if composition.get('version') == 2:
         return ('\nSCENE COMPOSITION CONTRACT v2 (overrides generic prop/reference requirements):\n'
                 'Render the COMPLETE CHARACTER WITH its included_assets. Held/manipulated '

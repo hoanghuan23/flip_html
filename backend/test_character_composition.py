@@ -40,7 +40,135 @@ def fixture():
     return script, plan
 
 
+def static_fixture(support='HAMMOCK'):
+    props = [support, 'UMBRELLA', 'TABLE', 'COCONUT']
+    script = {'assets': [
+        {'id': 'actor', 'category': 'character', 'name': 'Người que', 'kit_id': 'a' * 32,
+         'animation_mode': 'kit_media', 'render_mode': 'png'},
+        {'id': 'BG', 'name': 'Bối cảnh', 'category': 'background', 'render_mode': 'png',
+         'description': 'Chỉ môi trường.'},
+        *({'id': aid, 'name': aid, 'category': 'object', 'render_mode': 'png',
+           'description': 'Thiết kế ' + aid} for aid in props)], 'phases': []}
+    plan = {'objects': [], 'cues': [], 'static_composites': [{
+        'actorId': 'actor', 'phaseIds': [1, 2], 'assetIds': props,
+        'description': f'Nhân vật nghỉ trên {support}, cạnh ô và bàn có dừa, giữ nguyên ngoại hình gốc.'}]}
+    for pid in (1, 2):
+        script['phases'].append({'id': pid, 'duration': 3, 'description': 'BG ' + ' '.join(props),
+            'camera': {'motion': 'static' if pid == 1 else 'zoom', 'detail': 'Chỉ camera thay đổi.'},
+            'actions': [], 'character_media': [{'assetId': 'actor', 'kind': 'pose',
+                'view': 'front', 'description': 'Nghỉ ngơi.' if pid == 1 else 'Giữ nguyên khi camera zoom.',
+                'start': 0, 'end': 3}]})
+        plan['cues'].append({'phaseId': pid, 'cueIndex': 0, 'continuity': state('supine', 'supine'),
+            'interactions': [interval(aid, 'scene', relation='support' if aid == support else 'independent')
+                             for aid in props]})
+    return script, plan
+
+
 class CompositionTests(unittest.TestCase):
+    def test_static_groups_plan_before_images_reuse_across_camera_phases_and_retime(self):
+        from png_assets import image_specs
+        for support in ('HAMMOCK', 'SOFA', 'DESK_CHAIR'):
+            with self.subTest(support=support), tempfile.TemporaryDirectory() as temporary:
+                script, plan = static_fixture(support)
+                original = copy.deepcopy(script)
+                request = Mock(return_value=json.dumps(plan))
+                result = prepare_composition(script, temporary, request=request)
+                self.assertEqual(script, original)
+                self.assertEqual([a['id'] for a in image_specs(result)], ['BG'])
+                contracts = [composition_for_cue(result, phase, phase['character_media'][0])
+                             for phase in result['phases']]
+                self.assertEqual(contracts[0], contracts[1])
+                self.assertEqual(len(contracts[0]['included_assets']), 4)
+                self.assertEqual(contracts[0]['static_composite']['canvas'], [1536, 1024])
+                self.assertIn('STATIC COMPOSITE EXCLUSIONS', result['assets'][1]['description'])
+                prepare_composition(result, temporary, request=request)
+                retimed = copy.deepcopy(script)
+                for phase in retimed['phases']:
+                    phase['duration'] *= 2
+                    phase['character_media'][0]['end'] *= 2
+                prepare_composition(retimed, temporary, request=request)
+                self.assertEqual(request.call_count, 1)
+
+    def test_complete_legacy_pose_contract_is_considered_for_grouping(self):
+        script, plan = static_fixture()
+        script['character_composition_version'] = 2
+        for phase, row in zip(script['phases'], plan['cues']):
+            phase['character_media'][0].update(interactions=row['interactions'], continuity=row['continuity'])
+        with tempfile.TemporaryDirectory() as temporary:
+            request = Mock(return_value=json.dumps(plan))
+            result = prepare_composition(script, temporary, request=request)
+            self.assertEqual(request.call_count, 1)
+            self.assertIn('static_composite', result['phases'][0]['character_media'][0])
+
+    def test_camera_actions_and_presentation_reveals_allow_fixed_composite(self):
+        script, plan = static_fixture()
+        members = plan['static_composites'][0]['assetIds'] + ['actor']
+        script['phases'][0]['actions'] = [
+            {'target': aid, 'type': 'fade', 'motion': 'presentation', 'from': {'opacity': 0},
+             'to': {'opacity': 1}, 'start': i * .1, 'end': .6 + i * .1} for i, aid in enumerate(members)]
+        script['phases'][1]['actions'] = [
+            {'target': aid, 'type': 'scale', 'from': {'scale': 1.15}, 'to': {'scale': .72},
+             'start': 0, 'end': 3} for aid in members]
+        result = apply_plan(script, validate_plan(script, plan))
+        with tempfile.TemporaryDirectory() as temporary:
+            prepare_composition(result, temporary, request=lambda _: self.fail('Already resolved'))
+        script['phases'][1]['actions'][0]['to']['scale'] = .5
+        with self.assertRaises(ValueError):
+            validate_plan(script, plan)
+
+    def test_pose_edit_replans_resolved_group_but_camera_edit_keeps_it(self):
+        script, plan = static_fixture()
+        result = apply_plan(script, validate_plan(script, plan))
+        with tempfile.TemporaryDirectory() as temporary:
+            result['phases'][1]['camera']['detail'] = 'Zoom xa hơn.'
+            prepare_composition(result, temporary, request=lambda _: self.fail('Camera does not change pose'))
+            result['phases'][1]['character_media'][0]['description'] = 'Ngồi dậy.'
+            revised = copy.deepcopy(plan)
+            revised['static_composites'][0]['phaseIds'] = [1]
+            revised['cues'][1]['continuity'] = state('sitting', 'sitting')
+            revised['static_composites'].append({**plan['static_composites'][0], 'phaseIds': [2],
+                                                'description': 'Ngồi trên võng cạnh bàn.'})
+            request = Mock(return_value=json.dumps(revised))
+            updated = prepare_composition(result, temporary, request=request)
+            self.assertEqual(request.call_count, 1)
+            self.assertNotEqual(updated['phases'][0]['character_media'][0]['static_composite'],
+                                updated['phases'][1]['character_media'][0]['static_composite'])
+
+    def test_grouped_prop_keeps_file_when_another_scene_needs_it_independently(self):
+        from png_assets import image_specs
+        script, plan = static_fixture()
+        script['assets'].append({'id': 'OTHER_BG', 'name': 'Khác', 'category': 'background',
+                                 'render_mode': 'png', 'description': 'Nền khác.'})
+        script['phases'].append({'id': 3, 'duration': 2, 'description': 'OTHER_BG UMBRELLA',
+                                 'actions': [], 'background_image': 'OTHER_BG'})
+        result = apply_plan(script, validate_plan(script, plan))
+        self.assertEqual({a['id'] for a in image_specs(result)}, {'BG', 'OTHER_BG', 'UMBRELLA'})
+
+    def test_static_group_rejects_dynamic_ownership_motion_and_uploaded_background(self):
+        for defect in ('motion', 'travel', 'prop_animation', 'handoff', 'posture', 'view', 'upload'):
+            with self.subTest(defect=defect):
+                script, plan = static_fixture()
+                if defect == 'motion':
+                    script['phases'][0]['character_media'][0]['kind'] = 'motion'
+                elif defect == 'travel':
+                    script['phases'][0]['actions'] = [{'target': 'actor', 'type': 'move',
+                                                       'from': {'x': 0}, 'to': {'x': 100}}]
+                elif defect == 'prop_animation':
+                    script['phases'][0]['actions'] = [{'target': 'COCONUT', 'type': 'rotate',
+                                                       'from': {'angle': 0}, 'to': {'angle': 30}}]
+                elif defect == 'handoff':
+                    plan['cues'][0]['interactions'][0]['end'] = .5
+                elif defect == 'posture':
+                    plan['cues'][0]['continuity']['end'] = 'sitting'
+                elif defect == 'view':
+                    script['phases'][1]['character_media'][0]['view'] = 'side_right'
+                else:
+                    script['assets'][1]['illustration_number'] = 1
+                    for phase in script['phases']:
+                        phase['background_image'] = 1
+                with self.assertRaises(ValueError):
+                    validate_plan(script, plan)
+
     def test_splits_phone_ui_preserves_source_and_assigns_objects_per_cue(self):
         script, plan = fixture()
         original = copy.deepcopy(script)

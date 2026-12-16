@@ -147,6 +147,53 @@ class ChatTests(unittest.TestCase):
         image = Image.open(self.kit / result['preset']['image']).convert('RGBA')
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
 
+    def test_static_composite_is_one_landscape_png_with_original_identity_review(self):
+        from character_composition import STATIC_CANVAS
+        composition = {'version': 2, 'included_assets': [{'id': 'HAMMOCK'}, {'id': 'TABLE'}],
+            'external_assets': [{'id': 'BEACH'}], 'interactions': [],
+            'static_composite': {'description': 'Nằm võng cạnh bàn.', 'canvas': list(STATIC_CANVAS)}}
+
+        def landscape(label, prompt, references, canvas):
+            self.service.calls.append((label, len(references)))
+            self.service.requests[label] = (prompt, list(references))
+            self.assertEqual(canvas, STATIC_CANVAS)
+            image = Image.new('RGBA', canvas, (200, 0, 0, 0))
+            image.alpha_composite(Image.open(io.BytesIO(fixture_image('master'))), (384, 0))
+            return png_bytes(image)
+
+        self.service.image = landscape
+        for number, passed in enumerate((True, False), 1):
+            self.service.calls.clear()
+            self.service.review = {'passed': passed, 'summary': 'Đạt.' if passed else 'Sai nhận diện.',
+                'issues': [] if passed else [{'target': 'identity', 'severity': 'error',
+                                             'detail': 'Tự thêm áo và đổi hình dáng tay chân.'}]}
+            result = self.chat(number=number, text='Tạo ảnh tư thế tĩnh nằm võng cạnh bàn.',
+                               sourceOnly=True, composition=composition)
+            self.assertEqual(result['status'], 'review_passed' if passed else 'needs_revision')
+            self.assertNotIn('animation', result)
+            with Image.open(self.kit / result['image']) as image:
+                self.assertEqual(image.size, STATIC_CANVAS)
+            self.assertEqual([label for label, _ in self.service.calls], ['chat_plan', 'chat_pose', 'chat_review'])
+            for label in ('chat_plan', 'chat_pose', 'chat_review'):
+                prompt, references = self.service.requests[label]
+                self.assertEqual(references[0], self.kit / 'source.png')
+                self.assertIn('ORIGINAL CHARACTER AUTHORITY', prompt)
+                self.assertIn('Never invent a hat, shirt, shorts, shoes', prompt)
+            self.assertIn('STATIC COMPOSITE REVIEW', self.service.requests['chat_review'][0])
+            review_reference = self.service.requests['chat_review'][1][1]
+            self.assertEqual(review_reference.name, 'pose_review.png')
+            with Image.open(review_reference) as image:
+                self.assertEqual(image.mode, 'RGB')
+                self.assertEqual(image.getpixel((0, 0)), (242, 242, 242))
+            self.assertEqual(read_json(self.kit / 'character_presets.json')['presets'][result['presetId']]['composition'],
+                             composition)
+
+    def test_static_composite_cannot_become_a_motion_sheet(self):
+        self.service.plan = run_plan()
+        self.service.image = lambda *args: self.fail('Static composites cannot generate motion')
+        with self.assertRaisesRegex(ValueError, 'Cụm tĩnh'):
+            self.chat(text='Tạo ảnh tư thế tĩnh.', composition={'static_composite': {'description': 'Nghỉ ngơi.'}})
+
     def test_only_planted_foot_gestures_correct_horizontal_drift(self):
         for number, locked in enumerate((False, True), 1):
             with self.subTest(lock_feet=locked):

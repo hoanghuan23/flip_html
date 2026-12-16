@@ -205,6 +205,8 @@ class Service:
             'Apply explicit USER REQUEST clothing, accessory and prop changes; preserve all other '
             'appearance details from the selected previous pose when provided. Do not copy backgrounds.'
         ) if label.startswith('chat_') else None
+        if reference_instructions and 'STATIC FOREGROUND COMPOSITE' in prompt:
+            reference_instructions += prompts.STATIC_COMPOSITE_IDENTITY
         with step_usage(label):
             path, _ = self.images.generate(prompt, transparent=True, requested_size=list(canvas),
                                           reference_images=references, reference_instructions=reference_instructions)

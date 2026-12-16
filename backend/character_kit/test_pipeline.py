@@ -217,6 +217,37 @@ class ServiceCacheTests(unittest.TestCase):
                 self.assertIn('containing References 5, 6', body['prompt'])
                 self.assertTrue((service.output / 'prompts/multi_head_references.png').is_file())
 
+    def test_static_composite_payload_uses_source_image_and_landscape_canvas(self):
+        from character_composition import STATIC_CANVAS
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            reference = output / 'source.png'
+            reference.write_bytes(fixture_image('master'))
+            # A nonempty transparent group with generous margins.
+            group = Image.new('RGBA', STATIC_CANVAS)
+            group.paste('white', (100, 100, 1400, 900))
+            raw = png_bytes(group)
+            payload = json.dumps({'success': True, 'data': [{'b64_json': base64.b64encode(raw).decode()}]}).encode()
+            configuration = {'url': 'http://fixture/generate-image', 'model': 'fixture',
+                             'key': 'test', 'quality': 'medium'}
+            with patch('image_asset_generator.image_config', return_value=configuration), \
+                    patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(payload)) as api:
+                prompt = prompts.composition_prompt({'static_composite': {'description': 'Nằm võng.'},
+                                                       'included_assets': [{'id': 'HAMMOCK'}]})
+                service = Service(output, resume=True)
+                service.image('chat_pose', prompt, [reference], STATIC_CANVAS)
+                body = json.loads(api.call_args.args[0].data)
+                self.assertEqual(body['size'], list(STATIC_CANVAS))
+                self.assertTrue(body['transparent'])
+                self.assertEqual(body['reference_images'], ['data:image/png;base64,'
+                    + base64.b64encode(reference.read_bytes()).decode()])
+                self.assertIn('ORIGINAL CHARACTER AUTHORITY', body['prompt'].split('ATTACHED REFERENCES:')[1])
+                service.image('chat_pose', prompt, [reference], STATIC_CANVAS)
+                self.assertEqual(api.call_count, 1)
+                reference.write_bytes(fixture_image('suit'))
+                service.image('chat_pose', prompt, [reference], STATIC_CANVAS)
+                self.assertEqual(api.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

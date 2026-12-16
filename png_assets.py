@@ -155,8 +155,26 @@ def hidden_pose(pose):
 def image_specs(script):
     """One local canvas per asset, shared by all its poses and phases."""
     specs = []
+    # Only omit physical files when every visible use is inside a static PNG.
+    # Keep an asset available if another phase needs its independent scene layer.
+    grouped = {item['assetId'] for phase in script['phases']
+               for cue in phase.get('character_media', []) if cue.get('static_composite')
+               for item in cue.get('interactions', []) if item['owner'] == 'actor'}
+    from character_media import composition_for_phase
+    separate = set()
+    for phase in script['phases']:
+        included = {item['assetId'] for cue in phase.get('character_media', [])
+                    if cue.get('static_composite') for item in cue.get('interactions', [])
+                    if item['owner'] == 'actor'}
+        separate.update(row['id'] for row in (composition_for_phase(script, phase) or {}).get('external_assets', [])
+                        if row['id'] not in included)
+        separate.update(item['assetId'] for cue in phase.get('character_media', [])
+                        for item in cue.get('interactions', []) if item['owner'] == 'scene')
+    omitted = grouped - separate
     for asset in asset_spec(script):
         if asset.get('render_mode') == 'code' or asset.get('animation_mode') == 'kit_media':
+            continue
+        if asset['id'] in omitted:
             continue
         background = asset["category"] == "background"
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))

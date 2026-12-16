@@ -153,6 +153,16 @@ there must be one visible copy, or none when owner=hidden. Do not use an old
 mixed UI description to redraw a phone now owned by actor frames. Render text,
 notifications and readable screen content as separate enlarged panels/effects,
 not as overlays following the fingers. Preserve cue continuity start/end posture.
+When composition.static_composite is present, the supplied PNG is the ENTIRE
+fixed foreground arrangement, including all its furniture and nearby props.
+Use its actual landscape canvas/display_size to size and position the whole
+group; old actor-only bounds do not describe its size. Do not render, draw or
+load a separate asset for any included object, even if the original actions
+mention it. Keep its pose and relative layout fixed. Pan/zoom the shared world
+or camera, including the background, without animating the character's body.
+Legacy synchronized scale/move actions on the members describe that single
+camera transform. Combine presentation-only fade-ins into one reveal of the
+whole group; do not create separate prop nodes for those presentation actions.
 Actor-owned supports form a fixed composite: keep its root fixed and never
 move the bed/chair to depict the character walking. Use the supplied support
 reference and stable contact anchor when composing scene-owned furniture.

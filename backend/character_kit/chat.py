@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from . import prompts
 from .catalog import custom_results, read_json, restore_custom, safe_file
@@ -144,15 +144,22 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         identity_path = root / '_internal/identity.json'
         identity_version_path = root / '_internal/direct_identity_version.json'
         cached_identity = read_json(identity_path) if identity_path.is_file() else None
+        static_composite = bool((request.get('composition') or {}).get('static_composite'))
+        source_hash = sha((root / 'source.png').read_bytes())
+        stale_static_identity = (static_composite and
+            (not identity_version_path.is_file() or
+             read_json(identity_version_path).get('version') != prompts.DIRECT_IDENTITY_VERSION or
+             read_json(identity_version_path).get('source_sha256') != source_hash))
         legacy_rejection = (reference_only and cached_identity is not None
                             and not cached_identity['supported']
                             and (not identity_version_path.is_file() or
                                  read_json(identity_version_path).get('version') != prompts.DIRECT_IDENTITY_VERSION))
-        if reference_only and (cached_identity is None or legacy_rejection):
+        if reference_only and (cached_identity is None or legacy_rejection or stale_static_identity):
             emit('Phân tích ảnh nhân vật đã tải lên…')
             identity = service.vision('identity', prompts.DIRECT_IDENTITY, [root / 'source.png'], Identity)
             write_json(identity_path, identity)
-            write_json(identity_version_path, {'version': prompts.DIRECT_IDENTITY_VERSION})
+            write_json(identity_version_path, {'version': prompts.DIRECT_IDENTITY_VERSION,
+                                               'source_sha256': source_hash})
         else:
             identity = cached_identity
         if reference_only and not identity['supported']:
@@ -197,7 +204,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
             path = turn / 'continuity_reference.png'
             write_bytes(path, raw)
             references.append(path)
-        if not reference_only:
+        if not reference_only or static_composite:
             references.extend(source_references(root)[1:])
         emit('1. AI đang đọc mô tả và lập kế hoạch…')
         planning = direct_reference_prompt(prompts.CHAT_PLAN, references)
@@ -218,6 +225,8 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         plan = saved_plan(plan_path) if plan_path.exists() else None
         if plan is None:
             plan = service.vision('chat_plan', planning, references, ChatPlan)
+        if static_composite and (plan['operation'] != 'create' or plan.get('pose_set')):
+            raise ValueError('Cụm tĩnh cần đúng một ảnh tư thế, không phải chuỗi chuyển động.')
         if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
             emit('AI đang lập lại các pha chuyển động theo yêu cầu…')
             correction = (planning + '\nMOTION CORRECTION: The user explicitly requested an action/animation. '
@@ -265,18 +274,18 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         return result
 
 
-def image_checks(raw, target):
+def image_checks(raw, target, canvas=CANVAS):
     """Validate a complete image locally, without another model request."""
     from image_asset_generator import validate_png
     try:
-        info = validate_png(raw, transparent=True, expected_size=CANVAS)
+        info = validate_png(raw, transparent=True, expected_size=canvas)
     except ValueError as error:
         return [{'target': target, 'severity': 'error', 'detail': str(error)}]
     with Image.open(io.BytesIO(raw)) as image:
         alpha = image.convert('RGBA').getchannel('A')
         solid = alpha.point(lambda value: 255 if value >= 32 else 0).getbbox()
     def touches(box):
-        return box and (box[0] == 0 or box[1] == 0 or box[2] == CANVAS[0] or box[3] == CANVAS[1])
+        return box and (box[0] == 0 or box[1] == 0 or box[2] == canvas[0] or box[3] == canvas[1])
     if touches(solid):
         return [{'target': target, 'severity': 'error', 'detail': 'Nhân vật chạm mép khung; cần kiểm tra cắt cụt.'}]
     if touches(info['visible_bbox']):
@@ -293,9 +302,27 @@ def image_result(request, preset_id, name, description, view, image, status, rep
             'report': report, 'image': image}
 
 
+def static_review_reference(raw, path):
+    """Show actual alpha to vision models that otherwise inspect hidden RGB."""
+    with Image.open(io.BytesIO(raw)) as source:
+        foreground = source.convert('RGBA')
+    matte = Image.new('RGB', foreground.size)
+    draw = ImageDraw.Draw(matte)
+    for y in range(0, matte.height, 48):
+        for x in range(0, matte.width, 48):
+            draw.rectangle((x, y, x + 47, y + 47),
+                           fill='#f2f2f2' if (x // 48 + y // 48) % 2 == 0 else '#dedede')
+    matte.paste(foreground, mask=foreground.getchannel('A'))
+    write_bytes(path, png_bytes(matte))
+    return path
+
+
 def create_pose(root, request, turn, plan, identity, references, service, emit):
     """Generate and review one complete pose from whole image references."""
     from image_asset_generator import validate_png
+    from character_composition import STATIC_CANVAS
+    static_composite = bool((request.get('composition') or {}).get('static_composite'))
+    canvas = STATIC_CANVAS if static_composite else CANVAS
     view = plan.get('view') or identity.get('view', 'front')
     plan = {**plan, 'view': view}
     pose_path = turn / 'pose.png'
@@ -307,27 +334,30 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
         prompt += scene_reference_prompt(references)
         if (root / '_internal/direct_identity_version.json').is_file():
             prompt += prompts.DIRECT_ANIMAL_MOTION
-        raw = service.image('chat_pose', prompt, references, CANVAS)
-        validate_png(raw, transparent=True, expected_size=CANVAS)
+        raw = service.image('chat_pose', prompt, references, canvas)
+        validate_png(raw, transparent=True, expected_size=canvas)
         write_bytes(pose_path, raw)
     else:
         emit('2. Dùng lại ảnh tư thế đã lưu…')
         raw = pose_path.read_bytes()
-        validate_png(raw, transparent=True, expected_size=CANVAS)
-    checks = image_checks(raw, 'pose')
+        validate_png(raw, transparent=True, expected_size=canvas)
+    checks = image_checks(raw, 'pose', canvas)
     emit('3. Kiểm tra ảnh tư thế…')
     additional = [path for path in references[1:] if path.name != 'master.png']
     selected = any(path.name == 'selected_reference.png' for path in additional)
     review_prompt = prompts.chat_review_prompt(prompts.IMAGE_POSE_REVIEW, request['text'], plan,
                                               selected_reference_index=3 if selected else None)
     review_prompt += prompts.composition_prompt(request.get('composition'))
+    if static_composite:
+        review_prompt += prompts.STATIC_COMPOSITE_REVIEW
     review_prompt += motion_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += scene_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += prompts.PRACTICAL_REVIEW
     if (root / '_internal/direct_identity_version.json').is_file():
         review_prompt += prompts.DIRECT_ANIMAL_MOTION
+    review_image = static_review_reference(raw, turn / 'pose_review.png') if static_composite else pose_path
     review = service.vision('chat_review', review_prompt,
-                            [root / 'source.png', pose_path, *additional], Review)
+                            [root / 'source.png', review_image, *additional], Review)
     technical_passed = not any(issue['severity'] == 'error' for issue in checks)
     passed = technical_passed and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'

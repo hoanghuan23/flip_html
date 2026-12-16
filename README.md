@@ -172,6 +172,13 @@ Chuyển động dùng trực tiếp file GIF đã tạo, chép nguyên file và
 `KitMedia` phát GIF theo timeline và di chuyển cả nhân vật bằng `x/y`.
 Runtime giải mã GIF trong bộ nhớ để preview, tua và xuất video dùng cùng khung hình.
 
+Với nhân vật giữ tư thế tĩnh, bước composition có thể gộp nhân vật và các đạo cụ
+cố định thành một PNG nền trong 1536×1024, giữ nền cảnh riêng. Ảnh gốc của nhân vật
+là chuẩn nhận diện; không tự thêm trang phục theo bối cảnh. Cụm đã duyệt được dùng
+lại khi chỉ pan/zoom camera; đổi ảnh gốc, tư thế hoặc thiết kế đạo cụ sẽ tạo ảnh mới.
+Các vật đã nằm trong cụm không được gen hay vẽ thêm bản sao. Cảnh đổi tư thế, trao
+đồ hoặc có chuyển động độc lập vẫn dùng các lớp riêng và quy trình PNG/GIF hiện có.
+
 Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
 Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
 font tiếng Việt, narration, preview và export. Ví dụ code-only nằm tại
