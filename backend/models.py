@@ -52,8 +52,8 @@ class GraphicsRequest(BaseModel):
 
 class ExportConfig(BaseModel):
     filename: str = Field(default='video-cua-toi', min_length=1, max_length=120, validate_default=True)
-    fps: Literal[24, 30, 60] = 30
-    quality: Literal['draft', 'looks', 'delivery'] = 'delivery'
+    fps: Literal[30] = 30
+    quality: Literal['delivery'] = 'delivery'
 
     @field_validator('filename')
     @classmethod

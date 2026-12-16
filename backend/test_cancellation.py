@@ -21,7 +21,7 @@ class WorkerCancellationTests(unittest.TestCase):
         root = manager.jobs if isinstance(manager, JobManager) else manager.root
         (root / job_id).mkdir()
         manager.write(job_id, {'id': job_id, 'status': 'queued', 'stage': 'queued',
-                               'snapshotId': 'c' * 32, 'config': {'fps': 30, 'quality': 'draft'},
+                               'snapshotId': 'c' * 32, 'config': {'fps': 30, 'quality': 'delivery'},
                                'error': None, 'result': None})
         return manager, manager.render if isinstance(manager, JobManager) else manager.run
 

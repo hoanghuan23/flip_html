@@ -110,8 +110,7 @@ class JobManager:
             output = directory / 'video.mp4'
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
                        '--input', str(resolve_output(self.storage / 'previews', job['snapshotId'])),
-                       '--output', str(output), '--fps', str(job['config']['fps']),
-                       '--quality', job['config']['quality']]
+                       '--output', str(output)]
             tool_env = os.environ.copy()
             local_tools = self.storage / 'tools'
             if os.name == 'nt':
@@ -176,7 +175,7 @@ class JobManager:
                 finally:
                     timer.cancel()
                 if timed_out.is_set():
-                    raise RuntimeError('Xuất video vượt quá 60 phút. Hãy giảm FPS hoặc chất lượng và thử lại.')
+                    raise RuntimeError('Xuất video vượt quá 60 phút. Hãy giảm thời lượng video và thử lại.')
                 if code:
                     detail = next((line.removeprefix('Lỗi: ') for line in reversed(recent)
                                    if line.startswith('Lỗi:')), 'Không thể hoàn tất render. Xem render.log trên máy chủ.')

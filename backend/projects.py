@@ -140,6 +140,6 @@ def list_projects(storage: Path):
             screenplay(project, owner.get('scriptJobId') or metadata.get('scriptId'))
         if project['title'] == 'Dự án chưa đặt tên':
             project['title'] = Path(job.get('config', {}).get('filename', 'Video đã xuất')).stem[:160]
-        project.update(jobId=job['id'], lastSuccessfulExportId=job['id'], lastExportConfig=job.get('config'))
+        project.update(jobId=job['id'], lastSuccessfulExportId=job['id'])
 
     return sorted(projects.values(), key=lambda project: project['updatedAt'], reverse=True)

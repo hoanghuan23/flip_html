@@ -93,7 +93,8 @@ const server = http.createServer(async (req, res) => {
     await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, button);
     await page.click(button);
     await page.waitForFunction(selector => document.querySelector(selector).getAttribute('aria-busy') === 'true', {}, button);
-    assert.deepEqual(posts, [{pathname: '/api/exports', body: {snapshotId, config}}]);
+    const defaultConfig = {filename: project.title, fps: 30, quality: 'delivery'};
+    assert.deepEqual(posts, [{pathname: '/api/exports', body: {snapshotId, config: defaultConfig}}]);
     const first = [...jobs.values()].at(-1);
     Object.assign(first, {status: 'running', stage: 'rendering', progress: 42});
     await page.waitForFunction(() => document.querySelector('progress[aria-label="Tiến độ xuất video"]')?.value === 42);
@@ -110,6 +111,7 @@ const server = http.createServer(async (req, res) => {
     await page.waitForFunction(selector => document.querySelector(selector).disabled, {}, button);
     const second = [...jobs.values()].at(-1);
     assert.notEqual(second.id, first.id);
+    assert.deepEqual(second.config, defaultConfig);
     Object.assign(second, {status: 'succeeded', stage: 'complete', result: {
       videoUrl: `/api/exports/${second.id}/video`, downloadUrl: `/api/exports/${second.id}/download`, bytes: 2048,
     }});
@@ -128,6 +130,6 @@ const server = http.createServer(async (req, res) => {
     assert.deepEqual(posts.at(-1).body, {snapshotId, config: {filename: project.title, fps: 30, quality: 'delivery'}});
     assert.ok(posts.every(post => ['/api/exports', '/api/phase-edits'].includes(post.pathname)), 'Export must not regenerate AI assets');
     assert.deepEqual(errors, []);
-    console.log('Manual export UI: eligibility, saved/default settings, progress, retries, reload recovery and latest MP4; no AI requests');
+    console.log('Manual export UI: eligibility, fixed defaults despite legacy settings, progress, retries, reload recovery and latest MP4; no AI requests');
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

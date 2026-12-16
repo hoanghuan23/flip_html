@@ -74,6 +74,15 @@ class RenderHyperframesTests(unittest.TestCase):
                 self.assertEqual(result, 0)
                 command = run.call_args_list[-1].args[0]
                 self.assertEqual(command[command.index('--workers') + 1], '1')
+                self.assertEqual(command[command.index('--fps') + 1], '30')
+                self.assertEqual(command[command.index('--quality') + 1], 'delivery')
+
+    def test_cli_rejects_removed_export_options(self):
+        for option in (['--fps', '24'], ['--quality', 'draft']):
+            with self.subTest(option=option), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as error:
+                render.main(['--input', 'preview', '--output', 'video.mp4', *option])
+            self.assertEqual(error.exception.code, 2)
 
     def test_missing_phase_fails_instead_of_silently_shortening_video(self):
         root = self.html_preview()
@@ -109,7 +118,7 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertIn("win.renderAt(time)", scene_html)
         # Rebuild an owned project without deleting unrelated review files.
         (project / "review.md").write_text("keep", encoding="utf-8")
-        render.prepare_project(scenes, project, 24)
+        render.prepare_project(scenes, project, 30)
         self.assertEqual((project / "review.md").read_text(), "keep")
 
     def test_refuses_writing_project_into_input_or_unrelated_directory(self):

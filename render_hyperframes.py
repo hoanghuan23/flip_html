@@ -27,6 +27,8 @@ from urllib.parse import quote, unquote, urlsplit
 
 
 HYPERFRAMES_VERSION = "0.9.33"
+EXPORT_FPS = 30
+EXPORT_QUALITY = "delivery"
 MARKER = "flip_html.render_hyperframes.v1"
 
 
@@ -508,15 +510,11 @@ def main(argv=None) -> int:
     parser.add_argument("--output", "-o", type=Path, required=True, help="Video MP4 đầu ra.")
     parser.add_argument("--project-dir", type=Path, help="Mặc định: <output_stem>_hyperframes cạnh MP4.")
     parser.add_argument("--prepare-only", action="store_true", help="Chỉ tạo project, không cần Node/Chrome/FFmpeg.")
-    parser.add_argument("--fps", type=int, default=30)
-    parser.add_argument("--quality", choices=("draft", "looks", "delivery"), default="delivery")
     parser.add_argument("--overwrite", action="store_true", help="Cho phép ghi đè MP4 đã có.")
     parser.add_argument("--hyperframes-command", default=f"npx --yes hyperframes@{HYPERFRAMES_VERSION}",
                         help="Lệnh CLI thay thế, ví dụ 'hyperframes' nếu đã cài local.")
     args = parser.parse_args(argv)
     try:
-        if not 1 <= args.fps <= 240:
-            raise PreviewError("--fps phải nằm trong khoảng 1–240.")
         output = args.output.expanduser().resolve()
         if output.suffix.lower() != ".mp4":
             raise PreviewError("--output phải có đuôi .mp4.")
@@ -530,8 +528,8 @@ def main(argv=None) -> int:
             for tool in ("node", "ffmpeg", "ffprobe"):
                 if not shutil.which(tool):
                     raise PreviewError(f"Thiếu {tool}. Cài Node.js >=22, Chrome và FFmpeg trước khi render.")
-        manifest = prepare_project(scenes, project, args.fps)
-        print(f"Project: {project}\n{len(scenes)} phase · {manifest['duration']:g}s · {args.fps} fps", flush=True)
+        manifest = prepare_project(scenes, project, EXPORT_FPS)
+        print(f"Project: {project}\n{len(scenes)} phase · {manifest['duration']:g}s · {EXPORT_FPS} fps", flush=True)
         if args.prepare_only:
             print("Đã tạo project. Bỏ --prepare-only để kiểm tra và xuất MP4.")
             return 0
@@ -545,10 +543,10 @@ def main(argv=None) -> int:
         # Each capture worker owns a Chrome instance and loads the full preview.
         # One worker also lets HyperFrames stream frames to the encoder instead
         # of retaining parallel captures, reducing peak RAM for every scene type.
-        run(command + ["render", "--fps", str(args.fps), "--quality", args.quality,
+        run(command + ["render", "--fps", str(EXPORT_FPS), "--quality", EXPORT_QUALITY,
                        "--workers", "1", "--output", str(output)], project)
         print("Xác minh MP4…", flush=True)
-        verify_video(output, manifest["duration"], args.fps, manifest["width"], manifest["height"],
+        verify_video(output, manifest["duration"], EXPORT_FPS, manifest["width"], manifest["height"],
                      expected_audio=manifest['audio'] == 'voiceover')
         print(f"Video hoàn chỉnh: {output}")
         return 0

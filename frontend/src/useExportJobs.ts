@@ -81,7 +81,7 @@ export function useExportJobs(pipelineBusy = false, pipelineJob?: RenderJob) {
     try {
       const result = await exportVideo(project.snapshot.id, config);
       setJobs((values) => ({ ...values, [result.id]: result }));
-      dispatch({ type: "patch", id: project.id, patch: { jobId: result.id, lastExportConfig: config } });
+      dispatch({ type: "patch", id: project.id, patch: { jobId: result.id } });
       return true;
     } catch (error) {
       setErrors((values) => ({ ...values, [project.id]: error instanceof Error ? error.message : "Không thể xuất video. Hãy thử lại." }));

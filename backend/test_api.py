@@ -57,13 +57,17 @@ class ApiTests(unittest.TestCase):
 
     def test_export_config_validation_and_deduplication(self):
         snapshot = self.preview()
-        for config in [{'fps': 15}, {'quality': 'other'}, {'filename': '../outside'}, {'filename': '\n'}]:
+        for config in [{'fps': 15}, {'fps': 24}, {'fps': 60}, {'quality': 'draft'},
+                       {'quality': 'looks'}, {'quality': 'other'},
+                       {'filename': '../outside'}, {'filename': '\n'}]:
             self.assertEqual(self.export(snapshot, **config).status_code, 422)
         first = self.export(snapshot)
         self.assertEqual(first.status_code, 202)
         job = first.json()
         self.assertEqual(self.export(snapshot).json()['id'], job['id'])
         self.assertEqual(job['config']['filename'], 'video-cua-toi.mp4')
+        self.assertEqual(job['config']['fps'], 30)
+        self.assertEqual(job['config']['quality'], 'delivery')
         self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 409)
 
     def test_named_preview_serves_assets_and_exports_using_original_id(self):
@@ -150,7 +154,7 @@ class ApiTests(unittest.TestCase):
         snapshot = self.preview()
         complete = self.export(snapshot).json()
         self.client.app.state.jobs.update(complete['id'], status='succeeded')
-        job = self.export(snapshot, fps=24).json()
+        job = self.export(snapshot, filename='lan-xuat-moi').json()
         # A fresh manager emulates startup after a crash, reading persisted metadata.
         restored = JobManager(self.root)
         try:

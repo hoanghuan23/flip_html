@@ -243,7 +243,7 @@ export default function App() {
           project={{ ...project, tokenUsage: video.tokenUsage }}
           editing={editing}
           exporting={exporting}
-          onExport={() => !editing.busy && void exporting.create(project.lastExportConfig ?? exporting.job?.config ?? {
+          onExport={() => !editing.busy && void exporting.create({
             ...defaultConfig,
             filename: project.title.replace(/[/\\\u0000\r\n]/g, "-").trim().slice(0, 116).replace(/^\.+$/, "") || defaultConfig.filename,
           })}

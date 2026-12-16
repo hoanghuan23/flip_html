@@ -142,8 +142,8 @@ export interface PhaseImage {
 }
 export interface ExportConfig {
   filename: string;
-  fps: 24 | 30 | 60;
-  quality: "draft" | "looks" | "delivery";
+  fps: 30;
+  quality: "delivery";
 }
 export interface RenderJob {
   id: string;
@@ -196,7 +196,6 @@ export interface ProjectDraft {
   graphicsJobId?: string;
   graphicsPreviewId?: string;
   videoJobId?: string;
-  lastExportConfig?: ExportConfig;
 }
 export const defaultConfig: ExportConfig = {
   filename: "video-cua-toi",
@@ -344,16 +343,5 @@ export function parseDraft(value: unknown): ProjectDraft {
     updatedAt: new Date().toISOString(),
     sourceFilename:
       typeof p.sourceFilename === "string" ? p.sourceFilename : undefined,
-    lastExportConfig:
-      p.lastExportConfig &&
-      typeof p.lastExportConfig.filename === "string" &&
-      [24, 30, 60].includes(p.lastExportConfig.fps) &&
-      ["draft", "looks", "delivery"].includes(p.lastExportConfig.quality)
-        ? {
-            filename: p.lastExportConfig.filename,
-            fps: p.lastExportConfig.fps,
-            quality: p.lastExportConfig.quality,
-          }
-        : undefined,
   };
 }

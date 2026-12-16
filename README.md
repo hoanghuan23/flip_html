@@ -8,8 +8,8 @@ chọn **Tất cả → Character Cartoon**, hiển thị các thẻ phong cách
 bản → tạo kịch bản đã được chuyển từ `main`, dùng chung logic cho web và CLI.
 Studio dùng một nút **Tạo** để chạy liền mạch: kịch bản → ảnh AI → audio và HTML animation → MP4.
 Video hoàn chỉnh hiển thị trực tiếp cùng nút tải về; kịch bản và ảnh mặc định thu gọn, người dùng có thể tự mở xem.
-Nút **Xuất video** ở mục 3 xuất lại MP4 từ preview đã hoàn tất, dùng cấu hình xuất gần nhất
-(mặc định 30 FPS, chất lượng delivery). Sau khi đổi kịch bản hoặc phong cách, bấm **Tạo**
+Nút **Xuất video** ở mục 3 xuất lại MP4 từ preview đã hoàn tất, luôn dùng
+30 FPS, chất lượng delivery. Sau khi đổi kịch bản hoặc phong cách, bấm **Tạo**
 để cập nhật preview trước khi xuất lại. Tiến độ xuất tiếp tục được theo dõi khi tải lại trang hoặc chuyển dự án.
 Frontend lưu bản nháp,
 nhập tài liệu/ảnh, xem preview đã lưu và theo dõi/tải MP4. Metadata phong cách của
@@ -590,7 +590,8 @@ MP4 phải nằm ngoài thư mục nguồn. Preview gốc được giữ nguyên
 Mặc định chạy `npx --yes hyperframes@0.9.33` (lần đầu cần mạng). Có thể dùng
 `--hyperframes-command hyperframes` nếu đã cài CLI, hoặc đặt `HYPERFRAMES_COMMAND`
 cho backend. Script kiểm tra project, chụp giữa cảnh, render và xác minh MP4.
-Dùng `--quality draft --fps 24` để thử nhanh, `--overwrite` để ghi đè MP4.
+Video luôn xuất ở 30 FPS, chất lượng delivery; không có tùy chọn đổi FPS/chất lượng.
+Dùng `--overwrite` để ghi đè MP4.
 HyperFrames mặc định chạy một worker khi xuất để giảm RAM; thời gian xuất có thể dài hơn.
 
 ## Ảnh nhân vật trong tác vụ
@@ -630,7 +631,7 @@ npm run test:exports
 ```
 
 Các lệnh `test:analysis`, `test:graphics` kiểm tra kịch bản và preview bằng fixture cục bộ.
-`test:exports` kiểm tra nút xuất MP4, cấu hình xuất, tiến độ, tải lại trang và thử lại
+`test:exports` kiểm tra nút xuất MP4, cấu hình mặc định cố định, tiến độ, tải lại trang và thử lại
 sau lỗi bằng API giả lập; không render video hoặc gọi dịch vụ AI.
 Các kiểm thử không cần backend đang chạy. Ứng dụng tự tìm Chrome hoặc
 Edge trên Windows, macOS và Linux; có thể đặt `CHROME_PATH` để chỉ định trình duyệt.
