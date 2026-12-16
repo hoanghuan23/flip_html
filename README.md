@@ -512,7 +512,7 @@ sẽ dừng chuyển đổi trước khi di chuyển dữ liệu, không ghi đ�
 đọc được nhờ danh sách alias lưu trong `character_kits/legacy_styles.json`.
 API `/api/styles/<style_id>/...` vẫn tương thích và trả cùng thư viện cho mọi style, gồm cả `shared`. Đổi tên hoặc xóa một kit áp dụng cho mọi style.
 SVG được kiểm tra để loại mã thực thi và phục vụ với chính sách nội dung hạn chế.
-Tab **Tạo kit bằng AI** dùng pipeline Character Kit Lab ngay trong server chính: chọn
+Tab **Tạo kit bằng AI** dùng pipeline `backend/character_kit/` trong server chính: chọn
 ảnh nhân vật (hoặc tải mới) rồi gửi mô tả trong chat để tạo/chỉnh tư thế và bộ
 hành động. Luồng chính không có bước tạo dáng chuẩn hoặc tải ảnh góc bổ sung.
 AI nhận PNG/JPG/WEBP tĩnh; SVG và đồ vật riêng
@@ -605,6 +605,7 @@ Kiểm thử API: `python3 -m unittest backend.test_style_kits`. Kiểm thử t�
 Kiểm thử giữ nhân vật, bản nháp chat và tác vụ đang chạy khi đổi style:
 `cd frontend && npm run test:kit-sharing` (AI giả lập).
 Kiểm thử tích hợp AI giả lập: `python3 -m unittest backend.test_character_kit_studio`;
+kiểm thử pipeline tạo ảnh/chuyển động: `python3 -m unittest discover -s backend/character_kit -t . -q`;
 kiểm thử giao diện tải ảnh rồi chat trực tiếp, tham chiếu, chuyển động, chạy tiếp và di động:
 `cd frontend && npm run test:kit-ai`.
 

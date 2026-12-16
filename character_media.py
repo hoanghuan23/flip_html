@@ -13,7 +13,7 @@ from pathlib import Path
 
 from character_library import SHARED_LIBRARY, character_catalog, kit_path, library_root, migrate_character_storage
 from backend.jobs import ROOT, now
-from experiments.character_kit_lab.catalog import safe_file
+from backend.character_kit.catalog import safe_file
 from image_asset_generator import atomic_write, validate_png
 
 TEMPLATES = ROOT / 'skills' / 'templates'
@@ -400,7 +400,7 @@ def _pending_motion_request(root, request):
     contains the complete composition contract and reference copies, allowing a
     conservative match without adopting an unrelated sheet.
     """
-    from experiments.character_kit_lab.prompts import composition_prompt
+    from backend.character_kit.prompts import composition_prompt
     candidates = []
     for turn in (root / '_internal/chat').glob('*'):
         if (not re.fullmatch(r'[a-f0-9]{32}', turn.name) or (turn / 'result.json').exists()

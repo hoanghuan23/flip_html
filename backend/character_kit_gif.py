@@ -4,8 +4,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from experiments.character_kit_lab.catalog import safe_file
-from experiments.character_kit_lab.pipeline import write_bytes
+from backend.character_kit.catalog import safe_file
+from backend.character_kit.pipeline import write_bytes
 
 
 def validate_motion_gif(data):

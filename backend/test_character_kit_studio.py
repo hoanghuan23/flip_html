@@ -15,11 +15,11 @@ from PIL import Image, ImageDraw
 
 from backend.app import create_app
 from backend.character_kit_studio import CharacterKitStudio
-from experiments.character_kit_lab.pipeline import png_bytes, run, write_json
-from experiments.character_kit_lab.chat import run_chat
-from experiments.character_kit_lab.models import Identity
-from experiments.character_kit_lab.test_pipeline import FixtureService, fixture_image
-from experiments.character_kit_lab.test_chat import (ChatFixtureService, CycleFixtureService,
+from backend.character_kit.pipeline import png_bytes, run, write_json
+from backend.character_kit.chat import run_chat
+from backend.character_kit.models import Identity
+from backend.character_kit.test_pipeline import FixtureService, fixture_image
+from backend.character_kit.test_chat import (ChatFixtureService, CycleFixtureService,
                                                      motion_plan, new_plan, run_plan)
 
 DESCRIPTION = 'Nhân vật mỉm cười nhẹ, nhìn chính diện, đứng thẳng với hai tay buông tự nhiên dọc thân.'

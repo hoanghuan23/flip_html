@@ -267,7 +267,7 @@ class ChatTests(unittest.TestCase):
                 if motion:
                     self.service = CycleFixtureService(self.kit)
                     self.service.plan['align_ground'] = False
-                with patch('experiments.character_kit_lab.motion_grid.align_grounded_frames',
+                with patch('backend.character_kit.motion_grid.align_grounded_frames',
                            side_effect=AssertionError('Feet intentionally change elevation')):
                     result = self.chat(number=number, text='Tạo GIF ngồi dậy' if motion else 'Ngồi trên giường',
                                        composition=composition)

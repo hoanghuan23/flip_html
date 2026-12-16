@@ -449,7 +449,7 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(_previous_revision(self.root, text, {'external_assets': []}), '')
 
     def test_pending_sheet_resumes_only_matching_request_and_reference_pixels(self):
-        from experiments.character_kit_lab.prompts import composition_prompt
+        from backend.character_kit.prompts import composition_prompt
         import hashlib
         turn = self.root / '_internal/chat' / ('c' * 32)
         (turn / 'prompts').mkdir(parents=True)
@@ -476,9 +476,9 @@ class CharacterMediaTests(unittest.TestCase):
     def test_failed_generation_replans_with_review_feedback_then_reuses_approved_output(self):
         from backend.character_kit_studio import CharacterKitStudio
         from backend.test_character_kit_studio import DirectCycleService
-        from experiments.character_kit_lab.chat import run_chat
-        from experiments.character_kit_lab.test_chat import motion_plan
-        from experiments.character_kit_lab.test_pipeline import fixture_image
+        from backend.character_kit.chat import run_chat
+        from backend.character_kit.test_chat import motion_plan
+        from backend.character_kit.test_pipeline import fixture_image
         templates, storage = self.root / 'templates', self.root / 'storage'
         manager = CharacterKitStudio(templates, storage=storage)
         try:
@@ -521,10 +521,10 @@ class CharacterMediaTests(unittest.TestCase):
         from PIL import ImageDraw
         from backend.character_kit_studio import CharacterKitStudio
         from backend.test_character_kit_studio import DirectCycleService
-        from experiments.character_kit_lab.chat import run_chat
-        from experiments.character_kit_lab.pipeline import png_bytes
-        from experiments.character_kit_lab.test_chat import motion_plan
-        from experiments.character_kit_lab.test_pipeline import fixture_image
+        from backend.character_kit.chat import run_chat
+        from backend.character_kit.pipeline import png_bytes
+        from backend.character_kit.test_chat import motion_plan
+        from backend.character_kit.test_pipeline import fixture_image
         templates, storage = self.root / 'templates', self.root / 'storage'
         manager = CharacterKitStudio(templates, storage=storage)
         try:
@@ -550,7 +550,7 @@ class CharacterMediaTests(unittest.TestCase):
             (turn / 'motion_sheet.png').write_bytes(png_bytes(sheet))
             raise ValueError('Fixture interruption before slicing')
         with patch('backend.character_kit_studio.run_direct_chat', side_effect=offline):
-            with patch('experiments.character_kit_lab.chat.create_motion_sequence', side_effect=interrupted):
+            with patch('backend.character_kit.chat.create_motion_sequence', side_effect=interrupted):
                 with self.assertRaisesRegex(ValueError, 'Fixture interruption'):
                     _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
             result = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
@@ -675,7 +675,7 @@ class CharacterMediaTests(unittest.TestCase):
     def test_generated_pose_is_published_back_to_character_library(self):
         from backend.character_kit_studio import CharacterKitStudio
         from backend.test_character_kit_studio import DESCRIPTION, offline_pose
-        from experiments.character_kit_lab.test_pipeline import fixture_image
+        from backend.character_kit.test_pipeline import fixture_image
         templates = self.root / 'templates'
         storage = self.root / 'storage'
         manager = CharacterKitStudio(templates, storage=storage)
@@ -692,7 +692,7 @@ class CharacterMediaTests(unittest.TestCase):
     def test_generated_motion_is_published_as_gif(self):
         from backend.character_kit_studio import CharacterKitStudio
         from backend.test_character_kit_studio import offline_motion
-        from experiments.character_kit_lab.test_pipeline import fixture_image
+        from backend.character_kit.test_pipeline import fixture_image
         templates = self.root / 'templates'
         storage = self.root / 'storage'
         manager = CharacterKitStudio(templates, storage=storage)
@@ -712,9 +712,9 @@ class CharacterMediaTests(unittest.TestCase):
     def test_new_reference_pose_and_gif_count_toward_video_images_once(self):
         import plant_kurzge as planner
         from backend.character_kit_studio import CharacterKitStudio
-        from experiments.character_kit_lab.pipeline import CANVAS
-        from experiments.character_kit_lab.test_chat import CycleFixtureService, new_plan, run_plan
-        from experiments.character_kit_lab.test_pipeline import IDENTITY, fixture_image
+        from backend.character_kit.pipeline import CANVAS
+        from backend.character_kit.test_chat import CycleFixtureService, new_plan, run_plan
+        from backend.character_kit.test_pipeline import IDENTITY, fixture_image
 
         configuration = {'url': 'http://fixture/generate-image', 'model': 'fixture',
                          'key': 'test', 'quality': 'medium'}

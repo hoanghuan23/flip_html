@@ -46,8 +46,8 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
-               ROOT / 'character_composition.py', ROOT / 'experiments/character_kit_lab/chat.py',
-               ROOT / 'experiments/character_kit_lab/prompts.py',
+               ROOT / 'character_composition.py', ROOT / 'backend/character_kit/chat.py',
+               ROOT / 'backend/character_kit/prompts.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 

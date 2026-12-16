@@ -21,9 +21,9 @@ import sys
 from pathlib import Path
 import uvicorn
 from backend.test_character_kit_studio import offline_pose, offline_motion, DirectPoseService
-from experiments.character_kit_lab.test_chat import new_plan
-from experiments.character_kit_lab.test_pipeline import fixture_image
-from experiments.character_kit_lab.chat import run_chat
+from backend.character_kit.test_chat import new_plan
+from backend.character_kit.test_pipeline import fixture_image
+from backend.character_kit.chat import run_chat
 import backend.character_kit_studio as studio
 root = Path(sys.argv[1])
 (root / 'front.png').write_bytes(fixture_image('master'))

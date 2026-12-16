@@ -1,4 +1,4 @@
-"""Shared character jobs using the lab's image pipeline, without its web app."""
+"""Shared character jobs using the main application image pipeline."""
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
@@ -12,10 +12,10 @@ import uuid
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from experiments.character_kit_lab.pipeline import load_source, sha, write_bytes, write_json
-from experiments.character_kit_lab.chat import run_chat
-from experiments.character_kit_lab import prompts
-from experiments.character_kit_lab.catalog import custom_results, safe_file
+from backend.character_kit.pipeline import load_source, sha, write_bytes, write_json
+from backend.character_kit.chat import run_chat
+from backend.character_kit import prompts
+from backend.character_kit.catalog import custom_results, safe_file
 from character_library import SHARED_LIBRARY, allocate_character_folder, kit_metadata, kit_path, library_root, migrate_character_storage
 from .jobs import now
 from .character_kit_gif import export_motion_gif
