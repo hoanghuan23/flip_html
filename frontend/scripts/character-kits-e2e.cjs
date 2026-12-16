@@ -1,4 +1,4 @@
-/** Real uploads, persistence and style isolation in the browser. No AI calls. */
+/** Real uploads, persistence and shared library in the browser. No AI calls. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -72,7 +72,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     await page.$eval(inputSelector, node => node.closest('section').scrollIntoView({behavior: 'instant', block: 'start'}));
     await page.waitForFunction(() => [...document.querySelectorAll('#phong-cach article img')].every(img => img.complete && img.naturalWidth > 0));
     const images = await page.$$eval('#phong-cach article img', nodes => nodes.map(node => node.src));
-    assert.ok(images.every(src => src.includes('/styles/character-cartoon/kits/')));
+    assert.ok(images.every(src => src.includes('/styles/shared/kits/')));
     const imageSizes = await page.$$eval('#phong-cach article img', nodes => nodes.map(node => {
       const image = node.getBoundingClientRect(), preview = node.parentElement.getBoundingClientRect();
       return image.height <= preview.height + 1 && image.width <= preview.width + 1;
@@ -86,10 +86,9 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     await page.waitForSelector('[aria-label="Đổi tên kit Bình chữa cháy"]');
     await page.click('[aria-label="Art Line"][aria-pressed]');
     await waitReady();
-    await waitCount(0);
-    await upload(['vector.svg']);
-    await waitCount(1);
-    assert.ok((await page.$eval('#phong-cach article img', node => node.src)).includes('/styles/art-svg/kits/'));
+    await waitCount(4);
+    assert.ok(await page.$('[aria-label="Đổi tên kit Bình chữa cháy"]'), 'Renamed character remains available after switching style');
+    assert.ok((await page.$eval('#phong-cach article img', node => node.src)).includes('/styles/shared/kits/'));
     await page.click('[aria-label="Character Cartoon"][aria-pressed]');
     await waitReady();
     await waitCount(4);
@@ -107,7 +106,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
 
     const saved = (await (await fetch(url + '/api/styles/character-cartoon/kits')).json()).kits;
     const firstKit = saved.find(kit => kit.name === 'Bình chữa cháy');
-    const directory = kit => path.join(temporary, 'skills/templates/style_kits/character-cartoon', kit.id);
+    const directory = kit => path.join(temporary, 'skills/templates/character_kits', kit.folder || kit.id);
     let failDelete = true;
     await page.setRequestInterception(true);
     page.on('request', request => {
@@ -144,13 +143,13 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
       await waitReady();
       await waitCount(count);
     }
-    assert.equal(fs.readdirSync(path.join(temporary, 'skills/templates/style_kits/character-cartoon')).length, 0);
+    assert.equal(fs.readdirSync(path.join(temporary, 'skills/templates/character_kits')).length, 0);
     assert.ok(await page.$eval('#phong-cach', node => node.textContent.includes('Chưa có ảnh trong bộ kit.')));
     await page.click('[aria-label="Art Line"][aria-pressed]');
     await waitReady();
-    await waitCount(1);
+    await waitCount(0);
     assert.deepEqual(errors, []);
-    console.log('Character kits E2E passed: PNG/JPG/SVG/WEBP previews, batch upload, rename, reload, style isolation, partial failure, mobile layout, delete with metadata cleanup, delete failure/retry, chat cleanup, delete all. Screenshot: ' + path.join(temporary, 'mobile.png'));
+    console.log('Character kits E2E passed: PNG/JPG/SVG/WEBP previews, batch upload, rename, reload, shared library, partial failure, mobile layout, delete with metadata cleanup, delete failure/retry, chat cleanup, delete all. Screenshot: ' + path.join(temporary, 'mobile.png'));
   } catch (error) {
     if (page) await page.screenshot({path: path.join(temporary, 'failure.png')}).catch(() => {});
     throw Error(error.stack + '\nBackend: ' + logs + '\nArtifacts: ' + temporary);

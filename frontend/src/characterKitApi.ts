@@ -1,3 +1,5 @@
+export const CHARACTER_LIBRARY_ID = "shared";
+
 import { api } from "./services";
 
 export interface KitImage {
@@ -10,6 +12,7 @@ export interface KitImage {
   styleId: string;
   name: string;
   filename: string;
+  folder?: string;
   format: string;
   size: number;
   createdAt: string;

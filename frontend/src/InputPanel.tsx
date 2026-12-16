@@ -188,7 +188,6 @@ export default function InputPanel({
             disabled={busy || reading}
             value={project.sourceContent}
             images={project.referenceImages || []}
-            styleId={project.styleId}
             onChange={(sourceContent) => patch({ sourceContent })}
           />
           <div className={s.inputMeta}>

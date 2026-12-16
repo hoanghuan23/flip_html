@@ -119,7 +119,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.fail('Character kit job did not finish')
 
     def path(self, kit):
-        return self.templates / 'style_kits' / kit['styleId'] / kit['id']
+        return self.templates / 'character_kits' / kit.get('folder', kit['id'])
 
     def chat(self, kit, text=DESCRIPTION, **values):
         response = self.client.post(self.url + '/' + kit['id'] + '/chat', json={'text': text, **values})
@@ -150,6 +150,44 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.addCleanup(restored.close)
         index = json.loads((public.parent / 'index.json').read_text())
         self.assertEqual([row['id'] for row in index['characters']], [kit['id']])
+
+    def test_named_reference_folders_share_names_with_uploads_and_keep_api_ids(self):
+        uploaded = self.upload()
+        self.assertEqual(uploaded['folder'], 'nhan-vat')
+        response = self.client.post('/api/styles/shared/kit-references', json={
+            'filename': 'Nhân vật.png', 'dataUrl': 'data:image/png;base64,' + base64.b64encode(self.image).decode()})
+        self.assertEqual(response.status_code, 201, response.text)
+        reference = response.json()
+        self.assertEqual(reference['folder'], 'nhan-vat-2')
+        self.assertEqual(self.manager.directory('shared', reference['id']).name, 'nhan-vat-2')
+        self.assertTrue((self.manager.work_root / 'nhan-vat-2/kit/source.png').is_file())
+        self.assertTrue((self.manager.root / 'nhan-vat-2/kit/source.png').is_file())
+        self.assertEqual(self.chat(reference)['status'], 'review_passed')
+        restored = CharacterKitStudio(self.templates, storage=self.root / 'storage')
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.directory('shared', reference['id']).name, 'nhan-vat-2')
+        config = json.loads((self.manager.root / 'index.json').read_text())
+        row = next(row for row in config['characters'] if row['id'] == reference['id'])
+        self.assertEqual(row['config'], 'nhan-vat-2/kit/character_presets.json')
+
+    def test_shared_reference_chat_outputs_and_deletion_across_styles(self):
+        response = self.client.post('/api/styles/shared/kit-references', json={
+            'filename': 'Shared.png', 'dataUrl': 'data:image/png;base64,' + base64.b64encode(self.image).decode()})
+        self.assertEqual(response.status_code, 201, response.text)
+        kit = response.json()
+        view = self.chat(kit)
+        self.assertEqual(view['status'], 'review_passed', view.get('error'))
+        art = '/api/styles/art-svg/kits/' + kit['id']
+        self.assertEqual(self.client.get(art).json()['presets'], view['presets'])
+        self.assertEqual(len(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions']), 1)
+        output = self.client.get('/api/styles/shared/kits?origin=ai').json()['kits'][0]['outputs'][-1]
+        renamed = self.client.post(art + '/outputs/' + output['outputId'] + '/name', json={'name': 'Dùng chung'})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(self.client.get(output['imageUrl']).status_code, 200)
+        self.assertEqual(self.client.post(art + '/delete').status_code, 200)
+        self.assertEqual(self.client.get('/api/styles/shared/kit-sessions').json()['sessions'], [])
+        self.assertFalse(self.path(kit).exists())
+        self.assertFalse((self.manager.work_root / kit.get('folder', kit['id'])).exists())
 
     def test_direct_static_followup_config_and_index_without_master_generation(self):
         characters_url = f'/api/styles/{self.style}/characters'
@@ -186,12 +224,12 @@ class CharacterKitStudioTests(unittest.TestCase):
         review_prompt = service.requests['chat_review'][0]
         self.assertIn('Reference 3 is the selected previous pose', review_prompt)
         index = json.loads((self.path(kit).parent / 'index.json').read_text())
-        self.assertEqual(index['characters'][0]['config'], kit['id'] + '/kit/character_presets.json')
+        self.assertEqual(index['characters'][0]['config'], kit.get('folder', kit['id']) + '/kit/character_presets.json')
         self.assertEqual(self.client.get(characters_url).json(), {
             'characters': [{'id': kit['id'], 'name': index['characters'][0]['name']}]})
-        self.assertEqual(self.client.get('/api/styles/art-svg/characters').json(), {'characters': []})
+        self.assertEqual(self.client.get('/api/styles/art-svg/characters').json(), self.client.get(characters_url).json())
         self.assertEqual(len(followup['chat']), 4)
-        self.assertTrue(followup['chat'][1]['image'].startswith(self.url))
+        self.assertTrue(followup['chat'][1]['image'].startswith('/api/styles/shared/kits/'))
         renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'Tên mới'})
         self.assertEqual(renamed.status_code, 200)
         self.assertEqual(self.client.get(view['configUrl']).json()['character']['name'], 'Tên mới')
@@ -505,7 +543,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.wait(second)['status'], 'review_passed')
         self.assertEqual(len(calls), 2)
 
-    def test_restart_recovery_isolation_and_public_file_boundaries(self):
+    def test_restart_recovery_sharing_and_public_file_boundaries(self):
         kit = self.upload()
         self.chat(kit)
         self.manager.close()
@@ -524,10 +562,11 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(resumed['status'], 'review_passed')
         self.assertEqual(len(resumed['presets']), 1)
         other = self.upload('art-svg')
-        for suffix in ['', '/files/source.png', '/chat', '/resume']:
+        for suffix in ['', '/files/source.png']:
             url = '/api/styles/art-svg/kits/' + kit['id'] + suffix
-            response = self.client.get(url) if suffix in ('', '/files/source.png') else self.client.post(url, json={'text': 'Cười'} if suffix == '/chat' else {})
-            self.assertEqual(response.status_code, 404, response.text)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(manager.directory('art-svg', kit['id']), manager.directory(self.style, kit['id']))
         for relative in ['_internal/identity.json', '_internal/experiment.json', '../image.json', 'previews/animations/bad/animation.json']:
             self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/' + relative).status_code, 404)
         escape = self.path(kit) / 'kit/previews/escape.png'
@@ -536,7 +575,7 @@ class CharacterKitStudioTests(unittest.TestCase):
             escape.symlink_to(self.path(other) / 'original.png')
         except OSError:
             self.skipTest('Windows không cho tạo symlink trong môi trường kiểm thử.')
-        self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/previews/escape.png').status_code, 422)
+        self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/previews/escape.png').status_code, 404)
 
     def test_invalid_requests_and_unsupported_source(self):
         kit = self.upload()
@@ -781,7 +820,7 @@ class CharacterKitStudioTests(unittest.TestCase):
                     self.assertEqual(detail.status_code, 200, detail.text)
                     self.assertEqual(detail.json()['chat'], [])
                     self.assertEqual(detail.json()['presets'], [])
-        self.assertEqual(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions'], [])
+        self.assertEqual(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions'], sessions)
 
     def test_unpublished_chat_can_be_found_and_deleted_with_its_workspace(self):
         kit = self.reference()
@@ -798,7 +837,7 @@ class CharacterKitStudioTests(unittest.TestCase):
 
         response = self.client.post(self.url + '/' + kit['id'] + '/delete')
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertFalse((self.manager.work_root / self.style / kit['id']).exists())
+        self.assertFalse((self.manager.work_root / kit.get('folder', kit['id'])).exists())
         self.assertEqual(self.client.get(f'/api/styles/{self.style}/kit-sessions').json()['sessions'], [])
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 404)
 
@@ -823,7 +862,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.client.get(detail['configUrl']).json()['character']['name'], 'Kit AI mới')
         self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 200)
         self.assertFalse(self.path(kit).exists())
-        self.assertFalse((manager.work_root / self.style / kit['id']).exists())
+        self.assertFalse((manager.work_root / kit.get('folder', kit['id'])).exists())
         self.assertEqual(self.client.get(self.url + '?origin=ai').json()['kits'], [])
 
     def test_published_ai_kit_remains_usable_after_processing_cache_is_removed(self):

@@ -1,4 +1,4 @@
-"""Style-scoped character jobs using the lab's image pipeline, without its web app."""
+"""Shared character jobs using the lab's image pipeline, without its web app."""
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
@@ -16,6 +16,7 @@ from experiments.character_kit_lab.pipeline import load_source, sha, write_bytes
 from experiments.character_kit_lab.chat import run_chat
 from experiments.character_kit_lab import prompts
 from experiments.character_kit_lab.catalog import custom_results, safe_file
+from character_library import SHARED_LIBRARY, allocate_character_folder, kit_metadata, kit_path, library_root, migrate_character_storage
 from .jobs import now
 from .character_kit_gif import export_motion_gif
 from .character_kit_artwork import artwork_framing
@@ -71,14 +72,15 @@ def run_direct_chat(*args, **kwargs):
 
 class CharacterKitStudio:
     def __init__(self, templates, *, storage=None, chat_runner=run_direct_chat):
-        self.root = Path(templates).resolve() / 'style_kits'
+        self.root = library_root(Path(templates).resolve())
         self.work_root = (Path(storage).resolve() if storage else self.root.parent) / 'character_kit_requests'
+        migrate_character_storage(templates, self.work_root.parent)
         self.chat_runner = chat_runner
         self.lock = threading.RLock()
         self.closed = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='character-kit')
         for base in (self.root, self.work_root):
-            for path in base.glob('*/*/job.json'):
+            for path in base.glob('*/job.json'):
                 if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(base)):
                     continue
                 job = read_json(path)
@@ -87,25 +89,38 @@ class CharacterKitStudio:
                                error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
                     write_json(path, job)
                     self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
-        styles = {style.name for base in (self.root, self.work_root) if base.exists()
-                  for style in base.iterdir() if style.is_dir() and not style.is_symlink()}
-        for style_id in sorted(styles):
-            style = self.root / style_id
-            if not style.is_symlink():
-                for metadata_path in style.glob('*/outputs.json'):
-                    metadata = read_json(metadata_path, {})
-                    if any(value.get('hidden') for value in metadata.values()):
-                        try:
-                            self.sync_public(style.name, metadata_path.parent.name)
-                        except (FileNotFoundError, KeyError, OSError, ValueError):
-                            pass  # A damaged old kit must not prevent other kits from loading.
-                self.rebuild_index(style_id)
+        for metadata_path in self.root.glob('*/outputs.json'):
+            metadata = read_json(metadata_path, {})
+            if any(value.get('hidden') for value in metadata.values()):
+                try:
+                    image = (read_json(metadata_path.parent / 'ai.json')
+                             or read_json(metadata_path.parent / 'image.json', {}))
+                    self.sync_public(SHARED_LIBRARY, image['id'])
+                except (FileNotFoundError, KeyError, OSError, ValueError):
+                    pass  # A damaged old kit must not prevent other kits from loading.
+        self.rebuild_library()
+
+    def library_style(self, style_id, kit_id):
+        if (not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id)
+                or not re.fullmatch(r'[a-f0-9]{32}', kit_id)):
+            raise FileNotFoundError
+        return SHARED_LIBRARY
+
+    def public_directory(self, kit_id):
+        return kit_path(self.root, kit_id, self.work_root)
+
+    def workspace_directory(self, kit_id):
+        return kit_path(self.work_root, kit_id, self.root)
+
+    def rebuild_library(self):
+        self.rebuild_index(SHARED_LIBRARY)
 
     def directory(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
             raise FileNotFoundError
         for base in (self.work_root, self.root):
-            directory = base / style_id / kit_id
+            directory = kit_path(base, kit_id, self.root, self.work_root)
             if (not resolved_path(directory).is_relative_to(resolved_path(base)) or directory.is_symlink()
                     or (directory / 'kit').is_symlink()):
                 raise FileNotFoundError
@@ -114,17 +129,19 @@ class CharacterKitStudio:
         raise FileNotFoundError
 
     def ensure_workspace(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         directory = self.directory(style_id, kit_id)
         if (directory / 'image.json').is_file():
             return directory
         # Published outputs remain usable if the separate processing cache is cleared.
-        target = self.work_root / style_id / kit_id
+        target = self.workspace_directory(kit_id)
         shutil.copytree(directory / 'kit', target / 'kit', dirs_exist_ok=True)
         write_json(target / 'image.json', read_json(directory / 'ai.json'))
         return target
 
     def create_reference(self, style_id, filename, raw):
         """Processing input lives outside the published library."""
+        style_id = SHARED_LIBRARY
         with tempfile.TemporaryDirectory(prefix='kit-reference-') as temporary:
             path = Path(temporary) / 'upload'
             path.write_bytes(raw)
@@ -133,9 +150,11 @@ class CharacterKitStudio:
             if self.closed:
                 raise HTTPException(503, 'Máy chủ đang dừng. Hãy thử lại.')
             kit_id = uuid.uuid4().hex
-            directory = self.work_root / style_id / kit_id
+            public = allocate_character_folder(self.root.parent, filename, self.work_root)
+            directory = self.work_root / public.name
             image = {'id': kit_id, 'styleId': style_id, 'origin': 'reference',
                      'name': Path(filename).stem.strip()[:80] or 'Nhân vật', 'filename': filename,
+                     'folder': public.name,
                      'format': 'png', 'size': len(source), 'createdAt': now(),
                      'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/source.png'}
             try:
@@ -145,22 +164,19 @@ class CharacterKitStudio:
                 self.rebuild_index(style_id)
             except OSError:
                 shutil.rmtree(directory, ignore_errors=True)
-                shutil.rmtree(self.root / style_id / kit_id, ignore_errors=True)
+                shutil.rmtree(public, ignore_errors=True)
                 raise
             return image
 
     def generated_items(self, style_id):
         with self.lock:
-            style = self.root / style_id
+            style = self.root
             items = []
-            names = {path.parent.name for path in style.glob('*/ai.json')}
-            # Older character jobs used image.json for the uploaded reference.
-            names.update(path.parent.name for path in style.glob('*/image.json'))
-            names.update(path.parent.name for path in (self.work_root / style_id).glob('*/image.json'))
+            names = {item['id'] for base in (style, self.work_root) for _, item in kit_metadata(base)}
             for kit_id in sorted(names):
                 try:
                     directory = self.directory(style_id, kit_id)
-                    item = read_json(style / kit_id / 'ai.json')
+                    item = read_json(self.public_directory(kit_id) / 'ai.json')
                     if item is None:
                         reference = read_json(directory / 'image.json')
                         if reference and reference.get('origin') == 'reference':
@@ -181,16 +197,14 @@ class CharacterKitStudio:
     def session_items(self, style_id):
         """Chat sessions include unpublished references and published characters."""
         with self.lock:
-            public = self.root / style_id
-            work = self.work_root / style_id
-            names = {path.parent.name for path in public.glob('*/ai.json')}
-            names.update(path.parent.name for path in public.glob('*/image.json'))
-            names.update(path.parent.name for path in work.glob('*/image.json'))
+            public = self.root
+            work = self.work_root
+            names = {item['id'] for base in (public, work) for _, item in kit_metadata(base)}
             sessions = []
             for kit_id in sorted(names):
                 try:
                     directory = self.directory(style_id, kit_id)
-                    published = read_json(public / kit_id / 'ai.json')
+                    published = read_json(self.public_directory(kit_id) / 'ai.json')
                     item = published or read_json(directory / 'image.json')
                     if item is None:
                         continue
@@ -208,8 +222,9 @@ class CharacterKitStudio:
 
     def output_items(self, style_id, kit_id):
         """One library card per completed request; motion frames stay together."""
+        style_id = self.library_style(style_id, kit_id)
         directory = self.directory(style_id, kit_id)
-        public = self.root / style_id / kit_id
+        public = self.public_directory(kit_id)
         root = public / 'kit'
         config = read_json(root / 'character_presets.json', {})
         metadata = self.output_metadata(style_id, kit_id)
@@ -253,6 +268,7 @@ class CharacterKitStudio:
         return sorted(outputs, key=lambda item: (item['createdAt'], item['outputId']))
 
     def update_output(self, style_id, kit_id, output_id, *, name=None, hidden=False):
+        style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
             self.idle(directory)
@@ -260,7 +276,7 @@ class CharacterKitStudio:
                            if item['outputId'] == output_id), None)
             if output is None:
                 raise FileNotFoundError
-            path = self.root / style_id / kit_id / 'outputs.json'
+            path = self.public_directory(kit_id) / 'outputs.json'
             metadata = read_json(path, {})
             metadata[output_id] = {**metadata.get(output_id, {}),
                                    'name': name or output['name'], 'createdAt': output['createdAt'],
@@ -272,8 +288,9 @@ class CharacterKitStudio:
             return {**output, 'name': name or output['name']}
 
     def output_metadata(self, style_id, kit_id):
-        metadata = read_json(self.root / style_id / kit_id / 'outputs.json', {})
-        deleted = read_json(self.work_root / style_id / kit_id / 'deleted_outputs.json', [])
+        style_id = self.library_style(style_id, kit_id)
+        metadata = read_json(self.public_directory(kit_id) / 'outputs.json', {})
+        deleted = read_json(self.workspace_directory(kit_id) / 'deleted_outputs.json', [])
         return {**metadata, **{output_id: {'hidden': True} for output_id in deleted}}
 
     def visible_config(self, kit_id, config, metadata):
@@ -301,9 +318,10 @@ class CharacterKitStudio:
         return visible
 
     def sync_public(self, style_id, kit_id):
-        """Publish only live outputs and remove obsolete generated files in style_kits."""
+        """Publish live outputs and remove obsolete files from the shared library."""
+        style_id = self.library_style(style_id, kit_id)
         directory = self.directory(style_id, kit_id)
-        target = self.root / style_id / kit_id
+        target = self.public_directory(kit_id)
         metadata_path = target / 'outputs.json'
         public_metadata = read_json(metadata_path, {})
         hidden = {key for key, value in public_metadata.items() if value.get('hidden')}
@@ -385,6 +403,7 @@ class CharacterKitStudio:
         write_json(target / 'ai.json', image)
 
     def generated_metadata(self, style_id, kit_id, directory, relative):
+        style_id = self.library_style(style_id, kit_id)
         image = read_json(directory / 'image.json')
         path = safe_file(directory / 'kit', relative)
         return {**image, 'origin': 'ai', 'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
@@ -392,9 +411,10 @@ class CharacterKitStudio:
 
     def publish(self, style_id, kit_id, result):
         """Commit generated images/config only; source and AI caches stay private."""
+        style_id = self.library_style(style_id, kit_id)
         directory = self.directory(style_id, kit_id)
         root = directory / 'kit'
-        target = self.root / style_id / kit_id
+        target = self.public_directory(kit_id)
         metadata_path = target / 'outputs.json'
         metadata = read_json(metadata_path, {})
         metadata.setdefault(result['turnId'], {'name': result['name'], 'createdAt': result['createdAt']})
@@ -402,7 +422,8 @@ class CharacterKitStudio:
         self.sync_public(style_id, kit_id)
 
     def remove_workspace(self, style_id, kit_id):
-        path = self.work_root / style_id / kit_id
+        style_id = self.library_style(style_id, kit_id)
+        path = self.workspace_directory(kit_id)
         if path.exists():
             if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(self.work_root)):
                 raise FileNotFoundError
@@ -410,12 +431,13 @@ class CharacterKitStudio:
 
     def rebuild_index(self, style_id):
         """Derived lookup only: each kit's config is the source of truth."""
+        style_id = SHARED_LIBRARY
         with self.lock:
-            style = self.root / style_id
+            style = self.root
             rows = []
             # A saved session can outlive missing publication metadata/config.
             # Restore its visible outputs before deriving the character lookup.
-            for metadata in sorted((self.work_root / style_id).glob('*/image.json')):
+            for metadata in sorted(self.work_root.glob('*/image.json')):
                 public = style / metadata.parent.name
                 if (public / 'ai.json').is_file() and (public / 'kit/character_presets.json').is_file():
                     continue
@@ -426,13 +448,13 @@ class CharacterKitStudio:
                         or read_json(metadata.parent / 'job.json', {}).get('status') in BUSY):
                     continue
                 try:
-                    self.sync_public(style_id, metadata.parent.name)
+                    self.sync_public(style_id, reference['id'])
                 except (FileNotFoundError, KeyError, OSError, ValueError):
                     continue  # One incomplete session must not hide usable characters.
             paths = {path.parent for pattern in ('*/image.json', '*/ai.json') for path in style.glob(pattern)}
             for public in sorted(paths):
-                directory = self.directory(style_id, public.name)
                 image = read_json(public / 'ai.json') or read_json(public / 'image.json')
+                directory = self.directory(style_id, image['id'])
                 config = read_json(public / 'kit/character_presets.json', {})
                 if not config:
                     continue
@@ -440,7 +462,7 @@ class CharacterKitStudio:
                 rows.append({'id': image['id'], 'name': image['name'],
                              'description': config['character']['description'],
                              'status': job.get('status', image.get('status', 'uploaded')),
-                             'config': image['id'] + '/kit/character_presets.json'})
+                             'config': public.name + '/kit/character_presets.json'})
             if rows:
                 write_json(style / 'index.json', {'version': 1, 'styleId': style_id, 'characters': rows})
             elif (style / 'index.json').exists():
@@ -465,10 +487,11 @@ class CharacterKitStudio:
         write_json(directory / 'chat.json', chat)
 
     def file(self, style_id, kit_id, relative):
+        style_id = self.library_style(style_id, kit_id)
         root = self.directory(style_id, kit_id) / 'kit'
         if not allowed_file(relative) or any(part.startswith('.') for part in relative.split('/')):
             raise FileNotFoundError
-        public = self.root / style_id / kit_id / 'kit'
+        public = self.public_directory(kit_id) / 'kit'
         if relative.startswith('previews/'):
             config = read_json(public / 'character_presets.json', {})
             chat = read_json(self.directory(style_id, kit_id) / 'chat.json', {'messages': []})['messages']
@@ -483,13 +506,14 @@ class CharacterKitStudio:
         return path
 
     def view(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
-            image = read_json(self.root / style_id / kit_id / 'ai.json') or read_json(directory / 'image.json')
+            image = read_json(self.public_directory(kit_id) / 'ai.json') or read_json(directory / 'image.json')
             job = read_json(directory / 'job.json', {'status': 'uploaded', 'events': [], 'error': None})
             root = directory / 'kit'
             config = read_json(root / 'character_presets.json', {})
-            public = self.root / style_id / kit_id
+            public = self.public_directory(kit_id)
             output_metadata = self.output_metadata(style_id, kit_id)
             visible = self.visible_config(kit_id, config, output_metadata)
             prefix = f'/api/styles/{style_id}/kits/{kit_id}/files/'
@@ -555,6 +579,7 @@ class CharacterKitStudio:
             write_json(root / '_internal/storage_version.json', {'version': 2})
 
     def chat(self, style_id, kit_id, request):
+        style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
             job = self.idle(directory)
@@ -594,6 +619,7 @@ class CharacterKitStudio:
             return self.view(style_id, kit_id)
 
     def resume(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
             job = self.idle(directory)
@@ -606,9 +632,10 @@ class CharacterKitStudio:
             return self.view(style_id, kit_id)
 
     def sync_name(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         directory = self.ensure_workspace(style_id, kit_id)
         path = directory / 'kit/character_presets.json'
-        public = self.root / style_id / kit_id
+        public = self.public_directory(kit_id)
         metadata = read_json(public / 'ai.json') or read_json(public / 'image.json') or read_json(directory / 'image.json')
         working_image = read_json(directory / 'image.json')
         working_image['name'] = metadata['name']
@@ -626,11 +653,13 @@ class CharacterKitStudio:
         self.rebuild_index(style_id)
 
     def work(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         from character_media import kit_lock
         with kit_lock(self.work_root.parent, style_id, kit_id):
             return self._work_unlocked(style_id, kit_id)
 
     def _work_unlocked(self, style_id, kit_id):
+        style_id = self.library_style(style_id, kit_id)
         with self.lock:
             if self.closed:
                 return

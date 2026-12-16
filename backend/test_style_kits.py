@@ -49,8 +49,8 @@ class StyleKitTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 201, response.text)
                 kit = response.json()
                 self.assertEqual(kit['name'], 'Bình cứu hỏa')
-                self.assertEqual(kit['styleId'], 'character-cartoon')
-                directory = self.templates / 'style_kits' / kit['styleId'] / kit['id']
+                self.assertEqual(kit['styleId'], 'shared')
+                directory = self.templates / 'character_kits' / kit.get('folder', kit['id'])
                 self.assertEqual((directory / ('original.' + kit['format'])).read_bytes(), raw)
                 self.assertTrue((directory / 'image.json').is_file())
                 preview = self.client.get(kit['imageUrl'])
@@ -68,37 +68,70 @@ class StyleKitTests(unittest.TestCase):
         self.assertIn('sandbox', preview.headers['content-security-policy'])
         self.assertEqual(preview.headers['x-content-type-options'], 'nosniff')
 
-    def test_kits_are_isolated_by_style_and_persist_across_app_instances(self):
+    def test_kits_are_shared_across_styles_and_persist_across_app_instances(self):
         kit = self.upload().json()
         other_url = '/api/styles/art-svg/kits'
-        self.assertEqual(self.client.get(other_url).json(), {'kits': []})
+        self.assertEqual(self.client.get(other_url).json(), {'kits': [kit]})
         other = self.upload(url=other_url).json()
         self.assertNotEqual(other['id'], kit['id'])
         wrong_style = kit['imageUrl'].replace('character-cartoon', 'art-svg')
-        self.assertEqual(self.client.get(wrong_style).status_code, 404)
+        self.assertEqual(self.client.get(wrong_style).content, raster())
         renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': ' Bình chữa cháy '})
         self.assertEqual(renamed.status_code, 200, renamed.text)
         with TestClient(create_app(self.storage, templates_root=self.templates)) as restarted:
             saved = restarted.get(self.url).json()['kits']
-            self.assertEqual([item['name'] for item in saved], ['Bình chữa cháy'])
+            self.assertEqual([item['name'] for item in saved], ['Bình chữa cháy', other['name']])
             self.assertEqual(restarted.get(saved[0]['imageUrl']).content, raster())
-            self.assertEqual(len(restarted.get(other_url).json()['kits']), 1)
+            self.assertEqual(restarted.get(other_url).json()['kits'], saved)
 
     def test_default_templates_directory_is_independent_of_video_storage(self):
         with patch('backend.app.ROOT', self.root), TestClient(create_app(self.storage)) as client:
             response = client.post(self.url, json={'filename': 'kit.png', 'dataUrl': data_url(raster(), 'image/png')})
             self.assertEqual(response.status_code, 201, response.text)
             kit = response.json()
-            directory = self.templates / 'style_kits' / 'character-cartoon' / kit['id']
+            directory = self.templates / 'character_kits' / kit.get('folder', kit['id'])
             self.assertEqual((directory / 'original.png').read_bytes(), raster())
             self.assertFalse((self.storage / 'style_kits').exists())
 
-    def test_runtime_user_styles_get_their_own_library(self):
+    def test_runtime_user_styles_access_the_shared_library(self):
         with patch('backend.models.load_style_config', return_value={'styles': [{'id': 'my-custom-style'}]}):
             url = '/api/styles/my-custom-style/kits'
             response = self.upload(url=url)
             self.assertEqual(response.status_code, 201, response.text)
-            self.assertEqual(self.client.get(url).json()['kits'][0]['styleId'], 'my-custom-style')
+            self.assertEqual(self.client.get(url).json()['kits'][0]['styleId'], 'shared')
+            self.assertEqual(self.client.get('/api/styles/shared/kits').json()['kits'], self.client.get(url).json()['kits'])
+
+    def test_shared_namespace_can_manage_legacy_kits_without_copying(self):
+        kit = self.upload().json()
+        shared = '/api/styles/shared/kits'
+        self.assertEqual(self.client.get(shared).json()['kits'], [kit])
+        renamed = self.client.post(shared + '/' + kit['id'] + '/name', json={'name': 'Tên chung'})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(self.client.get(self.url).json()['kits'][0]['name'], 'Tên chung')
+        self.assertFalse((self.templates / 'style_kits/shared' / kit['id']).exists())
+        new = self.upload(url=shared).json()
+        self.assertEqual(new['styleId'], 'shared')
+        self.assertEqual(len(self.client.get(self.url).json()['kits']), 2)
+        self.assertEqual(self.client.post(shared + '/' + kit['id'] + '/delete').status_code, 200)
+        self.assertEqual(self.client.get(self.url).json()['kits'], [new])
+        self.assertEqual(self.client.get(kit['imageUrl']).status_code, 404)
+
+    def test_new_folders_follow_upload_names_and_number_duplicates_across_styles(self):
+        first = self.upload(filename='Gấu Nâu.png').json()
+        second = self.upload(filename='gau nau.png', url='/api/styles/art-svg/kits').json()
+        third = self.upload(filename='GẤU NÂU.png').json()
+        self.assertEqual([kit['folder'] for kit in (first, second, third)],
+                         ['gau-nau', 'gau-nau-2', 'gau-nau-3'])
+        for kit in (first, second, third):
+            self.assertEqual((self.templates / 'character_kits' / kit['folder'] / 'original.png').read_bytes(), raster())
+            self.assertEqual(self.client.get(kit['imageUrl']).content, raster())
+        renamed = self.client.post(self.url + '/' + first['id'] + '/name', json={'name': 'Tên mới'})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json()['folder'], 'gau-nau')
+        with TestClient(create_app(self.storage, templates_root=self.templates)) as restarted:
+            self.assertEqual(len(restarted.get(self.url).json()['kits']), 3)
+            self.assertEqual(restarted.get(first['imageUrl']).content, raster())
+        self.assertFalse((self.templates / 'character_kits' / first['id']).exists())
 
     def test_bad_images_are_rejected_without_creating_library_entries(self):
         cases = [(b'not an image', 'bad.png', 'image/png'),
@@ -136,7 +169,7 @@ class StyleKitTests(unittest.TestCase):
         with patch('backend.style_kits.write_metadata', side_effect=OSError('disk full')):
             self.assertEqual(self.upload().status_code, 503)
         self.assertEqual(self.client.get(self.url).json(), {'kits': []})
-        self.assertEqual(list((self.templates / 'style_kits' / 'character-cartoon').iterdir()), [])
+        self.assertEqual(list((self.templates / 'character_kits').iterdir()), [])
 
     def test_delete_removes_original_image_metadata_and_directory_permanently(self):
         kept = self.upload(filename='keep.png').json()
@@ -144,7 +177,7 @@ class StyleKitTests(unittest.TestCase):
                                      ('WEBP', 'webp', 'image/webp'), (None, 'svg', 'image/svg+xml')]:
             with self.subTest(extension=extension):
                 kit = self.upload(SVG if fmt is None else raster(fmt), f'delete.{extension}', mime).json()
-                directory = self.templates / 'style_kits' / kit['styleId'] / kit['id']
+                directory = self.templates / 'character_kits' / kit.get('folder', kit['id'])
                 response = self.client.post(self.url + '/' + kit['id'] + '/delete')
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), {'id': kit['id']})
@@ -155,16 +188,15 @@ class StyleKitTests(unittest.TestCase):
             self.assertEqual(restarted.get(self.url).json()['kits'], [kept])
             self.assertEqual(restarted.get(kept['imageUrl']).status_code, 200)
 
-    def test_delete_is_isolated_by_style_and_rejects_missing_or_invalid_ids(self):
+    def test_delete_is_shared_across_styles_and_rejects_missing_or_invalid_ids(self):
         kit = self.upload().json()
         other_url = '/api/styles/art-svg/kits'
         other = self.upload(url=other_url).json()
-        for url in [other_url + '/' + kit['id'] + '/delete',
-                    '/api/styles/unknown-style/kits/' + kit['id'] + '/delete',
+        for url in ['/api/styles/unknown-style/kits/' + kit['id'] + '/delete',
                     self.url + '/not-an-id/delete', self.url + '/' + '0' * 32 + '/delete']:
             with self.subTest(url=url):
                 self.assertEqual(self.client.post(url).status_code, 404)
-        self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 200)
+        self.assertEqual(self.client.post(other_url + '/' + kit['id'] + '/delete').status_code, 200)
         self.assertEqual(self.client.post(self.url + '/' + kit['id'] + '/delete').status_code, 404)
         self.assertEqual(self.client.get(other_url).json()['kits'], [other])
         self.assertEqual(self.client.get(other['imageUrl']).status_code, 200)

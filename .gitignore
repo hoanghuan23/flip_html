@@ -30,3 +30,6 @@ skills/styles/.stage-*/
 skills/styles/.backup-*/
 skills/styles/*/preview/
 skills/templates/style_kits/
+
+skills/templates/character_kits/
+skills/templates/.character-library.lock

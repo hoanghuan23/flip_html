@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CloudUpload, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
-import { deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, uploadReference, validateReference, type KitImage, type KitSession } from "./characterKitApi";
+import { CHARACTER_LIBRARY_ID, deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, uploadReference, validateReference, type KitImage, type KitSession } from "./characterKitApi";
 import CharacterKitChat from "./CharacterKitChat";
 import CharacterKitLibrary from "./CharacterKitLibrary";
 import KitThumbnail from "./KitThumbnail";
@@ -11,7 +11,8 @@ import k from "./CharacterKitPanel.module.css";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Không thể lưu bộ kit. Hãy thử lại.";
 const cardId = (kit: KitImage) => kit.outputId || kit.id;
 
-export default function CharacterKitPanel({ styleId, styleName }: { styleId: string; styleName: string }) {
+export default function CharacterKitPanel() {
+  const styleId = CHARACTER_LIBRARY_ID;
   const headingId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const historyMenu = useRef<HTMLDetailsElement>(null);
@@ -152,7 +153,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
           uploaded += 1;
         } catch (error) { failures.push(`${file.name}: ${errorText(error)}`); }
       }
-      setStatus(uploaded ? `Đã tải ${uploaded} ảnh vào bộ kit ${styleName}.` : "");
+      setStatus(uploaded ? `Đã tải ${uploaded} ảnh vào thư viện dùng chung.` : "");
       setError(failures.join("\n"));
     } finally {
       mutation.current = false;
@@ -299,7 +300,7 @@ export default function CharacterKitPanel({ styleId, styleName }: { styleId: str
         <span className={s.stepNumber}>2b</span>
         <div>
           <h3 id={headingId}>Bộ kit nhân vật &amp; đồ vật</h3>
-          <p>Tải lên tài nguyên có sẵn hoặc tạo mới bằng AI theo phong cách đã chọn.</p>
+          <p>Thư viện nhân vật dùng chung cho mọi phong cách đồ họa. Tải ảnh có sẵn hoặc tạo tư thế, chuyển động bằng AI.</p>
         </div>
       </div>
       <input ref={fileInput} className={k.fileInput} type="file" multiple={mode === "upload"}

@@ -1,4 +1,4 @@
-"""Uploaded assets and AI character kits, shared across projects by style."""
+"""Uploaded assets and AI character kits, shared across all graphics styles."""
 import base64
 from contextlib import nullcontext
 import io
@@ -20,6 +20,7 @@ from .image_store import MAX_IMAGE_BYTES, MIME, decode_image
 from .jobs import now
 from .character_kit_studio import KitChat
 from image_asset_generator import atomic_write
+from character_library import SHARED_LIBRARY, allocate_character_folder, character_catalog, kit_path, legacy_styles, library_root
 
 
 class KitUpload(BaseModel):
@@ -85,11 +86,13 @@ def write_metadata(path, item):
 
 
 def install_style_kit_routes(app, templates: Path):
-    def directory(style_id):
+    def directory(style_id, kit_id=None):
         if (not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', style_id)
-                or not any(row['id'] == style_id for row in models.load_style_config()['styles'])):
+                or (style_id != SHARED_LIBRARY
+                    and style_id not in legacy_styles(templates)
+                    and not any(row['id'] == style_id for row in models.load_style_config()['styles']))):
             raise HTTPException(404, 'Không tìm thấy phong cách.')
-        path = templates / 'style_kits' / style_id
+        path = library_root(templates)
         if path.is_symlink() or not path.resolve().is_relative_to(templates.resolve()):
             raise HTTPException(404, 'Không tìm thấy phong cách.')
         return path
@@ -97,8 +100,11 @@ def install_style_kit_routes(app, templates: Path):
     def read_item(style_id, kit_id):
         if not re.fullmatch(r'[a-f0-9]{32}', kit_id):
             raise FileNotFoundError
-        path = directory(style_id) / kit_id / 'image.json'
-        if path.parent.is_symlink() or not path.resolve().is_relative_to(directory(style_id).resolve()):
+        root = directory(style_id, kit_id)
+        manager = getattr(app.state, 'character_kits', None)
+        target = kit_path(root, kit_id, *([manager.work_root] if manager else []))
+        path = target / 'image.json'
+        if path.parent.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             raise FileNotFoundError
         if not path.is_file():
             path = path.parent / 'ai.json'
@@ -128,14 +134,16 @@ def install_style_kit_routes(app, templates: Path):
             manager = getattr(app.state, 'character_kits', None)
             directory(style_id)
             if manager:
-                manager.rebuild_index(style_id)
+                manager.rebuild_library()
                 if origin == 'ai':
-                    return {'kits': manager.generated_items(style_id)}
+                    items = manager.generated_items(SHARED_LIBRARY)
+                    return {'kits': sorted(items, key=lambda item: (item['createdAt'], item['id']))}
+            root = library_root(templates)
             if origin == 'ai':
                 return {'kits': [json.loads(path.read_text(encoding='utf-8'))
-                                 for path in sorted(directory(style_id).glob('*/ai.json'))]}
+                                 for path in sorted(root.glob('*/ai.json'))]}
             items = [json.loads(path.read_text(encoding='utf-8'))
-                     for path in sorted(directory(style_id).glob('*/image.json'))]
+                     for path in sorted(root.glob('*/image.json'))]
             items.sort(key=lambda item: (item['createdAt'], item['id']))
             return {'kits': items}
         return perform(read)
@@ -143,14 +151,11 @@ def install_style_kit_routes(app, templates: Path):
     @app.get('/api/styles/{style_id}/characters')
     def list_characters(style_id: str):
         def read():
-            root = directory(style_id)
+            directory(style_id)
             manager = getattr(app.state, 'character_kits', None)
             if manager:
-                manager.rebuild_index(style_id)
-            index = root / 'index.json'
-            if not index.is_file():
-                return {'characters': []}
-            rows = json.loads(index.read_text(encoding='utf-8')).get('characters', [])
+                manager.rebuild_library()
+            rows = character_catalog(library_root(templates))
             return {'characters': [{'id': row['id'], 'name': row['name']} for row in rows]}
         return perform(read)
 
@@ -168,22 +173,24 @@ def install_style_kit_routes(app, templates: Path):
     def list_kit_sessions(style_id: str):
         def read():
             directory(style_id)
-            return {'sessions': app.state.character_kits.session_items(style_id)}
+            manager = app.state.character_kits
+            items = manager.session_items(SHARED_LIBRARY)
+            return {'sessions': sorted(items, key=lambda item: (item['createdAt'], item['id']), reverse=True)}
         return perform(read)
 
     @app.post('/api/styles/{style_id}/kits', status_code=201)
     def upload_kit(style_id: str, request: KitUpload):
         def save():
-            root = directory(style_id)
+            directory(style_id)
             raw, extension = decode_kit_image(request)
             kit_id = uuid.uuid4().hex
-            target = root / kit_id
-            target.mkdir(parents=True)
-            item = {'id': kit_id, 'styleId': style_id,
+            manager = getattr(app.state, 'character_kits', None)
+            target = allocate_character_folder(templates, request.filename, manager.work_root if manager else None)
+            item = {'id': kit_id, 'styleId': SHARED_LIBRARY, 'folder': target.name,
                     'name': Path(request.filename).stem.strip()[:80] or 'Ảnh bộ kit',
                     'filename': request.filename, 'format': extension, 'size': len(raw),
                     'createdAt': now(),
-                    'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/image'}
+                    'imageUrl': f'/api/styles/{SHARED_LIBRARY}/kits/{kit_id}/image'}
             try:
                 atomic_write(target / ('original.' + extension), raw)
                 # Metadata is the commit point: incomplete uploads are never listed.
@@ -205,7 +212,7 @@ def install_style_kit_routes(app, templates: Path):
                 item['name'] = request.name
                 write_metadata(path, item)
                 if manager:
-                    ai_path = directory(style_id) / kit_id / 'ai.json'
+                    ai_path = kit_path(directory(style_id, kit_id), kit_id, manager.work_root) / 'ai.json'
                     if ai_path.exists() and ai_path != path:
                         ai = json.loads(ai_path.read_text(encoding='utf-8'))
                         ai['name'] = request.name
@@ -222,16 +229,17 @@ def install_style_kit_routes(app, templates: Path):
                 metadata, _ = read_item(style_id, kit_id)
                 if manager:
                     manager.idle(manager.directory(style_id, kit_id))
-                public = directory(style_id) / kit_id
+                public = kit_path(directory(style_id, kit_id), kit_id, *([manager.work_root] if manager else []))
+                owner = SHARED_LIBRARY
                 if public != metadata.parent and public.exists():
-                    if public.is_symlink() or not public.resolve().is_relative_to(directory(style_id).resolve()):
+                    if public.is_symlink() or not public.resolve().is_relative_to(public.parent.resolve()):
                         raise FileNotFoundError
                 shutil.rmtree(metadata.parent)
                 if public != metadata.parent and public.exists():
                     shutil.rmtree(public)
                 if manager:
-                    manager.remove_workspace(style_id, kit_id)
-                    manager.rebuild_index(style_id)
+                    manager.remove_workspace(owner, kit_id)
+                    manager.rebuild_index(owner)
                 return {'id': kit_id}
         return perform(delete)
 

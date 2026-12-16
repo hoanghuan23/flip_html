@@ -1,4 +1,4 @@
-"""Resolve complete character poses and motion from the style kit library."""
+"""Resolve complete character poses and motion from the shared character library."""
 from __future__ import annotations
 
 import hashlib
@@ -11,6 +11,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from character_library import SHARED_LIBRARY, character_catalog, kit_path, library_root, migrate_character_storage
 from backend.jobs import ROOT, now
 from experiments.character_kit_lab.catalog import safe_file
 from image_asset_generator import atomic_write, validate_png
@@ -22,7 +23,9 @@ MANIFEST = 'character_media.json'
 @contextmanager
 def kit_lock(storage, style_id, kit_id):
     """Serialize library writes across preview, edit and kit workers."""
-    path = Path(storage) / 'character_kit_requests' / style_id / kit_id / '.media.lock'
+    if not isinstance(kit_id, str) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
+        raise ValueError('ID nhân vật không hợp lệ.')
+    path = Path(storage) / 'character_kit_locks' / (kit_id + '.lock')
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a+b') as handle:
         if os.name == 'nt':
@@ -59,12 +62,9 @@ def plain(value):
 
 
 def catalog(style_id, templates=None):
-    root = Path(templates or TEMPLATES) / 'style_kits' / style_id
-    index = root / 'index.json'
-    if not index.is_file():
-        return []
-    data = json.loads(index.read_text(encoding='utf-8'))
-    return [row for row in data.get('characters', []) if re.fullmatch(r'[a-f0-9]{32}', row.get('id', ''))]
+    templates = Path(templates or TEMPLATES)
+    migrate_character_storage(templates)
+    return character_catalog(library_root(templates))
 
 
 def mentions(text, style_id, templates=None):
@@ -83,7 +83,7 @@ def mentions(text, style_id, templates=None):
         handle = plain(match[1])
         choices = [row for row in rows if plain(row['name']) == handle]
         if not choices:
-            raise ValueError(f'Không tìm thấy nhân vật @{match[1]} trong thư viện kit của phong cách này.')
+            raise ValueError(f'Không tìm thấy nhân vật @{match[1]} trong thư viện nhân vật dùng chung.')
         if len(choices) > 1:
             raise ValueError(f'Có nhiều nhân vật tên @{match[1]}; hãy đổi tên kit để phân biệt.')
         found[handle] = choices[0]
@@ -95,7 +95,7 @@ def script_prompt(text, style_id, templates=None):
     if not found:
         return ''
     return ('\nCHARACTER KIT MEDIA CONTRACT: @names below are exact characters from the '
-            'selected style library. Use each named character as ONE character asset. '
+            'shared character library. Use each named character as ONE character asset. '
             'Set assets[].kit_id to its exact id, render_mode="png", animation_mode="kit_media". '
             'Use the canonical library name as asset.name even when asset.id is a different '
             'ASCII identifier. Before returning JSON, verify that EVERY MATCHED CHARACTER '
@@ -341,8 +341,10 @@ def _choose(cue, entries, request):
 
 
 def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, known_config=None):
+    migrate_character_storage(templates, storage)
+    style_id = SHARED_LIBRARY
     with kit_lock(storage, style_id, kit_id):
-        public = Path(templates) / 'style_kits' / style_id / kit_id / 'kit'
+        public = kit_path(library_root(templates), kit_id, Path(storage) / 'character_kit_requests') / 'kit'
         config_path = public / 'character_presets.json'
         if config_path.is_file():
             config = json.loads(config_path.read_text(encoding='utf-8'))
@@ -543,6 +545,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     if not assets:
         return [], {}
     templates = Path(templates or TEMPLATES)
+    migrate_character_storage(templates, output.parent.parent)
     validate_cues(script)
     style_id = context['id']
     definitions, rows = {}, []
@@ -577,7 +580,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if aid not in assets:
                 raise ValueError('Tư thế/hành động kit tham chiếu nhân vật không hợp lệ.')
             kit_id = assets[aid]['kit_id']
-            public = Path(templates) / 'style_kits' / style_id / kit_id / 'kit'
+            library_id = SHARED_LIBRARY
+            public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
             config_file = public / 'character_presets.json'
             if not config_file.is_file():
                 raise ValueError(f'Kit {kit_id} không có cấu hình đã xuất bản.')
@@ -593,7 +597,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                              and _motion_reference_available(public, row)], request)
                     if reference:
                         media_cue['motionReferenceId'] = reference['id']
-                entry = _generate(style_id, kit_id, media_cue, output.parent.parent, templates, emit,
+                entry = _generate(library_id, kit_id, media_cue, output.parent.parent, templates, emit,
                                   request=request, known_config=config)
                 if (entry.get('status') == 'needs_revision' and cue['kind'] == 'motion'
                         and composition and composition.get('version') == 2):
@@ -605,7 +609,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                        'Review feedback is diagnostic, not a new requested action.',
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
-                    entry = _generate(style_id, kit_id, retry_cue, output.parent.parent, templates, emit,
+                    entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
                                       request=request, known_config=config)
                 if entry.get('status') != 'review_passed':
                     review = entry.get('review', {})

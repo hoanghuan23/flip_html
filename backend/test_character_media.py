@@ -38,7 +38,7 @@ class CharacterMediaTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.style = 'character-cartoon'
         self.kit = 'a' * 32
-        self.public = self.root / 'templates/style_kits' / self.style / self.kit / 'kit'
+        self.public = self.root / 'templates/character_kits' / self.kit / 'kit'
         self.public.mkdir(parents=True)
         (self.public.parent.parent / 'index.json').write_text(json.dumps({
             'characters': [{'id': self.kit, 'name': 'xeko', 'description': 'Cậu bé áo đỏ'}]}), encoding='utf-8')
@@ -67,6 +67,30 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(script['assets'][0]['kit_id'], self.kit)
         self.assertIn('character_media', script_prompt('@xeko chạy sang phải', self.style,
                                                       self.root / 'templates'))
+
+    def test_mentions_and_media_can_reuse_a_kit_from_another_style(self):
+        self.config['presets']['stand'] = {
+            'kind': 'image', 'image': 'source.png', 'description': 'đứng nhìn phải',
+            'view': 'side_right', 'status': 'review_passed'}
+        (self.public / 'source.png').write_bytes(png('red'))
+        self.save()
+        for style in ('art-svg', 'nguoi-que', 'shared', 'new-custom-style'):
+            with self.subTest(style=style):
+                script = self.script('pose', 'đứng nhìn phải')
+                bind_script(script, '@xeko đứng nhìn phải', style, self.root / 'templates')
+                rows, definitions = prepare_media(script, {'id': style}, self.output,
+                    templates=self.root / 'templates', request=lambda _: self.fail('Expected cached pose'))
+                self.assertEqual(len(rows), 1)
+                self.assertIn('xeko', definitions)
+        self.assertFalse((self.root / 'templates/style_kits/art-svg').exists())
+
+    def test_duplicate_names_across_legacy_styles_require_disambiguation(self):
+        other = self.root / 'templates/style_kits/nguoi-que'
+        other.mkdir(parents=True)
+        (other / 'index.json').write_text(json.dumps({'characters': [
+            {'id': 'c' * 32, 'name': 'xeko'}]}), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Có nhiều nhân vật'):
+            mentions('@xeko chạy', 'shared', self.root / 'templates')
 
     def test_edit_can_add_a_named_character(self):
         script = self.script('pose', 'đứng nhìn phải')
@@ -534,7 +558,7 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(result['frameCount'], 8)
         self.assertTrue(result['sourceGrid']['recoveredGutters'])
         self.assertEqual([label for label, _ in services[1].calls], ['chat_set_review'])
-        turns = list((storage / 'character_kit_requests' / self.style / reference['id'] / 'kit/_internal/chat').glob('*'))
+        turns = list((storage / 'character_kit_requests' / reference.get('folder', reference['id']) / 'kit/_internal/chat').glob('*'))
         self.assertEqual(len(turns), 1, 'Resume should preserve the original turn and its caches')
 
     def test_scene_ownership_excludes_other_phases_and_invalidates_legacy_pixels(self):
@@ -660,7 +684,7 @@ class CharacterMediaTests(unittest.TestCase):
         cue = {'kind': 'pose', 'description': DESCRIPTION, 'view': 'front'}
         with patch('backend.character_kit_studio.run_direct_chat', side_effect=offline_pose):
             entry = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
-        published = templates / 'style_kits' / self.style / reference['id'] / 'kit'
+        published = templates / 'character_kits' / reference.get('folder', reference['id']) / 'kit'
         self.assertEqual(entry['status'], 'review_passed')
         self.assertTrue((published / entry['image']).is_file())
         self.assertIn(entry['id'], json.loads((published / 'character_presets.json').read_text())['presets'])
@@ -677,7 +701,7 @@ class CharacterMediaTests(unittest.TestCase):
         cue = {'kind': 'motion', 'description': 'chạy sang phải', 'view': 'side_right'}
         with patch('backend.character_kit_studio.run_direct_chat', side_effect=offline_motion):
             entry = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
-        published = templates / 'style_kits' / self.style / reference['id'] / 'kit'
+        published = templates / 'character_kits' / reference.get('folder', reference['id']) / 'kit'
         self.assertEqual(entry['status'], 'review_passed')
         config = json.loads((published / 'character_presets.json').read_text())
         gif = published / config['animations'][entry['id']]['gif']
@@ -746,8 +770,8 @@ class CharacterMediaTests(unittest.TestCase):
                         prepare_media(script, self.context, output, templates=templates)
                     self.assertEqual(json.loads(path.read_text()), usage)
                     self.assertEqual((text_api.call_count, image_api.call_count), (3, 1))
-                kit_usage = json.loads((storage / 'character_kit_requests' / self.style /
-                    reference['id'] / 'kit/_internal/token_usage.json').read_text())
+                kit_usage = json.loads((storage / 'character_kit_requests' /
+                    reference.get('folder', reference['id']) / 'kit/_internal/token_usage.json').read_text())
                 self.assertEqual(sum(row['input_tokens'] for row in kit_usage['character_chat'].values()), 500)
 
     def test_motion_frames_compile_and_seek_on_scene_timeline(self):

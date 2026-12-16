@@ -1,4 +1,4 @@
-/** Mentions follow the selected style and coexist with uploaded image mentions. */
+/** Mentions use a shared library across styles and coexist with uploaded image mentions. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -23,15 +23,16 @@ const server = http.createServer((request, response) => {
   };
   if (pathname === '/api/style-config') return json(styleConfig);
   if (pathname === '/api/projects') return json({projects: []});
-  if (pathname === '/api/styles/character-cartoon/characters') {
+  if (pathname === '/api/styles/shared/characters') {
     if (characterMode === 'error') {
       response.writeHead(503, {'Content-Type': 'application/json'});
       return response.end(JSON.stringify({detail: 'Không thể đọc thư viện nhân vật.'}));
     }
+    if (characterMode === 'empty') return json({characters: []});
     if (characterMode === 'loading') return setTimeout(() => json({characters}), 700);
     return json({characters});
   }
-  if (pathname === '/api/styles/art-svg/characters') return json({characters: []});
+
   if (pathname.endsWith('/kits')) return json({kits: []});
   if (pathname.endsWith('/kit-sessions')) return json({sessions: []});
   if (pathname.startsWith('/api/')) return json({});
@@ -98,14 +99,16 @@ const server = http.createServer((request, response) => {
     });
     await page.setViewport({width: 1440, height: 1100});
     await page.click('button[aria-label="Art Line"]');
-    await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('phong cách đang chọn'));
+    await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('thư viện dùng chung'));
     await page.click('#source-text');
     await page.keyboard.down('Control'); await page.keyboard.press('A'); await page.keyboard.up('Control');
     await page.type('#source-text', '@');
-    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 1);
-    assert.equal(await page.$eval('#source-mention-options [role=option]', node => node.children[1].textContent), 'image_1');
+    await page.waitForFunction(() => document.querySelectorAll('#source-mention-options [role=option]').length === 5);
+    assert.deepEqual(await page.$$eval('#source-mention-options [role=option]', nodes => nodes.map(node => node.children[1].textContent)),
+      ['haku', 'Ashitaka_render', 'chihiro', 'gấu nâu', 'image_1']);
 
-    // Empty style libraries still explain why no characters are available.
+    // Empty shared libraries still explain why no characters are available.
+    characterMode = 'empty';
     await page.evaluateOnNewDocument(value => localStorage.setItem('ai-video-studio:v1', JSON.stringify({
       version: 1, projects: [value], activeId: value.id,
     })), {...draft, referenceImages: [], styleId: 'art-svg'});
