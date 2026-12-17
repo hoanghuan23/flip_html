@@ -4,18 +4,18 @@ Tài liệu này giúp nắm các chức năng và thứ tự kết nối. Khi c
 
 ## 1. Có bao nhiêu API cần tích hợp?
 
-Backend chính có **58 endpoint**, tính mỗi cặp method + đường dẫn là một endpoint. Tham số khác nhau không được tính thành API mới: phát và tải MP4 bằng `/file` vẫn là một endpoint.
+Backend chính có **57 endpoint**, tính mỗi cặp method + đường dẫn là một endpoint. Tham số khác nhau không được tính thành API mới: phát và tải MP4 bằng `/file` vẫn là một endpoint.
 
 Nếu dùng API tổng hợp và hỗ trợ toàn bộ tính năng giao diện được mô tả bên dưới, bộ API bàn giao gồm:
 
 - **34 API nghiệp vụ JSON:** gửi yêu cầu, đọc danh sách, lấy trạng thái và hội thoại.
 - **1 luồng SSE:** backend đẩy trạng thái dự án khi tác vụ thay đổi.
-- **9 đường dẫn tài nguyên:** ảnh, HTML preview, audio và MP4; trình duyệt tải theo URL được trả về.
-- Tổng cộng **44 endpoint dành cho giao diện**, bao gồm các lựa chọn tùy theo tính năng muốn triển khai. Đây không phải 44 API đều bắt buộc cho mọi giao diện.
+- **8 đường dẫn tài nguyên:** ảnh, HTML preview, audio và MP4; trình duyệt tải theo URL được trả về.
+- Tổng cộng **43 endpoint dành cho giao diện**, bao gồm các lựa chọn tùy theo tính năng muốn triển khai. Đây không phải 43 API đều bắt buộc cho mọi giao diện.
 
-**14 endpoint còn lại:** 10 API chạy từng bước hoặc đọc riêng (có thể dùng thay cách tổng hợp), 1 API kiểm tra hệ thống và 3 API cũ. Tổng: **44 + 10 + 1 + 3 = 58**.
+**14 endpoint còn lại:** 10 API chạy từng bước hoặc đọc riêng (có thể dùng thay cách tổng hợp), 1 API kiểm tra hệ thống và 3 API cũ. Tổng: **43 + 10 + 1 + 3 = 57**.
 
-**Để bắt đầu:** luồng tạo video với tiến độ SSE và xem/tải MP4 cần **4 endpoint số 3, 4, 7 và 58**; thêm số 1 nếu lấy danh sách phong cách từ backend này, số 11 nếu tải ảnh. Các chức năng thư viện, chat và chỉnh sửa bổ sung API theo từng nhóm bên dưới.
+**Để bắt đầu:** luồng tạo video với tiến độ SSE và xem/tải MP4 cần **4 endpoint số 3, 4, 7 và 57**; thêm số 1 nếu lấy danh sách phong cách từ backend này, số 11 nếu tải ảnh. Các chức năng thư viện, chat và chỉnh sửa bổ sung API theo từng nhóm bên dưới.
 
 Chưa tính các trang tài liệu API và giao diện web có sẵn vào con số trên. Không có một bộ API HTTP “nội bộ” riêng được bảo vệ; các API thành phần vẫn gọi được nhưng thường không cần gọi từ luồng tạo video tổng hợp.
 
@@ -29,7 +29,7 @@ Chưa tính các trang tài liệu API và giao diện web có sẵn vào con s�
 - **Thành phần / đọc riêng:** không cần gọi thêm nếu API tổng hợp đã cung cấp đủ dữ liệu.
 - **Cũ:** frontend mới không cần tích hợp.
 
-Nhãn nằm ở cột **Mục đích sử dụng** để các bảng luôn có đúng 5 cột. Số 1–57 giữ nguyên để đối chiếu tài liệu trước; SSE mới là số 58.
+Nhãn nằm ở cột **Mục đích sử dụng** để các bảng luôn có đúng 5 cột. Các endpoint được đánh số 1–57; SSE là số 57.
 
 `{...}` trong URL là mã lấy từ lần gọi trước. Trường ghi “nếu có” có thể bỏ qua. “Theo dõi định kỳ” (polling) là gọi GET lặp lại để cập nhật kết quả.
 
@@ -43,7 +43,7 @@ Người dùng nhập nội dung, chọn phong cách và bấm **Tạo**. Backen
 | 2 | `GET /api/styles/{style_id}/preview` | **Tài nguyên, tùy chọn:** ảnh mẫu trên thẻ phong cách. | Mã phong cách đã chọn. | File ảnh mẫu. |
 | 3 | `POST /api/videos` | **Bắt buộc:** nút Tạo video. | Mã dự án (`projectId`), nội dung (`content`), nhóm (`categoryId`), phong cách (`styleId`). Thêm danh sách ảnh (`images`) hoặc mã kịch bản đã lưu (`scriptId`) nếu có. | Mã tác vụ video (`id`), trạng thái (`status`) và bước đang xử lý (`stage`). |
 | 4 | `GET /api/projects/{project_id}/state` | **Đọc khi mở lại hoặc mất kết nối:** lấy trạng thái hiện tại; có thể dùng để dự phòng nếu SSE không hoạt động. | Mã dự án trong URL. | Công việc đang chạy (`activeTasks`), kịch bản (`script`), đồ họa (`graphics`), preview (`preview`), lần xuất mới (`export`), video thành công gần nhất (`lastSuccessfulExport`) và lỗi. |
-| 58 | `GET /api/projects/{project_id}/events` | **Nhận tiến độ chủ động:** mở một kết nối SSE cho dự án. | Mã dự án trong URL; trình duyệt dùng `EventSource`. | Sự kiện `state` chứa toàn bộ ProjectState lúc kết nối và mỗi khi thay đổi; comment `ping` giữ kết nối. |
+| 57 | `GET /api/projects/{project_id}/events` | **Nhận tiến độ chủ động:** mở một kết nối SSE cho dự án. | Mã dự án trong URL; trình duyệt dùng `EventSource`. | Sự kiện `state` chứa toàn bộ ProjectState lúc kết nối và mỗi khi thay đổi; comment `ping` giữ kết nối. |
 | 5 | `POST /api/videos/{video_id}/cancel` | **Tùy chọn:** nút Dừng tạo video. | Mã tác vụ video; không cần nội dung gửi thêm. | Trạng thái sau yêu cầu dừng; tác vụ đang chạy chuyển sang `cancelled` khi dừng. |
 | 6 | `POST /api/exports` | **Tùy chọn ở luồng cơ bản; cần khi xuất lại sau sửa phase:** nút Xuất lại video. | Mã preview (`snapshotId`) và cấu hình xuất (`config`); có thể gửi `config` rỗng để dùng mặc định, hoặc đặt tên bằng `config.filename`. | Mã tác vụ xuất và trạng thái ban đầu. |
 | 7 | `GET /api/exports/{job_id}/file` | **Tài nguyên, bắt buộc để xem/tải MP4.** | Dùng URL video được trả về; thêm `download=true` để tải xuống. | File MP4 để phát trực tiếp hoặc tải về. |
@@ -121,7 +121,7 @@ Danh mục phong cách và ảnh mẫu của style đã lưu dùng lại API s�
 
 **Điểm cần nhớ:** mẫu phong cách là ảnh tĩnh. Chỉ sửa được style do người dùng tạo; không phải mọi style có sẵn đều cho sửa qua màn hình này. Tối đa 5 ảnh tham khảo cộng dồn trong một bản nháp. Không có API xóa style đã lưu. Khi tạo ảnh mới bị lỗi, ảnh mẫu cũ có thể vẫn được giữ để xem.
 
-## 7. Sửa phase — 5 endpoint thêm
+## 7. Sửa phase — 4 endpoint thêm
 
 “Phase” là một cảnh animation đã dựng. Luồng này sửa phần nhìn; khác sửa nội dung kịch bản ở nhóm 4.
 
@@ -129,13 +129,12 @@ Danh mục phong cách và ảnh mẫu của style đã lưu dùng lại API s�
 | --- | --- | --- | --- | --- |
 | 35 | `POST /api/phase-edits` | **Bắt buộc:** mở phiên sửa từ preview. | Mã dự án (`projectId`) và mã preview (`snapshotId`). | Mã phiên sửa, phiên bản hiện tại (`revision`), preview và hội thoại theo cảnh (`threads`). |
 | 36 | `GET /api/phase-edits/{session_id}` | **Bắt buộc khi có khung chat:** theo dõi sửa và đọc hội thoại đầy đủ. | Mã phiên sửa. | Trạng thái, lỗi, phiên bản mới nhất, hội thoại và preview đã được chấp nhận (`snapshot`). |
-| 37 | `POST /api/phase-edits/{session_id}/phases/{phase_id}/messages` | **Bắt buộc:** yêu cầu sửa bố cục, chữ, hình ảnh hoặc chuyển động. | Mã cảnh; phiên bản hiện tại (`revision`), mã yêu cầu (`requestId`), mô tả (`text`) và ảnh (`images`) nếu có. Có thể thêm thời điểm đang xem trong cảnh (`time`, giây; mặc định 0). | Phiên sửa với yêu cầu mới đã nhận; kết quả cập nhật qua GET. |
+| 37 | `POST /api/phase-edits/{session_id}/phases/{phase_id}/messages` | **Bắt buộc:** yêu cầu sửa bố cục, chữ, hình ảnh hoặc chuyển động. | Mã cảnh; phiên bản hiện tại (`revision`), mã yêu cầu (`requestId`), mô tả bằng chữ (`text`, bắt buộc). Có thể thêm thời điểm đang xem trong cảnh (`time`, giây; mặc định 0). | Phiên sửa với yêu cầu mới đã nhận; kết quả cập nhật qua GET. |
 | 38 | `POST /api/phase-edits/{session_id}/phases/{phase_id}/undo` | **Tùy chọn:** hoàn tác lần sửa gần nhất của cảnh đang chọn. | Mã cảnh, phiên bản hiện tại (`revision`) và mã yêu cầu mới (`requestId`). | Phiên sửa với tác vụ hoàn tác; khi xong có preview cập nhật. |
-| 39 | `GET /api/phase-edits/{session_id}/images/{image_id}` | **Tài nguyên, cần nếu gửi ảnh:** hiển thị lại ảnh đính kèm trong chat. | Dùng URL ảnh backend trả về trong hội thoại. | File ảnh đính kèm. |
 
 **Thao tác trên giao diện:** chọn cảnh → mở phiên sửa → gửi yêu cầu → theo dõi GET phiên → cập nhật preview. Sửa xong, muốn MP4 mới thì gọi lại `/api/exports` với `snapshot.id` mới. Không cần gọi Tạo video từ đầu cho bước xuất này. Có thể dùng `/state` để cập nhật tổng thể dự án, nhưng hội thoại đầy đủ vẫn lấy từ phiên sửa.
 
-**Điểm cần nhớ:** mở phiên sửa mới cần preview hoàn chỉnh và đã có lần xuất MP4 thành công. Sửa phase giữ nguyên lời đọc, audio, thời lượng và thứ tự cảnh. Mỗi phiên chỉ xử lý một yêu cầu tại một thời điểm. Ảnh gửi trong chat chọn làm tham khảo (`useAs=reference`) hoặc dùng trực tiếp trong cảnh (`useAs=asset`); tối đa 5 ảnh mỗi lượt. Câu hỏi giải thích có thể chỉ trả lời, không tạo preview mới.
+**Điểm cần nhớ:** mở phiên sửa mới cần preview hoàn chỉnh và đã có lần xuất MP4 thành công. Sửa phase giữ nguyên lời đọc, audio, thời lượng và thứ tự cảnh. Mỗi phiên chỉ xử lý một yêu cầu tại một thời điểm. Chat sửa phase chỉ nhận yêu cầu bằng chữ, không nhận ảnh đính kèm. Câu hỏi giải thích có thể chỉ trả lời, không tạo preview mới.
 
 ## 8. Cải tiến Skill — 4 endpoint thêm
 
@@ -143,10 +142,10 @@ Danh mục phong cách và ảnh mẫu của style đã lưu dùng lại API s�
 
 | STT | API (Method + URL) | Mục đích sử dụng | Input — Frontend gửi gì? | Output — Backend trả gì? |
 | --- | --- | --- | --- | --- |
-| 40 | `POST /api/skill-improvements` | **Bắt buộc:** mở phân tích cải tiến từ video hiện tại. | Mã dự án (`projectId`) và preview (`snapshotId`). | Mã phiên và trạng thái phân tích; có thể mở lại phiên đã có. |
-| 41 | `GET /api/skill-improvements/{session_id}` | **Bắt buộc:** theo dõi phân tích, trao đổi và kết quả cập nhật. | Mã phiên. | Danh sách đề xuất (`analysis.items`), hội thoại (`messages`), trạng thái, lỗi và dấu hiệu phân tích đã cũ (`outdated`). |
-| 42 | `POST /api/skill-improvements/{session_id}/messages` | **Bắt buộc để trao đổi/áp dụng:** hỏi thêm hoặc yêu cầu cập nhật các mục được chọn. | Phiên bản hiện tại (`revision`), mã yêu cầu (`requestId`), mã phân tích (`analysisId`) và nội dung (`text`), ví dụ “Cập nhật mục 1 và 2”. | Phiên đã nhận yêu cầu; sau khi xong cho biết đề xuất nào đã áp dụng (`applied`) và phiên bản phong cách mới. |
-| 43 | `POST /api/skill-improvements/{session_id}/reanalyze` | **Cần khi kết quả đã cũ:** nút Phân tích lại. | Phiên bản hiện tại (`revision`) và mã yêu cầu mới (`requestId`). | Phiên đang phân tích lại; kết quả mới có mã phân tích mới. |
+| 39 | `POST /api/skill-improvements` | **Bắt buộc:** mở phân tích cải tiến từ video hiện tại. | Mã dự án (`projectId`) và preview (`snapshotId`). | Mã phiên và trạng thái phân tích; có thể mở lại phiên đã có. |
+| 40 | `GET /api/skill-improvements/{session_id}` | **Bắt buộc:** theo dõi phân tích, trao đổi và kết quả cập nhật. | Mã phiên. | Danh sách đề xuất (`analysis.items`), hội thoại (`messages`), trạng thái, lỗi và dấu hiệu phân tích đã cũ (`outdated`). |
+| 41 | `POST /api/skill-improvements/{session_id}/messages` | **Bắt buộc để trao đổi/áp dụng:** hỏi thêm hoặc yêu cầu cập nhật các mục được chọn. | Phiên bản hiện tại (`revision`), mã yêu cầu (`requestId`), mã phân tích (`analysisId`) và nội dung (`text`), ví dụ “Cập nhật mục 1 và 2”. | Phiên đã nhận yêu cầu; sau khi xong cho biết đề xuất nào đã áp dụng (`applied`) và phiên bản phong cách mới. |
+| 42 | `POST /api/skill-improvements/{session_id}/reanalyze` | **Cần khi kết quả đã cũ:** nút Phân tích lại. | Phiên bản hiện tại (`revision`) và mã yêu cầu mới (`requestId`). | Phiên đang phân tích lại; kết quả mới có mã phân tích mới. |
 
 **Thao tác trên giao diện:** mở phân tích → theo dõi GET phiên → hiển thị các đề xuất → người dùng hỏi hoặc yêu cầu cập nhật → theo dõi đến khi xong → tải lại danh mục phong cách nếu đã lưu thay đổi. Khi `outdated=true`, cần phân tích lại trước khi áp dụng.
 
@@ -158,16 +157,16 @@ Chỉ triển khai nhóm này nếu thiết kế giao diện muốn chạy riên
 
 | STT | API (Method + URL) | Mục đích sử dụng | Input — Frontend gửi gì? | Output — Backend trả gì? |
 | --- | --- | --- | --- | --- |
-| 44 | `POST /api/scripts` | **Thành phần:** tạo kịch bản để duyệt trước khi dựng video. | Mã dự án (`projectId`), nội dung (`content`), ảnh đã upload (`images`) và phong cách (`styleId`) nếu có. | Mã tác vụ kịch bản và trạng thái ban đầu. |
-| 45 | `GET /api/scripts/{script_id}` | **Đọc riêng:** theo dõi chính xác một lần tạo/sửa kịch bản. | Mã tác vụ kịch bản. | Trạng thái, lỗi và tiêu đề/các cảnh khi thành công. |
-| 46 | `POST /api/graphics` | **Thành phần:** dựng đồ họa từ kịch bản đã có. | Mã dự án, kịch bản, nhóm và phong cách; `previewOnly=true` nếu muốn duyệt ảnh trước. | Mã tác vụ đồ họa, tiến độ và kết quả xuất hiện dần. |
-| 47 | `GET /api/graphics/{graphics_id}` | **Đọc riêng:** theo dõi đồ họa hoặc màn hình duyệt ảnh. | Mã tác vụ đồ họa. | Tiến độ, danh sách ảnh và preview nếu có. |
-| 48 | `POST /api/graphics/{graphics_id}/confirm` | **Thành phần:** xác nhận ảnh để dựng tiếp animation. | Mã tác vụ đồ họa đang chờ xác nhận. | Trạng thái sau xác nhận, tiếp tục xử lý. |
-| 49 | `GET /api/graphics/{graphics_id}/previews/{filename}` | **Tài nguyên của luồng thành phần:** xem ảnh cần duyệt. | Dùng URL ảnh trong kết quả đồ họa. | File PNG thành phần. |
-| 50 | `GET /api/videos/{video_id}` | **Đọc riêng:** xem một lần tạo video theo mã tác vụ. | Mã tác vụ video. | Trạng thái video và các bước con. |
-| 51 | `GET /api/previews/{snapshot_id}` | **Đọc riêng:** mở đúng một bản preview cụ thể. | Mã preview. | Danh sách cảnh và thông tin preview. |
-| 52 | `GET /api/previews/{snapshot_id}/index.html` | **Tài nguyên thay thế:** xem trình phát toàn bộ preview có sẵn. | Mã preview hoàn chỉnh. | Trang HTML phát các cảnh. |
-| 53 | `GET /api/exports/{job_id}` | **Đọc riêng:** theo dõi chính xác một lần xuất MP4. | Mã tác vụ xuất. | Tiến độ, lỗi và liên kết MP4 khi xong. |
+| 43 | `POST /api/scripts` | **Thành phần:** tạo kịch bản để duyệt trước khi dựng video. | Mã dự án (`projectId`), nội dung (`content`), ảnh đã upload (`images`) và phong cách (`styleId`) nếu có. | Mã tác vụ kịch bản và trạng thái ban đầu. |
+| 44 | `GET /api/scripts/{script_id}` | **Đọc riêng:** theo dõi chính xác một lần tạo/sửa kịch bản. | Mã tác vụ kịch bản. | Trạng thái, lỗi và tiêu đề/các cảnh khi thành công. |
+| 45 | `POST /api/graphics` | **Thành phần:** dựng đồ họa từ kịch bản đã có. | Mã dự án, kịch bản, nhóm và phong cách; `previewOnly=true` nếu muốn duyệt ảnh trước. | Mã tác vụ đồ họa, tiến độ và kết quả xuất hiện dần. |
+| 46 | `GET /api/graphics/{graphics_id}` | **Đọc riêng:** theo dõi đồ họa hoặc màn hình duyệt ảnh. | Mã tác vụ đồ họa. | Tiến độ, danh sách ảnh và preview nếu có. |
+| 47 | `POST /api/graphics/{graphics_id}/confirm` | **Thành phần:** xác nhận ảnh để dựng tiếp animation. | Mã tác vụ đồ họa đang chờ xác nhận. | Trạng thái sau xác nhận, tiếp tục xử lý. |
+| 48 | `GET /api/graphics/{graphics_id}/previews/{filename}` | **Tài nguyên của luồng thành phần:** xem ảnh cần duyệt. | Dùng URL ảnh trong kết quả đồ họa. | File PNG thành phần. |
+| 49 | `GET /api/videos/{video_id}` | **Đọc riêng:** xem một lần tạo video theo mã tác vụ. | Mã tác vụ video. | Trạng thái video và các bước con. |
+| 50 | `GET /api/previews/{snapshot_id}` | **Đọc riêng:** mở đúng một bản preview cụ thể. | Mã preview. | Danh sách cảnh và thông tin preview. |
+| 51 | `GET /api/previews/{snapshot_id}/index.html` | **Tài nguyên thay thế:** xem trình phát toàn bộ preview có sẵn. | Mã preview hoàn chỉnh. | Trang HTML phát các cảnh. |
+| 52 | `GET /api/exports/{job_id}` | **Đọc riêng:** theo dõi chính xác một lần xuất MP4. | Mã tác vụ xuất. | Tiến độ, lỗi và liên kết MP4 khi xong. |
 
 **Thao tác nếu có màn hình duyệt từng bước:** Tạo kịch bản → theo dõi và duyệt → tạo đồ họa → theo dõi → nếu chờ xác nhận thì người dùng duyệt ảnh và bấm xác nhận → preview hoàn chỉnh → xuất MP4. Nếu không cần sinh ảnh, bước chờ xác nhận có thể được bỏ qua. Nếu chỉ muốn dùng kịch bản đã duyệt để tạo video tự động, gửi `scriptId` vào `/api/videos` thay cho chuỗi đồ họa thủ công.
 
@@ -177,10 +176,10 @@ Các GET đọc riêng cũng hữu ích khi cần theo dõi đúng mã tác vụ
 
 | STT | API (Method + URL) | Mục đích sử dụng | Input — Frontend gửi gì? | Output — Backend trả gì? |
 | --- | --- | --- | --- | --- |
-| 54 | `GET /api/health` | **Tùy chọn:** màn hình kiểm tra kết nối/công cụ cần thiết. | Không có. | Trạng thái sẵn sàng (`ready`) và các kiểm tra cơ bản. |
-| 55 | `POST /api/previews` | **Cũ, không cần tích hợp mới:** tên thay thế của tạo đồ họa. | Giống `POST /api/graphics`. | Giống API tạo đồ họa. |
-| 56 | `GET /api/exports/{job_id}/video` | **Cũ, không cần tích hợp mới:** URL phát MP4. | Mã tác vụ xuất. | File MP4 để phát. |
-| 57 | `GET /api/exports/{job_id}/download` | **Cũ, không cần tích hợp mới:** URL tải MP4. | Mã tác vụ xuất. | File MP4 để tải xuống. |
+| 53 | `GET /api/health` | **Tùy chọn:** màn hình kiểm tra kết nối/công cụ cần thiết. | Không có. | Trạng thái sẵn sàng (`ready`) và các kiểm tra cơ bản. |
+| 54 | `POST /api/previews` | **Cũ, không cần tích hợp mới:** tên thay thế của tạo đồ họa. | Giống `POST /api/graphics`. | Giống API tạo đồ họa. |
+| 55 | `GET /api/exports/{job_id}/video` | **Cũ, không cần tích hợp mới:** URL phát MP4. | Mã tác vụ xuất. | File MP4 để phát. |
+| 56 | `GET /api/exports/{job_id}/download` | **Cũ, không cần tích hợp mới:** URL tải MP4. | Mã tác vụ xuất. | File MP4 để tải xuống. |
 
 **Cách dùng:** chỉ gọi `/health` khi cần chẩn đoán cơ bản. Tạo mới dùng `/api/videos` hoặc `/api/graphics`; phát/tải MP4 dùng `/file` của nhóm 2. Các URL cũ vẫn có thể xuất hiện trong dữ liệu lịch sử và vẫn hoạt động. Không có luồng người dùng mới nào bắt buộc dùng ba API cũ này.
 

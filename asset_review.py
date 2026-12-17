@@ -23,26 +23,30 @@ def phase_images(script, specs):
         )}, ensure_ascii=False)
         selected = {action['target'] for action in phase['actions']}
         for asset in specs:
+            if asset.get('explicit_membership') and phase['id'] in asset.get('phase_ids', []):
+                selected.add(asset['id'])
             names = [asset['id'], asset.get('name', ''), *(p['id'] for p in asset['poses'])]
             if any(re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', text, re.I)
                    for name in names if name):
                 selected.add(asset['id'])
         backgrounds = phase_backgrounds(script, phase)
         selected.difference_update(a['id'] for a in specs if a['category'] == 'background'
-                                   and a['id'] not in backgrounds)
+                                   and a['id'] not in backgrounds and not a.get('explicit_membership'))
         if not any(a['category'] == 'background' and a['id'] in selected for a in specs):
             selected.update(backgrounds)
         images = []
         for asset in specs:
+            if asset.get('phase_ids') and phase['id'] not in asset['phase_ids']:
+                continue
             poses = {asset['base_pose']: asset['id'],
                      **{p['description']: p['id'] for p in asset['poses']}}
             morphs = sorted((a for a in phase['actions']
-                             if a['target'] == asset['id'] and a['type'] == 'morph'),
+                             if a['target'] == asset.get('source_id', asset['id']) and a['type'] == 'morph'),
                             key=lambda action: action['end'])
             needed = {current[asset['id']]}
             for action in morphs:
-                for endpoint in ('from', 'to'):
-                    pose = action[endpoint].get('pose')
+                for state in [action['from'], *action.get('via', []), action['to']]:
+                    pose = state.get('pose')
                     if pose in poses:
                         needed.add(poses[pose])
             needed.update(p['id'] for p in asset['poses'] if p['id'] in text)
@@ -50,7 +54,7 @@ def phase_images(script, specs):
                 for aid, pose in [(asset['id'], asset['base_pose']),
                                   *((p['id'], p['description']) for p in asset['poses'])]:
                     if aid in needed:
-                        images.append({'id': aid, 'assetId': asset['id'], 'name': asset['name'],
+                        images.append({'id': aid, 'assetId': asset.get('source_id', asset['id']), 'name': asset['name'],
                                        'category': asset['category'], 'pose': pose,
                                        'transparent': asset['transparent'],
                                        **({'illustrationNumber': asset['illustration_number']}

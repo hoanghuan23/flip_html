@@ -107,17 +107,16 @@ def script_prompt(text, style_id, templates=None):
             'Describe each requested pose or full action, including direction and expression. '
             'Use motion for running, walking, jumping or other changing actions; pose for still '
             'body positions or expressions. Camera pan/zoom alone is a pose, never a motion cue. '
-            'Prefer a fixed foreground arrangement for a still character and nearby static '
-            'props; composition planning can generate them together from the original character reference. '
-            'A motion cue covers its full action interval. '
-            'The library resolves or creates complete PNG/GIF outputs later. '
-            'Plan object ownership for each character_media cue, not for a whole phase. '
-            'Held/worn/manipulated phones, books, maps and umbrellas normally accompany '
-            'the complete character image. Freely moving objects belong to the scene. '
-            'Keep text, notifications and explanatory screen content in separate code layers. '
-            'Do not combine a physical phone and UI diagrams into one asset. '
-            'Furniture already in a background stays there; preserve the contact pose. '
-            'Maintain sitting/standing posture, hand assignments and object design between '
+            'Plan across the take. A single unchanging pose may share its scene_design PNG '
+            'layer with fixed physical assets including generated scenery. Use a separate kit '
+            'layer for acting. Describe changing performance with timed motion cues, including '
+            'reaction and recovery where appropriate. Keep text/UI separate. '
+            'For separate kits include continuity {start,end,instruction} (posture: standing, '
+            'sitting, supine, prone, side_lying, crouching, airborne or unspecified) and '
+            'interactions [{assetId,relation,owner,start,end}] per cue, [] if none. '
+            'Cover each contact over fractions 0..1, splitting at transfers. Use relation '
+            'held/worn (actor), support/independent (scene), stored (hidden). '
+            'Maintain posture, hand assignments and object design between '
             'adjacent cues; include a transition only when requested.\nMATCHED CHARACTERS:\n'
             + json.dumps({name: {'kit_id': row['id'], 'name': row['name'],
                                  'description': row.get('description', '')}
@@ -202,6 +201,8 @@ def _entries(config):
 def composition_for_phase(script, phase):
     """Describe layers supplied by the scene, including backgrounds without actions."""
     from backend.illustrations import phase_backgrounds
+    layers = phase.get('scene_design', {}).get('layers', [])
+    designed = {aid for layer in layers for aid in layer['asset_ids']}
     backgrounds = phase_backgrounds(script, phase)
     text = json.dumps({key: phase.get(key) for key in (
         'description', 'initial_state', 'final_state', 'camera', 'actions')}, ensure_ascii=False)
@@ -218,7 +219,7 @@ def composition_for_phase(script, phase):
             continue
         selected = (asset['id'] in backgrounds if asset.get('category') == 'background' else
                     mentioned(asset['id']))
-        if selected:
+        if (asset['id'] in designed if layers else selected):
             external.append({key: asset.get(key, '') for key in ('id', 'name', 'category', 'description')})
     return {'version': 1, 'external_assets': sorted(external, key=lambda row: row['id'])} if external else None
 
@@ -261,6 +262,10 @@ def _actor_contract(composition):
                 'continuity': {key: continuity.get(key) for key in ('start', 'end')}}
     # A standalone kit has no scene contract; semantic selection must still
     # confirm it contains no extra scenery/props and performs this exact action.
+    if composition.get('shot'):
+        contract['shot'] = composition['shot']
+        contract['continuity'] = continuity
+        return contract
     if standing and not any(contract[key] for key in (
             'included_assets', 'interactions', 'external_assets', 'support_references')):
         return None
@@ -288,6 +293,10 @@ def composition_for_cue(script, phase, cue):
     result = {'version': 2, 'external_assets': sorted(external.values(), key=lambda row: row['id']),
             'included_assets': [definition(aid) for aid in sorted(included_ids)],
             'interactions': cue['interactions'], 'continuity': cue['continuity']}
+    design = phase.get('scene_design', {})
+    if design.get('camera'):
+        from scene_design import camera_context
+        result['shot'] = {**camera_context(phase), 'contacts': design.get('contacts', [])}
     if cue.get('static_composite'):
         result['static_composite'] = cue['static_composite']
         result['continuity'] = {**cue['continuity'], 'instruction': cue['static_composite']['description']}
@@ -327,7 +336,8 @@ def _choose(cue, entries, request):
     requested = plain(cue['description'])
     actor_contract = _actor_contract(cue.get('composition'))
     exact = [row for row in choices if requested == plain(row['description'])
-             and (actor_contract is None or row.get('composition') == cue.get('composition'))]
+             and (actor_contract is None or row.get('composition') == cue.get('composition')
+                  or (cue.get('composition') or {}).get('shot'))]
     if exact:
         return exact[0]
     def selection_details(row):
@@ -480,13 +490,19 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             raise ValueError(f'Kit {kit_id} thiếu ảnh gốc. Hãy tải lại ảnh gốc cho nhân vật trước khi dựng.')
         request = {'id': uuid.uuid4().hex,
                    'text': ('Tạo GIF hành động: ' if cue['kind'] == 'motion' else 'Tạo ảnh tư thế tĩnh: ')
-                           + cue['description'] + '. Góc nhìn: ' + cue['view'],
+                           + cue['description'],
                    'basePresetId': None, 'sourceOnly': True, 'history': [], 'createdAt': now()}
         if cue.get('composition'):
             request['composition'] = cue['composition']
+        shot = request.get('composition', {}).get('shot')
+        if shot:
+            request['text'] += '. Hướng thân gần nhất trong kit: ' + cue['view']
+            request['text'] += '. Góc máy thực tế: ' + json.dumps(shot['camera'], ensure_ascii=False)
+        else:
+            request['text'] += '. Góc nhìn: ' + cue['view']
         previous = _previous_failed_result(root, request['text'], request.get('composition'))
         revision = cue.get('revision_notes') or (_revision_feedback(previous) if previous else '')
-        if cue['kind'] == 'pose' and previous and not previous.get('animation'):
+        if cue['kind'] == 'pose' and previous and not previous.get('animation') and not shot:
             config_path = root / 'character_presets.json'
             config = read_json(config_path) if config_path.is_file() else {}
             preset_id = previous.get('presetId')
@@ -500,7 +516,7 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             request['text'] += REVIEW_CORRECTION + revision
         if cue.get('motionReferenceId'):
             request['motionReferenceId'] = cue['motionReferenceId']
-        if cue.get('sceneReferences'):
+        if cue.get('sceneReferences') and not (revision and shot):
             request['sceneReferences'] = cue['sceneReferences']
         if cue.get('continuityReference'):
             request['continuityReference'] = cue['continuityReference']
@@ -585,10 +601,42 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     validate_cues(script)
     style_id = context['id']
     definitions, rows = {}, []
+    from scene_design import kit_layer, shot_keys
+    shots = shot_keys(script)
+    previous, last_shot = {}, None
     source_hashes = {}
+    meta_path = output / 'scene_reference_assets.json'
+    metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
     for phase in script['phases']:
-        previous = {}
+        shot = shots[phase['id']]
+        if shot != last_shot or phase.get('branch_from'):
+            previous = {}
+        last_shot = shot
+        phase_rows = [r for r in metadata if not r.get('phase_ids') or phase['id'] in r['phase_ids']]
         for index, cue in sorted(enumerate(phase.get('character_media', [])), key=lambda pair: pair[1]['start']):
+            aid = cue['assetId']
+            layer = kit_layer(phase, aid)
+            if layer:
+                candidates = [r for r in phase_rows if r.get('reviewed_layer') and r['assetId'] == aid
+                              and set(r['asset_ids']) == set(layer['asset_ids'])]
+                if len(candidates) != 1 or cue['kind'] != 'pose':
+                    raise ValueError(f"Phase {phase['id']}: cần đúng một ảnh gộp kit đã duyệt.")
+                image = candidates[0]
+                kit_id = assets[aid]['kit_id']
+                source = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests')
+                if (hashlib.sha256((source / 'kit/source.png').read_bytes()).hexdigest() != image['source_sha256']
+                        or hashlib.sha256(safe_file(output, image['file']).read_bytes()).hexdigest() != image['sha256']):
+                    raise ValueError('Ảnh gộp hoặc nhận diện kit đã thay đổi sau kiểm duyệt.')
+                cue_id = f'p{phase["id"]}_{index}'
+                target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
+                target['cues'][cue_id] = {'kind': 'pose', 'description': cue['description'],
+                    'frames': [image['id']], 'durations': [100], 'loop': False,
+                    'start': cue['start'], 'end': cue['end'], 'size': image['size'],
+                    'composition': {'version': 2, 'fixed_layer': layer['asset_ids'],
+                                    'full_frame': not image['transparent']}}
+                cue['media_id'] = cue_id
+                previous.pop(aid, None)
+                continue
             composition = composition_for_cue(script, phase, cue)
             if composition and composition.get('static_composite'):
                 kit_id = assets[cue['assetId']]['kit_id']
@@ -604,19 +652,18 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 media_cue['description'] = composition['static_composite']['description']
             # Only verified, locally generated scene PNGs may become references.
             if composition and composition.get('version') == 2:
-                meta_path = output / 'scene_reference_assets.json'
-                metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
                 support_ids = {row['assetId'] for row in cue['interactions']
                                if row['relation'] == 'support'
                                and (row['owner'] == 'scene' or not composition.get('static_composite'))}
                 refs = []
-                for row in metadata:
-                    if row['assetId'] not in support_ids:
+                for row in phase_rows:
+                    matches = support_ids.intersection(row.get('asset_ids') or [row['assetId']])
+                    if not matches or row.get('role') or any(r['sha256'] == row['sha256'] for r in refs):
                         continue
                     path = safe_file(output, row['file'])
                     if hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
                         raise ValueError('Ảnh tham chiếu vật đỡ đã thay đổi.')
-                    refs.append({'path': str(path), 'sha256': row['sha256'], 'assetId': row['assetId']})
+                    refs.append({'path': str(path), 'sha256': row['sha256'], 'assetId': sorted(matches)[0]})
                 if refs:
                     media_cue['sceneReferences'] = refs[:2]
                     composition = {**composition, 'support_references': [
@@ -626,9 +673,6 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if (composition and composition.get('version') == 2 and not composition.get('static_composite')
                     and before and abs(before['end'] - cue['start']) < 1e-6):
                 media_cue['continuityReference'] = _continuity_reference(output, before)
-            aid = cue['assetId']
-            if aid not in assets:
-                raise ValueError('Tư thế/hành động kit tham chiếu nhân vật không hợp lệ.')
             kit_id = assets[aid]['kit_id']
             library_id = SHARED_LIBRARY
             public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
@@ -725,8 +769,10 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                        'loop': bool(entry.get('loop', False))}
             if composition:
                 target['cues'][cue_id]['composition'] = composition
-            target['cues'][cue_id].update(start=cue['start'], end=cue['end'])
+            target['cues'][cue_id].update(start=cue['start'], end=cue['end'], size=info['size'])
             cue['media_id'] = cue_id
+        previous = {a: {**row, 'end': 0} for a, row in previous.items()
+                    if abs(row['end'] - phase['duration']) < 1e-6}
     if definitions:
         atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
     return rows, definitions

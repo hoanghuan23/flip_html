@@ -5,7 +5,7 @@ import {definitions, images} from '@flip/media-data';
 import {gifAnimation} from './gif';
 
 interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
-interface Cue {kind: 'pose'|'motion'; gif?: string; frames?: string[]; durations: number[]; loop: boolean;
+interface Cue {size?: [number, number]; kind: 'pose'|'motion'; gif?: string; frames?: string[]; durations: number[]; loop: boolean;
   composition?: {version: number; interactions?: Interaction[]}}
 interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
 interface Props extends NodeProps {media: Definition; cue?: string; height?: number}
@@ -61,7 +61,11 @@ export class KitMedia extends Node {
       const animation = gifAnimation(images[cue.gif]);
       this.gifImage.size([this.displayHeight * animation.width / animation.height, this.displayHeight]);
       this.image.src('');
-    } else this.image.src(images[cue.frames![0]]);
+    } else {
+      const [width, height] = cue.size ?? [1, 1];
+      this.image.size([this.displayHeight * width / height, this.displayHeight]);
+      this.image.src(images[cue.frames![0]]);
+    }
   }
 
   *play(id: string, duration: number): ThreadGenerator {

@@ -1,0 +1,301 @@
+"""Shot design shared by image generation and animation; never adds an AI call."""
+import copy
+import hashlib
+import json
+import re
+
+
+DESIGN_RULES = '''
+Design the complete shot BEFORE deciding its assets, in this same response.
+Plan the performance across the whole take: intent, changing silhouette or
+expression, timing, reactions, pauses and motivated secondary/camera motion.
+Encode visible beats in timed actions and kit cues. Keep one phase for a
+continuous performance unless the screenplay or a real change needs a split.
+For each phase add scene_design: {"shot_id":"S1","camera":{"framing":"...","orientation":"...",
+"elevation":"..."},"lighting":"...","layout":"...","contacts":["..."],
+"layers":[{"id":"ASCII_ID","asset_ids":["ASSET_ID"],"render_mode":"png|code",
+"description":"..."}]}. Keep these notes concise and specific to this shot.
+Reuse shot_id, layer IDs and grouping across consecutive beats with the same
+view and staging. Change shot_id for a cut or a new perspective, lighting or
+spatial arrangement. Choose layers from the union of motion across that shot.
+Describe framing, orientation, elevation and lighting in optical terms only.
+Each layer description specifies just its visible contents, placement and
+empty contact anchors. Put cross-layer relationships in layout and contacts
+with exact asset IDs. Establish depth/occlusion, illumination and shared
+world coordinates, support/contact anchors, fixed regions and changing regions.
+Then choose the simplest layers that preserve that design: a complete still may
+be one illustration, fixed regions may share an image, independently controlled
+regions need separate layers. Text/charts remain editable code; uploaded images
+keep their original content. A fixed kit pose may share a reviewed PNG with
+physical props and even its generated background (one kit, one pose cue,
+no independent changes). Moving kits use separate reviewed motion media.
+List every visible logical asset exactly once in layers. Multi-asset PNG layers
+must be entirely static apart from camera transforms or a shared reveal. Keep
+changing subjects separate from their stationary surroundings. A single PNG may
+use expression poses; continuous articulation requires code or approved kit motion.
+Let emotions motivate appropriate physical acting without adding story events. Explicit stillness and concrete user directions take priority.
+Distinguish action.motion expression, articulated, rigid and presentation. A
+returning action may have intermediate states in action.via (list of state objects,
+including pose when needed), evenly spaced between from/to within existing timing.
+camera.view remains the legacy top-down/side/section value; camera.detail preserves
+the actual shot. scene_design.camera describes framing, orientation and elevation
+independently; a slightly elevated oblique view is not an overhead view.
+'''
+
+
+def camera_context(phase):
+    design = phase.get('scene_design', {})
+    camera = design.get('camera')
+    # The structured design is authoritative. Legacy prose is used only when absent.
+    return {'camera': camera or {k: phase.get('camera', {}).get(k) for k in ('view', 'detail')},
+            **({'lighting': design['lighting']} if design.get('lighting') else {})}
+
+
+def design_errors(script):
+    """Optional additive format: old scripts remain readable and editable."""
+    errors = []
+    assets = {a['id']: a for a in script.get('assets', [])}
+    shot_layers = {}
+    for phase in script.get('phases', []):
+        if 'scene_design' not in phase:
+            continue
+        prefix = f"Phase {phase.get('id')}: scene_design "
+        design = phase['scene_design']
+        if not isinstance(design, dict):
+            errors.append(prefix + 'phải là object.')
+            continue
+        shot = design.get('shot_id')
+        if shot is not None and (not isinstance(shot, str) or not shot.strip()):
+            errors.append(prefix + 'shot_id phải là chuỗi khác rỗng.')
+            continue
+        camera = design.get('camera', {})
+        if (not isinstance(camera, dict) or any(not isinstance(v, str) for v in camera.values())
+                or any(not isinstance(design.get(k, ''), str) for k in ('lighting', 'layout'))
+                or not isinstance(design.get('contacts', []), list)
+                or any(not isinstance(v, str) for v in design.get('contacts', []))):
+            errors.append(prefix + 'camera, lighting, layout hoặc contacts không hợp lệ.')
+        layers = design.get('layers', [])
+        if not isinstance(layers, list):
+            errors.append(prefix + 'layers phải là danh sách.')
+            continue
+        seen, ids = set(), set()
+        cues = phase.get('character_media', [])
+        if not isinstance(cues, list) or any(not isinstance(c, dict) for c in cues):
+            errors.append(prefix + 'character_media phải là danh sách cue.')
+            continue
+        invalid_cue = False
+        for cue in cues:
+            if 'interactions' in cue or 'continuity' in cue:
+                from character_composition import CuePlan
+                try:
+                    CuePlan.model_validate({'phaseId': phase['id'], 'cueIndex': 0,
+                                            'interactions': cue.get('interactions'),
+                                            'continuity': cue.get('continuity')})
+                except ValueError as error:
+                    errors.append(prefix + str(error))
+                    invalid_cue = True
+        if invalid_cue:
+            continue
+        for layer in layers:
+            if (not isinstance(layer, dict) or not isinstance(layer.get('id'), str)
+                    or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['id'])
+                    or layer['id'] in ids or layer.get('render_mode') not in ('png', 'code')
+                    or not isinstance(layer.get('description'), str)
+                    or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
+                    or any(not isinstance(aid, str) or aid not in assets or aid in seen
+                           for aid in layer['asset_ids'])
+                    or len(set(layer['asset_ids'])) != len(layer['asset_ids'])):
+                errors.append(prefix + 'layer cần ID duy nhất, asset hợp lệ không trùng và phương pháp dựng.')
+                continue
+            ids.add(layer['id'])
+            seen.update(layer['asset_ids'])
+            members = [assets[aid] for aid in layer['asset_ids']]
+            if len(members) > 1 and layer['id'] in assets:
+                errors.append(prefix + 'ID cụm phải khác ID asset gốc.')
+            if len(members) > 1 and any('illustration_number' in a
+                                         or a.get('category') in ('ui', 'effect') for a in members):
+                errors.append(prefix + 'không gộp ảnh tải lên, UI/effect vào ảnh mới.')
+            kits = [a for a in members if a.get('animation_mode') == 'kit_media']
+            if len(members) > 1 and kits:
+                if (layer['render_mode'] != 'png' or len(kits) != 1 or len(cues) != 1
+                        or cues[0].get('assetId') != kits[0]['id'] or cues[0].get('kind') != 'pose'
+                        or any(a.get('category') not in ('background', 'prop', 'object')
+                               for a in members if a not in kits)
+                        or cues[0].get('continuity', {}).get('start') != cues[0].get('continuity', {}).get('end')
+                        or any(item.get('owner') == 'hidden' or item.get('start') != 0
+                               or item.get('end') != 1 for item in cues[0].get('interactions', []))):
+                    errors.append(prefix + 'ảnh gộp kit chỉ cho phép một tư thế tĩnh và các vật cố định.')
+            if shot:
+                for aid in layer['asset_ids']:
+                    membership = (frozenset(layer['asset_ids']), layer['render_mode'])
+                    if shot_layers.setdefault((shot, aid), membership) != membership:
+                        errors.append(prefix + f'{aid} đổi lớp trong cùng shot_id. Giữ lớp cho cả chuyển động.')
+            if layer['render_mode'] == 'png' and any(a.get('category') in ('ui', 'effect') for a in members):
+                errors.append(prefix + 'UI/effect cần lớp code riêng.')
+            if len(members) > 1 and layer['render_mode'] == 'png':
+                from character_composition import _camera_actions
+                from motion_policy import action_motion
+                camera_actions = _camera_actions(phase, set(layer['asset_ids']))
+                for i, action in enumerate(phase.get('actions', [])):
+                    if action['target'] not in layer['asset_ids'] or i in camera_actions:
+                        continue
+                    mode = action_motion(action, assets[action['target']])
+                    if (mode in ('expression', 'articulated') or action.get('via')
+                            or (action.get('from') != action.get('to')
+                                and not (action['type'] == 'fade' and mode == 'presentation'))):
+                        errors.append(prefix + 'cụm PNG tĩnh không được chứa chuyển động độc lập.')
+                        break
+        required = {a['target'] for a in phase.get('actions', [])}
+        required.update(cue['assetId'] for cue in phase.get('character_media', []))
+        if layers and required - seen:
+            errors.append(prefix + 'layers thiếu asset có action/cue trong cảnh.')
+    return errors
+
+
+def _locked_view(p):
+    design = p.get('scene_design', {})
+    camera = design.get('camera', {})
+    if p.get('camera', {}).get('motion') != 'static' or not all(
+            camera.get(k) for k in ('orientation', 'elevation')):
+        return None
+    return (tuple(camera[k].split(',', 1)[0].strip() for k in ('orientation', 'elevation')),
+            [(layer['asset_ids'], layer['render_mode']) for layer in design.get('layers', [])])
+
+
+def shot_keys(script):
+    """Use explicit continuity. Older designs can share a locked view on an expression beat."""
+    keys = {}
+    previous = None
+    for phase in script['phases']:
+        design = phase.get('scene_design', {})
+        key = ('shot', design['shot_id']) if design.get('shot_id') else ('phase', phase['id'])
+        if previous and not design.get('shot_id') and not phase.get('branch_from'):
+            view = _locked_view(phase)
+            if (view and view == _locked_view(previous) and phase.get('actions')
+                    and all(a.get('motion') == 'expression' for a in phase['actions'])
+                    and not previous.get('scene_design', {}).get('shot_id')):
+                key = keys[previous['id']]
+        keys[phase['id']] = key
+        previous = phase
+    return keys
+
+
+def kit_layer(phase, actor):
+    return next((layer for layer in phase.get('scene_design', {}).get('layers', [])
+                 if actor in layer['asset_ids'] and len(layer['asset_ids']) > 1), None)
+
+
+def phase_layers(script, phase):
+    """Resolve shot-specific methods without changing shared character identity."""
+    from motion_policy import action_motion
+    assets = {a['id']: a for a in script['assets']}
+    layers = phase.get('scene_design', {}).get('layers') or [
+        {'id': a['id'], 'asset_ids': [a['id']], 'render_mode': a.get('render_source_mode', a.get('render_mode',
+         'code' if a.get('category') in ('ui', 'effect') else 'png')),
+         'description': a.get('description', '')} for a in script['assets']
+        if not a.get('phase_ids') or phase['id'] in a['phase_ids']]
+    shot_id = phase.get('scene_design', {}).get('shot_id')
+    take = [p for p in script['phases'] if p.get('scene_design', {}).get('shot_id') == shot_id] if shot_id else [phase]
+    result = []
+    for source in layers:
+        row = copy.deepcopy(source)
+        row['reason'] = 'scene_design' if phase.get('scene_design', {}).get('layers') else 'legacy asset choice'
+        members = [assets[aid] for aid in row['asset_ids']]
+        if len(members) > 1 and any(a.get('animation_mode') == 'kit_media' for a in members):
+            row['kit_actor'] = next(a['id'] for a in members if a.get('animation_mode') == 'kit_media')
+            row['reason'] = 'reviewed fixed kit arrangement'
+        if len(members) == 1:
+            asset = members[0]
+            if asset.get('animation_mode') == 'kit_media' or 'illustration_number' in asset:
+                row['render_mode'] = 'png'
+            elif (asset.get('category') == 'character' and row['render_mode'] == 'png'
+                  and any(a['target'] == asset['id'] and action_motion(a, asset) == 'articulated'
+                          for beat in take for a in beat.get('actions', []))):
+                row.update(render_mode='code', reason='continuous articulation requires native geometry',
+                           requested_mode='png')
+        result.append(row)
+    # A composed kit owns the complete object only if every cue covers it.
+    # A handoff keeps its independently gated layer.
+    for actor in sorted({c['assetId'] for c in phase.get('character_media', [])}):
+        cues = [c for c in phase['character_media'] if c['assetId'] == actor]
+        if not script.get('character_composition_version'):
+            continue
+        owned = set.intersection(*[{i['assetId'] for i in c.get('interactions', [])
+                                    if i['owner'] == 'actor' and i['start'] == 0 and i['end'] == 1}
+                                   for c in cues])
+        if not owned:
+            continue
+        for row in result:
+            if actor in row['asset_ids']:
+                row['included_props'] = sorted(owned)
+        result = [row for row in result if not set(row['asset_ids']) <= owned]
+    return result
+
+
+def image_layers(script):
+    """Image recipes with phase membership. A view change creates a new physical ID."""
+    from png_assets import asset_spec
+    assets = {a['id']: a for a in asset_spec(script)}
+    recipes = {}
+    previous_context = {}
+    shots = shot_keys(script)
+    fixed = {}
+    for phase in script['phases']:
+        shot_context = camera_context(phase)
+        if not any(shot_context.get('camera', {}).values()) and not shot_context.get('lighting'):
+            shot_context = previous_context
+        previous_context = shot_context
+        for layer in phase_layers(script, phase):
+            if layer['render_mode'] != 'png':
+                continue
+            members = [assets[aid] for aid in layer['asset_ids']]
+            combined = len(members) > 1
+            if not combined and members[0].get('animation_mode') == 'kit_media':
+                continue
+            if combined:
+                background = any(a.get('category') == 'background' for a in members)
+                asset = {'id': layer['id'], 'name': layer['id'],
+                         'category': 'background' if background else 'object',
+                         'description': layer['description'], 'render_mode': 'png', 'poses': [],
+                         'image_size': [1920, 1080] if background else [1536, 1024],
+                         'included_assets': members}
+                if layer.get('kit_actor'):
+                    cue = phase['character_media'][0]
+                    asset.update(kit_actor=cue['assetId'], kit_pose=cue['description'], kit_view=cue['view'])
+            else:
+                asset = copy.deepcopy(members[0])
+            context = {} if 'illustration_number' in asset else shot_context
+            if phase.get('scene_design', {}).get('layers') and 'illustration_number' not in asset:
+                design = phase['scene_design']
+                contacts = design.get('contacts', [])
+                context = {**context, 'relations_reference_only': {
+                    'layout': design.get('layout', ''), 'layer': layer['description'],
+                    'contacts': [c for c in contacts if any(aid in c for aid in layer['asset_ids'])
+                                 or not any(aid in c for aid in assets)]}}
+                # Camera/layout prose may differ between beats. Freeze reusable artwork
+                # only within its shot, never a changed pose or a different set of members.
+                identity = (shots[phase['id']], tuple(sorted(layer['asset_ids'])),
+                            asset.get('kit_pose'), asset.get('kit_view'))
+                asset, context = fixed.setdefault(identity, (asset, context))
+            recipe = {'asset': asset, 'context': context}
+            key = json.dumps(recipe, sort_keys=True, ensure_ascii=False)
+            if key not in recipes:
+                recipes[key] = {**asset, 'source_id': asset['id'], 'asset_ids': layer['asset_ids'],
+                                'phase_ids': [], 'camera_views': [context] if context else [],
+                                'explicit_membership': bool(phase.get('scene_design', {}).get('layers'))}
+            recipes[key]['phase_ids'].append(phase['id'])
+    rows = list(recipes.values())
+    for row in rows:
+        poses = {state.get('pose') for phase in script['phases'] if phase['id'] in row['phase_ids']
+                 for action in phase.get('actions', []) if action['target'] == row['source_id']
+                 and action['type'] == 'morph'
+                 for state in [action['from'], *action.get('via', []), action['to']]}
+        row['poses'] = [p for p in row['poses'] if p['description'] in poses]
+        if sum(other['source_id'] == row['source_id'] for other in rows) > 1:
+            token = hashlib.sha256(json.dumps({k: v for k, v in row.items() if k != 'phase_ids'},
+                                              sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+            row['id'] += '--view-' + token
+            row['explicit_membership'] = True
+            row['poses'] = [{**p, 'id': row['id'] + '--pose-' + str(i)}
+                            for i, p in enumerate(row['poses'], 1)]
+    return rows

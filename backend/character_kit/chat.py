@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from . import prompts
 from .catalog import custom_results, read_json, restore_custom, safe_file
-from .models import ChatPlan, Identity, Review
+from .models import ChatPlan, Identity, Review, ShotChatPlan
 from .pipeline import (CANVAS, Service, png_bytes, sha, sheet, source_references, write_bytes, write_json)
 
 
@@ -103,6 +103,12 @@ def motion_reference_prompt(references):
                     'has accidentally made that change. The reference includes scenery that '
                     'must be omitted when owned by the external scene layers.\n')
     return ''
+
+
+class InvalidSupport(ValueError):
+    def __init__(self, reference):
+        self.reference = reference
+        super().__init__(f"Ảnh tham chiếu {reference['assetId']} chứa chủ thể thuộc lớp khác.")
 
 
 def scene_reference_prompt(references):
@@ -213,6 +219,12 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         planning += prompts.composition_prompt(request.get('composition'))
         planning += motion_reference_prompt(references)
         planning += scene_reference_prompt(references)
+        shot_supports = request.get('sceneReferences') if request.get('composition', {}).get('shot') else []
+        if shot_supports:
+            planning += ('\nInspect SCENE REFERENCEs in order. If one already depicts the separately '
+                         'supplied actor or objects assigned to other layers, set invalid_support to '
+                         'its 1-based index among scene references. Otherwise use null. Infer contact '
+                         'geometry from those references for the pose instructions.')
         if request.get('sourceOnly'):
             planning += ('\nSOURCE-ONLY MEDIA GENERATION: Use the uploaded original as the sole '
                          'identity and anatomy reference. Choose mode=new_pose; do not select '
@@ -224,7 +236,14 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         plan_path = turn / 'plan.json'
         plan = saved_plan(plan_path) if plan_path.exists() else None
         if plan is None:
-            plan = service.vision('chat_plan', planning, references, ChatPlan)
+            plan = service.vision('chat_plan', planning, references, ShotChatPlan if shot_supports else ChatPlan)
+        if shot_supports:
+            bad = plan.pop('invalid_support', None)
+            if bad and bad <= len(shot_supports):
+                raise InvalidSupport(shot_supports[bad - 1])
+            # Only the existing planning call needs external geometry. Sending
+            # scenery into the cutout generator can bake it into the actor.
+            references = [p for p in references if not p.name.startswith('scene_reference_')]
         if static_composite and (plan['operation'] != 'create' or plan.get('pose_set')):
             raise ValueError('Cụm tĩnh cần đúng một ảnh tư thế, không phải chuỗi chuyển động.')
         if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):

@@ -619,9 +619,30 @@ kiểm thử giao diện tải ảnh rồi chat trực tiếp, tham chiếu, chu
 
 ### Quy trình chung cho mọi style
 
-Kịch bản → phân loại asset → sinh PNG cần thiết → ghép cảnh Motion Canvas →
+Kịch bản → thiết kế diễn xuất và bố cục → chia lớp → sinh PNG cần thiết → ghép cảnh Motion Canvas →
 kiểm tra Chrome → đồng bộ preview và xuất MP4. Luồng một lần bấm không dừng duyệt
 ảnh; API đồ họa vẫn hỗ trợ duyệt PNG riêng khi yêu cầu `previewOnly`.
+
+Trong lượt viết kịch bản, LLM xác định diễn xuất, nhịp chuyển động, điểm tựa và
+máy quay trước khi chia lớp. Các phase có cùng `scene_design.shot_id` dùng chung
+bố cục và tài nguyên cố định. Đổi mã khi đổi góc nhìn hoặc cách dàn cảnh.
+Nếu cue đã khai báo đủ `interactions` và `continuity`, hệ thống kiểm tra trực tiếp
+quyền vẽ đạo cụ mà không cần gọi thêm AI lập kế hoạch.
+
+Một kit giữ nguyên một tư thế có thể cùng đạo cụ và nền sinh mới tạo thành một
+ảnh duy nhất. Hệ thống dùng ảnh gốc của kit, kiểm duyệt ảnh gộp và hiển thị qua
+`KitMedia`. Ảnh gộp thuộc preview, không trở thành preset dùng chung. Khi kit
+diễn xuất, ảnh tham chiếu điểm tựa được chọn theo phase và dùng ở bước lập
+kế hoạch. Nếu bước này phát hiện chủ thể bị vẽ trùng, hệ thống thử sinh lại
+ảnh tham chiếu một lần. Ảnh tải lên được giữ nguyên.
+
+Mỗi phase có thể có `scene_design`: `camera` (framing/orientation/elevation),
+`lighting`, `layout`, `contacts` và `layers`. Mỗi layer nêu `id`, `asset_ids`,
+`render_mode` và `description`. Đây là dữ liệu nội bộ; cách nhập và sửa kịch bản
+không đổi. Kịch bản cũ không có trường này vẫn được hỗ trợ, không gọi AI để chuyển đổi.
+`camera.view` cũ được giữ; góc máy thực tế nằm trong `camera.detail`/`scene_design.camera`.
+Các vùng minh họa tĩnh có thể gộp thành một PNG, kể cả toàn cảnh khi phù hợp;
+phần cần điều khiển riêng, chữ, biểu đồ và ảnh tải lên giữ lớp độc lập.
 
 Mỗi asset khai báo `render_mode: "png" | "code"` và `render_reason`.
 `image_size: [width,height]` tùy chọn cho ảnh, đủ độ phân giải khi zoom.
@@ -629,18 +650,43 @@ Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bả
 tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
 AI chọn phương pháp riêng cho từng asset ở mọi style, gồm Art Line và Data
 Visualization. Nhân vật cần diễn hoạt khớp dùng geometry có khớp trong code;
-PNG nhân vật hiện chỉ dùng cho ảnh tĩnh hoặc chuyển cảnh trình bày.
+PNG nhân vật dùng được cho ảnh tĩnh, đổi biểu cảm và chuyển cảnh trình bày.
 Ảnh tải lên giữ vai trò đã chỉ định. Nhân vật mẫu giữ nhận diện và tham chiếu preset cho ảnh tĩnh.
 Kịch bản cũ thiếu render_mode giữ mặc định code cho effect/ui, PNG cho loại khác.
-Nhân vật PNG cần diễn hoạt khớp trong kịch bản đã lưu được chuyển sang code;
+Nhân vật PNG cần diễn hoạt khớp được chuyển sang code trong cảnh cần chuyển động;
+đổi biểu cảm không ép những cảnh còn lại đổi phương pháp. `render_plan` ghi phương
+pháp hiệu lực và lý do chuyển đổi theo từng cảnh. Các biến thể góc máy có ID/cache
+riêng và dùng ảnh đầu của cùng asset làm tham chiếu nhận diện khi sinh biến thể;
 tạo lại kịch bản để AI đánh giá lại từng vật thể.
 
-Hành động có thể ghi `motion: "articulated" | "rigid" | "presentation"`:
-cử động khớp/biến dạng, chuyển động nguyên khối, hoặc hiệu ứng trình bày. Nếu
+Hành động có thể ghi `motion: "expression" | "articulated" | "rigid" | "presentation"`:
+đổi biểu cảm, cử động khớp/biến dạng, chuyển động nguyên khối, hoặc hiệu ứng trình bày. Nếu
 không có trường này, renderer suy ra từ loại action và category. Đi bộ/cúi/ngồi
 cần các bước chuẩn bị, tiếp xúc và kết thúc; `morph` là hai đầu tư thế để diễn
 hoạt trung gian, không còn mặc định mờ chuyển hai ảnh toàn thân. `presentation`
-dành cho chuyển cảnh, nhãn và đổi biểu cảm, không dùng để thay hành động vật lý.
+dành cho chuyển cảnh/nhãn, không dùng để thay hành động vật lý. `via: [{...}]`
+tùy chọn khai báo trạng thái trung gian, cách đều trong khoảng start/end; kiểm tra
+vẫn lấy mẫu trạng thái giữa khi from/to giống nhau. Cảnh đứng yên không bị ép chuyển động.
+
+Ảnh kiểm tra trước/trong/sau hành động nằm trong `checks/phase_N/attempt_K/`;
+`phase_N.check.json` có `reviewFrames`, `motionReports` và trạng thái đánh giá bằng mắt.
+`phase_N.decisions.json` ghi phương pháp, fallback và trạng thái ảnh tham chiếu.
+Kiểm tra chuyển động biểu cảm nhận biết ảnh đổi nội dung pixel hoặc geometry;
+không thay cho kiểm tra thẩm mỹ hay chứng minh mọi tiếp xúc cơ thể chính xác.
+
+Tùy chọn gửi ảnh tổng hợp asset có nhãn ID ngay trong lần gọi viết TSX mặc định tắt.
+Nếu endpoint/model hỗ trợ ảnh trong yêu cầu văn bản, đặt cả hai biến trong `.env`
+rồi khởi động lại backend:
+
+```dotenv
+CODEX_SUPPORTS_REFERENCE_IMAGES=1
+MOTION_CANVAS_REFERENCE_IMAGES=1
+```
+
+Chỉ bật biến hỗ trợ sau khi xác nhận endpoint/model có nhận `reference_images`.
+Ảnh tổng hợp tối đa 24 thumbnail được lưu tại `checks/phase_N_assets.png`; có thêm
+chi phí input ảnh trong cùng lượt gọi, không thêm lượt AI. Khi tắt hoặc adapter
+không hỗ trợ, renderer dùng metadata kích thước, alpha bounds và điểm neo.
 
 - **Art Line** giữ nét mực mảnh, nền giấy sáng và điểm màu nhẹ. Toàn bộ
   kiến trúc, cây cối, nhân vật, đồ vật và chữ được dựng bằng Motion Canvas.

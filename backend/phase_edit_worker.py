@@ -57,6 +57,7 @@ class EditPlan(BaseModel):
     initialState: str | None = Field(default=None, max_length=6000)
     finalState: str | None = Field(default=None, max_length=6000)
     camera: dict | None = None
+    sceneDesign: dict | None = None
     sceneChanges: list[SceneChange] = Field(default_factory=list, max_length=100)
     textChecks: list[TextCheck] = Field(default_factory=list, max_length=100)
     actions: list[dict] | None = None
@@ -86,6 +87,9 @@ These checks inspect native text nodes, not lettering baked into PNG artwork.
 Use the full native node text; comparisons normalize whitespace and match exactly.
 Keep description/caption/initialState/finalState consistent with requested edits
 when they mention affected content. Do not change caption for unrelated titles.
+When changing shot layout, camera, contacts or resource boundaries, update
+sceneDesign using the existing scene_design format in this same plan. Preserve
+unaffected design; sceneChanges are authoritative over previous shot notes.
 actions, when supplied, REPLACE the complete screenplay motion list. Only use
 move/rotate/scale/fade/morph/loop, target a declared screenplay asset ID, provide
 start/end within duration and object-valued from/to (move x/y, rotate angle,
@@ -131,9 +135,11 @@ def prepare_edit(script, index, plan, text, style_id, assets=()):
         asset_ids.append(asset_id)
         candidate['assets'].append({'id': asset_id, 'name': change.name, 'category': change.category,
             'description': change.prompt or change.name, 'render_mode': 'png',
+            'phase_ids': [phase['id']],
             'render_reason': 'Phase-local chat revision.', 'image_size': list(change.size)})
     for source, destination in (('description', 'description'), ('caption', 'caption'),
             ('initialState', 'initial_state'), ('finalState', 'final_state'), ('camera', 'camera'),
+            ('sceneDesign', 'scene_design'),
             ('actions', 'actions'), ('characterMedia', 'character_media')):
         value = getattr(plan, source)
         if value is not None:
@@ -150,6 +156,9 @@ def prepare_edit(script, index, plan, text, style_id, assets=()):
     errors = planner.validate(candidate, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
+    if phase.get('scene_design') or phase.get('render_plan'):
+        from scene_design import phase_layers
+        phase['render_plan'] = phase_layers(candidate, phase)
     validate_cues(candidate)
     return candidate, asset_ids
 
@@ -190,14 +199,19 @@ def refresh_media(output, script, context):
     from character_media import prepare_media
     if not any(asset.get('animation_mode') == 'kit_media' for asset in script['assets']):
         return {}
+    from png_assets import refresh_kit_layers
+    existing = [row for row in mc.load_assets(output)
+                if row.get('role') not in ('kit_media_frame', 'kit_media_gif') or row.get('reviewed_layer')]
+    existing = refresh_kit_layers(script, context, output, existing)
     rows, definitions = prepare_media(script, context, output)
-    existing = [row for row in mc.load_assets(output) if row.get('role') != 'kit_media_frame']
     write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})
     return definitions
 
 
 def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=()):
     """Restamp wrappers and recheck all phases; retain untouched bundles byte-for-byte."""
+    from png_assets import normalize_assets
+    script = normalize_assets(script, context)
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index

@@ -61,9 +61,19 @@ async function main() {
     const motionChecks = input.motionChecks ?? [];
     const motionTargets = [...new Set([...motionChecks.map(check => check.key), ...(input.inspectionTargets ?? [])])];
     const motionReports = [];
+    const reviewFrames = [];
+    const reviewTimes = [...new Set(motionChecks.length ? motionChecks.flatMap(check => [
+      Math.max(0, check.start - 1/30),
+      ...(check.sample_fractions ?? [.5]).filter(f => f > 0 && f < .98)
+        .map(f => check.start + (check.end - check.start) * f),
+      Math.min(input.duration, check.end + 1/30)]) : [0, input.duration / 2, input.duration])];
+    const reviewDir = input.reviewDir && path.resolve(input.reviewDir);
+    if (reviewDir && !reviewDir.startsWith(root + path.sep)) throw Error('Invalid review directory');
+    if (reviewDir) fs.mkdirSync(reviewDir, {recursive: true});
     for (const fps of input.fpses ?? [30]) {
       const times = [...new Set([0, Math.min(.2, input.duration / 4), input.duration / 2,
         input.duration * .83, input.duration, ...(input.sampleTimes ?? []),
+        ...(reviewDir ? reviewTimes : []),
         ...textChecks.filter(check => check.time != null).map(check => check.time),
         ...motionChecks.flatMap(actionTimes)])].sort((a, b) => a - b);
       const actionSamples = [];
@@ -78,6 +88,11 @@ async function main() {
         errors.push(...layoutErrors.map(error => `${t.toFixed(2)}s: ${error}`));
         textSamples.push({t, texts: sample.visibleTexts ?? sample.texts});
         actionSamples.push({t, subjects: sample.subjects, media: sample.media});
+        if (reviewDir && !reviewFrames.some(frame => frame.t === t) && reviewTimes.includes(t)) {
+          const file = path.join(reviewDir, `frame-${t.toFixed(6)}.png`);
+          await page.screenshot({path: file});
+          reviewFrames.push({t, fps, file: path.relative(root, file)});
+        }
       }
       const textErrors = reviewTextChecks(textChecks, textSamples);
       textCheckReports.push({fps, checks: textChecks, passed: !textErrors.length, errors: textErrors});
@@ -104,7 +119,8 @@ async function main() {
       await page.screenshot({path: input.screenshot});
     }
     process.stdout.write(JSON.stringify({passed: !errors.length, errors: [...new Set(errors)],
-      sampledFrames: samples.length, samples, motionReports, textLayoutReports, textCheckReports, visualReview: 'requires_frame_inspection'}));
+      sampledFrames: samples.length, samples, motionReports, textLayoutReports, textCheckReports,
+      reviewFrames, visualReview: 'requires_frame_inspection'}));
   } finally {await browser.close();}
 }
 main().catch(error => {process.stderr.write(String(error.stack ?? error)); process.exitCode = 1;});

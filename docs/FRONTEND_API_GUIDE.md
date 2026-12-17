@@ -21,7 +21,7 @@
 
 ## 1. Phạm vi và phân loại
 
-Backend chính `backend.app:app` có **58 cặp method + đường dẫn nghiệp vụ/tài nguyên** (tính cả 3 alias deprecated). Pipeline nhân vật nằm trong `backend/character_kit`; web thử nghiệm cũ đã được gỡ trong source hiện tại. Không tính `/docs`, `/redoc`, `/openapi.json`, route giao diện và route bắt lỗi vào 58.
+Backend chính `backend.app:app` có **57 cặp method + đường dẫn nghiệp vụ/tài nguyên** (tính cả 3 alias deprecated). Pipeline nhân vật nằm trong `backend/character_kit`; web thử nghiệm cũ đã được gỡ trong source hiện tại. Không tính `/docs`, `/redoc`, `/openapi.json`, route giao diện và route bắt lỗi vào 57.
 
 - **Frontend:** API cho tính năng người dùng; tích hợp theo màn hình cần triển khai.
 - **Thành phần:** API công khai để chạy riêng một bước; luồng tạo video đầy đủ đã được `/api/videos` điều phối. Không phải endpoint được bảo vệ dành riêng cho server.
@@ -62,7 +62,6 @@ Ví dụ JSON dùng ID, thời gian và nội dung mẫu cụ thể theo cấu t
 | Sửa phase | `GET /api/phase-edits/{session_id}` | Frontend |
 | Sửa phase | `POST /api/phase-edits/{session_id}/phases/{phase_id}/messages` | Frontend |
 | Sửa phase | `POST /api/phase-edits/{session_id}/phases/{phase_id}/undo` | Frontend |
-| Sửa phase | `GET /api/phase-edits/{session_id}/images/{image_id}` | Tài nguyên |
 | Cải tiến Skill | `POST /api/skill-improvements` | Frontend |
 | Cải tiến Skill | `GET /api/skill-improvements/{session_id}` | Frontend |
 | Cải tiến Skill | `POST /api/skill-improvements/{session_id}/messages` | Frontend |
@@ -148,9 +147,8 @@ Helper trên chỉ cho endpoint JSON và giả định CORS/proxy đã được 
 `ImageBinding` dùng trong scripts/videos: `{number: integer 1..10000, kind: "reference" | "illustration", imageId: hex32}`. Tối đa 100 ảnh; không trùng number. Tất cả `@image_N` trong content phải có binding tương ứng. Backend kiểm tra ảnh thuộc đúng project, number và kind. Ảnh được nhắc mà đã mất/sai hash gây lỗi; một số binding không được nhắc có thể được bỏ qua nếu file đã mất.
 
 `ReferenceUpload` dùng trong chat phong cách: `{filename: string 1..255, dataUrl: string}`.
-`EditImage` dùng trong chat phase: thêm `useAs?: "reference" | "asset"` (mặc định reference). `asset` là dùng chính ảnh đó, reference chỉ làm mẫu.
 
-Ảnh upload thông thường: tối đa 5 MiB/file. Chat phase và phong cách: tối đa 5 ảnh/lượt, mỗi ảnh tối đa 32 triệu pixel; tổng ảnh chuẩn hóa tối đa 20 MiB (phase: mỗi lượt; phong cách: cả draft, tối đa 5 ảnh cộng dồn). Kit tham chiếu: chỉ ảnh tĩnh, không hoàn toàn trong suốt, tối đa 32 triệu pixel, chuẩn hóa PNG tối đa 1024×1024. Không upload GIF làm ảnh nguồn AI; GIF là đầu ra chuyển động.
+Ảnh upload thông thường: tối đa 5 MiB/file. Chat phong cách: tối đa 5 ảnh/lượt, mỗi ảnh tối đa 32 triệu pixel; tổng ảnh chuẩn hóa tối đa 20 MiB cho cả draft, tối đa 5 ảnh cộng dồn. Chat phase không nhận ảnh đính kèm. Kit tham chiếu: chỉ ảnh tĩnh, không hoàn toàn trong suốt, tối đa 32 triệu pixel, chuẩn hóa PNG tối đa 1024×1024. Không upload GIF làm ảnh nguồn AI; GIF là đầu ra chuyển động.
 
 ### 2.3. HTTP, lỗi và trạng thái
 
@@ -292,7 +290,7 @@ Style Studio hiện tạo **một ảnh mẫu tĩnh**, không phải video mẫu
 | --- | --- |
 | PhaseSession: `id,projectId,rootSnapshotId,snapshotIds,snapshot,revision,status,stage,error,createdAt,updatedAt` | Phiên chỉnh sửa, chuỗi các preview đã chấp nhận, preview hiện tại và phiên bản integer. |
 | `threads` | Object theo phase ID; mỗi thread `{messages,history}`. history là ID snapshot để undo riêng phase. |
-| Thread message | `{id,role,text,images,time?}`. Ảnh lưu `{id,filename,useAs,extension,url}`; time là giây trong phase người dùng đang xem. |
+| Thread message | `{id,role,text,time?}`; time là giây trong phase người dùng đang xem. |
 | `requests` | Map requestId→hash, dùng chống trùng; frontend giữ nguyên, không chỉnh. |
 | `operation` | null hoặc `{id,phaseId,undo,baseSnapshotId}`: thao tác gần nhất. |
 | ImprovementSession | `id,projectId,rootSnapshotId,snapshotId,editSessionId,styleId,styleName,styleRevision,revision,status,stage,error,messages,analysis,requests,receipts,tokenUsage,createdAt,updatedAt`; có thêm operation và các trường view dưới đây. |
@@ -1763,7 +1761,7 @@ GET /api/styles/shared/kits/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 
 | Trường body | Kiểu | Bắt buộc | Ý nghĩa / mặc định |
 | --- | --- | --- | --- |
-| `text` | string | Có | Nội dung chat tối đa 4000 ký tự. KitChat bắt buộc có chữ; phase/style cho phép chỉ gửi ảnh. 1–4000 ký tự. |
+| `text` | string | Có | Nội dung chat tối đa 4000 ký tự. Chat nhân vật và phase bắt buộc có chữ; chat phong cách cho phép chỉ gửi ảnh. 1–4000 ký tự. |
 | `basePresetId` | string / null | Không | Mã tư thế dùng làm tham chiếu; lấy từ presets[].id hoặc output.presetId. Bỏ/null để dùng ảnh nguồn. |
 
 **Ví dụ request:**
@@ -2402,7 +2400,7 @@ GET /api/style-drafts/ffffffffffffffffffffffffffffffff
 | Trường body | Kiểu | Bắt buộc | Ý nghĩa / mặc định |
 | --- | --- | --- | --- |
 | `revision` | integer | Có | Số nguyên JSON >= 0, không gửi chuỗi; lấy từ revision của phiên/draft mới nhất. |
-| `text` | string | Không | Nội dung chat tối đa 4000 ký tự. KitChat bắt buộc có chữ; phase/style cho phép chỉ gửi ảnh. Mặc định: `""`. |
+| `text` | string | Không | Nội dung chat tối đa 4000 ký tự. Chat nhân vật và phase bắt buộc có chữ; chat phong cách cho phép chỉ gửi ảnh. Mặc định: `""`. |
 | `images` | array (ReferenceUpload) | Không | Danh sách ảnh. Cấu trúc phần tử được giải thích ngay dưới bảng hoặc trong phần dữ liệu chung. Tối đa 5 ảnh mỗi lượt. |
 
 **Ví dụ request:**
@@ -2745,7 +2743,7 @@ Response thành công là file theo MIME, không có wrapper JSON. Ví dụ lỗ
 
 ## 9. Sửa phase
 
-Sửa phần nhìn của một phase, giữ lời đọc/audio/thời lượng/ID và thứ tự phase. Câu hỏi giải thích có thể chỉ thêm tin nhắn, không tạo snapshot mới. Gửi ảnh trực tiếp trong messages, không dùng /api/images.
+Sửa phần nhìn của một phase, giữ lời đọc/audio/thời lượng/ID và thứ tự phase. Câu hỏi giải thích có thể chỉ thêm tin nhắn, không tạo snapshot mới. Chỉ nhận yêu cầu bằng chữ trong messages, không nhận ảnh đính kèm.
 
 ### `POST /api/phase-edits`
 
@@ -2863,8 +2861,7 @@ GET /api/phase-edits/11111111111111111111111111111111
 | --- | --- | --- | --- |
 | `revision` | integer | Có | Số nguyên JSON >= 0, không gửi chuỗi; lấy từ revision của phiên/draft mới nhất. |
 | `requestId` | string | Có | Mã yêu cầu 32 ký tự hex thường; giữ nguyên ID và payload khi retry do mất kết nối. |
-| `text` | string | Không | Nội dung chat tối đa 4000 ký tự. KitChat bắt buộc có chữ; phase/style cho phép chỉ gửi ảnh. Mặc định: `""`. |
-| `images` | array (EditImage) | Không | Danh sách ảnh. Cấu trúc phần tử được giải thích ngay dưới bảng hoặc trong phần dữ liệu chung. Tối đa 5 ảnh mỗi lượt. |
+| `text` | string | Có | Yêu cầu bằng chữ, 1–4000 ký tự; không được chỉ có khoảng trắng. |
 | `time` | number | Không | Thời điểm đang xem trong phase, đơn vị giây; từ 0 đến duration của phase. Mặc định: `0`. |
 
 **Ví dụ request:**
@@ -2879,8 +2876,7 @@ Content-Type: application/json
   "revision": 0,
   "requestId": "33333333333333333333333333333333",
   "text": "Đưa tiêu đề lên trên.",
-  "time": 2,
-  "images": []
+  "time": 2
 }
 ```
 
@@ -2915,7 +2911,6 @@ Content-Type: application/json
           "id": "33333333333333333333333333333333",
           "role": "user",
           "text": "Đưa tiêu đề lên trên.",
-          "images": [],
           "time": 2
         }
       ],
@@ -2931,9 +2926,9 @@ Content-Type: application/json
 }
 ```
 
-**Trạng thái/lỗi:** 404: phiên/phase không có; 409: phiên bận/revision cũ/requestId khác payload; 422: rỗng cả text/ảnh, time ngoài phase hoặc ảnh lỗi/quá giới hạn; 503: lỗi tạo/ghi.
+**Trạng thái/lỗi:** 404: phiên/phase không có; 409: phiên bận/revision cũ/requestId khác payload; 422: thiếu/rỗng text, time ngoài phase hoặc gửi trường không hỗ trợ (kể cả images); 503: lỗi tạo/ghi.
 
-**Tích hợp:** time là giây trong phase, không phải toàn video. EditImage.useAs=asset để dùng ảnh trực tiếp, reference để tham khảo. Lấy revision integer của phiên, không dùng snapshot.revision. Retry cùng requestId phải giữ nguyên toàn bộ payload, gồm revision, time và ảnh.
+**Tích hợp:** time là giây trong phase, không phải toàn video. Lấy revision integer của phiên, không dùng snapshot.revision. Retry cùng requestId phải giữ nguyên toàn bộ payload, gồm revision, text và time.
 
 ### `POST /api/phase-edits/{session_id}/phases/{phase_id}/undo`
 
@@ -3009,42 +3004,6 @@ Content-Type: application/json
 **Trạng thái/lỗi:** 404: phiên/phase không có; 409: không có history để undo, bận/revision sai/requestId trùng khác nội dung; 422: input sai; 503: ghi lỗi.
 
 **Tích hợp:** Undo riêng phase, giữ các phase khác và MP4 đã xuất. Kiểm tra threads[phase_id].history.length trước khi cho phép bấm; snapshot ID sau undo vẫn có thể là ID mới. Sau sửa/undo muốn MP4 mới phải gọi exports.
-
-### `GET /api/phase-edits/{session_id}/images/{image_id}`
-
-**Nhóm:** Tài nguyên. **Khi gọi:** Hiển thị ảnh đính kèm trong chat sửa phase.
-
-**Output HTTP 200:** File ảnh gốc, MIME theo extension metadata.
-
-**Path/query:** session_id và image_id: hex32 bắt buộc; dùng images[].url.
-
-**Body:** không có.
-
-**Ví dụ request:**
-
-```http
-GET /api/phase-edits/11111111111111111111111111111111/images/44444444444444444444444444444444
-```
-
-**Ví dụ response tài nguyên:**
-
-```http
-HTTP/1.1 200 OK
-Content-Type: image/png
-Cache-Control: private, max-age=31536000, immutable
-
-<binary PNG>
-```
-
-Response thành công là file theo MIME, không có wrapper JSON. Ví dụ lỗi JSON từ route:
-
-```json
-{"detail": "Không tìm thấy phiên sửa hoặc tài nguyên."}
-```
-
-**Trạng thái/lỗi:** 404: phiên/ảnh không có; 422/503: metadata hoặc đọc lỗi.
-
-**Tích hợp:** private ở Cache-Control là chính sách cache, không phải cơ chế xác thực tài khoản.
 
 ## 10. Cải tiến Skill
 
@@ -3186,7 +3145,7 @@ GET /api/skill-improvements/22222222222222222222222222222222
 | `revision` | integer | Có | Số nguyên JSON >= 0, không gửi chuỗi; lấy từ revision của phiên/draft mới nhất. |
 | `requestId` | string | Có | Mã yêu cầu 32 ký tự hex thường; giữ nguyên ID và payload khi retry do mất kết nối. |
 | `analysisId` | string / null | Không | Mã analysis hiện tại. Schema cho phép null nhưng gửi messages thực tế phải khớp analysis.id. |
-| `text` | string | Có | Nội dung chat tối đa 4000 ký tự. KitChat bắt buộc có chữ; phase/style cho phép chỉ gửi ảnh. |
+| `text` | string | Có | Nội dung chat tối đa 4000 ký tự. Chat nhân vật và phase bắt buộc có chữ; chat phong cách cho phép chỉ gửi ảnh. |
 
 **Ví dụ request:**
 
@@ -3409,7 +3368,7 @@ Gỡ thẻ kết quả không xóa lịch sử chat, không có API xóa lịch 
 
 1. Tạo video và có lần export thành công; lấy snapshotId hoàn chỉnh.
 2. POST phase-edits để mở/lấy phiên; chọn phase theo snapshot.phases[].id.
-3. POST phases/{phaseId}/messages với revision của phiên, requestId mới, text/time và ảnh nếu có.
+3. POST phases/{phaseId}/messages với revision của phiên, requestId mới, text bắt buộc và time nếu có.
 4. Poll GET phase-edits/{sessionId} để cập nhật hội thoại; dùng /state nếu cần gom thông tin màn hình ngoài khung chat.
 5. Khi succeeded, lấy session.snapshot. Câu hỏi giải thích có thể không đổi snapshot ID. Nếu failed, tiếp tục xem snapshot tốt trước đó và đọc error.
 6. Undo dùng cùng session và phase, revision mới nhất, requestId mới; chỉ bật khi thread.history còn phần tử.
@@ -3447,7 +3406,7 @@ Các tệp config/manifest xuất hiện qua URL được cho phép vẫn là t�
 
 ## 13. Tài liệu tự sinh và dịch vụ nội bộ
 
-### 13.1. Các route hạ tầng ngoài 58 endpoint
+### 13.1. Các route hạ tầng ngoài 57 endpoint
 
 | Method + URL | Khi dùng / input | Output / lỗi |
 | --- | --- | --- |
@@ -3550,7 +3509,7 @@ VieNeu là thư viện Python TTS local (`backend/narration.py`), không có end
 8. **Dữ liệu cũ và bản khôi phục có thể thiếu metadata.** lastSuccessfulExport trong /state kiểm tra file khác rỗng; GET projects dùng logic khôi phục cũ, không kiểm tra giống hệt và chưa tận dụng mọi projectId mới lưu trực tiếp trong export. Khi source/pipeline mất hoàn toàn, hai màn hình có thể phân loại dự án khác nhau. `scriptRevision.sourceSignature`/pendingScriptRevision khôi phục trong projects dùng images=[], không bảo đảm khôi phục đầy đủ binding ảnh của bản nháp. Một số dữ liệu lịch sử thiếu createdAt, styleRevision hoặc usage; frontend cho phép thiếu trường.
 9. **Chưa có hủy tác vụ riêng cho mọi tính năng.** API cancel hiện chỉ cho video pipeline. Đóng tab không dừng worker; kit có resume cho failed/interrupted, phase/style/Skill phải gửi lượt hợp lệ mới sau lỗi. Sau server restart, đa số job active thành failed; kit active thành interrupted. Không triển khai hủy bằng AbortController thay cho cancel API.
 10. **Nội dung AI và nguồn tham khảo chưa được xác minh độc lập.** research.sources, review và kiểm tra chuyển động có phạm vi riêng; chúng không bảo đảm toàn bộ nội dung hoặc thẩm mỹ. UI nên hiển thị warnings/needs_revision đúng nghĩa thay vì coi mọi ảnh có URL là đã đạt.
-11. **Web thử nghiệm nhân vật đã gỡ.** Pipeline nhân vật hiện nằm trong backend/character_kit. Bản bàn giao chỉ liệt kê 58 endpoint hiện còn trong app chính; các route của experiments/character_kit_lab cũ không còn tồn tại. Một số câu README cũ còn nhắc experiments, không dùng làm hợp đồng API hiện tại.
+11. **Web thử nghiệm nhân vật đã gỡ.** Pipeline nhân vật hiện nằm trong backend/character_kit. Bản bàn giao chỉ liệt kê 57 endpoint hiện còn trong app chính; các route của experiments/character_kit_lab cũ không còn tồn tại. Một số câu README cũ còn nhắc experiments, không dùng làm hợp đồng API hiện tại.
 
 ### Nguồn đối chiếu trong repository
 

@@ -246,7 +246,7 @@ class StudioTests(unittest.TestCase):
             script_worker.run_script(directory)
         planned = json.loads((directory / 'kich_ban.json').read_text())
         self.assertEqual(planned['assets'][0]['render_mode'], 'png')
-        self.assertIn('Choose independently for EVERY asset in EVERY style', generate.call_args.kwargs['prompt_suffix'])
+        self.assertIn('Choose independently for other assets in EVERY style', generate.call_args.kwargs['prompt_suffix'])
 
     def test_duplicate_names_get_distinct_ids(self):
         first = self.save(self.complete(self.create()))['style']

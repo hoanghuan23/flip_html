@@ -257,6 +257,25 @@ class ChatTests(unittest.TestCase):
                 self.assertEqual(image.getpixel((0, 500)), (255, 0, 0, 24))
         self.assertIn('PRACTICAL ACCEPTANCE', self.service.requests['chat_set_review'][0])
 
+    def test_designed_shot_checks_support_in_plan_and_keeps_scenery_out_of_cutout(self):
+        import hashlib
+        from .chat import InvalidSupport
+        scene = self.root / 'support.png'
+        scene.write_bytes(fixture_image('master'))
+        refs = [{'path': str(scene), 'sha256': hashlib.sha256(scene.read_bytes()).hexdigest(), 'assetId': 'BG'}]
+        composition = {'version': 2, 'shot': {'camera': {'orientation': 'oblique'}},
+                       'interactions': [], 'external_assets': [{'id': 'BG'}]}
+        self.service.plan = {**new_plan(), 'invalid_support': 1}
+        with self.assertRaises(InvalidSupport):
+            self.chat(sceneReferences=refs, composition=composition)
+        self.assertNotIn('chat_pose', self.service.requests)
+        self.service.plan = new_plan()
+        self.chat(number=2, sceneReferences=refs, composition=composition)
+        for step in ('chat_plan', 'chat_pose', 'chat_review'):
+            prompt, images = self.service.requests[step]
+            self.assertIn('oblique', prompt)
+            self.assertEqual(any(p.name.startswith('scene_reference_') for p in images), step == 'chat_plan')
+
     def test_v2_held_phone_and_support_reference_reach_all_stages(self):
         import hashlib
         scene = self.root / 'room.png'

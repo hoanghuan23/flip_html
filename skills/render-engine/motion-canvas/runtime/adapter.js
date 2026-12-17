@@ -86,6 +86,7 @@ window.configureRender = ({fps}) => enqueue(async () => {
     await draw(0);
   }
 });
+const appearanceHashes = new Map();
 function inspect(motionTargets = []) {
   const bytes = stage.context.getImageData(0, 0, 1920, 1080).data;
   let hash = 2166136261, different = 0;
@@ -124,8 +125,27 @@ function inspect(motionTargets = []) {
       // parts relative to one another, cancelling shared camera/root transforms.
       const values = matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : null;
       const pose = values?.every(Number.isFinite) ? serialize({shape, matrix: values}) : null;
+      let appearance = null;
+      if (typeof node.src === 'function' && node.src() && typeof node.image === 'function') {
+        const src = String(node.src());
+        if (!appearanceHashes.has(src)) {
+          const image = node.image();
+          if (image?.naturalWidth && image?.naturalHeight) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.min(512, image.naturalWidth);
+            canvas.height = Math.min(512, image.naturalHeight);
+            const context = canvas.getContext('2d', {willReadFrequently: true});
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            let hash = 2166136261;
+            for (let i = 0; i < pixels.length; i++) hash = Math.imul(hash ^ pixels[i], 16777619);
+            appearanceHashes.set(src, `${canvas.width}x${canvas.height}:${(hash >>> 0).toString(16)}`);
+          }
+        }
+        appearance = appearanceHashes.get(src) ?? null;
+      }
       return {key: node.key, root: node === root, opacity: node.absoluteOpacity(),
-        geometry: serialize({transform, shape}), pose, anchor: anchor?.key};
+        geometry: serialize({transform, shape}), pose, anchor: anchor?.key, appearance};
     });
   }
   // Measure laid-out text after rendering, with fonts and ancestor transforms

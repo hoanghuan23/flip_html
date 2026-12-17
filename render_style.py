@@ -10,8 +10,9 @@ LEARNABLE_2D_STYLES = frozenset(('character-cartoon', 'art-svg', 'data-visualiza
 
 def code_only_script(script):
     """Image support follows the screenplay's assets, never the visual style."""
-    return (all(asset.get('render_mode') == 'code' and asset.get('illustration_number') is None
-                for asset in script['assets'])
+    from scene_design import phase_layers
+    methods = [layer['render_mode'] for phase in script['phases'] for layer in phase_layers(script, phase)]
+    return (all(mode == 'code' for mode in methods)
             and not any(phase.get('illustration_events') or phase.get('background_image')
                         for phase in script['phases']))
 
@@ -120,12 +121,20 @@ def style_prompt(context):
               'that does not request him. Do not copy unrelated examples from the skill.\n')
 
 
-def image_style_prompt(context=None):
+def image_style_prompt(context=None, *, scenery=False):
     """Only visual instructions; animation workflows and skill prose cost no image tokens."""
     context = context if context is not None else load_render_style('character-cartoon')
     preset = context.get('preset', {})
     fields = ('visual', 'palette', 'character_policy', 'prompt')
     visual = {key: preset[key] for key in fields if key in preset}
+    if scenery and visual:
+        # Character-specific examples, expressions and wardrobe can leak into empty scenery.
+        appearance = preset.get('visual', {})
+        visual = {'palette': preset.get('palette', []),
+                  'visual': {k: v for k, v in appearance.items() if k in (
+                      'linework', 'lighting', 'background_detail', 'shading', 'texture', 'color',
+                      'dimension', 'rendering', 'outline', 'coloring', 'materials', 'palette', 'background')}
+                  if isinstance(appearance, dict) else appearance}
     # Custom styles without a structured preset retain their supplied instructions.
     return ('ILLUSTRATION SKILL: ' + context.get('id', 'custom') + '\n'
             + (json.dumps(visual, ensure_ascii=False, separators=(',', ':'))

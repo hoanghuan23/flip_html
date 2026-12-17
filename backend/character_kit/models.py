@@ -78,3 +78,7 @@ class ChatPlan(StrictModel):
             if not self.pose_instruction.strip():
                 raise ValueError('Tư thế mới cần mô tả toàn thân.')
         return self
+
+
+class ShotChatPlan(ChatPlan):
+    invalid_support: int | None = Field(default=None, ge=1, le=2)

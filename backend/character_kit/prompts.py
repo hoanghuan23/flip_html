@@ -724,6 +724,15 @@ def composition_prompt(composition):
     """One ownership contract for planning, image generation and isolated review."""
     if not composition:
         return ''
+    if composition.get('shot'):
+        return ('\nSHOT COMPOSITION. The shot camera defines optical perspective and crop. '
+                'VIEW is only the closest library orientation. Preserve the original identity. '
+                'Render only the actor and actor-owned assets on transparent pixels. '
+                'Place contact points against invisible external anchors. Use continuity '
+                'and the interaction owner at each normalized cue fraction: actor=in frame, '
+                'scene=external, hidden=absent. For N samples use i/(N-1), start inclusive, '
+                'end exclusive except at 1. Review identity, pose, motion and ownership.\n'
+                + json.dumps(composition, ensure_ascii=False))
     if composition.get('static_composite'):
         return ('\nSTATIC FOREGROUND COMPOSITE (overrides generic isolated-character, no-floor '
                 'and prop-separation instructions): Generate exactly ONE still PNG, not frames '

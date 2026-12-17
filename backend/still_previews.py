@@ -49,7 +49,8 @@ def build_stills(script, output, context, on_progress):
     rows = []
 
     def asset_ready(metadata):
-        rows.append({key: metadata[key] for key in ('id', 'pose', 'file', 'sha256', 'size')})
+        rows[:] = [r for r in rows if r['id'] != metadata['id']]
+        rows.append({key: metadata[key] for key in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')})
         atomic_write(output / MANIFEST, json.dumps(
             {'version': 1, 'assets': rows}, ensure_ascii=False, indent=2).encode('utf-8'))
         on_progress('stills', len(rows), total)

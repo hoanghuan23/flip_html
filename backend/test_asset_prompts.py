@@ -50,7 +50,6 @@ class AssetPromptTests(unittest.TestCase):
         changed['phases'][0].update(
             narration='UNRELATED_NARRATION', initial_state='UNRELATED_INITIAL',
             final_state='UNRELATED_FINAL',
-            camera={'view': 'top-down', 'detail': 'UNRELATED_CAMERA'},
         )
         changed['phases'][0]['actions'][0]['to'] = {'x': 123, 'y': 456}
         changed['assets'].append({

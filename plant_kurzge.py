@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from scene_logic import REAL_WORLD_RULES
 from motion_policy import MOTION_RULES
+from scene_design import DESIGN_RULES, design_errors
 
 from script_analysis import (
     InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
@@ -187,9 +188,9 @@ PHONG CÁCH VÀ YÊU CẦU DỰNG HÌNH
 - style.notes chỉ ghi yêu cầu nội dung, bố cục, vùng chữ, độ tương phản và khả năng đọc.
   Không cố định phong cách flat/phẳng, 2.5D, gradient, đổ bóng hoặc kiểu viền
   trong notes hay description của asset/pose; cách thể hiện các yếu tố đó do skill quyết định.
-- Chọn camera.view trong top-down, side, section theo điều cần giải thích.
-  Giữ góc nhìn và tỷ lệ giữa các phase nối tiếp; khi đổi góc, ghi rõ chuyển cảnh
-  trong camera.detail và mô tả asset/pose phù hợp, không tự thêm trường JSON.
+- camera.view dùng top-down, side, section để tương thích dữ liệu cũ.
+  Giữ góc máy thực tế trong camera.detail và scene_design.camera; không ép
+  hướng nhìn chếch hay độ cao máy thành các góc giải thích kỹ thuật này.
 - Diễn hoạt dùng toàn bộ canvas 1920x1080. Không chừa dải phụ đề phía dưới.
 
 BỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC
@@ -311,8 +312,8 @@ HÀNH ĐỘNG GIẢI THÍCH
 - Trạng thái chưa xuất hiện/chưa hiển thị/ẩn dùng fade với opacity=0, hiện dùng
   opacity=1; không dùng morph tới/từ một pose rỗng. Mỗi pose phải mô tả hình
   nhìn thấy được để sinh asset, còn thời điểm ẩn/hiện do timeline điều khiển.
-- Khi cần chuyển động độc lập, tách đối tượng thành các asset bộ phận trong
-  giới hạn 10 asset; khi cần đổi hình/tư thế, dùng các pose qua morph.
+- Chỉ tách lớp khi cần điều khiển độc lập; vùng cố định có thể gộp theo thiết kế cảnh.
+  Khi cần đổi hình/tư thế, dùng các pose qua morph.
   Phối hợp move và pose để thấy được bước trung gian quan trọng, thay vì chỉ
   mờ hình đầu sang hình cuối rồi coi quá trình đã được giải thích.
 - Mũi tên/hiệu ứng chỉ dẫn hướng di chuyển, tác động hoặc quan hệ đã nêu;
@@ -360,7 +361,7 @@ QUY TẮC KỸ THUẬT
 - Chỉ dùng move, rotate, scale, fade, morph, loop trong schema hiện có.
   morph dùng from.pose/to.pose mô tả hai đầu tư thế/hình dạng; renderer phải dựng
   các bước trung gian bằng khớp/bộ phận hoặc geometry, không mờ chuyển toàn thân.
-  Có thể thêm motion: articulated|rigid|presentation để nêu cách diễn hoạt;
+  Có thể thêm motion: articulated|expression|rigid|presentation để nêu cách diễn hoạt;
   không có action tên "pose" hoặc hệ xương tự động.
 - Không thêm hành động không đóng góp cho câu chuyện.
 - Không sinh HTML/CSS/JS/SVG, không sinh ảnh.
@@ -375,10 +376,6 @@ SCHEMA
   "title": "",
   "total_duration": 0,
   "style": {"palette": {"role": "Mô tả ý nghĩa nhận diện; skill quyết định màu"}, "font": "", "notes": ""},
-  "assets": [
-    {"id": "BG_01", "category": "background|character|object|effect|ui",
-     "name": "", "description": ""}
-  ],
   "phases": [
     {"id": 1, "name": "", "duration": 0, "branch_from": null,
      "narration": "", "caption": "", "description": "", "added": false,
@@ -389,7 +386,12 @@ SCHEMA
         "from": {}, "to": {}, "start": 0, "end": 0,
         "easing": "linear|easeInOut", "note": ""}
      ],
+     "scene_design": {"shot_id": "S1", "camera": {}, "lighting": "", "layout": "", "contacts": [], "layers": []},
      "sound": ""}
+  ],
+  "assets": [
+    {"id": "BG_01", "category": "background|character|object|effect|ui",
+     "name": "", "description": ""}
   ]
 }
 
@@ -529,8 +531,11 @@ def validate(script, *, allow_empty_actions=False):
                 continue
             if a.get("type") not in ("move", "rotate", "scale", "fade", "morph", "loop"):
                 errors.append(f"Phase {pid}: action '{a.get('type')}' không hỗ trợ; dùng morph cho tư thế.")
-            if 'motion' in a and a['motion'] not in ('articulated', 'rigid', 'presentation'):
-                errors.append(f"Phase {pid}: motion phải là articulated, rigid hoặc presentation.")
+            if 'motion' in a and a['motion'] not in ('expression', 'articulated', 'rigid', 'presentation'):
+                errors.append(f"Phase {pid}: motion phải là expression, articulated, rigid hoặc presentation.")
+            if 'via' in a and (not isinstance(a['via'], list) or len(a['via']) > 20
+                               or any(not isinstance(state, dict) for state in a['via'])):
+                errors.append(f"Phase {pid}: via cần danh sách tối đa 20 trạng thái trung gian.")
             if 'rig_view' in a:
                 errors.append(f'Phase {pid}: rig_view không còn được hỗ trợ.')
             if not isinstance(a.get("target"), str) or a["target"] not in ids:
@@ -543,7 +548,7 @@ def validate(script, *, allow_empty_actions=False):
                 errors.append(f"Phase {pid}: from/to của action phải là object.")
             elif any('preset_id' in a[endpoint] for endpoint in ('from', 'to')):
                 errors.append(f"Phase {pid}: preset_id của kit bộ phận không còn được hỗ trợ.")
-    return errors
+    return errors + design_errors(script)
 
 
 def validate_generated(script):
@@ -679,7 +684,7 @@ def mode_prompt(kind, text, *, silent=False):
         template = template.replace('chia diễn biến qua phase', 'giữ diễn biến trong phase gốc')
         template = template.replace('chia ý nếu chữ buộc', 'rút gọn chú giải nếu chữ buộc')
         template = template.replace('phân bố thông tin sang phase phù hợp', 'ghi cảnh báo yêu cầu người dùng chỉnh phase')
-    return template.replace('<<TEXT>>', text)
+    return template.replace('\nSCHEMA\n', DESIGN_RULES + '\nSCHEMA\n', 1).replace('<<TEXT>>', text)
 
 
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None):
@@ -716,7 +721,10 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         stage('researching')
         research = research_topic(original)
     silent = kind == 'visual_script' or bool(sources and not any(s['voiceover'] for s in sources))
-    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text, silent=silent) + prompt_suffix
+    # The renderer suffix also serves standalone revisions. The main prompt
+    # already includes the motion contract, so send it only once here.
+    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text, silent=silent)
+    prompt += prompt_suffix.replace(MOTION_RULES, '')
     if voiceover:
         prompt += ('\nNARRATED INPUT: Add voiceover to each phase. Partition ALL exact source speech '
                    'into nonempty consecutive segments below 1000 characters, without rewriting or omissions. '

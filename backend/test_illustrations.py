@@ -100,6 +100,15 @@ class BackgroundTests(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest))
         return path
 
+    def test_uploaded_background_is_included_after_shot_planning(self):
+        for phase in self.script['phases']:
+            phase['scene_design'] = {'layers': [{'id': 'foreground', 'asset_ids': ['CLOUD'],
+                                       'render_mode': 'png', 'description': 'Moving foreground.'}]}
+        self.attach('Ảnh @image_1 dùng làm nền.', 'Ảnh @image_2 dùng làm nền.')
+        specs = image_specs(self.script)
+        self.assertEqual({s['illustration_number']: s['phase_ids'] for s in specs if 'illustration_number' in s},
+                         {1: [1], 2: [2]})
+
     def test_background_does_not_require_speech_and_is_scoped_to_phase(self):
         self.attach('Ảnh @image_1 dùng làm nền. CLOUD chuyển động.', 'CLOUD chuyển động.')
         self.assertEqual(self.script['phases'][0]['background_image'], 1)

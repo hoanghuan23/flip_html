@@ -53,6 +53,11 @@ def _attach_background(script, phase, visual, available):
         elif existing.get('illustration_number') != number:
             raise ValueError(f'ID ảnh nền bị trùng: {aid}.')
         phase['background_image'] = number
+        # Uploads are attached after planning and have no model-authored layer.
+        layers = phase.get('scene_design', {}).get('layers')
+        if layers and not any(aid in layer['asset_ids'] for layer in layers):
+            layers.insert(0, {'id': aid, 'asset_ids': [aid], 'render_mode': 'png',
+                              'description': 'Ảnh nền tải lên, giữ nguyên nội dung và tỷ lệ.'})
     return {match.start() for match in matches}
 
 

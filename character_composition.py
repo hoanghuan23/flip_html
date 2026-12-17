@@ -18,7 +18,7 @@ from image_asset_generator import atomic_write
 
 VERSION = 2
 # Keep the v2 ownership wire format; invalidate planning recipes independently.
-PLANNER_VERSION = 3
+PLANNER_VERSION = 4
 MANIFEST = 'character_composition.json'
 STATIC_CANVAS = (1536, 1024)
 
@@ -74,6 +74,10 @@ class CompositionPlan(Strict):
 PLANNING = """Plan object ownership for existing complete character-kit images.
 Return ONLY JSON matching SCHEMA. Do not rewrite narration, actions or timings.
 Every character_media cue needs exactly one row, identified by phaseId/cueIndex.
+When scene_design.layers exists, it already decides grouping across the take.
+Only resolve contacts, genuine attachment transfers and posture. Keep separate
+supports and independent objects scene-owned. Leave static_composites empty
+for designed phases. The grouping advice below applies to legacy phases only.
 Use fractions 0..1 of that cue for ownership intervals. Cover the full cue for
 each interacting object; adjacent intervals express pickup/put-down/throw/store.
 Each object has exactly one owner at a time: actor (drawn inside character PNG),
@@ -266,10 +270,31 @@ def _resolve_static_composites(script, plan):
     return plan
 
 
+def _respect_design(script, plan):
+    """A legacy contact planner may propose an incompatible fixed foreground."""
+    designed = {p['id']: p['scene_design']['layers'] for p in script['phases']
+                if p.get('scene_design', {}).get('layers')}
+    for group in plan['static_composites']:
+        group['phaseIds'] = [pid for pid in group['phaseIds'] if pid not in designed]
+    plan['static_composites'] = [g for g in plan['static_composites'] if g['phaseIds']]
+    for row in plan['cues']:
+        layers = designed.get(row['phaseId'])
+        if not layers:
+            continue
+        for item in row['interactions']:
+            if (item['relation'] in ('independent', 'support') and item['owner'] == 'actor'
+                    and item['start'] == 0 and item['end'] == 1):
+                item['owner'] = 'scene'
+            if item['owner'] != 'scene' and any(len(layer['asset_ids']) > 1
+                    and item['assetId'] in layer['asset_ids'] for layer in layers):
+                raise ValueError('Đạo cụ trao đổi cần lớp riêng ngoài cụm tĩnh.')
+
+
 def validate_plan(script, raw, *, resolved=False):
     plan = CompositionPlan.model_validate(raw).model_dump()
     if len({row['id'] for row in plan['objects']}) != len(plan['objects']):
         raise ValueError('Kế hoạch đồ vật có ID trùng nhau.')
+    _respect_design(script, plan)
     plan = _resolve_static_composites(script, plan)
     assets = {asset['id']: asset for asset in script['assets']}
     object_ids = [row['id'] for row in plan['objects']]
@@ -394,7 +419,10 @@ def apply_plan(script, plan):
             cue['static_composite'] = {'description': group['description'], 'canvas': list(STATIC_CANVAS)}
         else:
             cue.pop('static_composite', None)
+    from scene_design import phase_layers
     result['character_composition_version'] = VERSION
+    for phase in result['phases']:
+        phase['render_plan'] = phase_layers(result, phase)
     result['character_composition_planner_version'] = PLANNER_VERSION
     result['character_static_composites'] = copy.deepcopy(plan.get('static_composites', []))
     result['character_static_composite_inputs'] = _static_input_key(result)
@@ -404,8 +432,33 @@ def apply_plan(script, plan):
 
 def prepare_composition(script, output, *, request=None):
     """Plan once before PNG generation; unchanged inputs use the saved plan."""
+    from scene_design import design_errors, kit_layer, phase_layers
+    errors = design_errors(script)
+    if errors:
+        raise ValueError('; '.join(errors))
     if not _cue_keys(script):
-        return copy.deepcopy(script)
+        result = copy.deepcopy(script)
+        for phase in result['phases']:
+            phase['render_plan'] = phase_layers(result, phase)
+        return result
+    # Explicit groups are complete reviewed illustrations. A second planner
+    # cannot assign a different owner to their pixels. New screenplays can
+    # also supply the complete contact contract inline.
+    if all(p.get('scene_design', {}).get('layers') for p in script['phases'] if p.get('character_media')):
+        rows = []
+        for phase in script['phases']:
+            for i, cue in enumerate(phase.get('character_media', [])):
+                if (kit_layer(phase, cue['assetId']) or
+                        (len(script['assets']) == 1 and 'interactions' not in cue)):
+                    contact = {'interactions': [], 'continuity': {'start': 'unspecified',
+                               'end': 'unspecified', 'instruction': cue['description']}}
+                elif 'interactions' in cue and 'continuity' in cue:
+                    contact = {k: cue[k] for k in ('interactions', 'continuity')}
+                else:
+                    continue
+                rows.append({'phaseId': phase['id'], 'cueIndex': i, **contact})
+        if len(rows) == len(_cue_keys(script)):
+            return apply_plan(script, validate_plan(script, {'objects': [], 'cues': rows}))
     stale_static = bool(script.get('character_static_composites')) and (
         script.get('character_static_composite_inputs') != _static_input_key(script))
     candidates = _static_candidates(script) or stale_static
@@ -427,6 +480,7 @@ def prepare_composition(script, output, *, request=None):
                 'character_composition_version', 'character_composition_planner_version', 'composition_changed_assets'):
         payload.pop(key, None)
     for phase in payload['phases']:
+        phase.pop('render_plan', None)
         phase.pop('voiceover', None)
         phase.pop('narration', None)
         phase.pop('audio', None)
@@ -460,7 +514,10 @@ def prepare_composition(script, output, *, request=None):
                 'interactions': cue['interactions'], 'continuity': cue['continuity']}
                 for (pid, i), cue in _cue_keys(script).items()]}
     else:
-        prompt = PLANNING + '\nSCHEMA:\n' + json.dumps(CompositionPlan.model_json_schema())
+        rules = PLANNING
+        if all(p.get('scene_design', {}).get('layers') for p in payload['phases']):
+            rules = rules.split('\nSTATIC COMPOSITES:', 1)[0]
+        prompt = rules + '\nSCHEMA:\n' + json.dumps(CompositionPlan.model_json_schema())
         prompt += '\nSCREENPLAY:\n' + json.dumps(payload, ensure_ascii=False)
         for attempt in range(2):
             with usage_stage('images'):

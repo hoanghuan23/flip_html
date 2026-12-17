@@ -64,4 +64,7 @@ class AnimationInputTests(unittest.TestCase):
         script['phases'][0].update(background_image=1, illustration_events=[{'number': 1}])
         for style in ('art-svg', 'data-visualization'):
             result = normalize_assets(script, {'id': style, 'asset_mode': 'code'})
+            for phase in result['phases']:
+                self.assertEqual(phase['render_plan'][0]['render_mode'], 'png')
+                phase.pop('render_plan')
             self.assertEqual(result, script)

@@ -3,6 +3,9 @@ import base64
 import hashlib
 import html
 import json
+import inspect
+import io
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,7 +29,8 @@ plants and textured objects; use code for all text, numbers, chart marks, arrows
 simple geometry. Do not generate text or charts as pictures. Choose code also when a
 shape must deform or be drawn progressively. Do not use SVG files, SVG markup or the
 SVG component. Render everything in the Motion Canvas scene with TypeScript nodes.
-Separate subjects and parts that move independently before generating images.
+Choose layer boundaries from the complete shot design; separate only what needs
+independent control and combine fixed illustration regions when appropriate.
 Keep a shared palette, line weight, camera perspective and subject scale across assets.
 For PNG optionally declare image_size: [width,height], allowing the maximum planned zoom.
 Keep pose anchors and visible bounds consistent; a rigid moving PNG is not walking.
@@ -43,10 +47,11 @@ def runtime_fingerprint():
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
+               ROOT / 'render_style.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
-               ROOT / 'character_composition.py', ROOT / 'backend/character_kit/chat.py',
+               ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
@@ -55,7 +60,8 @@ def runtime_fingerprint():
 def scene_fingerprint(script, context, assets=()):
     from png_assets import normalize_assets
     script = normalize_assets(script, context)
-    data = {'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION}
+    data = {'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION,
+            'reference_options': reference_options()}
     if assets:
         data['assets'] = assets
     return digest(data)
@@ -105,6 +111,7 @@ def compile_scene(code, duration, output, *, assets=None, overlays=None, code_on
 def scene_prompt(script, index, context, previous, assets=(), media=None):
     from render_style import code_only_script
     phase = script['phases'][index - 1]
+    assets = [row for row in assets if not row.get('phase_ids') or phase['id'] in row['phase_ids']]
     image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
                    'Do not import Img or @flip/assets.\n'
                    if code_only_script(script) else
@@ -153,6 +160,9 @@ there must be one visible copy, or none when owner=hidden. Do not use an old
 mixed UI description to redraw a phone now owned by actor frames. Render text,
 notifications and readable screen content as separate enlarged panels/effects,
 not as overlays following the fingers. Preserve cue continuity start/end posture.
+For composition.fixed_layer, KitMedia supplies every listed member as one
+reviewed PNG. Never draw those members again. For full_frame=true use
+height={1080} at [0,0] in the shared world. Apply any camera motion to that world.
 When composition.static_composite is present, the supplied PNG is the ENTIRE
 fixed foreground arrangement, including all its furniture and nearby props.
 Use its actual landscape canvas/display_size to size and position the whole
@@ -182,6 +192,18 @@ AVAILABLE CHARACTER MEDIA:\n'''
                if media else '')
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
+            + '\nSHOT CONTRACT: scene_design establishes the complete composition before resources. '
+              'Carry the preceding shot pose, scale and anchors through matching shot_id beats. '
+              'Let the action timing drive anticipation, response and settling where motivated. '
+              'render_plan gives the effective method for THIS phase; it overrides shared asset defaults. '
+              'The PNG manifest maps physical image IDs to logical asset_ids and phase_ids. '
+              'Use those exact physical IDs, including view/pose variants. A combined image replaces '
+              'all its members; never draw them again. Code layers can share a world parent while '
+              'independently moving children preserve the planned support/contact constraints. '
+              'Use common signals/coordinates for interacting anchors, keep fixed layers fixed, '
+              'and preserve depth order. Do not move a whole arrangement to simulate articulation. '
+              'For action.via visit the intermediate states at evenly spaced fractions of its window. '
+              'A returning action must visibly reach its intermediate state before returning.\n'
             + ('\nPREVIOUS VALIDATED SCENE CODE (preserve recurring subject appearances):\n' + previous if previous else '')
             + REAL_WORLD_RULES + MOTION_RULES
             + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
@@ -220,15 +242,76 @@ def scene_page(phase, bundle, fingerprint):
             'window.previewReady.then(window.__motionResolve,window.__motionReject);</script></body></html>')
 
 
-def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=()):
+def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None):
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
                                'motionChecks': motion or [],
                                'textChecks': list(text_checks),
+                               **({'reviewDir': str(review_dir)} if review_dir else {}),
                                **({'screenshot': str(screenshot)} if screenshot else {})}, timeout=120)
     if not result.get('passed'):
+        if review_dir:
+            Path(review_dir).mkdir(parents=True, exist_ok=True)
+            (Path(review_dir) / 'failed.check.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
         raise ValueError('Motion Canvas: ' + '; '.join(result.get('errors', ['Browser check failed'])))
     return result
+
+
+def reference_options():
+    return {'enabled': os.getenv('MOTION_CANVAS_REFERENCE_IMAGES', '').lower() in ('1', 'true'),
+            'supported': os.getenv('CODEX_SUPPORTS_REFERENCE_IMAGES', '').lower() in ('1', 'true')}
+
+
+def scene_reference_sheet(output, index, assets, request):
+    """An optional labelled sheet in the existing TSX request, never a vision call."""
+    options = reference_options()
+    if not options['enabled']:
+        return [], 'disabled; using bounds and anchors'
+    if not options['supported']:
+        return [], 'provider support not configured; using bounds and anchors'
+    try:
+        parameters = inspect.signature(request).parameters.values()
+    except (TypeError, ValueError):
+        return [], 'unknown request adapter capability; using bounds and anchors'
+    if not any(p.name == 'reference_images' or p.kind == p.VAR_KEYWORD for p in parameters):
+        return [], 'request adapter does not accept reference_images; using bounds and anchors'
+    from PIL import Image, ImageDraw
+    rows, seen_frames = [], set()
+    for row in assets:
+        if row.get('phase_ids') and index not in row['phase_ids']:
+            continue
+        if row.get('role') == 'kit_media_frame':
+            identity = (row.get('assetId'), row.get('pose'))
+            if identity in seen_frames:
+                continue
+            seen_frames.add(identity)
+        rows.append(row)
+    if not rows:
+        return [], 'no raster layers'
+    rows = rows[:24]
+    columns = min(4, len(rows))
+    sheet = Image.new('RGB', (columns * 320, ((len(rows) + columns - 1) // columns) * 220), '#e2e8f0')
+    draw = ImageDraw.Draw(sheet)
+    root = Path(output).resolve()
+    for i, row in enumerate(rows):
+        source = (root / row['file']).resolve()
+        if not source.is_relative_to(root / 'assets'):
+            raise ValueError('Đường dẫn ảnh tham chiếu cảnh không hợp lệ.')
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != row['sha256']:
+            raise ValueError('Ảnh tham chiếu cảnh đã thay đổi.')
+        with Image.open(io.BytesIO(data)) as original:
+            thumb = original.convert('RGBA')
+            thumb.thumbnail((304, 174))
+        x, y = (i % columns) * 320, (i // columns) * 220
+        sheet.paste(thumb, (x + (320 - thumb.width) // 2, y + 8), thumb)
+        draw.text((x + 8, y + 184), row['id'], fill='#0f172a')
+    stream = io.BytesIO()
+    sheet.save(stream, format='PNG')
+    target = root / 'checks' / f'phase_{index}_assets.png'
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(stream.getvalue())
+    return ['data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii')], f'labelled sheet ({len(rows)} assets; maximum 24)'
 
 
 def artifact_hash(output, page, code, bundle):
@@ -285,6 +368,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not plan_only:
         from character_composition import prepare_composition
         script = prepare_composition(script, output, request=request)
+        script = normalize_assets(script, context)
     if not plan_only and not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):
@@ -300,7 +384,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         assets = []
         media = {}
     else:
-        assets = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare().metadata
+        library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare()
+        script, assets = library.script, library.metadata
         from character_media import load_media
         media = load_media(output, script, assets)
         (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -345,10 +430,24 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             except (OSError, ValueError, KeyError):
                 pass
         feedback = ''
+        visible_frames = set()
+        for cue in phase.get('character_media', []):
+            saved = media[cue['assetId']]['cues'][cue['media_id']]
+            visible_frames.update([saved['gif']] if saved.get('gif') else saved['frames'])
+        reference_assets = [row for row in assets if not row.get('role', '').startswith('kit_media')
+                            or row['id'] in visible_frames]
+        references, reference_status = scene_reference_sheet(output, index, reference_assets, request)
+        if references:
+            prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
+            (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
+        decisions = {'layers': phase.get('render_plan', []), 'reference_images': reference_status,
+                     'warnings': [layer['reason'] for layer in phase.get('render_plan', [])
+                                  if layer.get('requested_mode')], 'visualReview': 'requires_frame_inspection'}
+        (output / f'phase_{index}.decisions.json').write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
         for attempt in range(1, 4):
             response_path = output / f'phase_{index}.response_{attempt}.txt'
             with phase_usage(phase['id']):
-                raw = request(prompt + feedback)
+                raw = request(prompt + feedback, reference_images=references) if references else request(prompt + feedback)
             response_path.write_text(raw, encoding='utf-8')
             try:
                 result = extract_json(raw)
@@ -369,7 +468,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 page = scene_page(phase, bundle, fingerprint)
                 if on_progress:
                     on_progress('checking', index - 1, len(script['phases']))
-                report = check_page(page, phase, output, motion=motion_checks(script, index))
+                report = check_page(page, phase, output, motion=motion_checks(script, index),
+                                    review_dir=output / 'checks' / f'phase_{index}' / f'attempt_{attempt}')
+                report['renderDecisions'] = decisions
                 saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
                 report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))
                 # Publish the page last: partial snapshots must never expose unvalidated source.
