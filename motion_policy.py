@@ -94,4 +94,12 @@ def motion_checks(script, index):
                        'key': 'subject:' + cue['assetId'], 'type': 'loop',
                        'start': cue['start'], 'end': cue['end'], 'articulated': True,
                        'kit_media': True, 'sample_fractions': [0, .5, .98]})
+    for check in checks:
+        if check.get('kit_media'):
+            fades = [[a['start'], a['end']] for a in phase['actions']
+                     if a['target'] == check['target'] and a['type'] == 'fade'
+                     and a['from'].get('opacity') != a['to'].get('opacity')
+                     and a['start'] < check['end'] and a['end'] > check['start']]
+            if fades:
+                check['fades'] = fades
     return checks

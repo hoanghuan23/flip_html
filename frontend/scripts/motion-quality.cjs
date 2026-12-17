@@ -8,11 +8,16 @@ function reviewMotion(check, samples) {
   let geometry = false, articulation = false, expression = false;
   const rigErrors = new Set();
   const frames = samples.filter(s => s.t >= check.start && s.t < check.end);
+  let visible = false;
   for (let i = 1; i < frames.length; i++) {
     if (check.kit_media) {
       const current = frames[i].media?.[check.key], before = frames[i-1].media?.[check.key];
       if (!current || current.assetId !== check.target) rigErrors.add('use the verified complete character kit media');
-      if (!(frames[i].subjects?.[check.key] || []).some(node => !node.root && node.opacity >= .05))
+      const opacity = Math.max(0, ...(frames[i].subjects?.[check.key] || [])
+        .filter(node => !node.root).map(node => node.opacity));
+      const fading = check.fades?.some(([start, end]) => start <= frames[i].t && frames[i].t < end);
+      if (opacity >= .05) visible = true;
+      else if (!fading || !(opacity > 0))
         rigErrors.add('keep the character kit media visible during its action');
       if ((check.articulated || check.expression) && before && current && current.frame !== before.frame) {
         articulation = true;
@@ -38,6 +43,7 @@ function reviewMotion(check, samples) {
       }
     }
   }
+  if (check.kit_media && !visible) rigErrors.add('keep the character kit media visible during its action');
   const passed = (check.expression ? expression || articulation : geometry && (!check.articulated || articulation)) && !rigErrors.size;
   const error = passed ? null : `Action ${check.action} (${check.target}, ${check.start}–${check.end}s): ` +
     (rigErrors.size ? [...rigErrors].join('; ') : geometry ? 'rigid motion only; animate connected child joints/geometry for this articulated action.' :

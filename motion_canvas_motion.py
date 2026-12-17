@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import contact_alignment as contacts
 from motion_policy import MOTION_RULES, motion_checks
 from scene_logic import REAL_WORLD_RULES
 
@@ -47,7 +48,7 @@ def runtime_fingerprint():
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
-               ROOT / 'render_style.py',
+               ROOT / 'render_style.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
@@ -242,11 +243,16 @@ def scene_page(phase, bundle, fingerprint):
             'window.previewReady.then(window.__motionResolve,window.__motionReject);</script></body></html>')
 
 
-def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None):
+def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
+               contact_plan=None, request=None):
+    masked = sorted({'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', [])
+                     if m['occlusions']})
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
                                'motionChecks': motion or [],
                                'textChecks': list(text_checks),
+                               **({'contactTimes': contact_plan['times']} if contact_plan else {}),
+                               **({'inspectionTargets': masked} if masked else {}),
                                **({'reviewDir': str(review_dir)} if review_dir else {}),
                                **({'screenshot': str(screenshot)} if screenshot else {})}, timeout=120)
     if not result.get('passed'):
@@ -254,11 +260,14 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
             Path(review_dir).mkdir(parents=True, exist_ok=True)
             (Path(review_dir) / 'failed.check.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
         raise ValueError('Motion Canvas: ' + '; '.join(result.get('errors', ['Browser check failed'])))
+    if contact_plan:
+        contacts.review(output, Path(review_dir), contact_plan, result, request)
     return result
 
 
 def reference_options():
     return {'enabled': os.getenv('MOTION_CANVAS_REFERENCE_IMAGES', '').lower() in ('1', 'true'),
+            'contacts': contacts.enabled(),
             'supported': os.getenv('CODEX_SUPPORTS_REFERENCE_IMAGES', '').lower() in ('1', 'true')}
 
 
@@ -436,14 +445,24 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             visible_frames.update([saved['gif']] if saved.get('gif') else saved['frames'])
         reference_assets = [row for row in assets if not row.get('role', '').startswith('kit_media')
                             or row['id'] in visible_frames]
-        references, reference_status = scene_reference_sheet(output, index, reference_assets, request)
-        if references:
+        with phase_usage(phase['id']):
+            contact_plan = contacts.prepare(output, phase, index, reference_assets, media, request)
+        references, reference_status = scene_reference_sheet(output, phase['id'], reference_assets, request)
+        if contact_plan:
+            references = contact_plan['images'] + references
+            reference_status = 'measured contact references'
+            prompt += contacts.instructions(contact_plan)
+        elif references:
             prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
+        if references:
             (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
         decisions = {'layers': phase.get('render_plan', []), 'reference_images': reference_status,
                      'warnings': [layer['reason'] for layer in phase.get('render_plan', [])
                                   if layer.get('requested_mode')], 'visualReview': 'requires_frame_inspection'}
-        (output / f'phase_{index}.decisions.json').write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
+        if contact_plan:
+            decisions['contactAlignment'] = contact_plan['measurements']
+        decisions_path = output / f'phase_{index}.decisions.json'
+        decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
         for attempt in range(1, 4):
             response_path = output / f'phase_{index}.response_{attempt}.txt'
             with phase_usage(phase['id']):
@@ -468,8 +487,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 page = scene_page(phase, bundle, fingerprint)
                 if on_progress:
                     on_progress('checking', index - 1, len(script['phases']))
-                report = check_page(page, phase, output, motion=motion_checks(script, index),
-                                    review_dir=output / 'checks' / f'phase_{index}' / f'attempt_{attempt}')
+                with phase_usage(phase['id']):
+                    report = check_page(page, phase, output, motion=motion_checks(script, index),
+                                        review_dir=output / 'checks' / f'phase_{index}' / f'attempt_{attempt}',
+                                        contact_plan=contact_plan, request=request)
+                if contact_plan:
+                    decisions['visualReview'] = 'contacts_passed'
+                    decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
                 report['renderDecisions'] = decisions
                 saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
                 report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))
@@ -485,6 +509,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 break
             except (ValueError, KeyError) as error:
                 detail = str(error)
+                if isinstance(error, contacts.ContactMismatch):
+                    references = contact_plan['images'] + [error.preview]
+                    detail += '\nThe last attached image shows the failed composite. Correct its layout.'
                 (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
                 if attempt == 3:
                     raise ValueError(f'Phase {index}: không dựng được Motion Canvas sau 3 lần thử. {detail}') from error

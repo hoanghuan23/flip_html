@@ -269,8 +269,16 @@ class ChatTests(unittest.TestCase):
         with self.assertRaises(InvalidSupport):
             self.chat(sceneReferences=refs, composition=composition)
         self.assertNotIn('chat_pose', self.service.requests)
+        refs[0].update(layerId='STATIC_TABLEAU', assetIds=['BG', 'WORKSTATION'])
+        composition['external_assets'].append({'id': 'WORKSTATION'})
+        with self.assertRaisesRegex(InvalidSupport, r'STATIC_TABLEAU \(BG, WORKSTATION\)'):
+            self.chat(number=2, sceneReferences=refs, composition=composition)
+        self.assertNotIn('chat_pose', self.service.requests)
         self.service.plan = new_plan()
-        self.chat(number=2, sceneReferences=refs, composition=composition)
+        self.chat(number=3, sceneReferences=refs, composition=composition)
+        planning = self.service.requests['chat_plan'][0]
+        self.assertIn('SCENE REFERENCE #1 is one combined layer STATIC_TABLEAU', planning)
+        self.assertIn('members belong together in this PNG: BG, WORKSTATION', planning)
         for step in ('chat_plan', 'chat_pose', 'chat_review'):
             prompt, images = self.service.requests[step]
             self.assertIn('oblique', prompt)
