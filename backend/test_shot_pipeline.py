@@ -99,6 +99,55 @@ class ShotPipelineTests(unittest.TestCase):
         script['phases'].append(second)
         self.assertTrue(design_errors(script))
 
+    def test_standalone_layout_reaches_generation_and_review_and_invalidates_resume(self):
+        script = grouped_shot()
+        design = script['phases'][0]['scene_design']
+        design['layout'] = 'Window on left, seated actor facing laptop on right.'
+        design['contacts'] = ['actor elbow on support at (1130,650)']
+        image = self.root / 'frame.png'
+        Image.new('RGB', (320, 180), 'blue').save(image)
+        warning = {'target': 'actor', 'severity': 'warning', 'detail': 'Position differs slightly.'}
+        error = {'target': 'actor', 'severity': 'error', 'detail': 'Elbow floats above desk.'}
+        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
+            api.return_value.generate.return_value = image, {}
+            vision.return_value.vision.side_effect = [
+                {'passed': True, 'issues': [warning], 'summary': 'OK'},
+                {'passed': True, 'issues': [error], 'summary': 'Floating elbow'},
+                {'passed': True, 'issues': [], 'summary': 'OK'}]
+            PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+            prompt = api.return_value.generate.call_args.args[0]
+            self.assertIn(design['layout'], prompt)
+            self.assertIn(design['contacts'][0], prompt)
+            review = vision.return_value.vision.call_args.args[1]
+            self.assertIn(prompt, review)
+            self.assertIn('local anchors are guides', review)
+            design['layout'] = 'Window on right, seated actor facing laptop on left.'
+            PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+            self.assertEqual(api.return_value.generate.call_count, 3)
+            correction = api.return_value.generate.call_args.args[0]
+            self.assertIn(design['layout'], correction)
+            self.assertIn(error['detail'], correction)
+
+    def test_shared_kit_layer_requires_alignment_if_any_beat_has_an_overlay(self):
+        script = grouped_shot()
+        second = copy.deepcopy(script['phases'][0])
+        second.update(id=2, annotations=[{'text': 'Label'}])
+        script['phases'].append(second)
+        spec, = image_specs(script)
+        self.assertEqual(spec['phase_ids'], [1, 2])
+        self.assertFalse(spec.get('standalone_shot'))
+        second['annotations'] = []
+        second['illustration_events'] = [{'number': 1}]
+        spec, = image_specs(script)
+        self.assertFalse(spec.get('standalone_shot'))
+        script = grouped_shot()
+        layers = script['phases'][0]['scene_design']['layers']
+        layers[0]['asset_ids'].remove('room')
+        layers.append({'id': 'room', 'asset_ids': ['room'], 'render_mode': 'png', 'description': 'Room'})
+        foreground = next(a for a in image_specs(script) if a.get('kit_actor'))
+        self.assertTrue(foreground['transparent'])
+        self.assertFalse(foreground.get('standalone_shot'))
+
     def test_group_is_one_reviewed_kit_image_with_source_identity_and_cached_resume(self):
         script = grouped_shot()
         image = self.root / 'frame.png'
@@ -149,6 +198,31 @@ class ShotPipelineTests(unittest.TestCase):
             self.assertEqual(cue['composition']['shot']['contacts'], phase['scene_design']['contacts'])
             self.assertEqual(cue['composition']['shot']['camera']['orientation'], 'oblique')
             self.assertEqual('continuityReference' in cue, index == 1)
+
+    def test_support_reference_keeps_all_members_of_a_single_scene_png(self):
+        from character_media import _actor_contract
+        script = kit_shot()
+        phase = script['phases'][0]
+        phase['scene_design']['layers'][1:] = [{'id': 'tableau', 'render_mode': 'png',
+            'asset_ids': ['room', 'support'], 'description': 'Room with a desk.'}]
+        cue = phase['character_media'][0]
+        cue['interactions'][1]['relation'] = 'support'
+        cue['continuity'].update(start='standing', end='standing')
+        path = self.output / 'tableau.png'
+        path.write_bytes(png('green'))
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        row = {'file': path.name, 'phase_ids': [1], 'assetId': 'tableau',
+               'asset_ids': ['room', 'support'], 'sha256': sha}
+        (self.output / 'scene_reference_assets.json').write_text(json.dumps([row]))
+        with patch('character_media._generate', return_value={'status': 'review_passed', 'kind': 'pose',
+                'image': 'source.png', 'description': 'Resting'}) as generate:
+            prepare_media(script, self.context, self.output)
+        request = generate.call_args.args[2]
+        expected = {'assetId': 'room', 'layerId': 'tableau', 'assetIds': ['room', 'support'], 'sha256': sha}
+        self.assertEqual(request['sceneReferences'], [{**expected, 'path': str(path)}])
+        self.assertEqual(request['composition']['support_references'], [expected])
+        # Standing ignores the ground, but the desk in the same PNG still matters.
+        self.assertEqual(_actor_contract(request['composition'])['support_references'], [expected])
 
     def test_phase_edit_refreshes_only_changed_group_and_reuses_unchanged_cue(self):
         from backend.phase_edit_worker import refresh_media

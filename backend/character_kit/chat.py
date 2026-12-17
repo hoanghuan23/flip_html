@@ -108,7 +108,10 @@ def motion_reference_prompt(references):
 class InvalidSupport(ValueError):
     def __init__(self, reference):
         self.reference = reference
-        super().__init__(f"Ảnh tham chiếu {reference['assetId']} chứa chủ thể thuộc lớp khác.")
+        label = reference['assetId']
+        if reference.get('assetIds'):
+            label = f"{reference['layerId']} ({', '.join(reference['assetIds'])})"
+        super().__init__(f"Ảnh tham chiếu {label} chứa chủ thể thuộc lớp khác.")
 
 
 def scene_reference_prompt(references):
@@ -221,6 +224,13 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         planning += scene_reference_prompt(references)
         shot_supports = request.get('sceneReferences') if request.get('composition', {}).get('shot') else []
         if shot_supports:
+            for index, ref in enumerate(shot_supports[:2], 1):
+                if ref.get('assetIds'):
+                    planning += (f"\nSCENE REFERENCE #{index} is one combined layer {ref['layerId']}. "
+                                 f"All these members belong together in this PNG: {', '.join(ref['assetIds'])}. "
+                                 "This membership overrides exclusions in individual asset descriptions. "
+                                 "assetId names just one contact. Other members of this group are expected "
+                                 "here, never grounds for invalid_support. Keep them out of the actor cutout.")
             planning += ('\nInspect SCENE REFERENCEs in order. If one already depicts the separately '
                          'supplied actor or objects assigned to other layers, set invalid_support to '
                          'its 1-based index among scene references. Otherwise use null. Infer contact '

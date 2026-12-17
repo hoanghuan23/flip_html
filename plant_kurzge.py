@@ -386,7 +386,7 @@ SCHEMA
         "from": {}, "to": {}, "start": 0, "end": 0,
         "easing": "linear|easeInOut", "note": ""}
      ],
-     "scene_design": {"shot_id": "S1", "camera": {}, "lighting": "", "layout": "", "contacts": [], "layers": []},
+     "scene_design": {"shot_id": "S1", "camera": {}, "lighting": "", "layout": "", "contacts": [], "layers": [], "occlusions": []},
      "sound": ""}
   ],
   "assets": [

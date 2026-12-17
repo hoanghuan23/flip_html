@@ -176,10 +176,16 @@ def image_specs(script):
                         for item in cue.get('interactions', []) if item['owner'] == 'scene')
     omitted = grouped - separate
     from scene_design import image_layers
+    # A shared image must meet the strictest alignment requirements of all its uses.
+    standalone = {p['id'] for p in script['phases']
+                  if len(p.get('scene_design', {}).get('layers', [])) == 1
+                  and not p.get('annotations') and not p.get('illustration_events')}
     for asset in image_layers(script):
         if asset['source_id'] in omitted:
             continue
         background = asset["category"] == "background"
+        if background and asset.get('kit_actor') and standalone.issuperset(asset['phase_ids']):
+            asset['standalone_shot'] = True
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
         width, height = (tuple(asset['image_size']) if 'image_size' in asset else
                          (1920, 1080) if background else
@@ -273,6 +279,17 @@ def _layer_prompt(asset, context):
         shot['contacts'] = relations.get('contacts', [])
     if asset.get('kit_actor'):
         shot.update(pose=asset['kit_pose'], actor=asset['kit_actor'], orientation=asset['kit_view'])
+    if asset.get('standalone_shot'):
+        shot['layout'] = relations.get('layout', '')
+        return ('COMBINED STATIC LAYER. Render one complete opaque illustration with every listed '
+                'member exactly once. No captions or watermark. Reference 1 defines the sole actor '
+                'identity, body proportions, linework and outfit.\n'
+                + f"Canvas: {asset['width']}x{asset['height']}, origin top left. "
+                'Follow the shot layout for framing, relative sizes, depth and occlusion. '
+                'Member-local coordinates and exclusions describe individual parts of this one image. '
+                'Draw all contacts together, with visible physical support and natural anatomy.\n'
+                + 'SHOT: ' + json.dumps(shot, ensure_ascii=False)
+                + '\nMEMBERS: ' + json.dumps(description, ensure_ascii=False) + '\n' + style)
     role = ('COMBINED STATIC LAYER' if len(members) > 1 else 'SINGLE LAYER')
     coverage = ('Transparent cutout, preserve margins.' if asset['transparent']
                 else 'Opaque full canvas, origin top left.')
@@ -280,6 +297,10 @@ def _layer_prompt(asset, context):
         coverage += ' Unoccupied scenery. Leave contact spaces empty.'
     else:
         coverage += ' Preserve identity, anatomy and contact geometry.'
+    if view.get('foreground'):
+        coverage += (' Foreground occluder. Draw the complete near edges and supports. '
+                     'Keep all openings and gaps truly transparent for the layers behind them. '
+                     'No cutouts shaped like the actor, no floor or backdrop.')
     if asset.get('kit_actor'):
         coverage += ' Reference 1 defines the sole actor identity, body proportions, linework and outfit.'
     return (f'{role}. Render only this asset with exactly the following members. '
@@ -303,11 +324,21 @@ def _review_kit_layer(output, asset, source, candidate, prompt):
     from backend.character_kit.pipeline import Service
     from token_usage import usage_stage
     label = 'shot_' + digest(asset['id'])[:16]
+    criteria = ('This is a complete still in a single PNG. No other layer must align with it. '
+                'Judge framing, relative scale, placement and occlusion visually. Planned pixel '
+                'coordinates, sizes and local anchors are guides. Differences in those numbers '
+                'alone are at most warnings. Reject wrong staging, missing or cropped required '
+                'content, implausible proportions, floating, gaps, intersections or incorrect '
+                'physical contacts. Describe observable defects, not estimated pixel deltas. '
+                'If there are only warnings, set passed=true. '
+                if asset.get('standalone_shot') else
+                'Check alignment with the fixed shot and its external contact anchors. ')
     with usage_stage('images'):
         report = Service(output / 'kit_reviews', resume=True).vision(label,
-            'Image 1 is the original kit identity. Review image 2 against this fixed shot. '
+            'Image 1 is the original kit identity. Review image 2 against this shot. '
             'Reject changed identity, anatomy or outfit, missing or duplicated members, '
-            'incorrect perspective, pose, expression or contact. Report in Vietnamese.\n' + prompt,
+            'incorrect perspective, pose, expression or contact. ' + criteria +
+            'Report in Vietnamese.\n' + prompt,
             [source, candidate], Review)
     atomic_write(output / (label + '.review.json'), json.dumps(report, ensure_ascii=False).encode())
     if not report['passed'] or any(i['severity'] == 'error' for i in report['issues']):
@@ -330,8 +361,9 @@ def _generate_kit_layer(generator, output, asset, source, prompt):
 
 def asset_prompt(script, asset, pose, style_context=None):
     from render_style import image_style_prompt
-    if asset.get('included_assets') or (asset.get('explicit_membership')
-            and asset['category'] == 'background' and 'illustration_number' not in asset):
+    if (asset.get('included_assets') or any(v.get('foreground') for v in asset.get('camera_views', []))
+            or (asset.get('explicit_membership') and asset['category'] == 'background'
+                and 'illustration_number' not in asset)):
         return _layer_prompt(asset, style_context)
     description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
                            maxsplit=1, flags=re.I)[0].strip()
