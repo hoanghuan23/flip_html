@@ -1,19 +1,14 @@
 """Persistent, serialized conversations and immutable preview revisions."""
 import hashlib
-import io
 import json
 import re
 import subprocess
 import sys
 import threading
 import uuid
-from typing import Literal
-
-from PIL import Image, ImageOps
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .output_paths import resolve_output
-from .image_store import decode_image
 from .jobs import JobManager, ROOT, now
 from .scripts import ACTIVE, ScriptJobManager
 
@@ -29,20 +24,14 @@ class OpenEdit(BaseModel):
     snapshotId: str = Field(pattern=ID)
 
 
-class EditImage(BaseModel):
-    filename: str = Field(min_length=1, max_length=255)
-    dataUrl: str = Field(max_length=5 * 1024 * 1024 * 4 // 3 + 128)
-    useAs: Literal['reference', 'asset'] = 'reference'
-
-
 class EditRevision(BaseModel):
     revision: int = Field(ge=0, strict=True)
     requestId: str = Field(pattern=ID)
 
 
 class EditMessage(EditRevision):
-    text: str = Field(default='', max_length=4000)
-    images: list[EditImage] = Field(default_factory=list, max_length=5)
+    model_config = ConfigDict(extra='forbid')
+    text: str = Field(min_length=1, max_length=4000)
     time: float = Field(default=0, ge=0, allow_inf_nan=False)
 
 
@@ -61,27 +50,6 @@ def checked_id(value):
     if not re.fullmatch(ID, value):
         raise FileNotFoundError(value)
     return value
-
-
-def prepare_images(uploads):
-    """Validate the entire batch before persisting any conversation changes."""
-    prepared = []
-    for upload in uploads:
-        try:
-            raw, extension = decode_image(upload.dataUrl)
-            with Image.open(io.BytesIO(raw)) as image:
-                if image.width * image.height > 32_000_000:
-                    raise ValueError('Ảnh nhận tối đa 32 triệu điểm ảnh.')
-                image = ImageOps.exif_transpose(image)
-                image.thumbnail((2048, 2048))
-                output = io.BytesIO()
-                image.convert('RGBA' if 'A' in image.getbands() else 'RGB').save(output, format='PNG')
-                prepared.append((upload, raw, extension, output.getvalue()))
-        except Image.DecompressionBombError as error:
-            raise ValueError('Ảnh có kích thước quá lớn.') from error
-    if sum(len(row[3]) for row in prepared) > 20 * 1024 * 1024:
-        raise ValueError('Tổng ảnh tham khảo sau chuẩn hóa tối đa 20 MB mỗi lượt.')
-    return prepared
 
 
 def validate_edit_source(output, snapshot):
@@ -196,25 +164,14 @@ class PhaseEditManager(ScriptJobManager):
             thread = session['threads'][phase_id]
             if undo and not thread['history']:
                 raise EditConflict('Phase này chưa có lần sửa để hoàn tác.')
-            if not undo and not request.text.strip() and not request.images:
-                raise ValueError('Nhập yêu cầu hoặc thêm ảnh.')
+            if not undo and not request.text.strip():
+                raise ValueError('Nhập yêu cầu sửa phase.')
             phase = next(p for p in session['snapshot']['phases'] if p['id'] == phase_id)
             if not undo and request.time > phase['duration']:
                 raise ValueError('Thời điểm preview nằm ngoài phase.')
-            images = []
-            for upload, raw, extension, thumbnail in prepare_images([] if undo else request.images):
-                image_id = uuid.uuid4().hex
-                directory = self.root / session_id / 'images' / image_id
-                directory.mkdir(parents=True)
-                (directory / f'original.{extension}').write_bytes(raw)
-                (directory / 'reference.png').write_bytes(thumbnail)
-                item = {'id': image_id, 'filename': upload.filename, 'useAs': upload.useAs,
-                        'extension': extension, 'url': f'/api/phase-edits/{session_id}/images/{image_id}'}
-                write_json(directory / 'image.json', item)
-                images.append(item)
             if not undo:
                 thread['messages'].append({'id': request.requestId, 'role': 'user', 'text': request.text.strip(),
-                                           'images': images, 'time': request.time})
+                                           'time': request.time})
             session['requests'][request.requestId] = key
             session.update(revision=session['revision'] + 1, status='queued', stage='queued', error=None,
                            operation={'id': request.requestId, 'phaseId': phase_id, 'undo': undo,
@@ -289,7 +246,7 @@ class PhaseEditManager(ScriptJobManager):
                 session['snapshotIds'].append(snapshot['id'])
             message_id = uuid.uuid4().hex
             thread['messages'].append({'id': message_id, 'role': 'assistant',
-                                       'text': result['message'], 'images': []})
+                                       'text': result['message']})
             session.update(status='succeeded', stage='completed', error=None, updatedAt=now())
             self.record_operation(session, status='succeeded', assistantMessageId=message_id,
                                   resultSnapshotId=result.get('snapshot', {}).get('id'),

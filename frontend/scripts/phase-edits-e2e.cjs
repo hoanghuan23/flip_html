@@ -1,4 +1,4 @@
-/** Phase chat, image roles, undo, reload and MP4 versioning. No paid services. */
+/** Phase text chat, undo, reload and MP4 versioning. No paid services. */
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -8,8 +8,7 @@ const {chromePath} = require('./chrome-path.cjs');
 const styles = require('../../config/style_config.json');
 const dist = path.resolve(__dirname, '../dist');
 const rootId = 'a'.repeat(32), sessionId = 'b'.repeat(32), pipelineId = 'c'.repeat(32);
-const uploads = [], renderJobs = new Map(), messages = [];
-const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7ioAAAAASUVORK5CYII=';
+const renderJobs = new Map(), messages = [];
 let root, session, serial = 20, rejectExport = false;
 const clone = value => JSON.parse(JSON.stringify(value));
 const server = http.createServer(async (req, res) => {
@@ -41,9 +40,7 @@ const server = http.createServer(async (req, res) => {
       session.operation = {phaseId, undo: action[2] === 'undo', baseSnapshotId: session.snapshot.id};
       if (action[2] === 'messages') {
         messages.push({phaseId, ...body});
-        const images = (body.images || []).map((image, i) => ({...image, id: String(i), url: png}));
-        uploads.push(...images);
-        thread.messages.push({id: body.requestId, role: 'user', text: body.text, images, time: body.time});
+        thread.messages.push({id: body.requestId, role: 'user', text: body.text, time: body.time});
       }
       return json(session, 202);
     }
@@ -75,7 +72,7 @@ function finish() {
   snapshot.editSessionId = session.id; snapshot.rootSnapshotId = rootId;
   snapshot.phases.forEach((phase, i) => {phase.url = `/api/previews/${snapshot.id}/phase_${i + 1}.html`;});
   if (undo) thread.history.pop(); else thread.history.push(baseSnapshotId);
-  thread.messages.push({id: 'assistant-' + serial, role: 'assistant', text: undo ? 'Đã hoàn tác phase.' : 'Đã sửa phase.', images: []});
+  thread.messages.push({id: 'assistant-' + serial, role: 'assistant', text: undo ? 'Đã hoàn tác phase.' : 'Đã sửa phase.'});
   session.snapshot = snapshot; session.snapshotIds.push(snapshot.id); session.status = 'succeeded'; session.stage = 'completed';
   return snapshot.id;
 }
@@ -120,20 +117,14 @@ function finish() {
     assert.equal(renderJobs.size, 1);
     await chooseOtherPhase();
     await click('Sửa phase này');
-    await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Dùng ảnh này làm nền');
-    const chooserPromise = page.waitForFileChooser(); await click('Thêm ảnh');
-    const chooser = await chooserPromise;
-    const temporary = path.join(require('node:os').tmpdir(), `phase-chat-${process.pid}.png`);
-    fs.writeFileSync(temporary, Buffer.from(png.split(',')[1], 'base64'));
-    try {
-      await chooser.accept([temporary]);
-      await page.waitForSelector('[class*="phaseAttachments"] input[type="checkbox"]');
-    } finally {fs.unlinkSync(temporary);}
-    await page.click('[class*="phaseAttachments"] input[type="checkbox"]');
+    await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Đổi nền sang màu tím');
+    assert.equal(await page.$$('[class*="phaseChat"] input[type="file"]').then(nodes => nodes.length), 0);
+    assert.equal(await disabled('Gửi'), false);
     await click('Gửi');
     await waitWorking();
     assert.equal(await disabled('Xuất video'), true);
-    assert.equal(messages[0].phaseId, '2'); assert.equal(uploads[0].useAs, 'asset');
+    assert.equal(messages[0].phaseId, '2'); assert.equal(messages[0].text, 'Đổi nền sang màu tím');
+    assert.equal('images' in messages[0], false);
     const first = finish();
     await waitReady();
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].snapshot.id === id, {}, first);
@@ -156,9 +147,9 @@ function finish() {
     assert.ok(!(await page.content()).includes('Kịch bản hoặc phong cách đã thay đổi'));
     assert.equal(await disabled('Xuất video'), false, 'Reload must retain export access to the edited revision');
     await click('Sửa phase này');
-    assert.equal(await page.$eval('[aria-label="Hội thoại sửa phase"]', node => node.textContent.includes('Dùng ảnh này làm nền')), false);
+    assert.equal(await page.$eval('[aria-label="Hội thoại sửa phase"]', node => node.textContent.includes('Đổi nền sang màu tím')), false);
     await chooseOtherPhase();
-    await page.waitForFunction(() => document.querySelector('[aria-label="Hội thoại sửa phase"]')?.textContent.includes('Dùng ảnh này làm nền'));
+    await page.waitForFunction(() => document.querySelector('[aria-label="Hội thoại sửa phase"]')?.textContent.includes('Đổi nền sang màu tím'));
     await click('Hoàn tác lần sửa gần nhất');
     await waitWorking();
     const undone = finish(); await waitReady();
@@ -180,6 +171,6 @@ function finish() {
     assert.equal(await page.$eval('[class*="phaseChat"]', node => node.getBoundingClientRect().width <= 430), true);
     await page.screenshot({path: path.join(require('node:os').tmpdir(), 'phase-chat-mobile.png'), fullPage: true});
     assert.deepEqual(errors, []);
-    console.log('Phase chat E2E passed: export unlock, image upload/use, phase isolation, undo, reload, old pipeline, manual re-export and mobile layout.');
+    console.log('Phase chat E2E passed: export unlock, text-only request, phase isolation, undo, reload, old pipeline, manual re-export and mobile layout.');
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

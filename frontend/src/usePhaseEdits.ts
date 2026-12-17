@@ -4,9 +4,7 @@ import { useStudio } from "./store";
 import { type PipelineUsage, type PreviewSnapshot, type ProjectDraft, type RenderJob } from "./types";
 import { previewMatchesSource } from "./previewState";
 
-export interface PendingPhaseImage { filename: string; dataUrl: string; useAs: "reference" | "asset" }
-export interface PhaseChatImage { id: string; filename: string; url: string; useAs: "reference" | "asset" }
-export interface PhaseMessage { id: string; role: "user" | "assistant"; text: string; images: PhaseChatImage[]; time?: number }
+export interface PhaseMessage { id: string; role: "user" | "assistant"; text: string; time?: number }
 export interface PhaseEditSession {
   id: string; projectId: string; rootSnapshotId: string; snapshotIds: string[];
   snapshot: PreviewSnapshot; revision: number; stage: string; error: string | null;
@@ -16,7 +14,7 @@ export interface PhaseEditSession {
 }
 export interface PhaseEditing {
   session?: PhaseEditSession; busy: boolean; error: string; unavailable: string;
-  send: (phaseId: string, text: string, images: PendingPhaseImage[], time: number) => Promise<boolean>;
+  send: (phaseId: string, text: string, time: number) => Promise<boolean>;
   undo: (phaseId: string) => Promise<boolean>;
 }
 const active = (value?: PhaseEditSession) => value?.status === "queued" || value?.status === "running";
@@ -123,6 +121,6 @@ export function usePhaseEdits(project: ProjectDraft, successfulExport?: RenderJo
   }
   return { session, busy: submitting || active(session) || !!project.phaseEditBusy,
     error: error || session?.error || "", unavailable,
-    send: (phaseId, text, images, time) => perform(phaseId, { text, images, time }),
+    send: (phaseId, text, time) => perform(phaseId, { text, time }),
     undo: phaseId => perform(phaseId, {}, true) };
 }

@@ -60,12 +60,10 @@ npm run test:script-revisions
 ### Sửa từng phase bằng chat
 
 Sau lần xuất MP4 thành công đầu tiên, mở **Xem HTML animation theo cảnh**, chọn
-phase rồi bấm **Sửa phase này**. Mỗi phase có hội thoại riêng, có thể gửi mô tả
-và tối đa 5 ảnh JPG/PNG/WEBP mỗi lượt (5 MB và 32 triệu pixel mỗi ảnh). Ảnh mặc
-định là tham khảo; chọn **Dùng ảnh này trong phase** nếu muốn dùng chính ảnh đó.
-AI nhận cả ảnh chụp preview tại thời điểm đang xem. Dịch vụ văn bản phải hỗ trợ
-`reference_images`, giống chat tạo phong cách. Dịch vụ ảnh hiện tại được gọi khi
-cần tạo ảnh mới, có thể nhận ảnh đính kèm hoặc tài nguyên cũ làm tham khảo.
+phase rồi bấm **Sửa phase này**. Mỗi phase có hội thoại riêng, nhận yêu cầu
+bằng chữ, không hỗ trợ đính kèm ảnh. AI nhận ảnh chụp preview tại thời điểm
+đang xem. Dịch vụ văn bản phải hỗ trợ `reference_images`. Dịch vụ ảnh hiện tại
+được gọi khi cần tạo ảnh mới từ mô tả, có thể dùng tài nguyên cũ làm tham khảo.
 
 Chỉnh sửa giữ nguyên lời đọc, audio, thời lượng và thứ tự các phase. Kết quả chỉ
 được áp dụng sau khi biên dịch và kiểm tra trình duyệt thành công; lỗi có tối đa
@@ -107,9 +105,8 @@ chỉ xử lý một yêu cầu và dùng revision cùng `requestId` để chố
 API: `POST /api/phase-edits` nhận `{projectId, snapshotId}` để mở phiên;
 `GET /api/phase-edits/<id>` lấy trạng thái, snapshot và hội thoại;
 `POST /api/phase-edits/<id>/phases/<phaseId>/messages` nhận
-`{revision, requestId, text, time, images: [{filename, dataUrl, useAs}]}`;
-`POST .../undo` nhận `{revision, requestId}`. Ảnh được phục vụ qua
-`GET /api/phase-edits/<id>/images/<imageId>`. Backend kiểm tra dự án sở hữu
+`{revision, requestId, text, time}` với `text` bắt buộc có chữ;
+`POST .../undo` nhận `{revision, requestId}`. Backend kiểm tra dự án sở hữu
 snapshot và lần xuất thành công trước khi mở phiên. Token chỉnh sửa được ghi
 riêng ở giai đoạn `phase_edits`, có phân bổ theo phase và tính cả lượt gọi lỗi.
 

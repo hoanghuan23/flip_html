@@ -17,8 +17,7 @@ project.snapshot = { id: "a".repeat(32), revision: "c".repeat(64), projectId: pr
   phases: [{ id: "1", name: "Cảnh một", duration: 2, url: "/phase.html" }] };
 const session: PhaseEditSession = { id: "d".repeat(32), projectId: project.id, rootSnapshotId: project.snapshot.id,
   snapshotIds: [project.snapshot.id], snapshot: project.snapshot, revision: 1, stage: "completed", status: "succeeded",
-  error: null, tokenUsage: {}, threads: { "1": { messages: [{ id: "user", role: "user", text: "Sửa nền",
-    images: [{ id: "image", filename: "ref.png", url: "/ref.png", useAs: "reference" }] }], history: [project.snapshot.id] } } };
+  error: null, tokenUsage: {}, threads: { "1": { messages: [{ id: "user", role: "user", text: "Sửa nền" }], history: [project.snapshot.id] } } };
 const editing: PhaseEditing = { session, busy: false, error: "", unavailable: "", send: async () => true, undo: async () => true };
 const editButton = (html: string) => html.match(/<button[^>]*>[^<]*<svg[\s\S]*?Sửa phase này<\/button>/)?.[0]?.split("<button").at(-1);
 
@@ -31,9 +30,11 @@ it("removes obsolete actions and unlocks the edit button only for an eligible se
   expect(editButton(render({ ...editing, busy: true }))).toContain("disabled");
 });
 
-it("shows phase-local history, uploaded images and undo", () => {
+it("shows phase-local text history and undo without image attachments", () => {
   const html = renderToStaticMarkup(<PhaseChat phaseId="1" phaseName="Cảnh một" time={1} editing={editing} onClose={() => {}}/>);
-  expect(html).toContain("Sửa nền"); expect(html).toContain('src="/ref.png"');
+  expect(html).toContain("Sửa nền"); expect(html).not.toContain("Thêm ảnh");
+  expect(html).not.toContain('type="file"');
+  expect(html).not.toContain("<img");
   expect(html).toContain("Hoàn tác lần sửa gần nhất");
   const other = renderToStaticMarkup(<PhaseChat phaseId="2" phaseName="Cảnh hai" time={0} editing={editing} onClose={() => {}}/>);
   expect(other).not.toContain("Sửa nền"); expect(other).not.toContain('src="/ref.png"');

@@ -1,4 +1,4 @@
-"""Phase isolation, image roles, publication, undo and API recovery without paid AI."""
+"""Phase isolation, text requests, publication, undo and API recovery without paid AI."""
 import base64
 import copy
 import hashlib
@@ -93,7 +93,7 @@ class PhaseEditTests(unittest.TestCase):
             return {'passed': True}
         def request(prompt, **kwargs):
             self.prompts.append(prompt)
-            self.assertIn('reference_images', kwargs)
+            self.assertEqual(len(kwargs['reference_images']), 1)
             with track_request() as observe:
                 observe({'usage': {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 2}})
                 return json.dumps(next(responses))
@@ -166,11 +166,16 @@ class PhaseEditTests(unittest.TestCase):
                     finally:
                         path.write_bytes(original)
 
-    def test_all_images_validated_before_chat_is_changed(self):
-        with self.assertRaises(ValueError):
-            self.message(images=[{'filename': 'good.png', 'dataUrl': image_data()}, {'filename': 'bad.png', 'dataUrl': 'invalid'}])
+    def test_messages_require_text_and_reject_attachments_without_mutation(self):
+        for payload in ({'text': ''}, {'text': '   '},
+                        {'text': 'Sửa nền', 'images': []},
+                        {'text': 'Sửa nền', 'images': [{'filename': 'ref.png', 'dataUrl': image_data()}]}):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                self.message(**payload)
         self.assertEqual(self.manager.read(self.session['id'])['revision'], 0)
+        self.assertEqual(self.manager.read(self.session['id'])['threads']['1']['messages'], [])
         self.assertFalse((self.directory / 'images').exists())
+        self.submit_worker.assert_not_called()
 
     def test_question_keeps_snapshot_and_tracks_cost_once(self):
         self.message()
@@ -223,42 +228,29 @@ class PhaseEditTests(unittest.TestCase):
             finally:
                 manager.close()
 
-    def test_direct_upload_is_phase_local_and_keeps_original_pixels(self):
-        self.message('2', images=[{'filename': 'ref.png', 'dataUrl': image_data(), 'useAs': 'asset'}])
-        current = self.manager.read(self.session['id'])
-        image = current['threads']['2']['messages'][0]['images'][0]
-        result = self.process(iter([{'intent': 'edit', 'message': 'Đã thêm ảnh.',
-            'assets': [{'name': 'Ảnh người dùng', 'sourceImageId': image['id']}]}, {'code': CODE + '\n// photo'}]))
-        output = resolve_output(self.storage / 'previews', result['snapshot']['id'])
-        row = mc.load_assets(output)[-1]
-        self.assertTrue(row['id'].startswith('edit_'))
-        with Image.open(output / row['file']) as stored:
-            self.assertEqual(stored.getpixel((0, 0))[:3], (196, 93, 139))
-        self.assertEqual(read_json(output / 'phase_1.scene.json')['bundle'],
-                         read_json(resolve_output(self.storage / 'previews', self.snapshot['id']) / 'phase_1.scene.json')['bundle'])
-        self.assertEqual(result['snapshot']['assetMode'], 'mixed')
+    def test_legacy_chat_images_are_ignored_and_current_frame_still_reaches_ai(self):
+        self.message()
+        session = self.manager.read(self.session['id'])
+        session['threads']['1']['messages'][0]['images'] = [
+            {'id': 'd' * 32, 'filename': 'old.png', 'useAs': 'asset', 'url': '/old.png'}]
+        self.manager.write(session['id'], session)
+        result = self.process(iter([{'intent': 'answer', 'message': 'Bạn muốn dùng màu nào?'}]))
+        self.assertEqual(result['snapshot'], self.snapshot)
+        self.assertNotIn('old.png', self.prompts[0])
+        self.assertIn('current-preview', self.prompts[0])
 
-    def test_reference_only_image_cannot_be_silently_inserted(self):
-        self.message(images=[{'filename': 'ref.png', 'dataUrl': image_data()}])
-        image = self.manager.read(self.session['id'])['threads']['1']['messages'][0]['images'][0]
-        with self.assertRaisesRegex(ValueError, 'chỉ dùng tham khảo'):
-            self.process(iter([{'intent': 'edit', 'message': 'Dùng ảnh.',
-                                'assets': [{'name': 'Ảnh', 'sourceImageId': image['id']}]}] * 3))
-        self.assertEqual(self.manager.read(self.session['id'])['snapshot'], self.snapshot)
-
-    def test_image_generation_reuses_reference_without_changing_existing_artwork(self):
-        self.message(images=[{'filename': 'ref.png', 'dataUrl': image_data()}])
-        image = self.manager.read(self.session['id'])['threads']['1']['messages'][0]['images'][0]
+    def test_image_generation_from_text_keeps_existing_artwork(self):
+        self.message(text='Thêm nền màu tím.')
         def generate(generator, prompt, **kwargs):
-            self.assertEqual(kwargs['reference_images'], [self.directory / 'images' / image['id'] / 'reference.png'])
+            self.assertEqual(kwargs['reference_images'], [])
             self.assertIn('SAVED STYLE', prompt)
             destination = generator.output_dir / 'new.png'
-            destination.parent.mkdir(parents=True)
+            destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(base64.b64decode(image_data().split(',')[1]))
             return destination, {}
         with patch('image_asset_generator.ImageAssetGenerator.generate', autospec=True, side_effect=generate) as generated:
             result = self.process(iter([{'intent': 'edit', 'message': 'Đã tạo nền.', 'assets': [{
-                'name': 'Nền mới', 'category': 'background', 'prompt': 'Nền màu tím', 'referenceImageIds': [image['id']]}]}, {'code': CODE}]))
+                'name': 'Nền mới', 'category': 'background', 'prompt': 'Nền màu tím'}]}, {'code': CODE}]))
         self.assertEqual(generated.call_count, 1)
         self.assertEqual(len(mc.load_assets(resolve_output(self.storage / 'previews', result['snapshot']['id']))), 1)
         self.assertEqual(mc.load_assets(resolve_output(self.storage / 'previews', self.snapshot['id'])), [])
@@ -331,14 +323,19 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual(phase['audio']['duration'], 1.25)
         self.assertIn('rearrange and reveal', self.prompts[-1])
 
+    def generate_asset(self, *args, **kwargs):
+        destination = self.storage / 'generated.png'
+        destination.write_bytes(base64.b64decode(image_data().split(',')[1]))
+        return destination, {}
+
     def test_new_asset_can_be_targeted_by_planned_id(self):
-        self.message(images=[{'filename': 'ref.png', 'dataUrl': image_data(), 'useAs': 'asset'}])
-        image = self.manager.read(self.session['id'])['threads']['1']['messages'][0]['images'][0]
+        self.message(text='Thêm ảnh mới xuất hiện dần.')
         action = {'target': 'new_photo', 'type': 'fade', 'start': 0, 'end': 1,
                   'from': {'opacity': 0}, 'to': {'opacity': 1}}
-        result = self.process(iter([{'intent': 'edit', 'message': 'Thêm ảnh.',
-            'assets': [{'assetId': 'new_photo', 'name': 'Ảnh', 'sourceImageId': image['id']}],
-            'actions': [action]}, {'code': CODE}]))
+        with patch('image_asset_generator.ImageAssetGenerator.generate', side_effect=self.generate_asset):
+            result = self.process(iter([{'intent': 'edit', 'message': 'Thêm ảnh.',
+                'assets': [{'assetId': 'new_photo', 'name': 'Ảnh', 'prompt': 'Ảnh màu tím'}],
+                'actions': [action]}, {'code': CODE}]))
         output = resolve_output(self.storage / 'previews', result['snapshot']['id'])
         script = read_json(output / 'kich_ban.json')
         self.assertEqual(script['phases'][0]['actions'], [action])
@@ -346,17 +343,17 @@ class PhaseEditTests(unittest.TestCase):
         self.assertEqual([a['id'] for a in script['assets']], ['CLOUD', 'new_photo'])
 
     def test_generated_asset_keeps_its_own_id_when_referencing_another_asset(self):
-        self.message(images=[{'filename': 'ref.png', 'dataUrl': image_data(), 'useAs': 'asset'}])
-        image = self.manager.read(self.session['id'])['threads']['1']['messages'][0]['images'][0]
+        self.message(text='Thêm ảnh và nền theo ảnh vừa tạo.')
         def generate(generator, prompt, **kwargs):
-            self.assertEqual([path.name for path in kwargs['reference_images']], ['photo_ref.png'])
+            self.assertEqual([path.name for path in kwargs['reference_images']],
+                             [] if 'Ảnh màu tím' in prompt else ['photo_ref.png'])
             destination = generator.output_dir / 'new.png'
-            destination.parent.mkdir(parents=True)
+            destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(base64.b64decode(image_data().split(',')[1]))
             return destination, {}
         with patch('image_asset_generator.ImageAssetGenerator.generate', autospec=True, side_effect=generate):
             result = self.process(iter([{'intent': 'edit', 'message': 'Thêm ảnh và nền.', 'assets': [
-                {'assetId': 'photo_ref', 'name': 'Ảnh gốc', 'sourceImageId': image['id']},
+                {'assetId': 'photo_ref', 'name': 'Ảnh gốc', 'prompt': 'Ảnh màu tím'},
                 {'assetId': 'new_bg', 'name': 'Nền', 'prompt': 'Tạo nền theo ảnh.', 'referenceAssetIds': ['photo_ref']},
             ]}, {'code': CODE}]))
         output = resolve_output(self.storage / 'previews', result['snapshot']['id'])
@@ -373,7 +370,6 @@ class PhaseEditTests(unittest.TestCase):
             {'assets': [{'assetId': 'CLOUD', 'name': 'Collision'}]},
             {'assets': [{'name': 'Thiếu mô tả'}]},
             {'assets': [{'name': 'Ảnh', 'prompt': 'Tạo ảnh', 'referenceAssetIds': ['unknown']}]},
-            {'assets': [{'name': 'Ảnh', 'prompt': 'Tạo ảnh', 'referenceImageIds': ['unknown']}]},
             {'characterMedia': [{'assetId': 'unknown', 'kind': 'pose'}]},
         ]
         for changes in invalid:
@@ -400,18 +396,24 @@ class PhaseEditTests(unittest.TestCase):
 
 class PhaseEditApiTests(unittest.TestCase):
     setUp = PhaseEditTests.setUp
-    def test_api_routes_and_image_access(self):
+    def test_api_routes_accept_text_and_remove_image_access(self):
         with patch.object(JobManager, 'render'), TestClient(create_app(self.storage)) as client:
             opened = client.post('/api/phase-edits', json={'projectId': 'project-one', 'snapshotId': self.snapshot['id']})
             self.assertEqual(opened.status_code, 200, opened.text)
             session = opened.json()
             url = f"/api/phase-edits/{session['id']}"
-            message = {'revision': session['revision'], 'requestId': uuid.uuid4().hex, 'text': 'Dùng ảnh này',
-                       'images': [{'filename': 'image.png', 'dataUrl': image_data(), 'useAs': 'asset'}]}
+            message = {'revision': session['revision'], 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền'}
+            for invalid in ({key: value for key, value in message.items() if key != 'text'},
+                            {**message, 'text': ''}, {**message, 'text': '   '},
+                            {**message, 'images': []},
+                            {**message, 'images': [{'filename': 'image.png', 'dataUrl': image_data()}]}):
+                self.assertEqual(client.post(url + '/phases/2/messages', json=invalid).status_code, 422)
+            self.assertEqual(client.get(url).json()['revision'], 0)
+            self.assertNotIn('/api/phase-edits/{session_id}/images/{image_id}', client.get('/openapi.json').json()['paths'])
+            self.assertEqual(client.get(url + '/images/' + 'd' * 32).status_code, 404)
             result = client.post(url + '/phases/2/messages', json=message)
             self.assertEqual(result.status_code, 202, result.text)
-            image = result.json()['threads']['2']['messages'][0]['images'][0]
-            self.assertEqual(client.get(image['url']).status_code, 200)
+            self.assertNotIn('images', result.json()['threads']['2']['messages'][0])
             self.assertEqual(client.get(url).json()['status'], 'queued')
             self.assertEqual(client.post(url + '/phases/2/messages', json=message).json()['revision'], 1)
             self.assertEqual(client.get('/api/phase-edits/not-an-id').status_code, 404)
@@ -459,8 +461,7 @@ class PhaseEditWorkerIntegrationTests(unittest.TestCase):
             try:
                 session = manager.open(OpenEdit(projectId='project-one', snapshotId=snapshot['id']))
                 manager.submit(session['id'], '2', EditMessage(revision=0, requestId=uuid.uuid4().hex,
-                    text=f'Xóa tiêu đề "{title}" và đổi màu nền xanh đậm', time=.6,
-                    images=[{'filename': 'reference.png', 'dataUrl': image_data()}]))
+                    text=f'Xóa tiêu đề "{title}" và đổi màu nền xanh đậm', time=.6))
                 deadline = time.monotonic() + 120
                 while time.monotonic() < deadline:
                     current = manager.read(session['id'])
@@ -470,7 +471,7 @@ class PhaseEditWorkerIntegrationTests(unittest.TestCase):
                 self.assertEqual(current['status'], 'succeeded', current.get('error'))
                 self.assertEqual(len(payloads), 3, 'Rendered text check must reject the unchanged title and trigger a code repair')
                 self.assertIn('must be absent', payloads[2]['prompt'])
-                self.assertEqual(len(payloads[0]['reference_images']), 2, 'Current frame and uploaded image reach the AI')
+                self.assertEqual(len(payloads[0]['reference_images']), 1, 'Current frame reaches the AI')
                 output = resolve_output(storage / 'previews', current['snapshot']['id'])
                 self.assertEqual((output / 'phase_1.tsx').read_text(), titled_code)
                 self.assertIn('#172554', (output / 'phase_2.tsx').read_text())

@@ -2642,18 +2642,10 @@
 .phaseConversation p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 4px 0; }
 .phaseUserMessage, .phaseAssistantMessage { padding: 10px; border-radius: 9px; background: white; }
 .phaseUserMessage { background: #eee7fa; }
-.phaseConversation img { max-width: 100%; max-height: 150px; object-fit: contain; border-radius: 6px; }
-.phaseConversation a { display: block; margin-top: 8px; }
-.phaseConversation a small { display: block; }
 .phaseChat form { display: flex; flex-direction: column; gap: 10px; }
 .phaseChat textarea { min-height: 100px; width: 100%; resize: vertical; padding: 10px; border: 1px solid #ded4ed; border-radius: 8px; font: inherit; font-size: 13px; box-sizing: border-box; }
 .phaseChatStatus { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #7352a1; }
 .phaseChatError { color: #ae3e53; font-size: 12px; overflow-wrap: anywhere; }
-.phaseAttachments { display: flex; flex-direction: column; gap: 8px; }
-.phaseAttachments > div { position: relative; padding: 8px; background: white; border-radius: 8px; }
-.phaseAttachments img { width: 80px; height: 65px; object-fit: contain; }
-.phaseAttachments button { position: absolute; right: 4px; top: 4px; }
-.phaseAttachments label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
 @media (max-width: 1100px) {
   .playerWithChat { grid-template-columns: 140px minmax(0, 1fr); }
   .phaseChat { grid-column: 1 / -1; }
