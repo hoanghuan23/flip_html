@@ -168,8 +168,8 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
 
 
 class GraphicsJobManager(ScriptJobManager):
-    def __init__(self, storage: Path):
-        super().__init__(storage, kind='graphics', label='đồ họa')
+    def __init__(self, storage: Path, *, event_sink=None):
+        super().__init__(storage, kind='graphics', label='đồ họa', event_sink=event_sink)
         self.storage = storage
 
     def create(self, request: GraphicsRequest, *, style_context=None):

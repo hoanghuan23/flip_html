@@ -71,7 +71,7 @@ def validate_for_ui(script):
 
 
 class ScriptJobManager:
-    def __init__(self, storage: Path, *, kind='scripts', label='kịch bản'):
+    def __init__(self, storage: Path, *, kind='scripts', label='kịch bản', event_sink=None):
         self.root = storage / kind
         self.label = label
         self.root.mkdir(parents=True, exist_ok=True)
@@ -80,6 +80,7 @@ class ScriptJobManager:
         self.process = None
         self.process_job_id = None
         self.stopping = False
+        self.event_sink = event_sink
         for path in self.root.glob('*/job.json'):
             data = json.loads(path.read_text(encoding='utf-8'))
             if data['status'] in ACTIVE:
@@ -98,6 +99,8 @@ class ScriptJobManager:
         temporary = path.with_suffix('.tmp')
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         temporary.replace(path)
+        if self.event_sink:
+            self.event_sink(data.get('projectId'))
 
     def update(self, job_id, **changes):
         with self.lock:

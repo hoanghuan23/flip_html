@@ -1,5 +1,7 @@
 # HTML preview → HyperFrames MP4
 
+Tài liệu bàn giao endpoint luồng tạo video và tiến độ SSE cho frontend khác: [docs/VIDEO_FLOW_EVENTS.md](docs/VIDEO_FLOW_EVENTS.md).
+
 Nhánh `characer-assembly` giữ giao diện React/TypeScript, backend FastAPI và luồng
 xuất video từ preview HTML có sẵn. Bố cục giao diện vẫn giữ nguyên.
 

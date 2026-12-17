@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,7 @@ import re
 import shutil
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .output_paths import resolve_output
@@ -19,6 +20,7 @@ from .graphics import GraphicsInputError, GraphicsJobManager
 from .videos import VideoJobManager
 from .projects import list_projects
 from .project_state import ProjectState, get_project_state
+from .project_events import ProjectEventBroker, stream_project_states
 
 
 def chrome_available():
@@ -44,6 +46,7 @@ def chrome_available():
 def create_app(storage_root: Path | None = None, *, templates_root: Path | None = None):
     storage = (storage_root or Path(os.environ.get('VIDEO_STORAGE_DIR', ROOT / 'storage'))).resolve()
     templates = (templates_root or ROOT / 'skills' / 'templates').resolve()
+    event_broker = ProjectEventBroker()
 
     from .style_studio import StyleStudioManager
     from .style_routes import install_style_routes
@@ -58,12 +61,13 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     async def lifespan(app):
         app.state.styles = StyleStudioManager(storage)
         app.state.character_kits = CharacterKitStudio(templates, storage=storage)
-        app.state.phase_edits = PhaseEditManager(storage)
+        app.state.phase_edits = PhaseEditManager(storage, event_sink=event_broker.publish)
         app.state.skill_improvements = SkillImprovementManager(storage, app.state.phase_edits)
-        app.state.jobs = JobManager(storage)
-        app.state.scripts = ScriptJobManager(storage)
-        app.state.graphics = GraphicsJobManager(storage)
-        app.state.videos = VideoJobManager(storage, app.state.scripts, app.state.graphics, app.state.jobs)
+        app.state.jobs = JobManager(storage, event_sink=event_broker.publish)
+        app.state.scripts = ScriptJobManager(storage, event_sink=event_broker.publish)
+        app.state.graphics = GraphicsJobManager(storage, event_sink=event_broker.publish)
+        app.state.videos = VideoJobManager(storage, app.state.scripts, app.state.graphics, app.state.jobs,
+                                          event_sink=event_broker.publish)
         try:
             yield
         finally:
@@ -124,6 +128,19 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy dự án trên máy chủ.')
         except OSError:
             raise HTTPException(503, 'Không thể đọc trạng thái dự án. Hãy thử lại.')
+
+    @app.get('/api/projects/{project_id}/events', response_class=StreamingResponse,
+             responses={200: {'content': {'text/event-stream': {'schema': {'type': 'string'}}}}})
+    async def project_events(project_id: str):
+        try:
+            await asyncio.to_thread(get_project_state, storage, project_id)
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy dự án trên máy chủ.')
+        except OSError:
+            raise HTTPException(503, 'Không thể đọc trạng thái dự án. Hãy thử lại.')
+        return StreamingResponse(stream_project_states(storage, event_broker, project_id),
+                                 media_type='text/event-stream',
+                                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/previews', status_code=202, deprecated=True)
     @app.post('/api/graphics', status_code=202)

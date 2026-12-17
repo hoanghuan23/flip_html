@@ -120,8 +120,8 @@ def validate_edit_source(output, snapshot):
 
 
 class PhaseEditManager(ScriptJobManager):
-    def __init__(self, storage):
-        super().__init__(storage, kind='phase_edits', label='chỉnh sửa phase')
+    def __init__(self, storage, *, event_sink=None):
+        super().__init__(storage, kind='phase_edits', label='chỉnh sửa phase', event_sink=event_sink)
         self.storage = storage
         for path in self.root.glob('*/job.json'):
             session = read_json(path)

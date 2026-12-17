@@ -25,7 +25,7 @@ class PreviewNotFoundError(FileNotFoundError):
 
 
 class JobManager:
-    def __init__(self, storage: Path):
+    def __init__(self, storage: Path, *, event_sink=None):
         self.storage = storage
         self.jobs = storage / 'exports'
         self.jobs.mkdir(parents=True, exist_ok=True)
@@ -35,6 +35,7 @@ class JobManager:
         self.process = None
         self.process_job_id = None
         self.stopping = False
+        self.event_sink = event_sink
         for path in self.jobs.glob('*/job.json'):
             data = json.loads(path.read_text(encoding='utf-8'))
             if data['status'] in ('queued', 'running'):
@@ -72,6 +73,8 @@ class JobManager:
         temporary = path.with_suffix('.tmp')
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
         temporary.replace(path)
+        if self.event_sink:
+            self.event_sink(data.get('projectId'))
 
     def create(self, request: ExportRequest):
         with self.lock:

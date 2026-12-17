@@ -1,20 +1,21 @@
 # Tổng quan API dành cho frontend
 
-Tài liệu này giúp nắm các chức năng và thứ tự kết nối. Khi cần kiểu dữ liệu, ví dụ JSON hoặc lỗi chi tiết, xem [FRONTEND_API_GUIDE.md](FRONTEND_API_GUIDE.md). Đối chiếu source hiện tại ngày 16/12/2026.
+Tài liệu này giúp nắm các chức năng và thứ tự kết nối. Khi cần kiểu dữ liệu, ví dụ JSON hoặc lỗi chi tiết, xem [FRONTEND_API_GUIDE.md](FRONTEND_API_GUIDE.md). Luồng tạo video và SSE được tóm tắt riêng trong [VIDEO_FLOW_EVENTS.md](VIDEO_FLOW_EVENTS.md). Đối chiếu source hiện tại ngày 17/12/2026.
 
 ## 1. Có bao nhiêu API cần tích hợp?
 
-Backend chính có **57 endpoint**, tính mỗi cặp method + đường dẫn là một endpoint. Tham số khác nhau không được tính thành API mới: phát và tải MP4 bằng `/file` vẫn là một endpoint.
+Backend chính có **58 endpoint**, tính mỗi cặp method + đường dẫn là một endpoint. Tham số khác nhau không được tính thành API mới: phát và tải MP4 bằng `/file` vẫn là một endpoint.
 
 Nếu dùng API tổng hợp và hỗ trợ toàn bộ tính năng giao diện được mô tả bên dưới, bộ API bàn giao gồm:
 
 - **34 API nghiệp vụ JSON:** gửi yêu cầu, đọc danh sách, lấy trạng thái và hội thoại.
+- **1 luồng SSE:** backend đẩy trạng thái dự án khi tác vụ thay đổi.
 - **9 đường dẫn tài nguyên:** ảnh, HTML preview, audio và MP4; trình duyệt tải theo URL được trả về.
-- Tổng cộng **43 endpoint dành cho giao diện**, bao gồm các lựa chọn tùy theo tính năng muốn triển khai. Đây không phải 43 API đều bắt buộc cho mọi giao diện.
+- Tổng cộng **44 endpoint dành cho giao diện**, bao gồm các lựa chọn tùy theo tính năng muốn triển khai. Đây không phải 44 API đều bắt buộc cho mọi giao diện.
 
-**14 endpoint còn lại:** 10 API chạy từng bước hoặc đọc riêng (có thể dùng thay cách tổng hợp), 1 API kiểm tra hệ thống và 3 API cũ. Tổng: **43 + 10 + 1 + 3 = 57**.
+**14 endpoint còn lại:** 10 API chạy từng bước hoặc đọc riêng (có thể dùng thay cách tổng hợp), 1 API kiểm tra hệ thống và 3 API cũ. Tổng: **44 + 10 + 1 + 3 = 58**.
 
-**Để bắt đầu:** màn hình tạo video và xem/tải MP4 cơ bản cần **4 endpoint số 1, 3, 4 và 7**. Các chức năng upload, thư viện, chat và chỉnh sửa bổ sung API theo từng nhóm bên dưới.
+**Để bắt đầu:** luồng tạo video với tiến độ SSE và xem/tải MP4 cần **4 endpoint số 3, 4, 7 và 58**; thêm số 1 nếu lấy danh sách phong cách từ backend này, số 11 nếu tải ảnh. Các chức năng thư viện, chat và chỉnh sửa bổ sung API theo từng nhóm bên dưới.
 
 Chưa tính các trang tài liệu API và giao diện web có sẵn vào con số trên. Không có một bộ API HTTP “nội bộ” riêng được bảo vệ; các API thành phần vẫn gọi được nhưng thường không cần gọi từ luồng tạo video tổng hợp.
 
@@ -28,11 +29,11 @@ Chưa tính các trang tài liệu API và giao diện web có sẵn vào con s�
 - **Thành phần / đọc riêng:** không cần gọi thêm nếu API tổng hợp đã cung cấp đủ dữ liệu.
 - **Cũ:** frontend mới không cần tích hợp.
 
-Nhãn nằm ở cột **Mục đích sử dụng** để các bảng luôn có đúng 5 cột. Số thứ tự chạy xuyên suốt để đối chiếu đủ 57 endpoint.
+Nhãn nằm ở cột **Mục đích sử dụng** để các bảng luôn có đúng 5 cột. Số 1–57 giữ nguyên để đối chiếu tài liệu trước; SSE mới là số 58.
 
 `{...}` trong URL là mã lấy từ lần gọi trước. Trường ghi “nếu có” có thể bỏ qua. “Theo dõi định kỳ” (polling) là gọi GET lặp lại để cập nhật kết quả.
 
-## 2. Tạo video cơ bản — 9 endpoint
+## 2. Tạo video cơ bản — 10 endpoint
 
 Người dùng nhập nội dung, chọn phong cách và bấm **Tạo**. Backend tự xử lý đến MP4; giao diện không phải gọi từng bước tạo kịch bản, đồ họa và xuất video.
 
@@ -41,14 +42,15 @@ Người dùng nhập nội dung, chọn phong cách và bấm **Tạo**. Backen
 | 1 | `GET /api/style-config` | **Bắt buộc:** hiển thị các lựa chọn phong cách. | Không có. | Nhóm chủ đề (`categories`), phong cách (`styles`) và lựa chọn mặc định. |
 | 2 | `GET /api/styles/{style_id}/preview` | **Tài nguyên, tùy chọn:** ảnh mẫu trên thẻ phong cách. | Mã phong cách đã chọn. | File ảnh mẫu. |
 | 3 | `POST /api/videos` | **Bắt buộc:** nút Tạo video. | Mã dự án (`projectId`), nội dung (`content`), nhóm (`categoryId`), phong cách (`styleId`). Thêm danh sách ảnh (`images`) hoặc mã kịch bản đã lưu (`scriptId`) nếu có. | Mã tác vụ video (`id`), trạng thái (`status`) và bước đang xử lý (`stage`). |
-| 4 | `GET /api/projects/{project_id}/state` | **Bắt buộc với cách tích hợp tổng hợp:** cập nhật toàn màn hình dự án. | Mã dự án trong URL. | Công việc đang chạy (`activeTasks`), kịch bản (`script`), đồ họa (`graphics`), preview (`preview`), lần xuất mới (`export`), video thành công gần nhất (`lastSuccessfulExport`) và lỗi. |
+| 4 | `GET /api/projects/{project_id}/state` | **Đọc khi mở lại hoặc mất kết nối:** lấy trạng thái hiện tại; có thể dùng để dự phòng nếu SSE không hoạt động. | Mã dự án trong URL. | Công việc đang chạy (`activeTasks`), kịch bản (`script`), đồ họa (`graphics`), preview (`preview`), lần xuất mới (`export`), video thành công gần nhất (`lastSuccessfulExport`) và lỗi. |
+| 58 | `GET /api/projects/{project_id}/events` | **Nhận tiến độ chủ động:** mở một kết nối SSE cho dự án. | Mã dự án trong URL; trình duyệt dùng `EventSource`. | Sự kiện `state` chứa toàn bộ ProjectState lúc kết nối và mỗi khi thay đổi; comment `ping` giữ kết nối. |
 | 5 | `POST /api/videos/{video_id}/cancel` | **Tùy chọn:** nút Dừng tạo video. | Mã tác vụ video; không cần nội dung gửi thêm. | Trạng thái sau yêu cầu dừng; tác vụ đang chạy chuyển sang `cancelled` khi dừng. |
 | 6 | `POST /api/exports` | **Tùy chọn ở luồng cơ bản; cần khi xuất lại sau sửa phase:** nút Xuất lại video. | Mã preview (`snapshotId`) và cấu hình xuất (`config`); có thể gửi `config` rỗng để dùng mặc định, hoặc đặt tên bằng `config.filename`. | Mã tác vụ xuất và trạng thái ban đầu. |
 | 7 | `GET /api/exports/{job_id}/file` | **Tài nguyên, bắt buộc để xem/tải MP4.** | Dùng URL video được trả về; thêm `download=true` để tải xuống. | File MP4 để phát trực tiếp hoặc tải về. |
 | 8 | `GET /api/previews/{snapshot_id}/{filename}` | **Tài nguyên, cần nếu xem animation theo cảnh.** | Dùng URL trong danh sách cảnh preview (`phases[].url`). | HTML của cảnh để hiển thị trong iframe. |
 | 9 | `GET /api/previews/{snapshot_id}/assets/{asset_path:path}` | **Tài nguyên, đi kèm preview:** tải audio, ảnh và các tài nguyên của cảnh. | Dùng URL backend trả về; trang preview cũng tự tải các tài nguyên cần thiết. | File audio, ảnh hoặc tài nguyên tương ứng. |
 
-**Thao tác trên giao diện:** mở màn hình → lấy danh sách phong cách → nhập nội dung → bấm Tạo → lưu mã tác vụ → theo dõi `/state` → hiển thị cảnh và MP4 khi có kết quả. Lần tạo đầu đã tự xuất MP4; chỉ gọi `/exports` khi muốn xuất lại. Có thể bỏ phần HTML preview nếu giao diện chỉ cần xem MP4.
+**Thao tác trên giao diện:** mở màn hình → chọn phong cách → nhập nội dung → bấm Tạo → lưu mã tác vụ → mở `/events` để nhận trạng thái → hiển thị cảnh và MP4 khi có kết quả. Đọc `/state` khi mở lại trang hoặc cần khôi phục sau lỗi kết nối. Lần tạo đầu đã tự xuất MP4; chỉ gọi `/exports` khi muốn xuất lại. Có thể bỏ phần HTML preview nếu giao diện chỉ cần xem MP4.
 
 **Cách chọn kết quả:** lấy liên kết phát/tải trong `lastSuccessfulExport.result`. Nếu lần xuất mới đang chạy hoặc lỗi, video thành công trước đó vẫn có thể xem được. Preview hoặc MP4 này có thể thuộc bản nội dung cũ, nên giao diện cần phân biệt với lần tạo đang thực hiện.
 
@@ -185,10 +187,10 @@ Các GET đọc riêng cũng hữu ích khi cần theo dõi đúng mã tác vụ
 ## 11. Quy tắc theo dõi kết quả — dùng chung cho các màn hình
 
 - Gửi yêu cầu thành công, đặc biệt HTTP **202**, chỉ có nghĩa backend đã nhận việc; chưa có nghĩa video hoặc ảnh đã tạo xong.
-- Với tác vụ đang chạy, gọi GET khoảng **1,5 giây/lần**; đợi lần gọi trước xong rồi mới gọi tiếp.
+- Với luồng dự án mới, dùng `/events` để nhận trạng thái; chỉ gọi GET định kỳ nếu SSE không dùng được. Các màn hình nhân vật, phong cách và Skill vẫn dùng GET riêng.
 - Video/kịch bản/xuất MP4: dừng khi thành công (`succeeded`), lỗi (`failed`), bị dừng (`cancelled`); kịch bản còn có từ chối nội dung (`rejected`).
 - Phiên sửa phase/phong cách/Skill: theo dõi khi chờ/chạy (`queued`, `running`), dừng lượt khi xong hoặc lỗi. Sau thao tác mới thì theo dõi lại.
-- `/state`: dừng theo dõi nhanh khi không còn công việc trong `activeTasks`; đọc lại khi mở dự án hoặc sau thao tác mới. Nó không thay GET hội thoại nhân vật, phong cách hay Skill.
+- `/events` gửi trạng thái ban đầu và trạng thái mới; có thể đóng kết nối khi `activeTasks` rỗng, rồi mở lại sau thao tác mới. `/state` dùng để khôi phục hoặc dự phòng.
 - Đồ họa có thể chờ người dùng duyệt (`awaiting_confirmation`); cần nút Xác nhận, không chờ bằng polling mãi.
 - Mất mạng không đồng nghĩa backend đã dừng. Giữ kết quả đang xem và thử lại GET; đóng màn hình cũng không tự hủy tác vụ.
 
@@ -198,7 +200,7 @@ Với sửa phase, phong cách và Skill, gửi `revision` backend trả về đ
 
 1. **Địa chỉ:** môi trường local hiện dùng `http://127.0.0.1:8001`; địa chỉ triển khai do team backend cung cấp. URL tài nguyên trong response thường bắt đầu bằng `/api/...`, cần trỏ về backend.
 2. **Giao diện ở domain khác:** backend chưa bật CORS; cần thống nhất proxy cùng origin hoặc cấu hình cho phép truy cập trước khi kết nối. Hiện chưa có cơ chế đăng nhập/token bắt buộc trong các API này.
-3. **Vai trò các mã:** mã dự án dùng theo dõi `/state`; mã tác vụ video dùng Dừng; mã preview dùng Xuất; mã phiên chat dùng đọc/gửi hội thoại. Không dùng thay cho nhau.
+3. **Vai trò các mã:** mã dự án dùng theo dõi `/events` và đọc `/state`; mã tác vụ video dùng Dừng; mã preview dùng Xuất; mã phiên chat dùng đọc/gửi hội thoại. Không dùng thay cho nhau.
 4. **Giữ kết quả cũ:** sửa hoặc tạo lại bị lỗi không nên làm mất video tốt đang xem. `lastSuccessfulExport` giúp giữ video này; chỉ gắn nhãn là kết quả mới khi đúng bản nội dung/preview.
 5. **Chức năng chưa có:** CRUD dự án trên server, xóa riêng lịch sử chat nhân vật, xóa phong cách và thêm/xóa cảnh tùy ý. Chỉ đặt các nút tương ứng khi team đã thống nhất cách xử lý bổ sung.
 6. **Nhập tài liệu và xuất video:** API nhận nội dung chữ, không trực tiếp nhận DOCX/TXT để trích xuất. Giao diện cần đọc file thành chữ trước khi gửi. Xuất hiện chỉ hỗ trợ 30 FPS và chất lượng `delivery`.

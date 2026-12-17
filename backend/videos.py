@@ -28,8 +28,8 @@ def retry_after_runtime_fix(directory, job, payload, context):
 
 
 class VideoJobManager(ScriptJobManager):
-    def __init__(self, storage, scripts, graphics, exports):
-        super().__init__(storage, kind='videos', label='video')
+    def __init__(self, storage, scripts, graphics, exports, *, event_sink=None):
+        super().__init__(storage, kind='videos', label='video', event_sink=event_sink)
         self.scripts = scripts
         self.graphics = graphics
         self.exports = exports

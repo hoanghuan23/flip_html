@@ -1,6 +1,6 @@
 # Hướng dẫn API bàn giao frontend
 
-Đối chiếu source tại workspace ngày 16/12/2026. Tài liệu mô tả API đã tồn tại, gồm cả các thay đổi gom trạng thái dự án và URL MP4 hiện có. Không yêu cầu frontend đọc mã Python.
+Đối chiếu source tại workspace ngày 17/12/2026. Tài liệu mô tả API đã tồn tại, gồm cả luồng SSE trạng thái dự án và URL MP4 hiện có. Luồng tạo video tối thiểu xem [VIDEO_FLOW_EVENTS.md](VIDEO_FLOW_EVENTS.md). Không yêu cầu frontend đọc mã Python.
 
 ## Mục lục
 
@@ -14,14 +14,14 @@
 8. [Tạo và sửa phong cách](#8-tạo-và-sửa-phong-cách)
 9. [Sửa phase](#9-sửa-phase)
 10. [Cải tiến Skill](#10-cải-tiến-skill)
-11. [Thứ tự gọi và polling](#11-thứ-tự-gọi-và-polling)
+11. [Thứ tự gọi và theo dõi](#11-thứ-tự-gọi-và-theo-dõi)
 12. [Phạm vi pipeline nhân vật](#12-phạm-vi-pipeline-nhân-vật)
 13. [Tài liệu tự sinh và dịch vụ nội bộ](#13-tài-liệu-tự-sinh-và-dịch-vụ-nội-bộ)
 14. [Vấn đề và giới hạn cần thống nhất](#14-vấn-đề-và-giới-hạn-cần-thống-nhất)
 
 ## 1. Phạm vi và phân loại
 
-Backend chính `backend.app:app` có **57 cặp method + đường dẫn nghiệp vụ/tài nguyên** (tính cả 3 alias deprecated). Pipeline nhân vật nằm trong `backend/character_kit`; web thử nghiệm cũ đã được gỡ trong source hiện tại. Không tính `/docs`, `/redoc`, `/openapi.json`, route giao diện và route bắt lỗi vào 57.
+Backend chính `backend.app:app` có **58 cặp method + đường dẫn nghiệp vụ/tài nguyên** (tính cả 3 alias deprecated). Pipeline nhân vật nằm trong `backend/character_kit`; web thử nghiệm cũ đã được gỡ trong source hiện tại. Không tính `/docs`, `/redoc`, `/openapi.json`, route giao diện và route bắt lỗi vào 58.
 
 - **Frontend:** API cho tính năng người dùng; tích hợp theo màn hình cần triển khai.
 - **Thành phần:** API công khai để chạy riêng một bước; luồng tạo video đầy đủ đã được `/api/videos` điều phối. Không phải endpoint được bảo vệ dành riêng cho server.
@@ -70,6 +70,7 @@ Ví dụ JSON dùng ID, thời gian và nội dung mẫu cụ thể theo cấu t
 | Dự án/hệ thống | `GET /api/health` | Vận hành |
 | Dự án/hệ thống | `GET /api/projects` | Frontend |
 | Dự án/hệ thống | `GET /api/projects/{project_id}/state` | Frontend |
+| Dự án/hệ thống | `GET /api/projects/{project_id}/events` | Frontend, SSE |
 | Video/kịch bản/đồ họa | `POST /api/graphics` | Thành phần |
 | Preview/xuất MP4 | `POST /api/previews` | Cũ |
 | Video/kịch bản/đồ họa | `GET /api/graphics/{graphics_id}` | Thành phần |
@@ -109,7 +110,7 @@ Base URL local: `http://127.0.0.1:8001`. Đây là cấu hình chạy, không ph
 - Backend **chưa cấu hình CORS**. Frontend hiện dùng Vite proxy `/api` sang cổng 8001. Nếu giao diện ở origin khác, cần proxy cùng origin hoặc thống nhất bổ sung CORS ở tầng triển khai/backend; hiện không có biến môi trường CORS được code đọc.
 - URL trong response thường là `/api/...`. Với frontend khác origin, dùng `new URL(relativeUrl, BACKEND_ORIGIN).href` cho ảnh, iframe, audio và MP4, hoặc proxy `/api` cùng origin. Không dùng `preview_path`/`style_path`/`folder` như URL public.
 - JSON POST dùng header `Content-Type: application/json`, không dùng multipart/form-data. GET không có body. Với POST không có request model có thể bỏ body hoặc gửi `{}`.
-- Không có WebSocket/SSE theo dõi tác vụ; dùng polling HTTP GET.
+- Luồng dự án có SSE tại `/api/projects/{project_id}/events`; frontend hiện có vẫn dùng polling HTTP GET theo ID tác vụ.
 
 Cấu hình backend cần được đội vận hành chuẩn bị: Python và requirements, Node/npx, Chrome, FFmpeg/ffprobe; biến `VIDEO_STORAGE_DIR` (mặc định `storage/`), `CHROME_PATH` nếu cần, `HYPERFRAMES_COMMAND` nếu tùy chỉnh renderer; dịch vụ văn bản `CODEX_API_URL`, `CODEX_API_TOKEN`, `CODEX_MODEL`; ảnh `IMAGE_API_BASE_URL`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_QUALITY`; giọng đọc `VIENEU_VOICE` (mặc định Hải Đăng). Các biến này không phải input API frontend. `/api/health` không kiểm tra hết AI, model TTS, quyền ghi hoặc toolchain.
 
@@ -388,7 +389,7 @@ GET /api/projects
 
 ### `GET /api/projects/{project_id}/state`
 
-**Nhóm:** Frontend. **Khi gọi:** Poll màn hình dự án sau khi tạo/sửa/xuất; đọc lại khi mở dự án.
+**Nhóm:** Frontend. **Khi gọi:** Đọc lại khi mở dự án, khôi phục sau mất kết nối hoặc dùng làm dự phòng nếu SSE không hoạt động.
 
 **Output HTTP 200:** ProjectState, giải thích từng trường tại mục 3.2. Bao gồm cả export riêng và bản sửa phase.
 
@@ -448,7 +449,15 @@ GET /api/projects/demo/state
 
 **Trạng thái/lỗi:** 404: ID không hợp lệ hoặc chưa có dữ liệu server; 503: lỗi đọc filesystem.
 
-**Tích hợp:** Poll khoảng 1,5 giây khi activeTasks còn phần tử; dừng khi rỗng và đọc kết quả/lỗi. Không gom chat kit, draft phong cách, cải tiến Skill. Giữ lastSuccessfulExport nếu export mới lỗi. Kiểm tra scriptId/snapshotId/revision để biết các kết quả có cùng phiên bản không.
+**Tích hợp:** Frontend mới nên nhận tiến độ dự án qua `/events`; chỉ poll khoảng 1,5 giây khi dùng cách dự phòng. Không gom chat kit, draft phong cách, cải tiến Skill. Giữ lastSuccessfulExport nếu export mới lỗi. Kiểm tra scriptId/snapshotId/revision để biết các kết quả có cùng phiên bản không.
+
+### `GET /api/projects/{project_id}/events`
+
+**Nhóm:** Frontend, SSE. **Khi gọi:** Sau khi tạo tác vụ hoặc mở lại dự án có tác vụ đang chạy.
+
+**Output HTTP 200:** `text/event-stream`. Sự kiện `state` đầu tiên chứa toàn bộ ProjectState hiện tại; sự kiện `state` tiếp theo chứa bản mới nhất khi worker ghi thay đổi. Các cập nhật nhanh có thể gộp lại. Comment `: ping` giữ kết nối khi không có cập nhật. Khi dự án bị xóa trong lúc đang kết nối, backend gửi sự kiện `missing` và đóng luồng.
+
+**Trạng thái/lỗi:** 404 nếu dự án chưa có dữ liệu server; 503 nếu không đọc được trạng thái trước khi mở luồng. Trình duyệt tự nối lại khi mất kết nối; mỗi lần nối lại nhận bản trạng thái đầy đủ. Xem ví dụ frontend và giới hạn nhiều tiến trình trong [VIDEO_FLOW_EVENTS.md](VIDEO_FLOW_EVENTS.md).
 
 ### `POST /api/images`
 
@@ -3302,7 +3311,7 @@ Content-Type: application/json
 
 **Tích hợp:** Không cần analysisId cho reanalyze. Sau khi xong, bỏ lựa chọn dựa trên analysis cũ, dùng ID mới.
 
-## 11. Thứ tự gọi và polling
+## 11. Thứ tự gọi và theo dõi
 
 ### 11.1. Tạo và quản lý dự án
 
@@ -3329,10 +3338,10 @@ Nhập .txt/.docx hiện được frontend đọc/chuyển thành text (docx qua
 1. Chọn categoryId/styleId hợp lệ và upload ảnh trước nếu cần.
 2. POST videos với projectId/content/categoryId/styleId/images. Lưu id trả về thành videoId.
 3. Backend tự chạy script → graphics (ảnh, TTS, animation, biên dịch/kiểm tra) → export. Không POST scripts, graphics, confirm hoặc exports đồng thời cho cùng lần tạo.
-4. Poll GET projects/{projectId}/state khoảng 1,5 giây. Dùng video.status để biết pipeline đã xong, đọc script.result khi có, graphics.completed/total cho bước đồ họa, export.progress cho xuất MP4.
+4. Mở SSE GET projects/{projectId}/events. Mỗi sự kiện `state` chứa trạng thái đầy đủ: dùng video.status để biết pipeline đã xong, đọc script.result khi có, graphics.completed/total cho bước đồ họa, export.progress cho xuất MP4. Nếu SSE không dùng được, poll GET projects/{projectId}/state khoảng 1,5 giây.
 5. Có thể xem preview từng phần khi preview.phases có dữ liệu; không cho xuất lại khi complete=false.
 6. Khi video.status=succeeded, dùng lastSuccessfulExport.result.videoUrl/downloadUrl (hoặc result của export succeeded).
-7. Khi failed/cancelled, dừng vòng poll của lượt đó, hiển thị error và giữ kết quả cũ. Nếu retry sau failed, POST lại cùng payload có thể tiếp tục pipeline cũ; không đoán ID mới.
+7. Khi failed/cancelled, đóng kết nối SSE của lượt đó hoặc dừng polling dự phòng, hiển thị error và giữ kết quả cũ. Nếu retry sau failed, POST lại cùng payload có thể tiếp tục pipeline cũ; không đoán ID mới.
 8. Khi người dùng dừng, POST videos/{videoId}/cancel; hủy fetch hoặc đóng trang chỉ dừng theo dõi, không hủy worker.
 
 Sau tải lại trang, lưu/khôi phục projectId và videoId để tiếp tục theo dõi; không POST tạo mới chỉ vì UI vừa mount. Backend restart thường đánh dấu tác vụ đang chạy thành failed để thử lại; riêng kit là interrupted và dùng resume.
@@ -3364,7 +3373,7 @@ Sau tải lại trang, lưu/khôi phục projectId và videoId để tiếp tụ
 
 1. Lấy kịch bản thành công mới nhất và mã cảnh từ /state.script hoặc GET scripts/{id}.
 2. POST script-revisions với baseScriptId hiện tại, requestId mới và instruction. scope=scene cần sceneId; scope=all không nhận sceneId.
-3. Poll /state.script, hoặc GET scripts/{id mới} nếu cần theo dõi đúng tác vụ vừa gửi. Không dùng baseScriptId để poll bản sửa.
+3. Nhận /events và đọc state.script, hoặc GET scripts/{id mới} nếu cần theo dõi đúng tác vụ vừa gửi. Không dùng baseScriptId để poll bản sửa.
 4. Khi succeeded, cập nhật nội dung bằng result.sourceContent và danh sách cảnh bằng result.scenes; lưu script.id mới. Không dùng content cũ ghi đè sourceContent mới.
 5. POST videos với scriptId mới để dựng ảnh/audio/animation/MP4 phù hợp. **POST exports đơn thuần chỉ render preview cũ**, không tự đọc bản sửa script.
 6. Undo: cùng endpoint, baseScriptId là bản sửa hiện tại, operation=undo, scope=all, requestId mới; không cần instruction. Undo cũng phải poll và tạo video từ scriptId mới nếu muốn thay video.
@@ -3418,9 +3427,9 @@ Không thay lời đọc, audio, thời lượng, thứ tự phase qua chat này
 
 Không có API rollback phiên bản Skill, tải bằng chứng/receipt bằng file, hoặc sửa Skill trực tiếp từ frontend. Các file archive/journal là nội bộ.
 
-### 11.11. Quy tắc polling và retry chung
+### 11.11. Quy tắc SSE, polling dự phòng và retry chung
 
-- 1,5 giây là nhịp đề xuất theo UI hiện tại, không phải yêu cầu bắt buộc của backend. Dùng setTimeout sau mỗi request để tránh chồng GET nếu phản hồi chậm.
+- Luồng dự án mới dùng SSE; mỗi lần kết nối nhận bản trạng thái đầy đủ. 1,5 giây là nhịp polling dự phòng hoặc theo UI hiện tại, không phải yêu cầu bắt buộc của backend. Dùng setTimeout sau mỗi request để tránh chồng GET nếu phản hồi chậm.
 - Với /state, activeTasks rỗng thì dừng poll nhanh; mở lại/focus màn hình hoặc sau một POST mới thì đọc lại. Nếu có nhiều client cùng thao tác, có thể refresh chậm khi nghỉ.
 - GET từng job dừng theo bảng trạng thái mục 2.3. Riêng awaiting_confirmation phải chờ thao tác xác nhận; không poll vô hạn để mong tự chuyển trạng thái.
 - Lỗi mạng/503 không có nghĩa tác vụ đã thất bại; giữ dữ liệu tốt và retry GET có khoảng nghỉ. HTTP 404 ở ID đã lưu cần hiển thị tài nguyên không còn; không tự POST tạo mới để “sửa kết nối”.
@@ -3438,7 +3447,7 @@ Các tệp config/manifest xuất hiện qua URL được cho phép vẫn là t�
 
 ## 13. Tài liệu tự sinh và dịch vụ nội bộ
 
-### 13.1. Các route hạ tầng ngoài 57 endpoint
+### 13.1. Các route hạ tầng ngoài 58 endpoint
 
 | Method + URL | Khi dùng / input | Output / lỗi |
 | --- | --- | --- |
@@ -3534,14 +3543,14 @@ VieNeu là thư viện Python TTS local (`backend/narration.py`), không có end
 1. **Thiếu CRUD dự án phía server.** Không có POST/PATCH/DELETE project, lưu bản nháp, đổi tên project hoặc xóa lịch sử project qua API. GET projects khôi phục từ kết quả nên xóa project local có thể không xóa khỏi danh sách khôi phục server. Dự án chỉ có job đang tạo đầu tiên hoặc chỉ upload ảnh có thể chưa có trong GET projects; dùng ID đã lưu và /state để theo dõi job.
 2. **Chưa có xác thực và CORS.** Không có tài khoản, phân quyền tenant, quota hoặc rate limit trong source API. Kiểm tra project sở hữu script/snapshot là so ID dữ liệu, không xác thực người dùng. Các kiểm soát triển khai cần được team thống nhất trước khi mở qua Internet; tài liệu không giả định đã có gateway bảo vệ.
 3. **Không có xóa riêng lịch sử chat nhân vật.** Xóa nhân vật xóa cả workspace/lịch sử; gỡ output chỉ xóa publication/thẻ, dữ liệu chat riêng vẫn giữ để tiếp tục làm tham chiếu. Không có API sửa ảnh nguồn tại chỗ, unhide output hoặc tạo ảnh nguồn từ prompt không có ảnh.
-4. **API trạng thái mới chưa thay toàn bộ polling của frontend hiện có.** Helper getProjectState đã được thêm nhưng các hook cũ vẫn có GET theo ID tác vụ. Frontend mới có thể dùng /state cho màn hình dự án; chat kit/style/Skill và hội thoại phase vẫn cần các GET riêng. Dữ liệu được đọc từ nhiều file, không phải transaction snapshot đồng thời của mọi job.
+4. **SSE chưa được tích hợp vào frontend hiện có.** Backend đã có /events và /state, nhưng các hook cũ vẫn GET theo ID tác vụ. Frontend mới có thể dùng /events cho màn hình dự án, /state để khôi phục; chat kit/style/Skill và hội thoại phase vẫn cần các GET riêng. Kênh phát sự kiện hiện chỉ dùng trong một tiến trình backend; triển khai nhiều tiến trình cần pub/sub chung. Dữ liệu được đọc từ nhiều file, không phải transaction snapshot đồng thời của mọi job.
 5. **Tài liệu tự sinh chưa đầy đủ response.** Nhiều handler trả dict/FileResponse không có response_model; /openapi.json không mô tả chặt mọi output. Chỉ ProjectState có model response riêng trong nhóm mới. Catch-all nhiều method còn có thể gây cảnh báo duplicate operation ID khi sinh OpenAPI. Phân loại “thành phần/nội bộ” trong tài liệu không được thực thi bằng quyền truy cập route.
 6. **Một số lỗi metadata không được bắt hết.** Route trả JSON đọc trực tiếp từ file; record hỏng/thiếu khóa hoặc file biến mất khi đang đọc có thể dẫn tới 500, không luôn là detail string đẹp. Cần giữ kết quả tốt gần nhất và xử lý response không phải JSON. /health chỉ kiểm tra công cụ cơ bản, không xác nhận AI/TTS sẵn sàng.
 7. **Không có cập nhật Scene tự do hoặc xóa phase.** script-revisions giữ số lượng/thứ tự/ID cảnh; sửa phase giữ audio/thời lượng. Có nút UI bị vô hiệu hóa không có nghĩa đã có API xóa phase. Chưa có endpoint upload DOCX/TXT, chọn giọng theo từng request, tùy biến FPS/chất lượng ngoài 30/delivery, hoặc cấu hình kích thước video qua VideoRequest.
 8. **Dữ liệu cũ và bản khôi phục có thể thiếu metadata.** lastSuccessfulExport trong /state kiểm tra file khác rỗng; GET projects dùng logic khôi phục cũ, không kiểm tra giống hệt và chưa tận dụng mọi projectId mới lưu trực tiếp trong export. Khi source/pipeline mất hoàn toàn, hai màn hình có thể phân loại dự án khác nhau. `scriptRevision.sourceSignature`/pendingScriptRevision khôi phục trong projects dùng images=[], không bảo đảm khôi phục đầy đủ binding ảnh của bản nháp. Một số dữ liệu lịch sử thiếu createdAt, styleRevision hoặc usage; frontend cho phép thiếu trường.
 9. **Chưa có hủy tác vụ riêng cho mọi tính năng.** API cancel hiện chỉ cho video pipeline. Đóng tab không dừng worker; kit có resume cho failed/interrupted, phase/style/Skill phải gửi lượt hợp lệ mới sau lỗi. Sau server restart, đa số job active thành failed; kit active thành interrupted. Không triển khai hủy bằng AbortController thay cho cancel API.
 10. **Nội dung AI và nguồn tham khảo chưa được xác minh độc lập.** research.sources, review và kiểm tra chuyển động có phạm vi riêng; chúng không bảo đảm toàn bộ nội dung hoặc thẩm mỹ. UI nên hiển thị warnings/needs_revision đúng nghĩa thay vì coi mọi ảnh có URL là đã đạt.
-11. **Web thử nghiệm nhân vật đã gỡ.** Pipeline nhân vật hiện nằm trong backend/character_kit. Bản bàn giao chỉ liệt kê 57 endpoint hiện còn trong app chính; các route của experiments/character_kit_lab cũ không còn tồn tại. Một số câu README cũ còn nhắc experiments, không dùng làm hợp đồng API hiện tại.
+11. **Web thử nghiệm nhân vật đã gỡ.** Pipeline nhân vật hiện nằm trong backend/character_kit. Bản bàn giao chỉ liệt kê 58 endpoint hiện còn trong app chính; các route của experiments/character_kit_lab cũ không còn tồn tại. Một số câu README cũ còn nhắc experiments, không dùng làm hợp đồng API hiện tại.
 
 ### Nguồn đối chiếu trong repository
 
