@@ -95,6 +95,10 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await page.click('[aria-label="Character Cartoon"][aria-pressed]');
     await waitComposer();
     await page.waitForFunction(() => document.querySelectorAll('#phong-cach article').length === 2);
+    const search = '[aria-label="Tìm kit nhân vật"]';
+    assert.equal(await page.$eval(search, node => node.checkVisibility()), false);
+    await page.click('[aria-label="Mở rộng thư viện kit"]');
+    await page.waitForSelector(search, {visible: true});
     assert.equal(await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src), reference);
     const shared = await (await fetch(url + '/api/styles/shared/kits?origin=ai')).json();
     for (const style of ['character-cartoon', 'art-svg', 'nguoi-que', 'data-visualization']) {
@@ -105,6 +109,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await page.click('[aria-label="Art Line"][aria-pressed]');
     await page.reload({waitUntil: 'networkidle0'});
     await waitComposer();
+    assert.equal(await page.$eval(search, node => node.checkVisibility()), false, 'Library starts collapsed again after reload');
     assert.equal(await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src), reference, 'Shared selection survives reload in another style');
     assert.ok(await page.$('[aria-label="Hội thoại bộ kit"] img[alt*="Cười mỉm chính diện"]'));
     assert.equal(await page.evaluate(() => localStorage.getItem('character-kit-selected:shared')), id);

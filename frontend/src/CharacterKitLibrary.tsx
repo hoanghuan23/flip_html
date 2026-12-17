@@ -13,7 +13,7 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
   characters: KitImage[]; loading: boolean; failed: boolean; renderCard: (kit: KitImage) => ReactNode;
 }) {
   const contentId = useId();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [query, setQuery] = useState('');
   const [character, setCharacter] = useState('all');
   const [type, setType] = useState<(typeof types)[number]['id']>('all');
