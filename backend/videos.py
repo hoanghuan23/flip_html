@@ -1,0 +1,193 @@
+"""Persistent, one-click orchestration of screenplay, artwork and MP4 jobs."""
+import hashlib
+import json
+import re
+import threading
+import uuid
+
+from .jobs import now
+from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest, VideoRequest
+from .scripts import ACTIVE, ScriptJobManager
+
+
+def retry_after_runtime_fix(directory, job, payload, context):
+    """Match the saved request and style while allowing updated renderer code."""
+    try:
+        previous = json.loads((directory / 'render_config.json').read_text(encoding='utf-8'))
+        request = json.loads((directory / 'request.json').read_text(encoding='utf-8'))
+        if request != payload or previous.get('runtime_revision') == context.get('runtime_revision'):
+            return False
+        if ({k: v for k, v in previous.items() if k != 'runtime_revision'} !=
+                {k: v for k, v in context.items() if k != 'runtime_revision'}):
+            return False
+        identity = {'request': payload, 'style': previous}
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return job.get('key') == key
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+class VideoJobManager(ScriptJobManager):
+    def __init__(self, storage, scripts, graphics, exports, *, event_sink=None):
+        super().__init__(storage, kind='videos', label='video', event_sink=event_sink)
+        self.scripts = scripts
+        self.graphics = graphics
+        self.exports = exports
+        self.stop_event = threading.Event()
+
+    def view(self, job_id):
+        job = self.read(job_id)
+        for field, manager, key in (
+                ('scriptJobId', self.scripts, 'script'),
+                ('graphicsJobId', self.graphics, 'graphics'),
+                ('exportJobId', self.exports, 'export')):
+            if job.get(field):
+                try:
+                    job[key] = manager.read(job[field])
+                except FileNotFoundError:
+                    pass
+        return job
+
+    def create(self, request: VideoRequest):
+        # Preserve identities saved before the optional scriptId field existed.
+        payload = request.model_dump(exclude_none=True)
+        from render_style import load_render_context
+        context = load_render_context(request.styleId, request.categoryId)
+        identity = {'request': payload, 'style': context}
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        with self.lock, self.scripts.lock:
+            if self.stopping:
+                raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
+            from .script_revisions import RevisionConflict
+            for path in self.scripts.root.glob('*/job.json'):
+                pending = json.loads(path.read_text(encoding='utf-8'))
+                if (pending.get('projectId') == request.projectId and pending.get('baseScriptId')
+                        and pending['status'] in ACTIVE):
+                    raise RevisionConflict('Chờ sửa kịch bản hoàn tất trước khi dựng video.')
+            if request.scriptId:
+                script = self.scripts.read(request.scriptId)
+                if script['projectId'] != request.projectId or script['status'] != 'succeeded':
+                    raise RevisionConflict('Kịch bản không thuộc dự án hoặc chưa hoàn tất.')
+                if not (self.scripts.directory(request.scriptId) / 'kich_ban.json').is_file():
+                    raise ValueError('Không tìm thấy JSON kịch bản đã lưu.')
+            previous = []
+            for path in self.root.glob('*/job.json'):
+                job = json.loads(path.read_text(encoding='utf-8'))
+                if job['projectId'] == request.projectId and job['status'] in ACTIVE:
+                    return job
+                if job['status'] == 'failed' and (job.get('key') == key or
+                        retry_after_runtime_fix(path.parent, job, payload, context)):
+                    previous.append(job)
+            retry = max(previous, key=lambda row: row['updatedAt']) if previous else None
+            job_id = retry['id'] if retry else uuid.uuid4().hex
+            directory = self.root / job_id
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False), encoding='utf-8')
+            (directory / 'request.json').write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+            job = {**(retry or {}), 'id': job_id, 'projectId': request.projectId, 'key': key,
+                   'categoryId': request.categoryId, 'styleId': request.styleId,
+                   'status': 'queued', 'stage': 'script', 'error': None,
+                   'createdAt': retry['createdAt'] if retry else now(), 'updatedAt': now()}
+            if request.scriptId:
+                job['scriptJobId'] = request.scriptId
+            self.write(job_id, job)
+            self.executor.submit(self.run, job_id)
+            return job
+
+    def existing(self, job_id, field, manager):
+        child_id = self.read(job_id).get(field)
+        if child_id:
+            try:
+                return manager.read(child_id)
+            except FileNotFoundError:
+                pass
+        return None
+
+    def cancel(self, job_id):
+        # Child creation and cancellation share this lock so no worker can be
+        # launched between collecting the child IDs and stopping the pipeline.
+        with self.lock:
+            job = self.read(job_id)
+            if job['status'] in ACTIVE:
+                super().cancel(job_id)
+                for field, manager in (('scriptJobId', self.scripts),
+                                       ('graphicsJobId', self.graphics),
+                                       ('exportJobId', self.exports)):
+                    if job.get(field):
+                        try:
+                            manager.cancel(job[field])
+                        except FileNotFoundError:
+                            pass
+            return self.view(job_id)
+
+    def ensure_active(self, job_id):
+        if self.stopping or self.read(job_id)['status'] == 'cancelled':
+            raise RuntimeError('Đã dừng tạo video.')
+
+    def wait_for(self, job_id, manager, child_id):
+        while not self.stop_event.is_set():
+            self.ensure_active(job_id)
+            job = manager.read(child_id)
+            if job['status'] not in ACTIVE:
+                return job
+            self.stop_event.wait(.25)
+        raise RuntimeError('Máy chủ đã dừng. Bấm Tạo để tiếp tục video.')
+
+    def run(self, job_id):
+        try:
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, status='running', stage='script', error=None)
+            request = VideoRequest.model_validate_json((self.root / job_id / 'request.json').read_text(encoding='utf-8'))
+            context_path = self.root / job_id / 'render_config.json'
+            context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else None
+            with self.lock:
+                self.ensure_active(job_id)
+                script = self.existing(job_id, 'scriptJobId', self.scripts)
+                if request.scriptId and (not script or script['status'] != 'succeeded'):
+                    raise ValueError('Kịch bản đã chọn không còn khả dụng. Hãy chọn lại kịch bản.')
+                if not script or script['status'] not in (*ACTIVE, 'succeeded'):
+                    script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
+                self.update(job_id, scriptJobId=script['id'])
+            script = self.wait_for(job_id, self.scripts, script['id'])
+            if script['status'] != 'succeeded':
+                raise RuntimeError(script.get('error') or 'Không thể tạo kịch bản.')
+
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, stage='graphics')
+                graphics = self.existing(job_id, 'graphicsJobId', self.graphics)
+                if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
+                    graphics = self.graphics.create(GraphicsRequest(
+                        projectId=request.projectId, scriptId=script['id'],
+                        categoryId=request.categoryId, styleId=request.styleId,
+                        previewOnly=False), **({'style_context': context} if context else {}))
+                self.update(job_id, graphicsJobId=graphics['id'])
+            graphics = self.wait_for(job_id, self.graphics, graphics['id'])
+            if graphics['status'] == 'awaiting_confirmation':
+                with self.lock:
+                    self.ensure_active(job_id)
+                    self.graphics.confirm(graphics['id'])
+                graphics = self.wait_for(job_id, self.graphics, graphics['id'])
+            if graphics['status'] != 'succeeded' or not graphics.get('result') or graphics['result'].get('complete') is False:
+                raise RuntimeError(graphics.get('error') or 'Chưa hoàn tất HTML animation.')
+
+            with self.lock:
+                self.ensure_active(job_id)
+                self.update(job_id, stage='export')
+                export = self.existing(job_id, 'exportJobId', self.exports)
+                if not export or export['snapshotId'] != graphics['id'] or export['status'] not in (*ACTIVE, 'succeeded'):
+                    filename = re.sub(r'[/\\\x00\r\n]', '-', script['result']['title']).strip()[:116] or 'video-cua-toi'
+                    export = self.exports.create(ExportRequest(
+                        snapshotId=graphics['id'], config=ExportConfig(filename=filename)))
+                self.update(job_id, exportJobId=export['id'])
+            export = self.wait_for(job_id, self.exports, export['id'])
+            if export['status'] != 'succeeded' or not export.get('result'):
+                raise RuntimeError(export.get('error') or 'Không thể xuất video MP4.')
+            self.update(job_id, status='succeeded', stage='completed', error=None)
+        except Exception as error:
+            self.update(job_id, status='failed', error=str(error) or 'Không thể hoàn tất video. Bấm Tạo để thử lại.')
+
+    def close(self):
+        self.stop_event.set()
+        super().close()

@@ -1,0 +1,582 @@
+"""PNG generation and immutable asset manifests for Motion Canvas scenes."""
+import base64
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+from PIL import Image, ImageOps
+
+from image_asset_generator import ImageAssetGenerator, validate_png, atomic_write
+from backend.illustrations import uploaded_background
+from scene_logic import REAL_WORLD_RULES
+from render_style import style_prompt, load_render_style
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def normalize_assets(script, context):
+    """Use full kit media for named characters and native geometry for motion."""
+    result = copy.deepcopy(script)
+    from scene_design import phase_layers
+    for phase in result['phases']:
+        phase['render_plan'] = phase_layers(result, phase)
+    for asset in result['assets']:
+        if asset.get('animation_mode', 'static') not in ('static', 'kit_media'):
+            raise ValueError(f"{asset['id']}: animation_mode không còn được hỗ trợ.")
+        if any(field in asset for field in ('template_id', 'preset_id', 'rig_type', 'rig_views')):
+            raise ValueError(f"{asset['id']}: dữ liệu kit nhân vật từ bộ phận không còn được hỗ trợ.")
+        default = 'code' if asset.get('category') in ('effect', 'ui') else 'png'
+        asset.setdefault('render_mode', default)
+        if asset.get('illustration_number') is not None:
+            asset['render_mode'] = 'png'
+        elif asset.get('animation_mode') == 'kit_media':
+            asset['render_mode'] = 'png'
+            continue
+        methods = [layer['render_mode'] for phase in result['phases'] for layer in phase['render_plan']
+                   if asset['id'] in layer['asset_ids']]
+        if (methods and all(mode == 'code' for mode in methods) and asset.get('category') == 'character'
+                and asset.get('illustration_number') is None):
+            asset.setdefault('render_source_mode', asset['render_mode'])
+            asset['render_mode'] = 'code'
+        if asset['render_mode'] == 'code':
+            asset.pop('animation_mode', None)
+            continue
+    return result
+
+
+def uploaded_references(output):
+    """Normalize reference copies to PNG without modifying the original uploads."""
+    root = Path(output).resolve()
+    path = root / 'references.json'
+    rows = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else []
+    references = []
+    for row in rows:
+        if row['kind'] != 'reference':
+            continue
+        source = (root / row['src']).resolve()
+        if not source.is_relative_to(root / 'assets'):
+            raise ValueError('Đường dẫn ảnh tham chiếu không hợp lệ.')
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != row['sha256']:
+            raise ValueError('Ảnh tham chiếu đã thay đổi.')
+        target = root / 'assets/references' / f"{row['sha256']}.png"
+        with Image.open(io.BytesIO(data)) as image:
+            stream = io.BytesIO()
+            ImageOps.exif_transpose(image).convert('RGBA').save(stream, format='PNG')
+        atomic_write(target, stream.getvalue())
+        references.append(target)
+    return references[:4]
+
+
+def asset_spec(script):
+    variants = {}
+    for phase in script["phases"]:
+        for action in phase["actions"]:
+            if action["type"] == "morph":
+                poses = variants.setdefault(action["target"], {})
+                for state in [action['from'], *action.get('via', []), action['to']]:
+                    pose = state.get("pose")
+                    if pose:
+                        poses[pose] = None
+    return [{**asset, "poses": [{"id": f'{asset["id"]}--pose-{i}', "description": pose}
+                                for i, pose in enumerate(variants.get(asset["id"], {}), 1)]}
+            for asset in script["assets"]]
+
+
+SCENERY_OWNERSHIP = (
+    '\nSCENERY OWNERSHIP: Draw only the room/landscape/static environment described '
+    'for this background. Leave space for foreground subjects. Do not add characters, '
+    'props, supports or moving parts that are supplied as separate assets.')
+
+
+def migrate_asset_image_cache(directory):
+    """Alias the previous asset prompt format to the shorter one; preserve originals.
+
+    Only removed scene context is stripped. The image client still matches the
+    complete resulting recipe, including design, pose, style and reference hashes.
+    """
+    directory = Path(directory)
+    decoder = json.JSONDecoder()
+    migrated = 0
+    for meta_path in sorted(directory.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            metadata = json.loads(meta_path.read_text(encoding='utf-8'))
+            recipe = metadata['recipe']
+            prompt = recipe['prompt']
+            if (not prompt.startswith('Generate exactly ONE PNG illustration asset, not a complete scene.\n')
+                    or REAL_WORLD_RULES not in prompt):
+                continue
+            prompt = prompt.replace(REAL_WORLD_RULES, '\n', 1)
+            for marker in ('\nSHARED CAST/OBJECT DESIGN CONTEXT: ',
+                           '\nCAMERA/STATE CONTEXT (choose the view specified for this pose): '):
+                start = prompt.index(marker)
+                value, length = decoder.raw_decode(prompt[start + len(marker):])
+                if not isinstance(value, list):
+                    raise ValueError('Unexpected legacy scene context.')
+                prompt = prompt[:start] + prompt[start + len(marker) + length:]
+            if not recipe['transparent']:
+                marker = ('\nSCENERY OWNERSHIP: Do NOT draw any of these independently rendered '
+                          'subjects/objects, even if the background description mentions their '
+                          'location or support region:\n')
+                suffix = ('\nLeave their occupied regions available. Draw only the room/landscape/static '
+                          'environment; a support supplied as a separate asset must not also be painted '
+                          'into this image.')
+                start = prompt.index(marker)
+                value, length = decoder.raw_decode(prompt[start + len(marker):])
+                end = start + len(marker) + length
+                if not isinstance(value, list) or not prompt[end:].startswith(suffix):
+                    raise ValueError('Unexpected legacy scenery context.')
+                prompt = prompt[:start] + SCENERY_OWNERSHIP + prompt[end + len(suffix):]
+            updated = {**recipe, 'prompt': prompt}
+            key = hashlib.sha256(json.dumps(updated, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            target = directory / f'{key}.png'
+            target_meta = target.with_suffix('.json')
+            if target.is_file() and target_meta.is_file():
+                continue
+            data = meta_path.with_suffix('.png').read_bytes()
+            if metadata.get('sha256') != hashlib.sha256(data).hexdigest():
+                continue
+            validate_png(data, transparent=recipe['transparent'])
+            target.write_bytes(data)
+            target_meta.write_text(json.dumps({**metadata, 'recipe': updated,
+                'reused_from': meta_path.stem}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            migrated += 1
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # Unknown, damaged or unrelated entries never qualify as cache hits.
+            continue
+    return migrated
+
+
+def hidden_pose(pose):
+    return bool(re.search(r'\b(?:(?:chưa|không(?: còn)?)\s+(?:xuất hiện|hiển thị)'
+                          r'|hidden|invisible|not\s+(?:visible|shown))\b', pose, re.I))
+
+
+def image_specs(script):
+    """One local canvas per asset, shared by all its poses and phases."""
+    specs = []
+    # Only omit physical files when every visible use is inside a static PNG.
+    # Keep an asset available if another phase needs its independent scene layer.
+    grouped = {item['assetId'] for phase in script['phases']
+               for cue in phase.get('character_media', []) if cue.get('static_composite')
+               for item in cue.get('interactions', []) if item['owner'] == 'actor'}
+    from character_media import composition_for_phase
+    separate = set()
+    for phase in script['phases']:
+        included = {item['assetId'] for cue in phase.get('character_media', [])
+                    if cue.get('static_composite') for item in cue.get('interactions', [])
+                    if item['owner'] == 'actor'}
+        separate.update(row['id'] for row in (composition_for_phase(script, phase) or {}).get('external_assets', [])
+                        if row['id'] not in included)
+        separate.update(item['assetId'] for cue in phase.get('character_media', [])
+                        for item in cue.get('interactions', []) if item['owner'] == 'scene')
+    omitted = grouped - separate
+    from scene_design import image_layers
+    for asset in image_layers(script):
+        if asset['source_id'] in omitted:
+            continue
+        background = asset["category"] == "background"
+        sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
+        width, height = (tuple(asset['image_size']) if 'image_size' in asset else
+                         (1920, 1080) if background else
+                         (max(int(w) for w, _ in sizes), max(int(h) for _, h in sizes)) if sizes else (512, 512))
+        if not 1 <= width <= 8192 or not 1 <= height <= 8192:
+            raise ValueError(f"{asset['id']}: kích thước asset ngoài khoảng 1..8192.")
+        first = re.search(r"\bpose\s+([\w-]+)\s*:", asset.get("description", ""), re.I)
+        base_pose = first[1] if first else (asset["poses"][0]["description"] if asset["poses"] else "default")
+        # A shared canvas must contain the complete pose envelope. In particular,
+        # turning a tall subject sideways must not shrink it to the old width.
+        reference_size = [width, height]
+        if not background and asset['poses']:
+            width = height = max(width, height)
+        specs.append({**asset,
+                      "width": width, "height": height, "reference_size": reference_size, "transparent": not background,
+                      "base_pose": base_pose})
+    return specs
+
+
+def legacy_asset_prompt(script, asset, pose, style_context=None):
+    """Frozen pre-optimization wire format, used only to look up existing artwork."""
+    prompt = ("Generate exactly ONE PNG illustration asset, not a complete scene.\n"
+            "Keep palette, identity, lighting and anchor consistent across poses. "
+            "No captions, watermark, invented labels or unrelated objects.\n"
+            "Apply the illustration skill's visual style. The asset, pose, canvas and PNG output "
+            "requirements below take precedence over its example compositions and workflows. "
+            "Do not add example subjects or decor unless required by the Plan.\n"
+            "IDENTITY AND POSE CONTRACT:\n"
+            "Treat the asset description and complete pose list as one character/object design. "
+            "Use the same face, anatomy, component structure, materials, markings and exact "
+            "part-by-part clothing colors in every pose. Apply the skill and palette roles "
+            "consistently; a new pose or outcome must not trigger a new outfit or color scheme. "
+            "An explicit Plan change may alter the specified property (for example shape, "
+            "material or clothing); preserve every other identity feature. Pose/expression "
+            "changes alone are not a redesign. "
+            "For a group, keep each member's identity, outfit, relative height and total count. "
+            "Keep body/object scale and support anchor fixed on the shared local canvas. "
+            "Allow a wider silhouette for a wider pose; do not independently fit each pose "
+            "to fill the image or shrink the whole subject. Preserve margin for the full pose set. "
+            "Respect declared visible bounds, contact points, handles and emission outlets. "
+            "For primary subjects and backgrounds, do not bake moving parts supplied as "
+            "separate assets, transient action effects, safety/result checkmarks or UI annotations "
+            "into the base artwork. A dedicated effect asset must depict its requested effect. "
+            "Render only the requested pose, never a pose sheet or multiple views.\n"
+            + "\nILLUSTRATION SKILL:\n" + style_prompt(style_context or load_render_style('character-cartoon'))
+            + "\nASSET: " + json.dumps({k: asset.get(k) for k in ("id", "name", "category", "description")}, ensure_ascii=False)
+            + "\nBASE POSE (shared identity/scale description): " + asset["base_pose"]
+            + "\nCOMPLETE POSE SET (design consistently; render only the requested one): "
+            + json.dumps([asset["base_pose"], *(p["description"] for p in asset["poses"])], ensure_ascii=False)
+            + "\nRender ONLY this pose: " + pose
+            + "\nSTYLE: " + json.dumps(script.get("style", {}), ensure_ascii=False)
+            + f"\nLogical local canvas: {asset['width']}x{asset['height']}. "
+            + f"Reference visible dimensions before a pose change: {asset['reference_size']}. "
+              "The canvas reserves the envelope of all poses; empty space is allowed. "
+              "Changing orientation does not shorten body/part lengths. "
+            + ("Origin at top left (0,0), full scene canvas 1920x1080. "
+               "Use the full canvas for scenery, with no reserved caption strip. Do not include foreground subjects."
+               if not asset["transparent"] else
+               "Origin at the center (0,0). True transparent alpha, including empty margins. "
+               "Respect the described local coordinates and silhouette bounds. "
+               "Do not crop tightly or recenter between poses. No scenery or painted background."))
+    if not asset['transparent']:
+        prompt += SCENERY_OWNERSHIP
+    if hidden_pose(pose):
+        visible = next((p['description'] for p in asset['poses'] if not hidden_pose(p['description'])),
+                       asset.get('description', ''))
+        prompt += ("\nVISIBILITY OVERRIDE: The requested hidden/not-yet-shown state belongs to the "
+                   "animation timeline, not the PNG pixels. Draw the underlying subject fully visible "
+                   "with nonzero alpha; only the surrounding background is transparent. "
+                   "Never return a blank or fully transparent PNG. The animation will hide this image "
+                   "with opacity=0 until its appearance cue. Use this visible artwork for the subject: "
+                   + visible)
+    return prompt
+
+
+def _layer_prompt(asset, context):
+    """Scope style and geometry to just the pixels this layer owns."""
+    from render_style import image_style_prompt
+    members = asset.get('included_assets', [asset])
+    has_actor = any(a['category'] == 'character' for a in members)
+    style = image_style_prompt(context, scenery=not has_actor or bool(asset.get('kit_actor')))
+    description = [{k: a.get(k) for k in ('id', 'name', 'description')} for a in members]
+    view = (asset.get('camera_views') or [{}])[0]
+    relations = view.get('relations_reference_only', {})
+    shot = {k: view[k] for k in ('camera', 'lighting') if k in view}
+    shot['placement'] = relations.get('layer', '')
+    if not has_actor:
+        # Earlier camera fields mix optical terms and a comma-separated cast list.
+        shot['camera'] = {k: value.split(',', 1)[0] for k, value in view.get('camera', {}).items()}
+    if has_actor:
+        shot['contacts'] = relations.get('contacts', [])
+    if asset.get('kit_actor'):
+        shot.update(pose=asset['kit_pose'], actor=asset['kit_actor'], orientation=asset['kit_view'])
+    role = ('COMBINED STATIC LAYER' if len(members) > 1 else 'SINGLE LAYER')
+    coverage = ('Transparent cutout, preserve margins.' if asset['transparent']
+                else 'Opaque full canvas, origin top left.')
+    if not has_actor:
+        coverage += ' Unoccupied scenery. Leave contact spaces empty.'
+    else:
+        coverage += ' Preserve identity, anatomy and contact geometry.'
+    if asset.get('kit_actor'):
+        coverage += ' Reference 1 defines the sole actor identity, body proportions, linework and outfit.'
+    return (f'{role}. Render only this asset with exactly the following members. '
+            'Other contact targets describe empty anchors. No captions or watermark.\n'
+            + json.dumps(description, ensure_ascii=False) + '\n' + style
+            + '\nSHOT: ' + json.dumps(shot, ensure_ascii=False)
+            + f"\nLogical local canvas: {asset['width']}x{asset['height']}. " + coverage)
+
+
+def kit_source(asset, output):
+    from character_library import kit_path, library_root
+    from character_media import TEMPLATES
+    actor = next(a for a in asset['included_assets'] if a['id'] == asset['kit_actor'])
+    return kit_path(library_root(TEMPLATES), actor['kit_id'],
+                    output.parent.parent / 'character_kit_requests') / 'kit/source.png'
+
+
+def _review_kit_layer(output, asset, source, candidate, prompt):
+    """Use the normal kit vision service and cache, without generating a separate pose."""
+    from backend.character_kit.models import Review
+    from backend.character_kit.pipeline import Service
+    from token_usage import usage_stage
+    label = 'shot_' + digest(asset['id'])[:16]
+    with usage_stage('images'):
+        report = Service(output / 'kit_reviews', resume=True).vision(label,
+            'Image 1 is the original kit identity. Review image 2 against this fixed shot. '
+            'Reject changed identity, anatomy or outfit, missing or duplicated members, '
+            'incorrect perspective, pose, expression or contact. Report in Vietnamese.\n' + prompt,
+            [source, candidate], Review)
+    atomic_write(output / (label + '.review.json'), json.dumps(report, ensure_ascii=False).encode())
+    if not report['passed'] or any(i['severity'] == 'error' for i in report['issues']):
+        return report
+    return None
+
+
+def _generate_kit_layer(generator, output, asset, source, prompt):
+    feedback = ''
+    for attempt in range(2):
+        generated = generator.generate(prompt + feedback, transparent=asset['transparent'],
+                                       requested_size=[asset['width'], asset['height']],
+                                       reference_images=[source])
+        problem = _review_kit_layer(output, asset, source, generated[0], prompt)
+        if not problem:
+            return generated
+        feedback = '\nCorrect these review issues: ' + json.dumps(problem, ensure_ascii=False)
+    raise ValueError('Ảnh gộp kit chưa đạt kiểm tra. ' + problem['summary'])
+
+
+def asset_prompt(script, asset, pose, style_context=None):
+    from render_style import image_style_prompt
+    if asset.get('included_assets') or (asset.get('explicit_membership')
+            and asset['category'] == 'background' and 'illustration_number' not in asset):
+        return _layer_prompt(asset, style_context)
+    description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
+                           maxsplit=1, flags=re.I)[0].strip()
+    # Enumerations of alternative poses are timeline metadata, not identity.
+    description = re.sub(r'(?:Có các pose|gồm các pose riêng|Các pose cần dùng):?[^.]*\.',
+                         '', description, flags=re.I)
+    prompt = ('Generate exactly ONE PNG illustration asset, not a complete scene.\n'
+              + image_style_prompt(style_context)
+              + '\nASSET: ' + json.dumps({k: asset.get(k) for k in ('id', 'name', 'category')}, ensure_ascii=False)
+              + '\nIDENTITY: ' + description
+              + '\nRender ONLY this pose: ' + pose
+              + '\nSTYLE: ' + json.dumps(script.get('style', {}), ensure_ascii=False, separators=(',', ':'))
+              + ('\nSHOT: ' + json.dumps(asset['camera_views'], ensure_ascii=False, separators=(',', ':'))
+                 if asset.get('camera_views') else '')
+              + f"\nLogical local canvas: {asset['width']}x{asset['height']}. "
+              + f"Reference visible dimensions: {asset['reference_size']}. "
+              'Keep identity, clothing colors, part lengths, scale and support anchor consistent. '
+              'Preserve margins and local coordinates. No pose sheet, captions, watermark or unrelated objects. '
+              'Do not bake separately animated parts or annotations into this asset. '
+              'ASSET OWNERSHIP: Render only this asset, never another object mentioned as a '
+              'contact target in its description or pose. Held, carried, touched, discovered or '
+              'planted props belong to their own animation layers, including their glow. '
+              'For a character, draw empty hands shaped for the requested contact; do not '
+              'paint the held object into the fingers, even when the pose says holding it. '
+              'A reference image supplies identity, not permission to copy its props or effects. '
+              + ('True transparent alpha; no scenery. Origin at center; never tightly crop or recenter.'
+                 if asset['transparent'] else 'Opaque scenery, full canvas; origin top left.' + SCENERY_OWNERSHIP))
+    if hidden_pose(pose):
+        visible = next((p['description'] for p in asset['poses'] if not hidden_pose(p['description'])), description)
+        prompt += ('\nVISIBILITY OVERRIDE: Draw the underlying subject fully visible with nonzero alpha. '
+                   'The animation handles hiding. Visible subject: ' + visible)
+    return prompt
+
+
+def library_prompt(script, style_context=None):
+    return "\n\n".join(asset_prompt(script, a, a["base_pose"], style_context) for a in image_specs(script)
+                         if 'illustration_number' not in a)
+
+
+def write_asset_prompts(script, output, style_context=None):
+    prompts = output / "prompts"
+    prompts.mkdir(exist_ok=True)
+    (prompts / "assets.txt").write_text(library_prompt(script, style_context), encoding="utf-8")
+    for asset in image_specs(script):
+        if 'illustration_number' in asset:
+            continue
+        for aid, pose in [(asset["id"], asset["base_pose"]),
+                          *((p["id"], p["description"]) for p in asset["poses"])]:
+            # Asset IDs come from validated Plans; never use them as filesystem paths.
+            name = digest(aid)[:16]
+            (prompts / f"image_{name}.txt").write_text(
+                asset_prompt(script, asset, pose, style_context), encoding="utf-8")
+
+
+def image_recipe(asset, script, pose, context):
+    return digest({'prompt': asset_prompt(script, asset, pose, context),
+                   'size': [asset['width'], asset['height']], 'transparent': asset['transparent']})
+
+
+def refresh_kit_layers(script, context, output, existing):
+    """Rebuild only changed reviewed groups in the editable copy of a preview."""
+    specs = [s for s in image_specs(script) if s.get('kit_actor')]
+    if not specs and not any(r.get('reviewed_layer') for r in existing):
+        return existing
+    saved = {r['recipe']: r for r in existing if r.get('reviewed_layer')}
+    result = [r for r in existing if not r.get('reviewed_layer')]
+    for spec in specs:
+        source = kit_source(spec, output)
+        sha = hashlib.sha256(source.read_bytes()).hexdigest()
+        recipe = digest([image_recipe(spec, script, spec['base_pose'], context), sha])
+        if recipe in saved:
+            row = saved[recipe]
+        else:
+            prompt = asset_prompt(script, spec, spec['base_pose'], context)
+            generator = ImageAssetGenerator(output / 'generated_images', resume=True, usage_stage='phase_edits')
+            path, _ = _generate_kit_layer(generator, output, spec, source, prompt)
+            data = path.read_bytes()
+            info = validate_png(data, transparent=spec['transparent'])
+            aid = 'kitmedia_' + recipe[:24]
+            relative = 'assets/characters/media/' + aid + '.png'
+            atomic_write(output / relative, data)
+            row = {**info, 'id': aid, 'pose': spec['base_pose'], 'file': relative,
+                   'sha256': hashlib.sha256(data).hexdigest(), 'display_size': info['size'],
+                   'transparent': spec['transparent'], 'assetId': spec['kit_actor'],
+                   'role': 'kit_media_frame', 'source_sha256': sha, 'reviewed_layer': True, 'recipe': recipe}
+        result.append({**row, 'phase_ids': spec['phase_ids'], 'asset_ids': spec['asset_ids']})
+    atomic_write(output / 'scene_reference_assets.json', json.dumps(result, ensure_ascii=False).encode())
+    return result
+
+
+class PNGAssetLibrary:
+    def __init__(self, script, output, *, style_context=None, on_progress=None):
+        self.script = normalize_assets(script, style_context or {})
+        self.output = Path(output)
+        self.context = style_context or {}
+        self.progress = on_progress or (lambda *args: None)
+
+    def prepare(self, *, on_asset=None):
+        from asset_review import MANIFEST, load_review_images
+        self.output.mkdir(parents=True, exist_ok=True)
+        from character_composition import prepare_composition
+        self.script = prepare_composition(self.script, self.output)
+        write_asset_prompts(self.script, self.output, self.context)
+        specs = image_specs(self.script)
+        # A previously approved background can still contain a support/object
+        # reassigned by the new plan. Revalidate those recipes through the image
+        # cache rather than blindly accepting the old review's same asset ID.
+        changed = set(self.script.get('composition_changed_assets', []))
+        changed_images = any(asset['id'] in changed for asset in specs)
+        recipes = {aid: image_recipe(asset, self.script, pose, self.context)
+                   for asset in specs for aid, pose in [(asset['id'], asset['base_pose']),
+                       *((p['id'], p['description']) for p in asset['poses'])]}
+        sources = {a['id']: kit_source(a, self.output) for a in specs if a.get('kit_actor')}
+        source_hashes = {aid: hashlib.sha256(path.read_bytes()).hexdigest() for aid, path in sources.items()}
+        for aid, sha in source_hashes.items():
+            recipes[aid] = digest([recipes[aid], sha])
+        review_path = self.output / MANIFEST
+        saved_rows = (json.loads(review_path.read_text(encoding='utf-8')).get('assets', [])
+                      if specs and review_path.exists() else [])
+        same_recipes = {row['id']: row.get('recipe') for row in saved_rows} == recipes
+        reviewed = (load_review_images(self.output, self.script, complete=True)
+                    if specs and not changed_images and same_recipes and on_asset is None and review_path.exists() else {})
+        if specs:
+            migrate_asset_image_cache(self.output / 'generated_images')
+        visual_references = uploaded_references(self.output) if specs else []
+        total = sum(1 + len(a['poses']) for a in specs)
+        self.progress('images', 0, total)
+        metadata, completed, generator = [], 0, None
+        identities = {}
+        for asset in specs:
+            generated, files, identity = {}, {}, identities.get(asset['source_id'], [])
+            supplied = (uploaded_background(self.output, asset['illustration_number'])
+                        if 'illustration_number' in asset else None)
+            if supplied and asset['poses']:
+                raise ValueError('Ảnh nền tải lên không có pose hoặc morph.')
+            for aid, pose in [(asset['id'], asset['base_pose']),
+                              *((p['id'], p['description']) for p in asset['poses'])]:
+                key = (asset['id'], pose)
+                if key not in generated:
+                    if supplied:
+                        generated[key] = supplied
+                        if reviewed and reviewed[aid][0].read_bytes() != supplied[0].read_bytes():
+                            raise ValueError('Ảnh nền không khớp PNG đã xác nhận.')
+                    elif reviewed:
+                        generated[key] = reviewed[aid]
+                    else:
+                        refs = [*identity, *visual_references][:5]
+                        prompt = asset_prompt(self.script, asset, pose, self.context)
+                        (self.output / 'prompts' / f'image_{digest(aid)[:16]}.txt').write_text(prompt, encoding='utf-8')
+                        if generator is None:
+                            generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                        # Older character recipes allowed contact props to be painted in.
+                        legacy = ([] if asset['category'] == 'character' or asset.get('camera_views')
+                                  or asset.get('included_assets') else
+                                  [legacy_asset_prompt(self.script, asset, pose, self.context)])
+                        try:
+                            if aid in sources:
+                                generated[key] = _generate_kit_layer(generator, self.output, asset, sources[aid], prompt)
+                            else:
+                                generated[key] = generator.generate(prompt, transparent=asset['transparent'],
+                                    requested_size=[asset['width'], asset['height']], reference_images=refs,
+                                    legacy_prompts=legacy)
+                        except ValueError as error:
+                            raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
+                    identity = identity or [generated[key][0]]
+                    identities.setdefault(asset['source_id'], identity)
+                    completed += 1
+                    self.progress('images', completed, total)
+                path, _ = generated[key]
+                data = path.read_bytes()
+                info = validate_png(data, transparent=asset['transparent'])
+                if key not in files:
+                    relative = f'assets/{digest(aid)[:16]}.png'
+                    atomic_write(self.output / relative, data)
+                    files[key] = relative
+                row = {**info, 'id': aid, 'pose': pose, 'file': files[key],
+                       'sha256': hashlib.sha256(data).hexdigest(), 'resumed': False,
+                       'display_size': [asset['width'], asset['height']],
+                       'assetId': asset['id'], 'transparent': asset['transparent']}
+                row.update(assetId=asset['source_id'], asset_ids=asset['asset_ids'],
+                           phase_ids=asset['phase_ids'], recipe=recipes[aid])
+                if aid in sources:
+                    row.update(role='kit_media_frame', assetId=asset['kit_actor'],
+                               source_sha256=source_hashes[aid], reviewed_layer=True)
+                metadata.append(row)
+                if on_asset:
+                    on_asset(row)
+        from backend.character_kit.chat import InvalidSupport
+        from character_media import prepare_media
+        # Reuse the kit planning call to detect contaminated support references.
+        # A failed reference gets one clean replacement, never an edit of the bad image.
+        for attempt in range(2):
+            atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
+            try:
+                media_rows, _ = prepare_media(self.script, self.context, self.output)
+                break
+            except InvalidSupport as error:
+                if attempt:
+                    raise
+                row = next(r for r in metadata if r['sha256'] == error.reference['sha256']
+                           and (self.output / r['file']).resolve() == Path(error.reference['path']))
+                spec = next(a for a in specs if a['id'] == row['id'] or
+                            any(p['id'] == row['id'] for p in a['poses']))
+                if 'illustration_number' in spec or row.get('role'):
+                    raise
+                prompt = asset_prompt(self.script, spec, row['pose'], self.context)
+                prompt += '\nCorrection: remove occupants and independently supplied objects from this layer.'
+                generator = generator or ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                path, _ = generator.generate(prompt, transparent=spec['transparent'],
+                                              requested_size=row['display_size'], reference_images=[])
+                data = path.read_bytes()
+                row.update(validate_png(data, transparent=spec['transparent']),
+                           sha256=hashlib.sha256(data).hexdigest())
+                atomic_write(self.output / row['file'], data)
+                if on_asset:
+                    on_asset(row)
+        self.metadata = metadata + media_rows
+        atomic_write(self.output / MANIFEST, json.dumps(
+            {'version': 1,
+             'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')} for row in metadata]},
+            ensure_ascii=False, indent=2).encode())
+        self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': self.metadata})
+        atomic_write(self.output / 'png_assets.json', json.dumps(
+            {'version': 1, 'assets': self.metadata}, ensure_ascii=False, indent=2).encode())
+        return self
+
+
+def embedded_assets(output, metadata):
+    """Only verified PNG/GIF bytes reach the compiler; no URLs from scene code."""
+    root = Path(output).resolve()
+    result = {}
+    for row in metadata:
+        path = (root / row['file']).resolve()
+        is_gif = row.get('role') == 'kit_media_gif' and path.suffix == '.gif'
+        if not path.is_relative_to(root / 'assets') or (path.suffix != '.png' and not is_gif):
+            raise ValueError('Đường dẫn PNG không hợp lệ.')
+        data = path.read_bytes()
+        if is_gif:
+            from backend.character_kit_gif import validate_motion_gif
+            validate_motion_gif(data)
+        else:
+            validate_png(data)
+        if hashlib.sha256(data).hexdigest() != row['sha256']:
+            raise ValueError(('GIF' if is_gif else 'PNG') + ' đã thay đổi sau khi dựng cảnh.')
+        result[row['id']] = ('data:image/gif;base64,' if is_gif else 'data:image/png;base64,') + base64.b64encode(data).decode('ascii')
+    return result
+
+

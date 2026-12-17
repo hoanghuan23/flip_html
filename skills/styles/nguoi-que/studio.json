@@ -1,0 +1,138 @@
+{
+  "design": {
+    "description": "Phong cách minh họa hoạt hình người que với nhân vật, động vật và đồ vật được vẽ bằng nét mực đậm, biểu cảm phóng đại, màu sắc tươi ấm và bố cục kể chuyện trực quan.",
+    "asset_mode": "mixed",
+    "reason": "Các hình tham khảo thống nhất ở hình người que tối giản, đầu tròn lớn, biểu cảm rõ, đường viền đen dày, màu phẳng nổi bật và bối cảnh được giản lược nhưng vẫn đủ chi tiết để truyền tải tình huống. Phong cách phù hợp cho nhiều chủ đề giáo dục, lịch sử, khoa học hoặc đời sống; nhân vật và đạo cụ có thể thay đổi mà vẫn giữ được nhận diện thị giác.",
+    "background": "#F5F1E8",
+    "palette": [
+      {
+        "name": "Kem giấy",
+        "hex": "#F5F1E8"
+      },
+      {
+        "name": "Vàng nắng",
+        "hex": "#F5D547"
+      },
+      {
+        "name": "Đỏ san hô",
+        "hex": "#D94B43"
+      },
+      {
+        "name": "Xanh da trời",
+        "hex": "#70B9D6"
+      },
+      {
+        "name": "Xanh lá dịu",
+        "hex": "#6E9B61"
+      },
+      {
+        "name": "Nâu đất",
+        "hex": "#76533D"
+      },
+      {
+        "name": "Đen mực",
+        "hex": "#202124"
+      },
+      {
+        "name": "Trắng sáng",
+        "hex": "#FFFDF7"
+      }
+    ],
+    "traits": {
+      "nhân_vật": "Người que đầu tròn, tay chân mảnh, dáng hơi vụng về, khuôn mặt tối giản nhưng biểu cảm mạnh.",
+      "nét_vẽ": "Nét mực đen hoặc nâu đen dày, hơi không đều như vẽ tay, viền rõ quanh nhân vật và vật thể chính.",
+      "màu_sắc": "Màu phẳng, tương phản cao, ưu tiên vàng, đỏ, xanh da trời, xanh lá và nâu đất.",
+      "động_vật": "Hình khối hoạt hình dễ nhận biết, mắt và miệng lớn, tư thế hài hước, không tả thực hoặc đáng sợ quá mức.",
+      "đồ_vật": "Đơn giản hóa thành các khối lớn với vài chi tiết nhận diện, phối hợp cùng nhân vật để kể chuyện.",
+      "biểu_cảm": "Miệng, mắt, lông mày và tư thế được phóng đại để đọc rõ ở kích thước nhỏ.",
+      "bề_mặt": "Có thể thêm hạt giấy, mảng màu hơi thô và bóng đổ nhẹ để giữ cảm giác thủ công.",
+      "tính_kể_chuyện": "Mỗi khung hình tập trung vào một hành động hoặc tình huống có nguyên nhân, phản ứng và điểm nhấn rõ ràng."
+    },
+    "visual": {
+      "character_design": "Đầu tròn lớn, cơ thể que hoặc hình khối đơn giản, bàn tay và bàn chân nhỏ; quần áo dùng mảng màu dễ phân biệt.",
+      "linework": "Đường viền ngoài dày hơn đường chi tiết bên trong; nét hơi rung tự nhiên, tránh cảm giác hình học hoàn hảo.",
+      "facial_language": "Mắt chấm hoặc oval, miệng mở rộng khi ngạc nhiên, sợ hãi hoặc vui; lông mày cong để nhấn cảm xúc.",
+      "lighting": "Ánh sáng phẳng, thêm bóng đổ mềm ngắn dưới chân và vật thể; có thể dùng viền sáng nhẹ cho chủ thể.",
+      "background_detail": "Bối cảnh được tạo từ vài lớp lớn như bầu trời, mặt đất, cây, đá, nhà cửa hoặc núi; chi tiết phụ không lấn át nhân vật.",
+      "text_and_data": "Chữ, số, nhãn, biểu đồ và thông tin định lượng dùng code-rendered, kiểu chữ sans-serif hoặc chữ viết tay dễ đọc, tương phản cao."
+    },
+    "composition": {
+      "framing": "Bố cục ngang ưu tiên một chủ thể chính và các nhân vật phụ tạo thành đường dẫn thị giác.",
+      "hierarchy": "Khuôn mặt, hành động và vật thể quan trọng có kích thước lớn hơn; nền dùng độ tương phản thấp hơn.",
+      "depth": "Tách tiền cảnh, trung cảnh và hậu cảnh bằng kích thước, màu sắc và độ chi tiết thay vì phối cảnh phức tạp.",
+      "spacing": "Giữ khoảng thở quanh nhân vật, tránh chồng nét vào vùng mặt và tay; phù hợp cả khung rộng lẫn khung dọc.",
+      "thumbnail_readability": "Hình chính phải nhận ra ngay ở kích thước nhỏ, với một điểm nhấn màu sắc hoặc hành động rõ rệt."
+    },
+    "animation": {
+      "principles": "Giữ nguyên nét vẽ, tỷ lệ và bảng màu giữa các cảnh; chuyển động phục vụ việc giải thích và nhấn mạnh câu chuyện.",
+      "character_motion": "Dùng chuyển động giật nhẹ, squash-and-stretch vừa phải, bước chân đơn giản, vung tay rõ và phản ứng khuôn mặt lớn.",
+      "object_motion": "Đạo cụ di chuyển theo quỹ đạo dễ đọc, có thể thêm rung, nảy hoặc xoay nhẹ khi tạo cảm giác hài hước.",
+      "camera": "Ưu tiên pan, zoom và chuyển cảnh đơn giản; giữ chủ thể trong vùng dễ theo dõi, tránh rung máy hoặc hiệu ứng quá dày.",
+      "timing": "Nhịp chuyển động linh hoạt: giữ khoảnh khắc biểu cảm lâu hơn, hành động bất ngờ có khoảng dừng ngắn trước và sau điểm nhấn.",
+      "text_behavior": "Chữ và số xuất hiện theo lớp rõ ràng, không che mặt hoặc hành động; biểu đồ và thông tin được dựng bằng code.",
+      "rendering_freedom": "Có thể áp dụng bằng minh họa raster, vector, compositing hoặc code tùy độ chi tiết và chuyển động của từng kịch bản."
+    },
+    "positive": [
+      "Người que đầu tròn với biểu cảm phóng đại",
+      "Nét viền đậm, hơi thủ công và nhất quán",
+      "Màu phẳng tươi ấm với tương phản cao",
+      "Động vật và đồ vật được đơn giản hóa nhưng dễ nhận biết",
+      "Bóng đổ mềm và nền nhiều lớp tối giản",
+      "Tư thế hài hước, hành động rõ ràng",
+      "Bố cục kể chuyện đọc được ngay ở kích thước nhỏ",
+      "Chi tiết lịch sử hoặc khoa học được chuyển thành hình ảnh trực quan",
+      "Chữ và số rõ ràng, tách khỏi minh họa",
+      "Giữ cùng tỷ lệ nhân vật và bảng màu giữa các cảnh"
+    ],
+    "negative": [
+      "Nét viền mảnh hoặc quá sạch như giao diện kỹ thuật",
+      "Phong cách tả thực, ảnh chụp hoặc 3D bóng loáng",
+      "Màu neon chói hoặc bảng màu quá nhiều màu",
+      "Khuôn mặt vô cảm, chi tiết khó đọc",
+      "Nền quá dày đặc cạnh tranh với chủ thể",
+      "Phối cảnh phức tạp làm mất vẻ đơn giản",
+      "Cơ thể giải phẫu chi tiết hoặc tỷ lệ hiện thực",
+      "Hiệu ứng phát sáng, khói và hạt quá mức",
+      "Chữ che nhân vật hoặc dùng phông khó đọc",
+      "Bạo lực đồ họa hoặc hình ảnh gây khó chịu không cần thiết"
+    ],
+    "sample_scene": "Một minh họa tĩnh duy nhất ở độ phân giải 1920x1080: trên đồng cỏ tiền sử dưới bầu trời xanh nhạt, một người que mặc áo nâu đang cúi người quan sát dấu chân lớn trên nền đất. Bên trái là một con voi hoạt hình lông xám đang tò mò nhìn lại, bên phải là một bụi cây, vài tảng đá và một con chim nhỏ. Người que có đầu tròn lớn, mắt mở rộng, miệng hơi há vì kinh ngạc; voi có mắt và tai được phóng đại, tư thế thân thiện. Nét viền đen dày hơi rung, màu phẳng vàng đất, xanh lá, xanh da trời và nâu ấm, bóng đổ mềm dưới nhân vật. Bố cục tập trung vào mối quan hệ giữa người que, dấu chân và con voi; không có chữ, số, phụ đề, giao diện hoặc điều khiển trình phát.",
+    "assistant_message": "Đã tạo bộ quy tắc hình ảnh có thể tái sử dụng cho người que, động vật và đồ vật: nét mực dày, màu phẳng tươi ấm, biểu cảm phóng đại, bối cảnh tối giản và chuyển động linh hoạt theo từng kịch bản.",
+    "name": "Người que"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "phong cách đồ họa người que , các con vật và đồ vật. Phong cách vẽ, màu sắc , nét vẽ bạn dựa vào các hình gửi để làm mẫu",
+      "images": [
+        {
+          "id": "5497c05b574340108c97388b5aa1077e",
+          "filename": "image.png"
+        },
+        {
+          "id": "b98c7fe5c70d4bd08e00a2feb48a1366",
+          "filename": "image.png"
+        },
+        {
+          "id": "c25544787c444541a5f21cb8c3a77657",
+          "filename": "image.png"
+        },
+        {
+          "id": "fda1820dba0d4ed5b70c0177f148401f",
+          "filename": "image.png"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đã tạo bộ quy tắc hình ảnh có thể tái sử dụng cho người que, động vật và đồ vật: nét mực dày, màu phẳng tươi ấm, biểu cảm phóng đại, bối cảnh tối giản và chuyển động linh hoạt theo từng kịch bản.",
+      "images": []
+    }
+  ],
+  "revision": 1
+}

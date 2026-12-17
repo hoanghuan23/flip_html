@@ -1,0 +1,42 @@
+{
+  "name": "ai-video-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run",
+    "test:analysis": "node scripts/analysis-e2e.cjs",
+    "test:script-revisions": "node scripts/script-revisions-e2e.cjs",
+    "test:graphics": "node scripts/graphics-e2e.cjs",
+    "test:exports": "node scripts/exports-e2e.cjs",
+    "test:projects": "node scripts/projects-e2e.cjs",
+    "test:phase-edits": "node scripts/phase-edits-e2e.cjs",
+    "test:skill-improvements": "node scripts/skill-improvements-e2e.cjs",
+    "test:styles": "node scripts/style-studio-e2e.cjs",
+    "test:kits": "node scripts/character-kits-e2e.cjs",
+    "test:kit-sharing": "node scripts/shared-character-library-e2e.cjs",
+    "test:mentions": "node scripts/source-mentions-e2e.cjs",
+    "test:kit-ai": "node scripts/character-kit-ai-e2e.cjs",
+    "test:cancellation": "node scripts/cancellation-e2e.cjs"
+  },
+  "dependencies": {
+    "gsap": "3.15.0",
+    "lucide-react": "^0.468.0",
+    "mammoth": "^1.9.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "0.25.12",
+    "puppeteer-core": "^24.43.1",
+    "typescript": "~5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.0"
+  }
+}

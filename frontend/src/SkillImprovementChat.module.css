@@ -1,0 +1,83 @@
+.dialog {
+  width: min(660px, calc(100vw - 32px));
+  max-width: none;
+  height: min(760px, calc(100dvh - 64px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid #e6e0f0;
+  border-radius: 20px;
+  background: #fff;
+  color: #4d4261;
+  box-shadow: 0 24px 90px #30204430;
+  overflow: hidden;
+}
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: #211a3a66; backdrop-filter: blur(4px); }
+.header { display: flex; align-items: center; gap: 13px; padding: 24px 28px 20px; flex-shrink: 0; }
+.mark, .introIcon { display: grid; place-items: center; color: #7650b5; background: #f1eafb; border: 1px solid #e8ddf6; }
+.mark { width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0; }
+.heading { flex: 1; min-width: 0; }
+.heading h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.4px; }
+.heading p { margin: 6px 0 0; color: #93849f; font-size: 12px; line-height: 1.5; }
+.close { display: grid; place-items: center; align-self: flex-start; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #9a8aa8; flex-shrink: 0; }
+.close:hover { background: #f5f1fa; color: #65458c; }
+.skill { display: flex; align-items: center; gap: 11px; margin: 0 28px 20px; padding: 13px 15px; border: 1px solid #eee7f4; border-radius: 12px; background: #fcfaff; flex-shrink: 0; }
+.skillIcon { color: #9b82b8; display: flex; }
+.skill > div { flex: 1; min-width: 0; }
+.skill > div > span { display: block; font-size: 10px; color: #9a8aa7; margin-bottom: 4px; }
+.skill strong { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.previewBadge { padding: 5px 8px; border-radius: 6px; color: #8b6f9e; background: #f0eaf6; font-size: 10px; white-space: nowrap; }
+.conversation { flex: 1; min-height: 0; padding: 0 28px 24px; overflow-y: auto; overscroll-behavior: contain; background: linear-gradient(#fff, #fcfaff); }
+.intro { text-align: center; padding: 22px 12px 0; }
+.introIcon { width: 62px; height: 62px; margin: 0 auto 18px; border-radius: 20px; background: linear-gradient(140deg, #f8f4ff, #eee6fa); }
+.intro h3 { margin: 0; font-size: 18px; line-height: 1.5; font-weight: 600; letter-spacing: -.3px; }
+.intro > p { max-width: 430px; margin: 10px auto 0; color: #9889a4; font-size: 12px; line-height: 1.8; }
+.assistant { display: flex; gap: 10px; align-items: flex-start; }
+.avatar { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 9px; background: #eee6f8; color: #9272b5; flex-shrink: 0; }
+.assistant > div { padding: 13px 15px; border: 1px solid #eee7f4; border-radius: 0 12px 12px; background: #fff; }
+.assistant strong, .user strong { font-size: 10px; font-weight: 600; color: #8a6da6; }
+.assistant p, .user p { margin: 7px 0 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-wrap; }
+.example { display: block; margin-top: 10px; color: #a397ad; font-size: 11px; line-height: 1.7; }
+.user { width: fit-content; max-width: 85%; margin: 16px 0 0 auto; padding: 11px 15px; background: #efe8fa; border-radius: 12px 0 12px 12px; }
+.footer { padding: 16px 28px 18px; border-top: 1px solid #eee8f3; background: #fff; flex-shrink: 0; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 13px; }
+.suggestions button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid #eae1f2; border-radius: 7px; background: #fcfaff; color: #927da5; font: inherit; font-size: 10px; line-height: 1.5; }
+.suggestions button:hover { background: #f2ebfa; border-color: #d6c4e8; }
+.composer { display: flex; align-items: flex-end; gap: 10px; padding: 12px; border: 1px solid #ded1ed; border-radius: 12px; box-shadow: 0 2px 6px #7851a508; }
+.composer:focus-within { border-color: #a68ac7; box-shadow: 0 0 0 3px #a68ac712; }
+.composer textarea { flex: 1; width: 100%; min-width: 0; max-height: 160px; padding: 0; border: 0; outline: none; resize: vertical; background: transparent; color: #665673; font: inherit; font-size: 12px; line-height: 1.7; }
+.composer textarea::placeholder { color: #b0a2bc; }
+.composer button { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border: 0; border-radius: 9px; background: #7851aa; color: #fff; }
+.composer button:hover { background: #65418f; }
+.dialog button:disabled { opacity: .4; cursor: default; }
+.dialog button:focus-visible { outline: 2px solid #9674bd; outline-offset: 3px; }
+.notice { margin: 10px 0 0; text-align: center; font-size: 10px; line-height: 1.6; color: #aa9bb4; }
+.blocked { font-size: 12px; color: #9b764c; margin: 0 0 10px; }
+.assistant { margin: 14px 0; }
+.findings { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 12px; }
+.findings > li { border: 1px solid #e8def1; border-radius: 12px; padding: 15px; background: white; }
+.findingTitle { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.findingTitle span { display: inline-flex; align-items: center; gap: 4px; color: #54836b; font-size: 10px; }
+.findings p { font-size: 12px; line-height: 1.8; margin: 9px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.findings small, .findings details { color: #94819e; font-size: 10px; line-height: 1.7; }
+.findings summary { cursor: pointer; margin-top: 8px; }
+.findings details ul { padding-left: 17px; overflow-wrap: anywhere; }
+.findings > .applied { border-color: #cfe4d9; background: #fbfefc; }
+.rule { background: #f7f3fc; border-radius: 7px; padding: 8px 10px; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8967a8; padding: 12px 0; }
+.error { color: #a44f68; font-size: 12px; overflow-wrap: anywhere; }
+.error button { border: 1px solid #ddc8d2; border-radius: 6px; background: white; color: inherit; padding: 6px 9px; }
+.spinner { animation: rotate 1s linear infinite; }
+@keyframes rotate { to { transform: rotate(360deg); } }
+@media (max-width: 640px) {
+  .dialog { width: calc(100vw - 20px); height: calc(100dvh - 32px); border-radius: 16px; }
+  .header { padding: 20px 18px 16px; gap: 10px; }
+  .heading h2 { font-size: 17px; }
+  .heading p { font-size: 11px; }
+  .skill { margin: 0 18px 14px; padding: 11px; }
+  .conversation { padding: 0 18px 20px; }
+  .intro { padding: 12px 0 0; }
+  .intro h3 { font-size: 16px; }
+  .footer { padding: 14px 18px; }
+}

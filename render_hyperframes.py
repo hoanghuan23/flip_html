@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""Ghép preview Motion Canvas/PNG hiện có thành một project HyperFrames và video MP4.
+
+python3 render_hyperframes.py --input preview_samset --output videos/samset.mp4
+python3 render_hyperframes.py --input preview_samset/phase_2.html \
+    preview/phase_1/index.html --output videos/selected.mp4
+
+Chỉ dùng thư viện chuẩn Python. Render cần Node.js >=22, HyperFrames >=0.9.33,
+Chrome và FFmpeg. Không gọi AI, không sinh lại asset, không thêm âm thanh.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from html import escape
+from html.parser import HTMLParser
+import json
+import math
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from urllib.parse import quote, unquote, urlsplit
+
+
+HYPERFRAMES_VERSION = "0.9.33"
+EXPORT_FPS = 30
+EXPORT_QUALITY = "delivery"
+MARKER = "flip_html.render_hyperframes.v1"
+
+
+class PreviewError(ValueError):
+    pass
+
+
+class MetadataParser(HTMLParser):
+    """Đọc JSON nhúng mà không chạy JavaScript của preview."""
+
+    def __init__(self, source: str):
+        super().__init__()
+        self.blocks: dict[str, str] = {}
+        self.block: str | None = None
+        self.size: tuple[int, int] | None = None
+        self.stage_selector: str | None = None
+        self.feed(source)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "canvas" and attrs.get("id") == "scene":
+            try:
+                self.size = (int(attrs["width"]), int(attrs["height"]))
+            except (KeyError, ValueError):
+                pass
+        if attrs.get("id") == "stage":
+            self.stage_selector = "#stage"
+        elif self.stage_selector is None and "stage" in attrs.get("class", "").split():
+            self.stage_selector = ".stage"
+        if tag == "script" and attrs.get("type") == "application/json":
+            self.block = attrs.get("id", "")
+            self.blocks[self.block] = ""
+
+    def handle_data(self, data):
+        if self.block is not None:
+            self.blocks[self.block] += data
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.block = None
+
+    def data(self, key):
+        try:
+            return json.loads(self.blocks[key]) if key in self.blocks else None
+        except json.JSONDecodeError as exc:
+            raise PreviewError(f"JSON nhúng #{key} không hợp lệ: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class Scene:
+    path: Path
+    preview_root: Path
+    duration: float
+    title: str
+    size: tuple[int, int]
+    kind: str
+    audio_path: Path | None = None
+    audio_duration: float = 0
+
+
+def positive(value, label: str) -> float:
+    try:
+        result = float(value)
+    except (ValueError, TypeError) as exc:
+        raise PreviewError(f"{label} phải là số dương: {value!r}") from exc
+    if isinstance(value, bool) or not math.isfinite(result) or result <= 0:
+        raise PreviewError(f"{label} phải là số dương hữu hạn: {value!r}")
+    return result
+
+
+def load_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PreviewError(f"Không đọc được {path}: {exc}") from exc
+
+
+def local_path(root: Path, src: str) -> Path:
+    parts = urlsplit(src)
+    if parts.scheme or parts.netloc or parts.query or parts.fragment:
+        raise PreviewError(f"Preview phải là đường dẫn nội bộ: {src}")
+    path = (root / unquote(parts.path)).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise PreviewError(f"Preview nằm ngoài thư mục đầu vào: {src}")
+    return path
+
+
+def read_scene(path: Path, entry=None) -> Scene:
+    if not path.is_file():
+        raise PreviewError(f"Thiếu phase: {path}. Hãy sinh preview phase này trước.")
+    source = path.read_text(encoding="utf-8")
+    if not re.search(r"window\.renderAt\s*=", source):
+        # Legacy PNG previews keep renderAt in script.js; scene wrappers expose it inline.
+        script = path.parent / "script.js"
+        if not script.is_file() or "window.renderAt" not in script.read_text(encoding="utf-8"):
+            raise PreviewError(f"{path} không có window.renderAt(time).")
+    meta = MetadataParser(source)
+    data = meta.data("scene-data")
+    has_metadata = isinstance(data, dict) and isinstance(data.get("phase"), dict)
+    kind = ('motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
+            else 'html' if has_metadata and data.get('renderer', '')
+            else 'png' if has_metadata else 'html')
+    is_png = kind == 'png'
+    root = path.parent.parent if is_png else path.parent
+    phase = data["phase"] if has_metadata else entry
+    if not phase:
+        match = re.fullmatch(r"phase_(\d+)\.html", path.name)
+        script_path = root / "kich_ban.json"
+        if match and script_path.is_file():
+            phases = load_json(script_path).get("phases", [])
+            index = int(match[1]) - 1
+            if 0 <= index < len(phases):
+                phase = phases[index]
+        if not phase:
+            duration = re.search(r"\b(?:var|let|const)\s+D\s*=\s*([\d.]+)", source)
+            if duration:
+                phase = {"duration": duration[1]}
+    if not phase:
+        raise PreviewError(f"Không tìm được thời lượng cho {path}.")
+    duration = positive(phase.get("duration"), f"Thời lượng {path}")
+    size = meta.size or (1920, 1080)
+    if min(size) <= 0:
+        raise PreviewError(f"Kích thước không hợp lệ trong {path}: {size}")
+    audio = phase.get('audio')
+    audio_path = local_path(root, audio['src']) if audio else None
+    audio_duration = positive(audio['duration'], 'Thời lượng audio') if audio else 0
+    if audio and (not audio_path.is_file() or audio_duration > duration + .01):
+        raise PreviewError('Thiếu audio hoặc audio dài hơn cảnh.')
+    return Scene(path, root, duration, str(phase.get("title", phase.get('name', path.stem))),
+                 size, kind, audio_path, audio_duration)
+
+
+def collect_scenes(inputs: list[Path]) -> list[Scene]:
+    scenes = []
+    for given in inputs:
+        path = given.expanduser().resolve()
+        if not path.exists():
+            raise PreviewError(f"Không tìm thấy đầu vào: {path}")
+        # index.html của thư mục preview là playlist, index trong phase là scene.
+        index = path / "index.html" if path.is_dir() else path
+        entries = None
+        if index.is_file() and index.name == "index.html":
+            entries = MetadataParser(index.read_text(encoding="utf-8")).data("data")
+        if isinstance(entries, list) and entries:
+            for entry in entries:
+                if not isinstance(entry, dict) or not isinstance(entry.get("src"), str):
+                    raise PreviewError(f"Playlist không hợp lệ: {index}")
+                scenes.append(read_scene(local_path(index.parent, entry["src"]), entry))
+        elif path.is_dir() and (path / "scene_plan.json").is_file():
+            plan = load_json(path / "scene_plan.json")
+            for i, phase in enumerate(plan.get("phases", []), 1):
+                scenes.append(read_scene(path / f"phase_{i}" / "index.html", phase))
+        elif path.is_dir() and (path / "kich_ban.json").is_file():
+            script = load_json(path / "kich_ban.json")
+            for i, phase in enumerate(script.get("phases", []), 1):
+                scenes.append(read_scene(path / f"phase_{i}.html", phase))
+        elif index.is_file():
+            scenes.append(read_scene(index))
+        else:
+            raise PreviewError(f"{path} không phải thư mục preview hoặc file phase HTML.")
+    if not scenes:
+        raise PreviewError("Không có phase nào trong các preview đã chọn.")
+    return scenes
+
+
+def number(value: float) -> str:
+    return format(value, ".12g")
+
+
+def script_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
+    # Giữ runtime preview; chờ bản đồ và ảnh của mỗi thời điểm sẵn sàng
+    # trước khi HyperFrames chụp frame tiếp theo.
+    return f'''<template>
+  <style>
+    #root {{ position:absolute; inset:0; background:#000; overflow:hidden; }}
+    iframe {{ position:absolute; border:0; width:100%; height:100%; }}
+  </style>
+  <div id="root" data-composition-id="{scene_id}" data-width="{scene.size[0]}" data-height="{scene.size[1]}">
+    <iframe id="{scene_id}-preview" class="clip" data-start="0" data-duration="{number(scene.duration)}"
+      data-track-index="1" title="{escape(scene.title, quote=True)}"></iframe>
+  </div>
+  <script>
+    (() => {{
+      const iframe = document.getElementById("{scene_id}-preview");
+      const duration = {number(scene.duration)};
+      const motionCanvas = {str(scene.kind == 'motion-canvas').lower()};
+      let requestId = 0;
+      const requests = new Map();
+      if (motionCanvas) window.addEventListener("message", event => {{
+        if (event.source !== iframe.contentWindow || event.data?.type !== "motion-rendered") return;
+        const request = requests.get(event.data.id);
+        if (!request) return;
+        requests.delete(event.data.id);
+        event.data.error ? request.reject(new Error(event.data.error)) : request.resolve();
+      }});
+      function renderMotion(time) {{
+        return new Promise((resolve, reject) => {{
+          const id = ++requestId;
+          const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
+          const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
+          const timer = setTimer(() => {{requests.delete(id); reject(new Error("Motion Canvas frame timeout"));}}, 60000);
+          requests.set(id, {{resolve: () => {{clearTimer(timer); resolve();}}, reject: error => {{clearTimer(timer); reject(error);}}}});
+          iframe.contentWindow.postMessage({{type:"motion-render", id, t:time, fps:{fps}}}, "*");
+        }});
+      }}
+      async function renderFrame(time) {{
+        if (motionCanvas) return renderMotion(time);
+        const win = iframe.contentWindow;
+        const frameResult = win.renderAt(time);
+        if (frameResult && typeof frameResult.then === "function") await frameResult;
+        // MapLibre paints asynchronously and fetches tiles after camera changes.
+        // Serialize seeks until idle so the next seek cannot cancel those loads.
+        const map = win.mapInstance;
+        if (map) await new Promise((resolve, reject) => {{
+          const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
+          const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
+          const timer = setTimer(() => finish(new Error("Bản đồ chưa tải xong sau 60 giây")), 60000);
+          function finish(error) {{
+            clearTimer(timer);
+            map.off("idle", onIdle);
+            map.off("error", onError);
+            error ? reject(error) : resolve();
+          }}
+          function onIdle() {{ finish(); }}
+          function onError(event) {{ finish(event.error || new Error("Không tải được bản đồ")); }}
+          map.once("idle", onIdle);
+          map.on("error", onError);
+          map.triggerRepaint();
+        }});
+        for (const img of win.document.images) {{
+          // Timeline overlays may start with an empty image placeholder.
+          const source = img.currentSrc || img.getAttribute("src") || img.getAttribute("srcset");
+          if (!source || !source.trim()) continue;
+          if (!img.complete) await img.decode();
+          if (!img.naturalWidth) throw new Error("Ảnh bị thiếu: " + source);
+        }}
+      }}
+      const ready = new Promise((resolve, reject) => {{
+        iframe.addEventListener("error", () => reject(new Error("Không tải được preview")), {{once:true}});
+        if (motionCanvas) {{
+          iframe.setAttribute("sandbox", "allow-scripts");
+          window.addEventListener("message", async event => {{
+            if (event.source !== iframe.contentWindow) return;
+            if (event.data?.type === "preview-error") reject(new Error(event.data.message));
+            if (event.data?.type === "preview-ready") {{
+              try {{await renderFrame(0); resolve();}} catch (error) {{reject(error);}}
+            }}
+          }});
+        }}
+        iframe.addEventListener("load", async () => {{
+          try {{
+            if (motionCanvas) return;
+            const win = iframe.contentWindow;
+            if (typeof win.renderAt !== "function") throw new Error("Preview thiếu renderAt(time)");
+            if (win.previewReady && await win.previewReady === false) throw new Error("Preview không tải được asset PNG");
+            await win.document.fonts.ready;
+            await renderFrame(0);
+            resolve();
+          }} catch (error) {{ reject(error); }}
+        }}, {{once:true}});
+        iframe.src = {script_json(src)};
+      }});
+      window.__hf = window.__hf || {{}};
+      window.__hf.buildReady = window.__hf.buildReady || {{}};
+      window.__hf.buildReady["{scene_id}"] = ready;
+      window.__hyperframes.registerFrameSource({{
+        element: iframe,
+        ready,
+        sourceRange: {{start:0, duration, fps:{fps}}},
+        render: renderFrame
+      }});
+      const clock = {{time:0}};
+      const tl = gsap.timeline({{paused:true}});
+      tl.to(clock, {{time:duration, duration, ease:"none"}}, 0);
+      window.__timelines["{scene_id}"] = tl;
+    }})();
+  </script>
+</template>
+'''
+
+
+def export_source(source: str) -> str:
+    """Chỉ thay bố cục bản sao xuất video, giữ runtime và preview gốc."""
+    metadata = MetadataParser(source)
+    data = metadata.data('scene-data')
+    if isinstance(data, dict) and data.get('renderer', '').startswith('motion-canvas-'):
+        # Motion Canvas measures shapes/text in an off-screen DOM tree outside #stage.
+        # Hiding those nodes collapses every filled shape and text to zero size.
+        # Its trusted page is already a full-frame canvas without playback UI.
+        return source
+    stage = metadata.stage_selector
+    css = "audio{display:none!important}\n"
+    if stage:
+        # Giữ stage và toàn bộ lớp con (caption, artwork), ẩn các nhánh UI
+        # ở mọi cấp wrapper. Không phụ thuộc loại renderer hay cấu trúc main.
+        css += f"""
+html,body{{margin:0!important;padding:0!important;width:100%;height:100%;overflow:hidden!important;background:#000!important}}
+body :has({stage}){{position:static!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-height:0!important;max-width:none!important;border:0!important;box-shadow:none!important;transform:none!important}}
+body > :not({stage}):not(:has({stage})),body :has({stage}) > :not({stage}):not(:has({stage})){{display:none!important}}
+{stage}{{position:absolute!important;inset:0!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important}}
+"""
+    style = '<style id="hyperframes-export">\n' + css + '</style>'
+    if metadata.data("map-data") is not None:
+        # MapLibre needs real scheduling to load tiles, even while HyperFrames
+        # freezes the composition clock. Camera/route state still uses renderAt.
+        style += '''<script id="hyperframes-map-scheduling">
+(() => {
+  const clock = window.__HF_VIRTUAL_TIME__;
+  if (!clock) return;
+  // MapLibre binds performance.now while loading. Its style transitions must
+  // settle during setup, before HyperFrames advances the composition clock.
+  delete window.performance.now;
+  for (const name of ["RequestAnimationFrame", "CancelAnimationFrame",
+      "SetTimeout", "ClearTimeout", "SetInterval", "ClearInterval"]) {
+    const original = clock["original" + name];
+    if (original) window[name[0].toLowerCase() + name.slice(1)] = original;
+  }
+})();
+</script>'''
+        # Tile/label fades require advancing wall time and delay idle. Disable
+        # them in the export copy so a seek lands on the fully drawn map.
+        source = re.sub(r"new\s+maplibregl\.Map\s*\(\s*\{",
+                        "new maplibregl.Map({fadeDuration:0,", source)
+        head = re.search(r"<head\b[^>]*>", source, re.IGNORECASE)
+        if head:
+            return source[:head.end()] + style + source[head.end():]
+        return style + source
+    if re.search(r"</head\s*>", source, re.IGNORECASE):
+        return re.sub(r"</head\s*>", lambda match: style + match[0], source,
+                      count=1, flags=re.IGNORECASE)
+    return style + source
+
+
+def prepare_project(scenes: list[Scene], project: Path, fps: int) -> dict:
+    project = project.resolve()
+    for scene in scenes:
+        if project.is_relative_to(scene.preview_root) or scene.preview_root.is_relative_to(project):
+            raise PreviewError("Project HyperFrames phải nằm ngoài các thư mục preview đầu vào.")
+    manifest_path = project / "preview_manifest.json"
+    if project.exists() and any(project.iterdir()):
+        if not manifest_path.is_file() or load_json(manifest_path).get("generator") != MARKER:
+            raise PreviewError(f"Thư mục {project} đã có dữ liệu khác. Chọn --project-dir mới.")
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "compositions").mkdir(exist_ok=True)
+    roots = {}
+    rows, hosts = [], []
+    has_audio = False
+    start = 0.0
+    for i, scene in enumerate(scenes, 1):
+        scene_id = f"scene-{i:03d}"
+        if scene.preview_root not in roots:
+            dest = project / "assets" / "previews" / f"source-{len(roots) + 1:03d}"
+            dest.mkdir(parents=True, exist_ok=True)
+            # Chỉ sao chép media và file runtime, không chép .env hay prompt API.
+            if (scene.preview_root / "assets").is_dir():
+                shutil.copytree(scene.preview_root / "assets", dest / "assets", dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns(".source", "*.meta.json", "*.txt"))
+            for pattern in ("*.css", "*.js"):
+                for item in scene.preview_root.glob(pattern):
+                    shutil.copy2(item, dest / item.name)
+            roots[scene.preview_root] = dest
+        dest = roots[scene.preview_root]
+        relative = scene.path.relative_to(scene.preview_root)
+        target = dest / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if scene.kind == "png":
+            for pattern in ("*.css", "*.js"):
+                for item in scene.path.parent.glob(pattern):
+                    shutil.copy2(item, target.parent / item.name)
+        source = scene.path.read_text(encoding="utf-8")
+        source = export_source(source)
+        target.write_text(source, encoding="utf-8")
+        src = quote(target.relative_to(project).as_posix(), safe="/")
+        (project / "compositions" / f"{scene_id}.html").write_text(
+            scene_html(scene, scene_id, src, fps), encoding="utf-8")
+        hosts.append(f'''    <div id="{scene_id}" class="clip" data-composition-id="{scene_id}"
+      data-composition-src="compositions/{scene_id}.html" data-start="{number(start)}"
+      data-duration="{number(scene.duration)}" data-track-index="1" data-track-kind="graphics"
+      data-width="{scene.size[0]}" data-height="{scene.size[1]}"></div>''')
+        if scene.audio_path:
+            has_audio = True
+            relative_audio = scene.audio_path.relative_to(scene.preview_root)
+            audio_target = dest / relative_audio
+            audio_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(scene.audio_path, audio_target)
+            audio_src = quote(audio_target.relative_to(project).as_posix(), safe='/')
+            hosts.append(f'    <audio id="{scene_id}-voiceover" class="clip" src="{audio_src}" '
+                         f'data-start="{number(start)}" data-duration="{number(scene.audio_duration)}" '
+                         'data-track-index="2" data-track-kind="audio" preload="auto"></audio>')
+        rows.append({"id": scene_id, "source": str(scene.path), "title": scene.title,
+                     "start": start, "duration": scene.duration, "kind": scene.kind})
+        start = math.fsum([start, scene.duration])
+    width, height = scenes[0].size
+    gsap = Path(__file__).resolve().parent / 'frontend/node_modules/gsap/dist/gsap.min.js'
+    if gsap.is_file():
+        (project / 'assets').mkdir(exist_ok=True)
+        shutil.copy2(gsap, project / 'assets/gsap.min.js')
+    else:
+        raise PreviewError('Thiếu GSAP cục bộ. Chạy npm install trong frontend/.')
+    html = f'''<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Preview video</title>
+<style>html,body{{margin:0;background:#000}}#root{{position:relative;width:{width}px;height:{height}px;overflow:hidden}}</style>
+<script src="assets/gsap.min.js"></script>
+</head><body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="{number(start)}"
+    data-width="{width}" data-height="{height}" data-fps="{fps}">
+{chr(10).join(hosts)}
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {{}};
+    const tl = gsap.timeline({{paused:true}});
+    tl.to({{time:0}}, {{time:{number(start)},duration:{number(start)},ease:"none"}}, 0);
+    window.__timelines.main = tl;
+  </script>
+</body></html>
+'''
+    (project / "index.html").write_text(html, encoding="utf-8")
+    manifest = {"generator": MARKER, "hyperframes_version": HYPERFRAMES_VERSION,
+                "duration": start, "fps": fps, "width": width, "height": height,
+                "audio": "voiceover" if has_audio else "silent", "scenes": rows}
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def run(command: list[str], cwd: Path):
+    print("+ " + shlex.join(command), flush=True)
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def verify_video(output: Path, duration: float, fps: int, width: int | None = None,
+                 height: int | None = None, expected_audio: bool = False):
+    if not output.is_file() or output.stat().st_size == 0:
+        raise PreviewError(f"HyperFrames chưa tạo video hợp lệ: {output}")
+    result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                             "-show_entries", "format=duration:stream=width,height,avg_frame_rate,codec_name",
+                             "-of", "json", str(output)], check=True, capture_output=True, text=True)
+    metadata = json.loads(result.stdout)
+    actual = positive(metadata["format"]["duration"], "Thời lượng video")
+    if abs(actual - duration) > 2 / fps + 0.01:
+        raise PreviewError(f"Thời lượng MP4 {actual}s khác timeline {duration}s.")
+    streams = metadata.get("streams", [])
+    if not streams:
+        raise PreviewError("MP4 không chứa luồng video.")
+    video = streams[0]
+    if width is not None and (video.get("width"), video.get("height")) != (width, height):
+        raise PreviewError(f"Kích thước MP4 không khớp {width}×{height}.")
+    rate = str(video.get("avg_frame_rate", "0/1")).split("/")
+    try:
+        actual_fps = float(rate[0]) / (float(rate[1]) if len(rate) == 2 else 1)
+    except (ValueError, ZeroDivisionError):
+        raise PreviewError("Không xác định được FPS của MP4.")
+    if not math.isfinite(actual_fps) or abs(actual_fps - fps) > 0.01:
+        raise PreviewError(f"FPS của MP4 {actual_fps:g} khác cấu hình {fps}.")
+    if expected_audio:
+        result = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+                                 '-show_entries', 'stream=codec_name,duration', '-of', 'json', str(output)],
+                                check=True, capture_output=True, text=True)
+        audio_streams = json.loads(result.stdout).get('streams', [])
+        if not audio_streams or not audio_streams[0].get('codec_name'):
+            raise PreviewError('MP4 thiếu luồng âm thanh thuyết minh.')
+        audio_duration = positive(audio_streams[0].get('duration'), 'Thời lượng audio MP4')
+        if abs(audio_duration - duration) > max(.15, 2 / fps):
+            raise PreviewError('Thời lượng âm thanh MP4 không khớp timeline.')
+
+
+def main(argv=None) -> int:
+    # The Windows service shell may default to a legacy code page. Progress
+    # messages include Vietnamese text and must not abort an otherwise valid export.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--input", "-i", type=Path, nargs="+", required=True,
+                        help="Thư mục preview, playlist index.html hoặc từng phase; ghép đúng thứ tự nhập.")
+    parser.add_argument("--output", "-o", type=Path, required=True, help="Video MP4 đầu ra.")
+    parser.add_argument("--project-dir", type=Path, help="Mặc định: <output_stem>_hyperframes cạnh MP4.")
+    parser.add_argument("--prepare-only", action="store_true", help="Chỉ tạo project, không cần Node/Chrome/FFmpeg.")
+    parser.add_argument("--overwrite", action="store_true", help="Cho phép ghi đè MP4 đã có.")
+    parser.add_argument("--hyperframes-command", default=f"npx --yes hyperframes@{HYPERFRAMES_VERSION}",
+                        help="Lệnh CLI thay thế, ví dụ 'hyperframes' nếu đã cài local.")
+    args = parser.parse_args(argv)
+    try:
+        output = args.output.expanduser().resolve()
+        if output.suffix.lower() != ".mp4":
+            raise PreviewError("--output phải có đuôi .mp4.")
+        if output.exists() and not args.overwrite and not args.prepare_only:
+            raise PreviewError(f"{output} đã tồn tại; dùng --overwrite để ghi đè.")
+        scenes = collect_scenes(args.input)
+        if any(output.is_relative_to(s.preview_root) for s in scenes):
+            raise PreviewError("MP4 đầu ra phải nằm ngoài thư mục preview gốc.")
+        project = (args.project_dir or output.with_name(output.stem + "_hyperframes")).expanduser().resolve()
+        if not args.prepare_only:
+            for tool in ("node", "ffmpeg", "ffprobe"):
+                if not shutil.which(tool):
+                    raise PreviewError(f"Thiếu {tool}. Cài Node.js >=22, Chrome và FFmpeg trước khi render.")
+        manifest = prepare_project(scenes, project, EXPORT_FPS)
+        print(f"Project: {project}\n{len(scenes)} phase · {manifest['duration']:g}s · {EXPORT_FPS} fps", flush=True)
+        if args.prepare_only:
+            print("Đã tạo project. Bỏ --prepare-only để kiểm tra và xuất MP4.")
+            return 0
+        command = shlex.split(args.hyperframes_command)
+        if not command:
+            raise PreviewError("--hyperframes-command không được rỗng.")
+        run(command + ["check", "--json"], project)
+        midpoints = ",".join(number(s["start"] + s["duration"] / 2) for s in manifest["scenes"])
+        run(command + ["snapshot", "--at", midpoints], project)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        # Each capture worker owns a Chrome instance and loads the full preview.
+        # One worker also lets HyperFrames stream frames to the encoder instead
+        # of retaining parallel captures, reducing peak RAM for every scene type.
+        run(command + ["render", "--fps", str(EXPORT_FPS), "--quality", EXPORT_QUALITY,
+                       "--workers", "1", "--output", str(output)], project)
+        print("Xác minh MP4…", flush=True)
+        verify_video(output, manifest["duration"], EXPORT_FPS, manifest["width"], manifest["height"],
+                     expected_audio=manifest['audio'] == 'voiceover')
+        print(f"Video hoàn chỉnh: {output}")
+        return 0
+    except (PreviewError, OSError, subprocess.CalledProcessError, KeyError) as exc:
+        print(f"Lỗi: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

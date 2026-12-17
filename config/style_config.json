@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "default_category": "all_styles",
+  "default_style": "character-cartoon",
+  "categories": [
+    {
+      "id": "all_styles",
+      "label": "Tất cả",
+      "allowed_styles": [
+        "character-cartoon",
+        "art-svg",
+        "data-visualization",
+        "nguoi-que"
+      ]
+    },
+    {
+      "id": "education_entertainment",
+      "label": "Giáo dục & giải trí",
+      "allowed_styles": [
+        "character-cartoon",
+        "art-svg",
+        "data-visualization"
+      ]
+    }
+  ],
+  "styles": [
+    {
+      "id": "character-cartoon",
+      "name": "Character Cartoon",
+      "description": "Hoạt hình 2D, màu sắc tươi sáng",
+      "preview_path": "skills/styles/character-cartoon/preview_cartoon.png",
+      "skill_path": "skills/styles/character-cartoon/SKILL.md",
+      "style_path": "skills/styles/character-cartoon/style.json",
+      "render_engine": "motion-canvas"
+    },
+    {
+      "id": "art-svg",
+      "name": "Art Line",
+      "description": "Line art nét mảnh trên nền giấy",
+      "asset_mode": "mixed",
+      "preview_path": "skills/styles/art-svg/preview_svg.png",
+      "skill_path": "skills/styles/art-svg/SKILL.md",
+      "style_path": "skills/styles/art-svg/style.json",
+      "render_engine": "motion-canvas"
+    },
+    {
+      "id": "data-visualization",
+      "name": "Data Visualization",
+      "description": "Biểu đồ động cao cấp với minh họa phù hợp nội dung",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "preview_path": "skills/styles/data-visualization/preview_data.png",
+      "skill_path": "skills/styles/data-visualization/SKILL.md",
+      "style_path": "skills/styles/data-visualization/style.json"
+    },
+    {
+      "id": "nguoi-que",
+      "name": "Người que",
+      "description": "Phong cách minh họa hoạt hình người que với nhân vật, động vật và đồ vật được vẽ bằng nét mực đậm, biểu cảm phóng đại, màu sắc tươi ấm và bố cục kể chuyện trực quan.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/nguoi-que/SKILL.md",
+      "style_path": "skills/styles/nguoi-que/style.json",
+      "preview_path": "skills/styles/nguoi-que/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "a9041a5156384e3a9ae67d5d90832914",
+      "saved_draft_id": "42a7a7b00608437ebb8850add94fe291",
+      "saved_draft_revision": 1
+    }
+  ]
+}

@@ -1,0 +1,246 @@
+"""Validated image assets, local resizing and exact legacy-cache reuse."""
+
+import base64
+import binascii
+import hashlib
+import io
+import json
+import os
+import time
+import tempfile
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import Request, urlopen
+
+from token_usage import image_generation_usage, track_request, usage_stage
+
+from PIL import Image, ImageOps
+
+import plant_kurzge as config  # Loads the existing .env without modifying it.
+
+MAX_BYTES = 20 * 1024 * 1024
+
+
+class ImageServiceError(ValueError):
+    """Transport/service failure, not evidence that the painted part is wrong."""
+    def __init__(self, message, *, status=None, transient=False):
+        super().__init__(message)
+        self.status, self.transient = status, transient
+
+
+def image_http_error(error, key, observe, *, references=False):
+    """Read a bounded JSON error once, preserving usage and safe diagnostics."""
+    payload = None
+    try:
+        raw = error.read(65537)
+        if len(raw) <= 65536:
+            payload = json.loads(raw)
+    except (OSError, ValueError):
+        pass
+    finally:
+        error.close()
+    observe(payload)
+    detail = payload.get('detail') if isinstance(payload, dict) else None
+    if isinstance(detail, str):
+        for secret in (key, config.API_KEY, os.getenv('IMAGE_API_KEY')):
+            if secret:
+                detail = detail.replace(secret, '[REDACTED]')
+        detail = ' '.join(detail.split())[:500]
+    else:
+        detail = ''
+    message = f'/generate-image trả HTTP {error.code}'
+    if error.code == 422 and references:
+        message += ('; server từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
+                    'tham chiếu; kiểm tra cấu hình server.')
+    elif error.code == 504:
+        message += ' (timeout ở phía dịch vụ). Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.'
+    elif not detail:
+        message += '; kiểm tra model, API key và server.'
+    if detail:
+        message += ': ' + detail
+    return ImageServiceError(message, status=error.code,
+                             transient=error.code in (429, 500, 502, 503))
+
+
+def atomic_write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(data)
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def normalize_png(data, size, *, transparent):
+    """Resize locally, preserving a sprite's alpha and full silhouette. Never remove backgrounds."""
+    info = validate_png(data, transparent=transparent)
+    if info['size'] == list(size):
+        return data
+    with Image.open(io.BytesIO(data)) as source:
+        image = source.convert('RGBA' if transparent else 'RGB')
+        image = (ImageOps.pad(image, tuple(size), method=Image.Resampling.LANCZOS, color=(0, 0, 0, 0))
+                 if transparent else image.resize(tuple(size), Image.Resampling.LANCZOS))
+        stream = io.BytesIO()
+        image.save(stream, format='PNG')
+    result = stream.getvalue()
+    validate_png(result, transparent=transparent, expected_size=size)
+    return result
+
+
+def image_config():
+    base = (os.getenv("IMAGE_API_BASE_URL") or os.getenv('CODEX_IMAGE_API_URL', '')).strip()
+    if not base:
+        parts = urlsplit(config.API_URL or "")
+        base = urlunsplit(parts._replace(path="/generate-image", query="", fragment=""))
+    parts = urlsplit(base)
+    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.path.rstrip("/") != "/generate-image":
+        raise ValueError("IMAGE_API_BASE_URL phải là URL đầy đủ của /generate-image.")
+    model = os.getenv("IMAGE_MODEL") or config.MODEL
+    if not model:
+        raise ValueError("Thiếu IMAGE_MODEL hoặc CODEX_MODEL.")
+    return {"url": base, "model": model,
+            "key": os.getenv("IMAGE_API_KEY") or config.API_KEY,
+            "quality": os.getenv("IMAGE_QUALITY", "medium")}
+
+
+def validate_png(data, *, transparent=False, expected_size=None):
+    """Check real PNG decoding, dimensions, alpha channel and visible content."""
+    if len(data) > MAX_BYTES or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Ảnh phải là PNG hợp lệ, tối đa 20 MiB.")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != "PNG" or image.is_animated:
+                raise ValueError("Asset phải là một PNG tĩnh.")
+            if not all(1 <= n <= 8192 for n in image.size):
+                raise ValueError(f"Kích thước PNG không hợp lệ: {image.size}.")
+            if expected_size and tuple(expected_size) != image.size:
+                raise ValueError(f"Kích thước PNG {image.size}, cần {tuple(expected_size)}.")
+            image.load()
+            has_alpha = "A" in image.getbands() or "transparency" in image.info
+            alpha = image.convert("RGBA").getchannel("A")
+            lo, hi = alpha.getextrema()
+            if hi == 0:
+                raise ValueError("PNG hoàn toàn trong suốt, không có nội dung.")
+            if transparent and (not has_alpha or lo != 0):
+                raise ValueError("Asset cần nền trong suốt nhưng PNG không có vùng alpha=0. "
+                                 "Yêu cầu sinh lại PNG có alpha thật; không tự xóa nền.")
+            return {"size": list(image.size), "mode": image.mode, "has_alpha": has_alpha,
+                    "alpha_range": [lo, hi], "content_bbox": list(alpha.getbbox()),
+                    "visible_bbox": list(alpha.point(lambda a: 255 if a >= 8 else 0).getbbox() or alpha.getbbox())}
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError(f"PNG không giải mã được: {error}") from error
+
+
+class ImageAssetGenerator:
+    def __init__(self, output_dir, configuration=None, *, resume=False, usage_stage='images'):
+        self.output_dir = Path(output_dir)
+        self.config = configuration if configuration is not None else image_config()
+        self.resume = resume
+        self.usage_stage = usage_stage
+
+    def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=(),
+                 reference_instructions=None):
+        if (len(requested_size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in requested_size)):
+            raise ValueError('Kích thước ảnh phải gồm hai số nguyên trong khoảng 1..8192.')
+        references = []
+        for source in reference_images or []:
+            data = Path(source).read_bytes()
+            validate_png(data)
+            references.append(data)
+        if len(references) > 5 or sum(map(len, references)) > MAX_BYTES:
+            raise ValueError('Tối đa 5 ảnh tham chiếu, tổng dung lượng 20 MiB.')
+        full_prompt = (prompt + f"\nRequested PNG canvas: {requested_size[0]}x{requested_size[1]} pixels."
+                       + f"\nDetail preference: {self.config['quality']}. "
+                       + ("Real transparent alpha background, including empty margins. No checkerboard."
+                          if transparent else "Opaque background. No transparent margins."))
+        if references:
+            full_prompt += '\nATTACHED REFERENCES: ' + (reference_instructions or
+                           ('Follow the reference roles described in the prompt. '
+                            'References may be character parts, completed characters or approved storyboard artwork. '
+                            'Use these actual images in the image generation tool; preserve the original '
+                            'face, hair silhouette, proportions and default outfit. Do not copy their backgrounds.'))
+        recipe = {"version": 2 if references else 1, "endpoint": self.config["url"], "model": self.config["model"],
+                  "prompt": full_prompt, "transparent": transparent, "requested_size": list(requested_size)}
+        if references:
+            recipe['reference_sha256'] = [hashlib.sha256(data).hexdigest() for data in references]
+        key = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        path = self.output_dir / f"{key}.png"
+        meta_path = path.with_suffix(".json")
+        candidates = [(path, recipe)]
+        for old_prompt in legacy_prompts:
+            old_recipe = {**recipe, 'prompt': old_prompt + full_prompt[len(prompt):]}
+            old_key = hashlib.sha256(json.dumps(old_recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            candidates.append((self.output_dir / f'{old_key}.png', old_recipe))
+        for candidate, expected in candidates if self.resume else []:
+            try:
+                metadata = json.loads(candidate.with_suffix('.json').read_text(encoding='utf-8'))
+                data = candidate.read_bytes()
+                if (isinstance(metadata, dict) and metadata.get('recipe') == expected
+                        and metadata.get('sha256') == hashlib.sha256(data).hexdigest()):
+                    info = validate_png(data, transparent=transparent)
+                    return candidate, {**info, 'request_key': candidate.stem, 'resumed': True}
+            except (OSError, ValueError):
+                pass
+        if not self.config.get("key"):
+            raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
+        body = {"prompt": full_prompt, "model": self.config["model"],
+                "size": list(requested_size), "quality": self.config['quality'], "transparent": transparent}
+        if references:
+            body['reference_images'] = ['data:image/png;base64,' + base64.b64encode(data).decode('ascii')
+                                        for data in references]
+        request = Request(self.config["url"], method="POST",
+                          data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
+        with usage_stage(self.usage_stage), image_generation_usage():
+            try:
+                started = time.monotonic()
+                with track_request() as observe:
+                    try:
+                        with urlopen(request, timeout=None) as response:
+                            # Base64 adds ~1/3 overhead. Bound the JSON response too.
+                            raw = response.read(MAX_BYTES * 2 + 1)
+                    except HTTPError as error:
+                        raise image_http_error(error, self.config['key'], observe,
+                                               references=bool(references)) from error
+                    if len(raw) > MAX_BYTES * 2:
+                        raise ValueError("Response ảnh vượt giới hạn.")
+                    payload = json.loads(raw)
+                    observe(payload)
+            except (URLError, TimeoutError) as error:
+                raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
+            try:
+                if not isinstance(payload, dict):
+                    raise ValueError("/generate-image phải trả một JSON object.")
+                if payload.get("success") is False:
+                    raise ValueError("/generate-image báo sinh ảnh thất bại.")
+                data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
+            except (KeyError, IndexError, TypeError, binascii.Error) as error:
+                raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                info = validate_png(data, transparent=transparent)
+            except ValueError:
+                # Keep the rejected response for diagnosis.
+                (self.output_dir / f"{key}.rejected.png").write_bytes(data)
+                raise
+            original = data
+            data = normalize_png(data, requested_size, transparent=transparent)
+            info = validate_png(data, transparent=transparent, expected_size=requested_size)
+            # Keep a source only when local resizing actually changes the response.
+            source_path = path.with_suffix('.source.png')
+            if original != data:
+                atomic_write(source_path, original)
+            else:
+                source_path.unlink(missing_ok=True)
+            atomic_write(path, data)
+            atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
+                        "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
+                        'elapsed_seconds': round(time.monotonic() - started, 3)},
+                        ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
+            return path, {**info, "request_key": key, 'resumed': False}
