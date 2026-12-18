@@ -704,6 +704,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if entry:
                 emit(f'Phase {phase["id"]}: tái sử dụng {entry.get("name") or entry["description"]} từ thư viện kit.')
             if entry is None:
+                if composition and composition.get('static_composite'):
+                    raise ValueError('Cảnh cũ dùng ảnh gộp. Hãy tạo lại đồ họa để dựng từng lớp.')
                 if composition and cue['kind'] == 'motion':
                     reference = _choose(cue, [row for row in _entries(config)
                                              if row.get('status') == 'review_passed'

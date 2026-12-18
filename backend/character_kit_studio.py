@@ -89,7 +89,7 @@ class CharacterKitStudio:
                     job = self.state.read(job['id'])
                     self.state.replay_calls(job['id'], self.workspace_directory(job['kitId']) / 'kit/_internal')
                     job.update(status='interrupted', updatedAt=now(),
-                               error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
+                               error='Máy chủ đã khởi động lại. Bấm Tạo lại để hoàn thành lượt đã lưu.')
                     self.set_assistant(job, job['messages'], status='interrupted', text=job['error'])
                     self.state.write(job['id'], job)
         else:
@@ -100,7 +100,7 @@ class CharacterKitStudio:
                     job = read_json(path)
                     if job['status'] in BUSY:
                         job.update(status='interrupted', updatedAt=now(),
-                                   error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
+                                   error='Máy chủ đã khởi động lại. Bấm Tạo lại để hoàn thành lượt đã lưu.')
                         write_json(path, job)
                         self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
         for metadata_path in self.root.glob('*/outputs.json'):
@@ -581,6 +581,8 @@ class CharacterKitStudio:
                         'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
             chat = self.get_chat(directory, kit_id)['messages']
             for message in chat:
+                if message['role'] == 'assistant' and message.get('status') in {'failed', 'interrupted'}:
+                    message['text'] = message['text'].replace('Bấm Chạy tiếp', 'Bấm Tạo lại')
                 # Older saved chats also display a single GIF on their next read.
                 if message.get('animation'):
                     message['image'] = export_motion_gif(root, message.pop('animation'))
@@ -595,7 +597,10 @@ class CharacterKitStudio:
             retry_identity = (job['status'] == 'unsupported'
                               and read_json(root / '_internal/direct_identity_version.json', {}).get('version')
                               != prompts.DIRECT_IDENTITY_VERSION)
-            return {'kit': image, 'reference': reference, 'status': job['status'], 'error': job.get('error'),
+            error = job.get('error')
+            if error:
+                error = error.replace('Bấm Chạy tiếp', 'Bấm Tạo lại')
+            return {'kit': image, 'reference': reference, 'status': job['status'], 'error': error,
                     'events': job.get('events', []), 'chat': chat, 'presets': presets, 'animations': animations,
                     'canChat': image['format'] != 'svg' and (job['status'] != 'unsupported' or retry_identity),
                     'canResume': job['status'] in {'failed', 'interrupted'} and job.get('workKind') == 'chat',
@@ -673,9 +678,9 @@ class CharacterKitStudio:
             if job.get('workKind') != 'chat':
                 raise HTTPException(409, 'Hãy gửi mô tả trong chat để tạo tư thế hoặc hành động mới.')
             if job.get('status') not in {'failed', 'interrupted'}:
-                raise HTTPException(409, 'Chỉ chạy tiếp lượt bị lỗi hoặc gián đoạn.')
+                raise HTTPException(409, 'Chỉ tạo lại được lượt bị lỗi hoặc gián đoạn.')
             chat = self.get_chat(directory, kit_id)
-            self.set_assistant(job, chat['messages'], status='queued', text='Đang chờ chạy tiếp…')
+            self.set_assistant(job, chat['messages'], status='queued', text='Đang chờ tạo lại…')
             self.enqueue(directory, job, chat)
             return self.view(style_id, kit_id)
 
@@ -763,7 +768,7 @@ class CharacterKitStudio:
                 message = str(error).replace(str(self.root.parent.parent), '[dự án]')
                 current.update(status='failed', error=message, updatedAt=now())
                 self.update_assistant(directory, current, status='failed',
-                                      text='Chưa tạo xong. Bấm Chạy tiếp để thử lại lượt này.')
+                                      text='Chưa tạo xong. Bấm Tạo lại để thử lại lượt này.')
                 self.rebuild_index(style_id)
 
     def close(self):

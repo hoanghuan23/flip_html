@@ -97,6 +97,8 @@ actor by a separate foreground PNG, preserve or update sceneDesign.occlusions
 entries {actor, occluder, behind, in_front} with logical asset IDs and body
 regions. Keep the foreground scene-owned. For existing combined scenery reuse
 the original image and describe the near edges in contacts for masking.
+Use one asset ID per new layer. Keep supports and independent objects beside
+the kit; include only held or worn props in characterMedia with owner="actor".
 actions, when supplied, REPLACE the complete screenplay motion list. Only use
 move/rotate/scale/fade/morph/loop, target a declared screenplay asset ID, provide
 start/end within duration and object-valued from/to (move x/y, rotate angle,
@@ -163,6 +165,18 @@ def prepare_edit(script, index, plan, text, style_id, assets=()):
     errors = planner.validate(candidate, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
+    original = script['phases'][index - 1]
+    old_layers = original.get('scene_design', {}).get('layers', [])
+    if any(len(layer['asset_ids']) > 1 and layer not in old_layers
+           for layer in phase.get('scene_design', {}).get('layers', [])):
+        raise ValueError('Mỗi lớp mới chỉ chứa một asset. Cảnh cũ cần dựng lại đồ họa để thay ảnh gộp.')
+    if plan.characterMedia is not None:
+        if any(cue.get('static_composite') for cue in original.get('character_media', [])):
+            raise ValueError('Cảnh cũ dùng ảnh gộp. Hãy tạo lại đồ họa để đổi tư thế hoặc chuyển động.')
+        for cue in phase.get('character_media', []):
+            if cue.get('static_composite') or any(item['owner'] == 'actor'
+                    and item['relation'] not in ('held', 'worn') for item in cue.get('interactions', [])):
+                raise ValueError('Chỉ đạo cụ được cầm hoặc đeo mới thuộc ảnh nhân vật.')
     if phase.get('scene_design') or phase.get('render_plan'):
         from scene_design import phase_layers
         phase['render_plan'] = phase_layers(candidate, phase)

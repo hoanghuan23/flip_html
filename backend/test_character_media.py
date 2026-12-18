@@ -59,57 +59,48 @@ class CharacterMediaTests(unittest.TestCase):
                                                  'description': description, 'view': 'side_right',
                                                  'start': 0, 'end': 2}]}]}
 
-    def test_static_composite_reuses_png_without_selection_calls_and_hashes_original(self):
+    def test_legacy_composite_reuses_only_an_approved_image_with_matching_source(self):
         import copy
         import hashlib
         from backend.test_character_composition import static_fixture
         from character_composition import apply_plan, validate_plan
+        from character_media import composition_for_cue
         source, plan = static_fixture()
         source['assets'][0]['kit_id'] = self.kit
         script = apply_plan(source, validate_plan(source, plan))
-        (self.public / 'source.png').write_bytes(png('white'))
-        generated = []
-
-        def generate(style, kit, cue, *args, **kwargs):
-            generated.append(copy.deepcopy(cue))
-            relative = f'previews/group{len(generated)}.png'
-            (self.public / 'previews').mkdir(exist_ok=True)
-            (self.public / relative).write_bytes(png('blue' if len(generated) == 1 else 'green'))
-            preset_id = f'group{len(generated)}'
-            entry = {'id': preset_id, 'kind': 'pose', 'status': 'review_passed',
-                     'view': cue['view'], 'description': cue['description'], 'image': relative,
-                     'composition': cue['composition']}
-            # Published configs retain only the actor contract, as Studio does.
-            self.config['presets'][preset_id] = {**entry, 'kind': 'image',
-                                               'composition': _actor_contract(entry['composition'])}
-            self.save()
-            return entry
-
+        original = self.public / 'source.png'
+        original.write_bytes(png('white'))
+        frame = self.public / 'group.png'
+        frame.write_bytes(png('blue'))
+        phase = script['phases'][0]
+        cue = phase['character_media'][0]
+        composition = composition_for_cue(script, phase, cue)
+        composition['static_composite'] = {**composition['static_composite'],
+            'source_sha256': hashlib.sha256(original.read_bytes()).hexdigest()}
+        self.config['presets']['group'] = {'kind': 'image', 'status': 'review_passed',
+            'view': cue['view'], 'description': cue['description'], 'image': frame.name,
+            'composition': _actor_contract(composition)}
         self.save()
-        with patch('character_media._generate', side_effect=generate) as api:
-            rows, definitions = prepare_media(copy.deepcopy(script), self.context, self.output,
+
+        def read_saved():
+            return prepare_media(copy.deepcopy(script), self.context, self.output,
                 templates=self.root / 'templates', request=lambda _: self.fail('No semantic selection needed'))
-            self.assertEqual(api.call_count, 1)
+
+        with patch('character_media._generate') as api:
+            rows, definitions = read_saved()
             self.assertEqual(len(rows), 1)
             cues = definitions['actor']['cues']
             self.assertEqual(cues['p1_0']['frames'], cues['p2_0']['frames'])
-            self.assertTrue(all(cue['kind'] == 'pose' for cue in cues.values()))
-            self.assertNotIn('sceneReferences', generated[0])
-            self.assertNotIn('continuityReference', generated[0])
-            self.assertEqual(generated[0]['composition']['static_composite']['source_sha256'],
-                             hashlib.sha256((self.public / 'source.png').read_bytes()).hexdigest())
             script['phases'][1]['camera']['detail'] = 'Zoom xa hơn nữa.'
-            prepare_media(copy.deepcopy(script), self.context, self.output,
-                templates=self.root / 'templates', request=lambda _: self.fail('No selection needed'))
-            self.assertEqual(api.call_count, 1)
-            (self.public / 'source.png').write_bytes(png('red'))
-            prepare_media(copy.deepcopy(script), self.context, self.output,
-                templates=self.root / 'templates', request=lambda _: self.fail('Old source is incompatible'))
-            self.assertEqual(api.call_count, 2)
+            read_saved()
+            original.write_bytes(png('red'))
+            with self.assertRaisesRegex(ValueError, 'tạo lại đồ họa'):
+                read_saved()
+            original.write_bytes(png('white'))
             script['assets'][2]['description'] = 'Võng có thiết kế khác.'
-            prepare_media(copy.deepcopy(script), self.context, self.output,
-                templates=self.root / 'templates', request=lambda _: self.fail('Old prop is incompatible'))
-            self.assertEqual(api.call_count, 3)
+            with self.assertRaisesRegex(ValueError, 'tạo lại đồ họa'):
+                read_saved()
+            api.assert_not_called()
 
     def test_mention_binding_and_explicit_cue(self):
         script = self.script('motion', 'chạy sang phải')

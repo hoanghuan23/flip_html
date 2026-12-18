@@ -18,7 +18,7 @@ def run_for(user):
         with process:
             process.stdin.write(json.dumps(request))
             process.stdin.close()
-            outcome = {'error': 'Tiến trình tạo nhân vật đã dừng. Bấm Chạy tiếp để thử lại.'}
+            outcome = {'error': 'Tiến trình tạo nhân vật đã dừng. Bấm Tạo lại để thử lại.'}
             for line in process.stdout:
                 event = json.loads(line)
                 if 'usageCall' in event and state is not None:

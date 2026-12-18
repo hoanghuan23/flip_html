@@ -588,7 +588,7 @@ không phân biệt dấu tiếng Việt. Bộ lọc thư viện không đổi n
 Thư viện có một `character_kits/index.json` chung, dựng lại được từ config.
 
 Hàng đợi xử lý tuần tự; đóng trang không hủy công việc. Sau restart, lượt đang
-chạy được đánh dấu gián đoạn và có thể **Chạy tiếp** từ cache cùng lượt. Không
+chạy được đánh dấu gián đoạn và có thể bấm **Tạo lại** để dùng cache cùng lượt. Không
 đổi tên hoặc xóa nhân vật khi đang xử lý. Lựa chọn nhân vật được nhớ chung
 trên trình duyệt cho mọi style. Trong văn bản tạo kịch bản và yêu cầu sửa cảnh, `@tên_nhân_vật`
 chọn kit trong thư viện dùng chung. Mỗi cảnh khai báo tư thế PNG hoặc hành động GIF bằng mô tả,

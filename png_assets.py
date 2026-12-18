@@ -192,9 +192,10 @@ def image_specs(script):
         if asset['source_id'] in omitted:
             continue
         background = asset["category"] == "background"
-        if (asset['category'] in ('object', 'background') and seated.intersection(asset['phase_ids'])
-                and not asset.get('included_assets') and not asset.get('poses')
-                and 'illustration_number' not in asset):
+        scenery = asset['category'] in ('object', 'prop', 'background')
+        has_own_layer = asset.get('explicit_membership') or (scenery and seated.intersection(asset['phase_ids']))
+        if (has_own_layer and (scenery or asset['category'] == 'character')
+                and not asset.get('included_assets') and 'illustration_number' not in asset):
             asset['separate_layer'] = True
         if background and asset.get('kit_actor') and standalone.issuperset(asset['phase_ids']):
             asset['standalone_shot'] = True
@@ -273,7 +274,20 @@ def legacy_asset_prompt(script, asset, pose, style_context=None):
     return prompt
 
 
-def _layer_prompt(asset, context):
+def _layer_view(asset, *, has_actor=False):
+    view = (asset.get('camera_views') or [{}])[0]
+    relations = view.get('relations_reference_only', {})
+    shot = {k: view[k] for k in ('camera', 'lighting', 'visible_surfaces') if k in view}
+    shot['placement'] = relations.get('layer', '')
+    if not has_actor:
+        # Keep orientation intact for props; the second clause can establish which side faces the camera.
+        preserve_orientation = asset['category'] in ('object', 'prop') and not asset.get('included_assets')
+        shot['camera'] = {k: value if preserve_orientation and k == 'orientation' else value.split(',', 1)[0]
+                          for k, value in view.get('camera', {}).items()}
+    return shot
+
+
+def _layer_prompt(asset, context, pose):
     """Scope style and geometry to just the pixels this layer owns."""
     from render_style import image_style_prompt
     members = asset.get('included_assets', [asset])
@@ -282,11 +296,7 @@ def _layer_prompt(asset, context):
     description = [{k: a.get(k) for k in ('id', 'name', 'description')} for a in members]
     view = (asset.get('camera_views') or [{}])[0]
     relations = view.get('relations_reference_only', {})
-    shot = {k: view[k] for k in ('camera', 'lighting') if k in view}
-    shot['placement'] = relations.get('layer', '')
-    if not has_actor:
-        # Earlier camera fields mix optical terms and a comma-separated cast list.
-        shot['camera'] = {k: value.split(',', 1)[0] for k, value in view.get('camera', {}).items()}
+    shot = _layer_view(asset, has_actor=has_actor)
     if has_actor:
         shot['contacts'] = relations.get('contacts', [])
     if asset.get('kit_actor'):
@@ -306,7 +316,11 @@ def _layer_prompt(asset, context):
     coverage = ('Transparent cutout, preserve margins.' if asset['transparent']
                 else 'Opaque full canvas, origin top left.')
     if not has_actor:
-        coverage += ' Unoccupied scenery. Leave contact spaces empty.'
+        if asset.get('separate_layer') and asset['transparent']:
+            coverage += (' Draw the listed object alone. Leave contact spaces empty and all surrounding '
+                         'pixels transparent, including areas reserved for people and other objects.')
+        else:
+            coverage += ' Unoccupied scenery. Leave contact spaces empty.'
     else:
         coverage += ' Preserve identity, anatomy and contact geometry.'
     if view.get('foreground'):
@@ -315,10 +329,20 @@ def _layer_prompt(asset, context):
                      'No cutouts shaped like the actor, no floor or backdrop.')
     if asset.get('kit_actor'):
         coverage += ' Reference 1 defines the sole actor identity, body proportions, linework and outfit.'
+    orientation = ''
+    if len(members) == 1 and asset['category'] in ('object', 'prop'):
+        orientation = ('\nOBJECT VIEW: Follow visible_surfaces when specified. Otherwise resolve which face '
+                       'the camera sees from the shot orientation and the object placement. A frontal '
+                       'shot of another subject does not mean a front-facing product view. If this '
+                       'object is between the camera and another subject and a surface faces that '
+                       'subject, show the opposite side to the camera. Depict only the edges and '
+                       'surfaces visible from the stated angle. Shot geometry takes precedence '
+                       'over generic front-view wording in the asset design.')
     return (f'{role}. Render only this asset with exactly the following members. '
             'Other contact targets describe empty anchors. No captions or watermark.\n'
             + json.dumps(description, ensure_ascii=False) + '\n' + style
-            + '\nSHOT: ' + json.dumps(shot, ensure_ascii=False)
+            + '\nSHOT: ' + json.dumps(shot, ensure_ascii=False) + orientation
+            + (f'\nDraw only this pose: {pose}. Keep the shared asset scale and anchor.' if asset['poses'] else '')
             + f"\nLogical local canvas: {asset['width']}x{asset['height']}. " + coverage)
 
 
@@ -330,54 +354,13 @@ def kit_source(asset, output):
                     output.parent.parent / 'character_kit_requests') / 'kit/source.png'
 
 
-def _review_kit_layer(output, asset, source, candidate, prompt):
-    """Use the normal kit vision service and cache, without generating a separate pose."""
-    from backend.character_kit.models import Review
-    from backend.character_kit.pipeline import Service
-    from token_usage import usage_stage
-    label = 'shot_' + digest(asset['id'])[:16]
-    criteria = ('This is a complete still in a single PNG. No other layer must align with it. '
-                'Judge framing, relative scale, placement and occlusion visually. Planned pixel '
-                'coordinates, sizes and local anchors are guides. Differences in those numbers '
-                'alone are at most warnings. Reject wrong staging, missing or cropped required '
-                'content, implausible proportions, floating, gaps, intersections or incorrect '
-                'physical contacts. Describe observable defects, not estimated pixel deltas. '
-                'If there are only warnings, set passed=true. '
-                if asset.get('standalone_shot') else
-                'Check alignment with the fixed shot and its external contact anchors. ')
-    with usage_stage('images'):
-        report = Service(output / 'kit_reviews', resume=True).vision(label,
-            'Image 1 is the original kit identity. Review image 2 against this shot. '
-            'Reject changed identity, anatomy or outfit, missing or duplicated members, '
-            'incorrect perspective, pose, expression or contact. ' + criteria +
-            'Report in Vietnamese.\n' + prompt,
-            [source, candidate], Review)
-    atomic_write(output / (label + '.review.json'), json.dumps(report, ensure_ascii=False).encode())
-    if not report['passed'] or any(i['severity'] == 'error' for i in report['issues']):
-        return report
-    return None
-
-
-def _generate_kit_layer(generator, output, asset, source, prompt):
-    feedback = ''
-    for attempt in range(2):
-        generated = generator.generate(prompt + feedback, transparent=asset['transparent'],
-                                       requested_size=[asset['width'], asset['height']],
-                                       reference_images=[source])
-        problem = _review_kit_layer(output, asset, source, generated[0], prompt)
-        if not problem:
-            return generated
-        feedback = '\nCorrect these review issues: ' + json.dumps(problem, ensure_ascii=False)
-    raise ValueError('Ảnh gộp kit chưa đạt kiểm tra. ' + problem['summary'])
-
-
 def asset_prompt(script, asset, pose, style_context=None):
     from render_style import image_style_prompt
     if (asset.get('separate_layer') or asset.get('included_assets')
             or any(v.get('foreground') for v in asset.get('camera_views', []))
             or (asset.get('explicit_membership') and asset['category'] == 'background'
                 and 'illustration_number' not in asset)):
-        return _layer_prompt(asset, style_context)
+        return _layer_prompt(asset, style_context, pose)
     description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
                            maxsplit=1, flags=re.I)[0].strip()
     # Enumerations of alternative poses are timeline metadata, not identity.
@@ -437,7 +420,7 @@ def image_recipe(asset, script, pose, context):
 
 
 def refresh_kit_layers(script, context, output, existing):
-    """Rebuild only changed reviewed groups in the editable copy of a preview."""
+    """Reuse reviewed groups from older previews when their content is unchanged."""
     specs = [s for s in image_specs(script) if s.get('kit_actor')]
     if not specs and not any(r.get('reviewed_layer') for r in existing):
         return existing
@@ -447,44 +430,47 @@ def refresh_kit_layers(script, context, output, existing):
         source = kit_source(spec, output)
         sha = hashlib.sha256(source.read_bytes()).hexdigest()
         recipe = digest([image_recipe(spec, script, spec['base_pose'], context), sha])
-        if recipe in saved:
-            row = saved[recipe]
-        else:
-            prompt = asset_prompt(script, spec, spec['base_pose'], context)
-            generator = ImageAssetGenerator(output / 'generated_images', resume=True, usage_stage='phase_edits')
-            path, _ = _generate_kit_layer(generator, output, spec, source, prompt)
-            data = path.read_bytes()
-            info = validate_png(data, transparent=spec['transparent'])
-            aid = 'kitmedia_' + recipe[:24]
-            relative = 'assets/characters/media/' + aid + '.png'
-            atomic_write(output / relative, data)
-            row = {**info, 'id': aid, 'pose': spec['base_pose'], 'file': relative,
-                   'sha256': hashlib.sha256(data).hexdigest(), 'display_size': info['size'],
-                   'transparent': spec['transparent'], 'assetId': spec['kit_actor'],
-                   'role': 'kit_media_frame', 'source_sha256': sha, 'reviewed_layer': True, 'recipe': recipe}
+        row = saved.get(recipe)
+        if row is None:
+            raise ValueError('Cảnh cũ dùng ảnh gộp. Hãy tạo lại đồ họa để chỉnh sửa từng lớp.')
         result.append({**row, 'phase_ids': spec['phase_ids'], 'asset_ids': spec['asset_ids']})
     atomic_write(output / 'scene_reference_assets.json', json.dumps(result, ensure_ascii=False).encode())
     return result
 
 
 def _check_layers(output, specs, rows):
-    """Check the background and props no longer shown to the pose planner."""
+    """Check layer contents and facing before exposing the scene images."""
     from backend.character_kit.chat import InvalidSupport
     from backend.character_kit.models import Review
     from backend.character_kit.pipeline import Service
     from token_usage import usage_stage
-    props = {s['id']: [s['category'], s['name']] for s in specs if s.get('separate_layer')}
-    candidates = [r for r in rows if r['id'] in props]
+    expected = {}
+    for spec in specs:
+        if not spec.get('separate_layer'):
+            continue
+        layer = {'category': spec['category'], 'name': spec['name'],
+                 'shot': _layer_view(spec, has_actor=spec['category'] == 'character')}
+        if spec['category'] in ('object', 'prop'):
+            layer['description'] = spec.get('description', '')
+        expected[spec['id']] = layer
+        for pose in spec['poses']:
+            expected[pose['id']] = {**layer, 'pose': pose['description']}
+    candidates = list({r['file']: r for r in rows if r['id'] in expected}.values())
     for start in range(0, len(candidates), 5):
         batch = candidates[start:start+5]
         label = 'props_' + str(start)
         prompt = ('Check separate images in this exact order. A background contains only the '
-                  'unoccupied environment. Each transparent prop contains only its named object. '
-                  'Reject a miniature scene inside a prop, people, duplicate furniture, '
-                  'missing object or another layer painted into it. Ignore placement, scale, '
-                  'empty margins and small shadows. For each error use the exact image ID as '
+                  'unoccupied environment. Each transparent prop or character image depicts only '
+                  'its named subject. Reject a miniature scene inside a cutout, unexpected people '
+                  'or furniture, a missing subject or another layer painted into it. For directional props, '
+                  'check which surfaces face the camera using visible_surfaces or the relationship described '
+                  'in the shot orientation and placement. That geometry takes priority over generic wording '
+                  'in the asset description. A display aimed at a front-facing user behind '
+                  'the device is hidden from the camera, which sees the outer lid. Report the wrong face '
+                  'as an error when the shot establishes the view; do not assume a direction otherwise. '
+                  'Ignore canvas position, scale, empty margins and small shadows. For each error use the exact image ID as '
                   'issue.target. Report in Vietnamese.\n'
-                  + json.dumps([[r['id'], props[r['id']]] for r in batch], ensure_ascii=False))
+                  + json.dumps([[r['id'], expected[r['id']]] for r in batch], ensure_ascii=False))
         with usage_stage('images'):
             report = Service(output / 'kit_reviews', resume=True).vision(
                 label, prompt, [output / r['file'] for r in batch], Review)
@@ -617,10 +603,6 @@ class PNGAssetLibrary:
         recipes = {aid: image_recipe(asset, self.script, pose, self.context)
                    for asset in specs for aid, pose in [(asset['id'], asset['base_pose']),
                        *((p['id'], p['description']) for p in asset['poses'])]}
-        sources = {a['id']: kit_source(a, self.output) for a in specs if a.get('kit_actor')}
-        source_hashes = {aid: hashlib.sha256(path.read_bytes()).hexdigest() for aid, path in sources.items()}
-        for aid, sha in source_hashes.items():
-            recipes[aid] = digest([recipes[aid], sha])
         review_path = self.output / MANIFEST
         saved_rows = (json.loads(review_path.read_text(encoding='utf-8')).get('assets', [])
                       if specs and review_path.exists() else [])
@@ -636,7 +618,8 @@ class PNGAssetLibrary:
         beats = [p for p in self.script['phases'] if p.get('character_media')]
         # Mixed takes and fixed groups still need their verified support PNGs first.
         media_rows = None
-        if beats and enabled() and all(pose_furniture(self.script, p) for p in beats):
+        review_layers = enabled()
+        if beats and review_layers and all(pose_furniture(self.script, p) for p in beats):
             media_rows, _ = prepare_media(self.script, self.context, self.output)
         total = len(recipes)
         self.progress('images', 0, total)
@@ -657,12 +640,11 @@ class PNGAssetLibrary:
 
             prompt = asset_prompt(self.script, asset, pose, self.context)
             try:
-                if aid in sources:
-                    return _generate_kit_layer(generator, self.output, asset, sources[aid], prompt)
                 refs = ([identity] if identity else []) + visual_references
                 # Older character recipes allowed contact props to be painted in.
                 legacy = []
-                if asset['category'] != 'character' and not asset.get('camera_views') and not asset.get('included_assets'):
+                if (asset['category'] != 'character' and not asset.get('separate_layer')
+                        and not asset.get('camera_views') and not asset.get('included_assets')):
                     legacy.append(legacy_asset_prompt(self.script, asset, pose, self.context))
                 return generator.generate(prompt, transparent=asset['transparent'],
                                           requested_size=[asset['width'], asset['height']],
@@ -673,6 +655,7 @@ class PNGAssetLibrary:
                 raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
 
         rows = {}
+        pending_review = set()
 
         def publish(asset, pose, ids, path):
             data = path.read_bytes()
@@ -686,12 +669,11 @@ class PNGAssetLibrary:
                        'display_size': [asset['width'], asset['height']],
                        'assetId': asset['source_id'], 'transparent': asset['transparent'],
                        'asset_ids': asset['asset_ids'], 'phase_ids': asset['phase_ids']}
-                if aid in sources:
-                    row.update(role='kit_media_frame', assetId=asset['kit_actor'],
-                               source_sha256=source_hashes[aid], reviewed_layer=True)
                 rows[aid] = row
                 self.progress('images', len(rows), total)
-                if on_asset:
+                if review_layers and asset.get('separate_layer'):
+                    pending_review.add(aid)
+                elif on_asset:
                     on_asset(row)
 
         _render_images(specs, workers, render, publish)
@@ -703,7 +685,7 @@ class PNGAssetLibrary:
         while True:
             atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
             try:
-                if enabled():
+                if review_layers:
                     _check_layers(self.output, specs, metadata)
                 if media_rows is None:
                     media_rows, _ = prepare_media(self.script, self.context, self.output)
@@ -717,17 +699,23 @@ class PNGAssetLibrary:
                     raise
                 replaced.add(row['id'])
                 prompt = asset_prompt(self.script, spec, row['pose'], self.context)
-                prompt += '\nCorrection: remove occupants and independently supplied objects from this layer.'
-                if error.reference.get('detail'):
-                    prompt += '\nRejected image defect: ' + error.reference['detail']
+                prompt += '\nCorrection: ' + (error.reference.get('detail')
+                                               or 'Remove occupants and independently supplied objects from this layer.')
                 generator = generator or _preview_generator(self.output)
                 path, _ = generator.generate(prompt, transparent=spec['transparent'],
                                               requested_size=row['display_size'], reference_images=[])
                 data = path.read_bytes()
-                row.update(validate_png(data, transparent=spec['transparent']),
-                           sha256=hashlib.sha256(data).hexdigest())
+                info = validate_png(data, transparent=spec['transparent'])
+                sha = hashlib.sha256(data).hexdigest()
                 atomic_write(self.output / row['file'], data)
-                if on_asset:
+                for alias in metadata:
+                    if alias['file'] == row['file']:
+                        alias.update(info, sha256=sha)
+                        if on_asset and alias['id'] not in pending_review:
+                            on_asset(alias)
+        if on_asset:
+            for row in metadata:
+                if row['id'] in pending_review:
                     on_asset(row)
         self.metadata = metadata + media_rows
         atomic_write(self.output / MANIFEST, json.dumps(

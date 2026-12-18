@@ -312,7 +312,8 @@ HÀNH ĐỘNG GIẢI THÍCH
 - Trạng thái chưa xuất hiện/chưa hiển thị/ẩn dùng fade với opacity=0, hiện dùng
   opacity=1; không dùng morph tới/từ một pose rỗng. Mỗi pose phải mô tả hình
   nhìn thấy được để sinh asset, còn thời điểm ẩn/hiện do timeline điều khiển.
-- Chỉ tách lớp khi cần điều khiển độc lập; vùng cố định có thể gộp theo thiết kế cảnh.
+- Mỗi lớp chỉ chứa một asset. Nền và đồ vật đứng riêng có lớp riêng kể cả khi
+  đứng yên. Đạo cụ đang được cầm hoặc đeo có thể nằm trong hình của nhân vật kit.
   Khi cần đổi hình/tư thế, dùng các pose qua morph.
   Phối hợp move và pose để thấy được bước trung gian quan trọng, thay vì chỉ
   mờ hình đầu sang hình cuối rồi coi quá trình đã được giải thích.
@@ -822,6 +823,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             normalize_annotation_actions(script)
             normalize_cues(script)
             errors = validate_generated(script)
+            if not errors and any(len(layer['asset_ids']) > 1 for phase in script['phases']
+                                  for layer in phase.get('scene_design', {}).get('layers', [])):
+                errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
             if not errors and not sources:
                 for label in requested_labels(visual):
                     if not any(label in p.get('description', '') for p in phases):

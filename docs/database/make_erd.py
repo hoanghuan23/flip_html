@@ -17,6 +17,24 @@ TABLE = re.compile(r'CREATE TABLE (?:IF NOT EXISTS )?(\w+) \((.*?)\n\);', re.S)
 KEYWORDS = {'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'REFERENCES'}
 HEAD, ROW = 30, 22
 
+SCHEMA_DESCRIPTIONS = {
+    'agent_migrations': 'Ghi lại các migration đã áp dụng và mã kiểm tra của từng file.',
+    'projects': 'Lưu dự án video hoặc bộ nhân vật của từng người dùng.',
+    'provider_configs': 'Lưu cấu hình nhà cung cấp, model, endpoint và khóa API đã mã hóa.',
+    'jobs': 'Lưu yêu cầu, trạng thái và tiến độ của từng tác vụ trong dự án.',
+    'job_attempts': 'Ghi thời gian, cấu hình và kết quả của mỗi lần chạy tác vụ.',
+    'job_events': 'Ghi theo thứ tự các thay đổi trạng thái và tiến độ của tác vụ.',
+    'job_links': 'Liên kết tác vụ video với các tác vụ kịch bản, đồ họa và xuất video.',
+    'messages': 'Lưu hội thoại giữa người dùng và trợ lý theo tác vụ hoặc theo cảnh.',
+    'versions': 'Lưu các phiên bản kết quả của từng bước hoặc từng phần trong dự án.',
+    'version_inputs': 'Ghi các phiên bản đầu vào dùng để tạo một phiên bản kết quả.',
+    'selections': 'Lưu phiên bản đang chọn và thời điểm duyệt nếu có.',
+    'project_images': 'Lưu thông tin ảnh tham chiếu và ảnh minh họa đã tải lên dự án.',
+    'artifacts': 'Lưu vị trí và thông tin các tệp đầu ra của từng phiên bản.',
+    'usage_calls': 'Ghi kết quả, số token và chi phí của từng lượt gọi trong một lần chạy tác vụ.',
+    'token_usage': 'Tổng hợp lượt gọi, số token và chi phí theo ngày UTC.',
+}
+
 GROUPS = {
     'config': ('#dae8fc', '#6c8ebf', 'Cấu hình và migration'),
     'project': ('#ffe6cc', '#d79b00', 'Dự án và phiên bản'),
@@ -240,7 +258,13 @@ def details(schema, keys, foreign):
 
 
 def main():
-    (HERE / 'schema.sql').write_text(SQL, encoding='utf-8')
+    documented_sql = re.sub(
+        r'^CREATE (?:TABLE|VIEW) (?:IF NOT EXISTS )?(\w+).*$',
+        lambda match: f'-- {SCHEMA_DESCRIPTIONS[match[1]]}\n{match[0]}'
+        if match[1] in SCHEMA_DESCRIPTIONS else match[0],
+        SQL, flags=re.M,
+    )
+    (HERE / 'schema.sql').write_text(documented_sql, encoding='utf-8')
     schema = tables()
     assert set(schema) == set(GROUP_OF), set(schema) ^ set(GROUP_OF)
     keys = foreign_keys()
