@@ -1,10 +1,12 @@
 -- Sinh từ backend/migrations/video. Chạy python docs/database/make_erd.py để cập nhật.
+-- Ghi lại các migration đã áp dụng và mã kiểm tra của từng file.
 CREATE TABLE IF NOT EXISTS agent_migrations (
     name text PRIMARY KEY,
     sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
     applied_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Lưu dự án video hoặc bộ nhân vật của từng người dùng.
 CREATE TABLE projects (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
@@ -18,6 +20,7 @@ CREATE TABLE projects (
 );
 CREATE INDEX projects_activity ON projects (user_id, scope, updated_at DESC);
 
+-- Lưu cấu hình nhà cung cấp, model, endpoint và khóa API đã mã hóa.
 CREATE TABLE provider_configs (
     id uuid PRIMARY KEY,
     user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
@@ -40,6 +43,7 @@ CREATE INDEX provider_configs_owner ON provider_configs (user_id, created_at) WH
 CREATE UNIQUE INDEX provider_default ON provider_configs (user_id, coalesce(agent_id, ''))
     WHERE is_default AND deleted_at IS NULL;
 
+-- Lưu yêu cầu, trạng thái và tiến độ của từng tác vụ trong dự án.
 CREATE TABLE jobs (
     id uuid PRIMARY KEY,
     project_id uuid NOT NULL,
@@ -70,6 +74,7 @@ CREATE UNIQUE INDEX jobs_active_project_kind ON jobs (project_id, kind)
     WHERE kind IN ('scripts', 'graphics', 'videos', 'character_kits') AND status IN ('queued', 'running');
 CREATE UNIQUE INDEX jobs_character_session ON jobs (project_id) WHERE kind = 'character_kits';
 
+-- Ghi thời gian, cấu hình và kết quả của mỗi lần chạy tác vụ.
 CREATE TABLE job_attempts (
     job_id uuid NOT NULL,
     number integer NOT NULL CHECK (number > 0),
@@ -89,6 +94,7 @@ CREATE TABLE job_attempts (
 );
 CREATE INDEX job_attempts_provider ON job_attempts (provider_config_id) WHERE provider_config_id IS NOT NULL;
 
+-- Ghi theo thứ tự các thay đổi trạng thái và tiến độ của tác vụ.
 CREATE TABLE job_events (
     job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
     seq bigint NOT NULL CHECK (seq > 0),
@@ -100,6 +106,7 @@ CREATE TABLE job_events (
     FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE
 );
 
+-- Liên kết tác vụ video với các tác vụ kịch bản, đồ họa và xuất video.
 CREATE TABLE job_links (
     project_id uuid NOT NULL,
     video_job_id uuid NOT NULL,
@@ -112,6 +119,7 @@ CREATE TABLE job_links (
 );
 CREATE INDEX job_links_child ON job_links (child_job_id);
 
+-- Lưu hội thoại giữa người dùng và trợ lý theo tác vụ hoặc theo cảnh.
 CREATE TABLE messages (
     job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
     part_key text NOT NULL DEFAULT '',
@@ -125,6 +133,7 @@ CREATE TABLE messages (
     UNIQUE (job_id, part_key, position)
 );
 
+-- Lưu các phiên bản kết quả của từng bước hoặc từng phần trong dự án.
 CREATE TABLE versions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
@@ -152,6 +161,7 @@ CREATE UNIQUE INDEX version_cache ON versions (project_id, step_key, part_key, i
 CREATE INDEX versions_job ON versions (job_id);
 CREATE INDEX versions_parent ON versions (parent_id) WHERE parent_id IS NOT NULL;
 
+-- Ghi các phiên bản đầu vào dùng để tạo một phiên bản kết quả.
 CREATE TABLE version_inputs (
     project_id uuid NOT NULL,
     version_id uuid NOT NULL,
@@ -163,6 +173,7 @@ CREATE TABLE version_inputs (
 );
 CREATE INDEX version_inputs_source ON version_inputs (input_version_id);
 
+-- Lưu phiên bản đang chọn và thời điểm duyệt nếu có.
 CREATE TABLE selections (
     project_id uuid NOT NULL,
     step_key text NOT NULL,
@@ -175,6 +186,7 @@ CREATE TABLE selections (
         REFERENCES versions (id, project_id, step_key, part_key) ON DELETE CASCADE
 );
 
+-- Lưu thông tin ảnh tham chiếu và ảnh minh họa đã tải lên dự án.
 CREATE TABLE project_images (
     id uuid PRIMARY KEY,
     project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
@@ -188,6 +200,7 @@ CREATE TABLE project_images (
 );
 CREATE INDEX project_images_owner ON project_images (project_id, number);
 
+-- Lưu vị trí và thông tin các tệp đầu ra của từng phiên bản.
 CREATE TABLE artifacts (
     version_id uuid NOT NULL REFERENCES versions ON DELETE CASCADE,
     role text NOT NULL CHECK (role IN ('preview_bundle', 'mp4', 'style_preview')),
@@ -203,6 +216,7 @@ CREATE TABLE artifacts (
     CHECK ((role, mime) IN (('preview_bundle', 'text/html'), ('mp4', 'video/mp4'), ('style_preview', 'image/png')))
 );
 
+-- Ghi kết quả, số token và chi phí của từng lượt gọi trong một lần chạy tác vụ.
 CREATE TABLE usage_calls (
     id uuid PRIMARY KEY,
     job_id uuid NOT NULL,
@@ -227,6 +241,7 @@ CREATE TABLE usage_calls (
 );
 CREATE INDEX usage_calls_attempt ON usage_calls (job_id, attempt, created_at);
 
+-- Tổng hợp lượt gọi, số token và chi phí theo ngày UTC.
 CREATE VIEW token_usage AS
 SELECT j.user_id, j.kind, a.provider_config_id, u.provider, u.endpoint_id,
        u.requested_model, u.model, u.stage, u.operation, u.currency,
