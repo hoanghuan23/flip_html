@@ -71,8 +71,11 @@ class VideoJobManager(ScriptJobManager):
                 script = self.scripts.read(request.scriptId)
                 if script['projectId'] != request.projectId or script['status'] != 'succeeded':
                     raise RevisionConflict('Kịch bản không thuộc dự án hoặc chưa hoàn tất.')
-                if not (self.scripts.directory(request.scriptId) / 'kich_ban.json').is_file():
-                    raise ValueError('Không tìm thấy JSON kịch bản đã lưu.')
+                from .state import screenplay_bytes
+                try:
+                    screenplay_bytes(self.root.parent, request.scriptId)
+                except FileNotFoundError as error:
+                    raise ValueError('Không tìm thấy JSON kịch bản đã lưu.') from error
             previous = []
             for job in self.state.list():
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
@@ -86,7 +89,7 @@ class VideoJobManager(ScriptJobManager):
             directory.mkdir(parents=True, exist_ok=True)
             (directory / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False), encoding='utf-8')
             (directory / 'request.json').write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
-            job = {**(retry or {}), 'id': job_id, 'projectId': request.projectId, 'key': key,
+            job = {**(retry or {}), 'id': job_id, 'projectId': request.projectId, 'key': key, 'request': payload,
                    'categoryId': request.categoryId, 'styleId': request.styleId,
                    'status': 'queued', 'stage': 'script', 'error': None,
                    'createdAt': retry['createdAt'] if retry else now(), 'updatedAt': now()}

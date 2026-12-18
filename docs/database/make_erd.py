@@ -4,52 +4,51 @@ Hai trang quan hệ theo chức năng (chỉ cột khóa), một trang đủ c�
 """
 from pathlib import Path
 import re
+import sys
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).parent
-SQL = (HERE / 'schema.sql').read_text(encoding='utf-8')
+sys.path.insert(0, str(HERE.parents[1]))
+from backend.database import LEDGER, migration_files
+
+SQL = '-- Sinh từ backend/migrations/video. Chạy python docs/database/make_erd.py để cập nhật.\n'
+SQL += LEDGER + '\n' + '\n'.join(path.read_text(encoding='utf-8') for path in migration_files())
+TABLE = re.compile(r'CREATE TABLE (?:IF NOT EXISTS )?(\w+) \((.*?)\n\);', re.S)
 KEYWORDS = {'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'REFERENCES'}
 HEAD, ROW = 30, 22
 
 GROUPS = {
-    'config': ('#dae8fc', '#6c8ebf', 'Key và phong cách'),
-    'project': ('#ffe6cc', '#d79b00', 'Dự án và kết quả'),
-    'work': ('#d5e8d4', '#82b366', 'Tác vụ, token, chat'),
-    'library': ('#e1d5e7', '#9673a6', 'Thư viện nhân vật'),
+    'config': ('#dae8fc', '#6c8ebf', 'Cấu hình và migration'),
+    'project': ('#ffe6cc', '#d79b00', 'Dự án và phiên bản'),
+    'work': ('#d5e8d4', '#82b366', 'Job, hội thoại và usage'),
 }
 GROUP_OF = {
-    'provider_configs': 'config', 'styles': 'config', 'style_revisions': 'config',
-    'projects': 'project', 'images': 'project', 'step_results': 'project', 'scripts': 'project', 'snapshots': 'project',
-    'exports': 'project',
-    'jobs': 'work', 'job_events': 'work', 'usage': 'work', 'chats': 'work', 'messages': 'work',
-    'characters': 'library', 'character_outputs': 'library',
+    'agent_migrations': 'config', 'provider_configs': 'config',
+    'projects': 'project', 'project_images': 'project', 'versions': 'project',
+    'version_inputs': 'project', 'selections': 'project', 'artifacts': 'project',
+    'jobs': 'work', 'job_attempts': 'work', 'job_events': 'work',
+    'job_links': 'work', 'messages': 'work', 'usage_calls': 'work',
 }
-A, B, C, W = 60, 520, 940, 260
+A, B, C, W = 60, 590, 1180, 285
 GAP, STEP = 40, 13
-# Trang: (tên, tiêu đề, {cột: [bảng...]}, bảng chỉ để tham chiếu). Bảng tham chiếu không vẽ đường đi ra.
 PAGES = [
-    ('project', 'Dự án, kịch bản, preview, MP4 và phong cách',
-     {A: ['provider_configs', 'styles', 'style_revisions', 'images', 'step_results'], B: ['projects'],
-      C: ['scripts', 'snapshots', 'exports']}, set()),
-    ('work', 'Tác vụ, lịch sử chạy, token, chat và nhân vật',
-     {A: ['provider_configs', 'projects', 'snapshots', 'styles'], B: ['jobs'],
-      C: ['job_events', 'usage', 'chats', 'messages', 'characters', 'character_outputs']},
-     {'provider_configs', 'projects', 'snapshots', 'styles'}),
+    ('project', 'Dự án và phiên bản',
+     {A: ['projects', 'project_images', 'jobs', 'job_attempts'], B: ['versions'],
+      C: ['version_inputs', 'selections', 'artifacts']}, {'jobs', 'job_attempts'}),
+    ('work', 'Tác vụ, hội thoại và usage',
+     {A: ['projects', 'provider_configs'], B: ['jobs', 'job_attempts'],
+      C: ['job_links', 'messages', 'job_events', 'usage_calls']}, {'projects'}),
 ]
-LABELS = {('scripts', 'base_id'): 'sửa từ', ('snapshots', 'parent_id'): 'sửa từ', ('jobs', 'parent_id'): 'tác vụ cha',
-          ('character_outputs', 'base_output_id'): 'chỉnh từ', ('styles', 'source_style_id'): 'sửa từ',
-          ('styles', 'published_revision'): 'bản đang dùng', ('projects', 'script_id'): 'đang chọn',
-          ('projects', 'snapshot_id'): 'đang chọn', ('snapshots', 'style_id'): 'bản phong cách đã dùng'}
-# Phía bảng con chỉ có 0..1 dòng.
-ONE = {('projects', 'script_id'), ('projects', 'snapshot_id'), ('styles', 'published_revision'), ('exports', 'job_id')}
-# Không vẽ ở trang quan hệ, chỉ ghi chú: cột job_id của bảng kết quả trỏ về tác vụ tạo ra dòng đó.
-NOTED = {(table, 'job_id') for table in ('step_results', 'scripts', 'snapshots', 'exports', 'style_revisions')}
+LABELS = {('versions', 'parent_id'): 'bản cha', ('selections', 'version_id'): 'đang chọn',
+          ('version_inputs', 'input_version_id'): 'đầu vào', ('job_links', 'child_job_id'): 'job theo vai trò'}
+ONE = set()
+NOTED = set()
 
 
 def foreign_keys():
     """Mọi khóa ngoại trong schema: (bảng, [cột], bảng đích, [cột đích])."""
     primary = {}
-    for name, body in re.findall(r'CREATE TABLE (\w+) \((.*?)\n\);', SQL, re.S):
+    for name, body in TABLE.findall(SQL):
         inline = re.search(r'^ {4}(\w+)\s[^\n]*PRIMARY KEY', body, re.M)
         primary[name] = [inline.group(1)] if inline else [
             part.strip() for part in re.search(r'PRIMARY KEY \(([^)]*)\)', body).group(1).split(',')]
@@ -60,9 +59,9 @@ def foreign_keys():
         targets = [part.strip() for part in targets.split(',')] if targets else primary[target]
         result.append((table, columns, target, targets))
 
-    for name, body in re.findall(r'CREATE TABLE (\w+) \((.*?)\n\);', SQL, re.S):
+    for name, body in TABLE.findall(SQL):
         for line in re.sub(r'\n\s+REFERENCES', ' REFERENCES', body).splitlines():
-            match = re.match(r'\s*FOREIGN KEY \(([^)]*)\) REFERENCES (\w+)(?: \(([^)]*)\))?', line)
+            match = re.match(r'\s*FOREIGN KEY \(([^)]*)\) REFERENCES (\w+)(?:\s*\(([^)]*)\))?', line)
             if match:
                 add(name, *match.groups())
                 continue
@@ -76,7 +75,7 @@ def foreign_keys():
 
 def tables():
     result = {}
-    for name, body in re.findall(r'CREATE TABLE (\w+) \((.*?)\n\);', SQL, re.S):
+    for name, body in TABLE.findall(SQL):
         columns, keys = [], set()
         for line in body.splitlines():
             match = re.match(r'^ {4}(\w+)\s+(.*)$', line)
@@ -216,9 +215,7 @@ def overview(number, title, columns, context, schema, keys, foreign, drawn):
               '• PK: khóa chính. FK: khóa ngoại. Cột có <b>?</b>: được để trống. Trang <b>Chi tiết cột</b> có đủ mọi cột và mọi khóa ngoại.<br>'
               '• Phía bảng cha: gạch kép = bắt buộc đúng một; vòng tròn + gạch = có thể trống. Phía bảng con: chạc ba = không hoặc nhiều dòng.<br>'
               '• Khóa kép (kèm user_id hoặc project_id) vẽ từ cột chính. Nhờ đó không trỏ được sang key, dự án, kịch bản của user hoặc dự án khác.<br>')
-    legend += ('• Cột <b>job_id</b> ở step_results, scripts, snapshots, exports, style_revisions: tác vụ tạo ra dòng đó (bảng jobs ở trang 2).'
-               if number == 1 else
-               '• provider_configs, projects, snapshots, styles: bảng ở trang 1, chỉ vẽ ở đây để thấy đường trỏ tới.')
+    legend += '• Trang chi tiết liệt kê đầy đủ các cột của khóa ngoại ghép.'
     page.note('legend', legend, A, bottom, C + W - A, 110, 'spacing=10;fillColor=#f5f5f5;strokeColor=#999999;')
     return page
 
@@ -243,6 +240,7 @@ def details(schema, keys, foreign):
 
 
 def main():
+    (HERE / 'schema.sql').write_text(SQL, encoding='utf-8')
     schema = tables()
     assert set(schema) == set(GROUP_OF), set(schema) ^ set(GROUP_OF)
     keys = foreign_keys()
@@ -253,7 +251,7 @@ def main():
     missing = {(t, main_column(c, tc)[0]) for t, c, _, tc in keys} - drawn - NOTED
     assert not missing, ('Khóa ngoại chưa vẽ', missing)
     xml = '<mxfile host="drawio">' + ''.join(pages) + details(schema, keys, foreign).xml('details', '3. Chi tiết cột') + '</mxfile>'
-    (HERE / 'ERD.drawio').write_text(xml, encoding='utf-8')
+    (HERE / 'ERD.drawio').write_text(xml.replace('><', '>\n<') + '\n', encoding='utf-8')
     print(len(schema), 'bảng,', len(keys), 'khóa ngoại,', len(drawn), 'đường nối')
 
 

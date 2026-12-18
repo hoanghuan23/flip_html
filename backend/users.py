@@ -93,6 +93,7 @@ class Workspaces:
         else:
             storage = self.storage / 'users' / hashlib.sha256(user.encode()).hexdigest()[:32]
             templates = storage / 'templates'
+        bind_user(storage, user)
         return user, storage, templates
 
     def current(self, user=None):
@@ -101,7 +102,6 @@ class Workspaces:
         with self.lock:
             if user not in self.opened and self.running:
                 storage.mkdir(parents=True, exist_ok=True)
-                bind_user(storage, user)
                 self.opened[user] = self.start(storage, templates)
             return self.opened.get(user)
 
@@ -112,7 +112,7 @@ class Workspaces:
             # Tác vụ đang chạy lúc máy chủ dừng phải được báo lỗi ngay, không chờ user quay lại.
             with database.pool().connection() as db:
                 users = [row['user_id'] for row in db.execute(
-                    "SELECT DISTINCT user_id FROM jobs WHERE agent_id IN ('video', 'style') AND status IN ('queued', 'running')")]
+                    "SELECT DISTINCT user_id FROM jobs WHERE status IN ('queued', 'running')")]
             for user in users:
                 self.current(user)
 
@@ -177,29 +177,25 @@ def endpoints():
     return {name: url for name, url in result.items() if url}
 
 
-def find_config(db, user, agent, job_id=None):
-    """Key gắn với dự án, rồi key mặc định của user cho agent này, rồi key mặc định dùng cho mọi agent."""
+def find_config(db, user, agent):
     return db.execute(
-        'SELECT c.* FROM provider_configs c WHERE c.user_id = %(user)s AND c.deleted_at IS NULL AND c.key_sealed IS NOT NULL'
-        ' AND c.provider = %(provider)s AND c.endpoint_id = ANY(%(endpoints)s) AND (c.agent_id = %(agent)s OR c.agent_id IS NULL)'
-        ' AND (c.is_default OR c.id = (SELECT p.provider_config_id FROM jobs j JOIN projects p ON p.id = j.project_id'
-        ' WHERE j.id = %(job)s AND j.user_id = c.user_id))'
-        ' ORDER BY NOT c.is_default, c.agent_id IS NULL LIMIT 1',
-        {'user': user, 'provider': PROVIDER, 'endpoints': list(endpoints()), 'agent': agent,
-         'job': uuid.UUID(job_id) if job_id else None}).fetchone()
+        'SELECT c.* FROM provider_configs c WHERE c.user_id=%s AND c.deleted_at IS NULL AND c.key_sealed IS NOT NULL'
+        ' AND c.provider=%s AND c.endpoint_id=ANY(%s) AND (c.agent_id=%s OR c.agent_id IS NULL)'
+        ' AND c.is_default ORDER BY c.agent_id IS NULL LIMIT 1',
+        (user, PROVIDER, list(endpoints()), agent)).fetchone()
 
 
-def worker_env(state=None, job_id=None, *, database=False, user=None, agent=None):
+def worker_env(state=None, job_id=None, *, user=None, agent=None):
     """Môi trường cho tiến trình con. Có job_id hoặc user thì kèm key AI của đúng user đó."""
     from . import database as db_module
     env = os.environ.copy()
-    if db_module.enabled() and database:
-        env['VIDEO_USER_ID'] = state.user
-        hidden = [name for name in SECRETS if name != 'AGENT_DATABASE_URL']
+    env['VIDEO_DB_JOB_INPUT'] = '1' if db_module.enabled() else ''
+    if db_module.enabled() and job_id:
+        env.update(VIDEO_USAGE_EVENTS='1', VIDEO_USAGE_JOB=job_id, VIDEO_USAGE_ATTEMPT=str(state.current_attempt(job_id)))
     else:
-        hidden = SECRETS
-    # Đặt rỗng thay vì xóa: tiến trình con nạp lại .env nhưng không ghi đè biến đã có.
-    env.update(dict.fromkeys(hidden, ''))
+        env['VIDEO_USAGE_EVENTS'] = ''
+    # Empty values prevent a child from reloading server credentials from .env.
+    env.update(dict.fromkeys(SECRETS, ''))
     if not service_token():
         return env
     env.update(dict.fromkeys(AI_KEYS, ''))
@@ -214,10 +210,11 @@ def worker_env(state=None, job_id=None, *, database=False, user=None, agent=None
     if job_id is None and user is None:
         return env
     with db_module.pool().connection() as db:
-        row = find_config(db, owner, agent or state.agent, job_id)
+        row = find_config(db, owner, agent or state.agent)
     if row is None:
         raise ProviderError(f'Bạn chưa cấu hình provider và API key cho agent {agent or state.agent}.')
-    env.update(CODEX_API_URL=endpoints()[row['endpoint_id']], CODEX_API_TOKEN=unseal(row), CODEX_MODEL=row['model'])
+    env.update(CODEX_API_URL=endpoints()[row['endpoint_id']], CODEX_API_TOKEN=unseal(row),
+               CODEX_MODEL=row['model'], VIDEO_AI_ENDPOINT_ID=row['endpoint_id'])
     if row['endpoint_id'] != 'default':
         # Địa chỉ ảnh trong .env thuộc máy chủ mặc định; không gửi key của nơi khác tới đó.
         env.update(dict.fromkeys(('IMAGE_API_BASE_URL', 'CODEX_IMAGE_API_URL', 'IMAGE_MODEL'), ''))

@@ -421,13 +421,13 @@ def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_im
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.') from error
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.')
-    with track_request() as observe:
+    with track_request(requested_model=payload['model'], endpoint_id=os.getenv('VIDEO_AI_ENDPOINT_ID') or 'default') as observe:
         with urlopen(request, timeout=timeout) as response:
             data = json.load(response)
         observe(data)
-    if (not isinstance(data, dict) or data.get("success") is not True
-            or not isinstance(data.get("result"), str) or not data["result"].strip()):
-        raise ValueError("Server không trả kết quả text thành công.")
+        if (not isinstance(data, dict) or data.get("success") is not True
+                or not isinstance(data.get("result"), str) or not data["result"].strip()):
+            raise ValueError("Server không trả kết quả text thành công.")
     return data["result"].strip()
 
 
@@ -704,7 +704,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if sources:
         check_source_limits(sources)
     stage('classifying')
-    validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
+    from token_usage import usage_task
+    with usage_task('classify'):
+        validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
     if not validation["valid"]:
         reason = validation["reason"].strip() or "Không xác định được chủ đề hay mục đích."
         raise InputRejectedError(f"Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}")
@@ -725,7 +727,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     research = {'status': 'not_required', 'sources': []}
     if kind == 'topic':
         stage('researching')
-        research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
+        with usage_task('research'):
+            research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
     silent = kind == 'visual_script' or bool(sources and not any(s['voiceover'] for s in sources))
     # The renderer suffix also serves standalone revisions. The main prompt
     # already includes the motion contract, so send it only once here.
@@ -769,7 +772,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     for _ in range(min(retries, 2) + 1):
         script, errors = None, []
         try:
-            script = extract_json(request_text(prompt))
+            with usage_task('script'):
+                script = extract_json(request_text(prompt))
             if not isinstance(script, dict):
                 raise ValueError('Kịch bản phải là một đối tượng JSON.')
             if isinstance(script.get('rejection_reason'), str) and script['rejection_reason'].strip():

@@ -19,7 +19,7 @@ from .jobs import JobManager, ROOT, now
 from .output_paths import resolve_output
 from .phase_edits import ID, EditConflict, checked_id, read_json, write_json
 from .scripts import ACTIVE, ScriptJobManager
-from .state import job_state
+from .state import job_state, preview_record, PgState
 from .users import worker_env
 from .style_studio import catalog_lock
 
@@ -136,7 +136,7 @@ def style_documents(style_id):
 
 
 def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
-    snapshot = read_json(resolve_output(storage / 'previews', checked_id(snapshot_id)) / 'snapshot.json')
+    _, snapshot = preview_record(storage, checked_id(snapshot_id))
     if snapshot.get('projectId') != project_id:
         raise EditConflict('Preview không thuộc dự án hiện tại.')
     if (snapshot.get('styleId') not in SUPPORTED_STYLES
@@ -542,7 +542,10 @@ class SkillImprovementManager(ScriptJobManager):
                         return
                     session = self.update(session_id, status='running', stage='analyzing')
                     operation = session['operation']
-                    env = worker_env(self.state, session_id, database=True)
+                    if isinstance(self.state, PgState) and operation['kind'] == 'analyze':
+                        work = self.root / session_id / 'operations' / operation['id']
+                        write_json(work / 'worker_evidence.json', gather_evidence(self.storage, session))
+                    env = worker_env(self.state, session_id)
                     self.state.hand_off(session_id, self.root / session_id)
                     process = subprocess.Popen([sys.executable, '-u', '-m', 'backend.skill_improvement_worker',
                         str(self.root / session_id)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -553,6 +556,8 @@ class SkillImprovementManager(ScriptJobManager):
                 outcome = None
                 for line in process.stdout:
                     event = json.loads(line)
+                    if event.get('usageCall'):
+                        self.state.save_call(session_id, event['usageCall'])
                     if event.get('stage'):
                         self.update(session_id, stage=event['stage'])
                     if event.get('tokenUsage') is not None:

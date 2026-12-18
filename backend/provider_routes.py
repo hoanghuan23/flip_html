@@ -51,15 +51,16 @@ def install_provider_routes(app):
         if len(key) < 8 or not key.isascii() or not key.isprintable():
             raise HTTPException(422, 'API key không hợp lệ.')
         config_id = uuid.uuid4()
-        with database.pool().connection() as db:
-            if request.agentId and not db.execute('SELECT 1 FROM agents WHERE id = %s', (request.agentId,)).fetchone():
-                raise HTTPException(422, 'agentId không có trong danh sách agent.')
+        if request.agentId not in (None, 'video', 'style', 'character'):
+            raise HTTPException(422, 'agentId không có trong danh sách agent.')
         try:
             sealed = seal(config_id, key)
         except RuntimeError as error:
             raise HTTPException(503, str(error))
         with database.pool().connection() as db:
             if request.isDefault:
+                db.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                           (f'agent-video:provider:{owner}:{request.agentId or str()}',))
                 db.execute('UPDATE provider_configs SET is_default = false, updated_at = now() WHERE user_id = %s AND is_default'
                            ' AND agent_id IS NOT DISTINCT FROM %s', (owner, request.agentId))
             return show(db.execute(

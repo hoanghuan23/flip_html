@@ -1,12 +1,7 @@
-"""Nơi lưu trạng thái tác vụ: Postgres khi có AGENT_DATABASE_URL, ngược lại là job.json.
-
-Bản Postgres còn ghi phiên bản, hội thoại, token và file vào các bảng chung trong cùng
-transaction, để agent khác và hệ thống lớn đọc được mà không cần biết cấu trúc riêng của video.
-"""
+"""Persistent job state, version publication, and disk artifact lookup."""
 from datetime import datetime, timezone
 import hashlib
 import json
-import logging
 import os
 from pathlib import Path
 import uuid
@@ -14,19 +9,14 @@ import uuid
 from . import database
 from .output_paths import output_id, resolve_output
 
-# kind: (agent, bước, mỗi dự án chỉ chạy một tác vụ, giây tối đa)
-KINDS = {
-    'scripts': ('video', 'script', True, 1800),
-    'graphics': ('video', None, True, 7200),
-    'videos': ('video', None, True, 14400),
-    'exports': ('video', 'export', False, 3600),
-    'phase_edits': ('video', 'scene', False, 1800),
-    'skill_improvements': ('video', None, False, 1800),
-    'style_drafts': ('style', 'style', False, 1800),
-}
+KINDS = {kind: 'video' for kind in ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements')}
+KINDS.update(style_drafts='style', character_kits='character')
 STATUS = {'queued': 'queued', 'running': 'running', 'awaiting_confirmation': 'waiting_for_user',
-          'idle': 'completed', 'succeeded': 'completed', 'rejected': 'failed', 'failed': 'failed', 'cancelled': 'cancelled'}
-TOKENS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
+          'idle': 'idle', 'uploaded': 'idle', 'succeeded': 'completed', 'rejected': 'rejected',
+          'failed': 'failed', 'cancelled': 'cancelled', 'interrupted': 'interrupted', 'timed_out': 'timed_out',
+          'master_ready': 'completed', 'review_passed': 'completed', 'needs_revision': 'completed',
+          'unsupported': 'completed'}
+ACTIVE_STATUSES = {'queued', 'running', 'waiting_for_user'}
 _owners = {}
 
 
@@ -41,16 +31,18 @@ def bind_user(storage, user_id):
 
 def job_state(storage, kind):
     if database.enabled():
-        return PgState(storage, kind, _owners.get(Path(storage).resolve()) or default_user())
+        return PgState(storage, kind, owner(storage))
     return FileState(storage, kind)
 
 
 def read_worker_input(directory):
     """Trạng thái lúc giao việc. Tiến trình con không cần quyền vào database."""
     path = Path(directory) / 'worker_input.json'
-    if not path.is_file():
+    if not path.is_file() and not os.environ.get('VIDEO_DB_JOB_INPUT'):
         path = Path(directory) / 'job.json'
-    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    if path.is_file() or os.environ.get('VIDEO_DB_JOB_INPUT'):
+        return json.loads(path.read_text(encoding='utf-8'))
+    return {}
 
 
 def load(path):
@@ -73,7 +65,8 @@ class FileState:
     def write(self, job_id, data):
         path = self.path(job_id)
         temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        temporary.write_text(json.dumps({key: value for key, value in data.items() if key != 'storageStatus'},
+                                        ensure_ascii=False, indent=2), encoding='utf-8')
         temporary.replace(path)
 
     def exists(self, job_id):
@@ -94,6 +87,9 @@ class FileState:
 
     def saved_steps(self, project_id):
         return {}
+
+    def save_call(self, job_id, call):
+        """File mode keeps the existing usage summaries."""
 
     def save_step(self, job_id, name, input_hash, data):
         """Chỉ bản Postgres lưu kết quả phân tích để dùng lại."""
@@ -121,27 +117,13 @@ def clean(value):
     return value
 
 
-def usage_rows(usage):
-    """(việc, cảnh, số liệu) từ các dạng thống kê token đang dùng."""
-    for stage, row in usage.items():
-        if not isinstance(row, dict):
-            continue
-        if 'phases' in row or 'shared' in row:
-            yield from ((stage, str(part), value) for part, value in row.get('phases', {}).items())
-            yield stage, '', row.get('shared', {})
-        elif 'input_tokens' in row:
-            yield stage, '', row
-        else:
-            yield from ((stage, str(part), value) for part, value in row.items() if isinstance(value, dict))
-
-
 class PgState:
     def __init__(self, storage, kind, user_id):
-        self.storage, self.kind, self.user = Path(storage), kind, user_id
-        self.agent, self.step, self.single, self.timeout = KINDS[kind]
+        self.storage = Path(storage).resolve()
+        self.kind, self.user = kind, user_id
+        self.agent = KINDS[kind]
         self.used = {}
 
-    # ---------- trạng thái ----------
     def read(self, job_id):
         if not output_id(str(job_id)):
             raise FileNotFoundError(job_id)
@@ -150,280 +132,477 @@ class PgState:
                              (uuid.UUID(job_id), self.user, self.kind)).fetchone()
         if row is None:
             raise FileNotFoundError(job_id)
-        return row['state']
+        data = row['state']
+        if self.kind == 'character_kits':
+            with database.pool().connection() as db:
+                data['messages'] = [dict(row['data'], id=row['message_key'], role=row['role'], text=row['content'])
+                                    for row in db.execute(
+                                        'SELECT message_key, role, content, data FROM messages WHERE job_id = %s ORDER BY position',
+                                        (uuid.UUID(job_id),))]
+        return data
 
     def exists(self, job_id):
         try:
             self.read(job_id)
-            return True
         except FileNotFoundError:
             return False
+        return True
 
-    def list(self):
+    def list(self, project_id=None):
         with database.pool().connection() as db:
-            return [row['state'] for row in db.execute(
-                'SELECT state FROM jobs WHERE user_id = %s AND kind = %s ORDER BY created_at, id', (self.user, self.kind))]
+            return self.read_jobs(db, project_id)
+
+    def read_jobs(self, db, project_id=None):
+        return [row['state'] for row in db.execute(
+            'SELECT j.state FROM jobs j JOIN projects p ON p.id = j.project_id'
+            ' WHERE j.user_id = %s AND j.kind = %s AND (%s::text IS NULL OR p.external_id = %s)'
+            ' ORDER BY j.created_at, j.id', (self.user, self.kind, project_id, project_id))]
 
     records = list
 
     def write(self, job_id, data):
         from psycopg.types.json import Json, Jsonb
         key = uuid.UUID(job_id)
+        status = data.get('storageStatus') or STATUS[data.get('status', 'idle')]
+        stage = data.get('stage')
+        progress = data.get('progress')
+        progress = progress if type(progress) in (int, float) and 0 <= progress <= 100 else None
+        updated = moment(data.get('updatedAt'))
         with database.pool().connection() as db:
-            # Khóa dự án trước rồi mới khóa tác vụ, để các lần ghi đồng thời không chờ vòng nhau.
-            before = db.execute('SELECT project_id, user_id, kind FROM jobs WHERE id = %s', (key,)).fetchone()
-            if before and (before['user_id'], before['kind']) != (self.user, self.kind):
+            current = db.execute('SELECT project_id, user_id, kind FROM jobs WHERE id = %s', (key,)).fetchone()
+            if current and (current['user_id'], current['kind']) != (self.user, self.kind):
                 raise FileNotFoundError(job_id)
-            project = self.project(db, job_id, data, before and before['project_id'])
-            before = db.execute('SELECT status, stage FROM jobs WHERE id = %s FOR UPDATE', (key,)).fetchone()
-            status = STATUS[data.get('status', 'idle')]
-            progress = data.get('progress')
+            project = self.project(db, job_id, data, current and current['project_id'])
+            before = db.execute('SELECT status, stage, progress, attempt, error FROM jobs WHERE id = %s FOR UPDATE',
+                                (key,)).fetchone()
+            attempt = before['attempt'] if before else 0
+            if status == 'queued' and (not before or before['status'] not in ACTIVE_STATUSES):
+                attempt += 1
+            elif not before and status != 'idle' and self.kind not in ('character_kits', 'style_drafts'):
+                attempt = 1
+            payload = {k: v for k, v in data.items()
+                       if k != 'storageStatus' and (self.kind != 'character_kits' or k != 'messages')}
+            request = data.get('request') or data.get('config') or {}
             db.execute(
-                'INSERT INTO jobs (id, project_id, user_id, agent_id, step_key, kind, slot, request_id, request, state, status,'
-                ' stage, progress, error, attempt, timeout_seconds, created_at, finished_at) VALUES (%(id)s, %(project)s, %(user)s,'
-                ' %(agent)s, %(step)s, %(kind)s, %(slot)s, %(request_id)s, %(request)s, %(state)s, %(status)s, %(stage)s,'
-                ' %(progress)s, %(error)s, %(attempt)s, %(timeout)s, %(created)s, %(finished)s) ON CONFLICT (id) DO UPDATE SET'
-                ' state = excluded.state, request = excluded.request, status = excluded.status, stage = excluded.stage,'
-                ' progress = excluded.progress, error = excluded.error, attempt = excluded.attempt,'
-                " started_at = CASE WHEN excluded.status = 'running' THEN coalesce(jobs.started_at, now()) ELSE jobs.started_at END,"
-                ' finished_at = excluded.finished_at',
-                {'id': key, 'project': project, 'user': self.user, 'agent': self.agent, 'step': self.step, 'kind': self.kind,
-                 'slot': self.kind if self.single else f'{self.kind}:{job_id}', 'request_id': data.get('requestId'),
-                 'request': Jsonb(clean(data.get('config') or {})), 'state': Json(data), 'status': status,
-                 'stage': data.get('stage'),
-                 'progress': min(100, max(0, progress)) if isinstance(progress, (int, float)) else None,
-                 'error': clean(data.get('error')), 'attempt': data.get('attempt') or 1, 'timeout': self.timeout,
-                 'created': moment(data.get('createdAt')),
-                 'finished': None if status in ('queued', 'running') else moment(data.get('completedAt') or data.get('updatedAt'))})
-            if before is None or (before['status'], before['stage']) != (status, data.get('stage')):
-                seq = db.execute('UPDATE jobs SET event_seq = event_seq + 1 WHERE id = %s RETURNING event_seq', (key,)).fetchone()
-                event = {'status': status, 'stage': data.get('stage'), 'error': clean(data.get('error'))}
-                db.execute("INSERT INTO job_events (job_id, seq, type, data) VALUES (%s, %s, 'status', %s)",
-                           (key, seq['event_seq'], Jsonb(event)))
-            self.save_usage(db, key, data.get('tokenUsage') or {})
-            self.save_messages(db, project, key, data, new=before is None)
+                'INSERT INTO jobs (id, project_id, user_id, kind, request_id, request, state, status, stage, progress,'
+                ' error, attempt, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)'
+                ' ON CONFLICT (id) DO UPDATE SET state=excluded.state, status=excluded.status, stage=excluded.stage,'
+                ' progress=excluded.progress, error=excluded.error, attempt=excluded.attempt, updated_at=excluded.updated_at',
+                (key, project, self.user, self.kind, data.get('requestId'), Jsonb(clean(request)), Json(payload),
+                 status, stage, progress, clean(data.get('error')), attempt, moment(data.get('createdAt')), updated))
+            if attempt and status != 'idle':
+                operation = data.get('operation')
+                operation_id = data.get('activeTurnId') or data.get('requestId')
+                if isinstance(operation, dict):
+                    operation_id = operation.get('id')
+                db.execute(
+                    'INSERT INTO job_attempts (job_id, number, user_id, operation_id, status, queued_at, started_at,'
+                    ' finished_at, error) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)'
+                    ' ON CONFLICT (job_id, number) DO UPDATE SET status=excluded.status,'
+                    ' started_at=coalesce(job_attempts.started_at, excluded.started_at),'
+                    ' finished_at=coalesce(job_attempts.finished_at, excluded.finished_at), error=excluded.error',
+                    (key, attempt, self.user, operation_id, status, updated, updated if status == 'running' else None,
+                     None if status in ACTIVE_STATUSES else updated, clean(data.get('error'))))
+            event_type = None
+            if before is None or (before['status'], before['stage'], before['error']) != (status, stage, data.get('error')):
+                event_type = 'status'
+            elif before['progress'] != progress:
+                event_type = 'progress'
+            if event_type:
+                seq = db.execute('UPDATE jobs SET event_seq = event_seq + 1 WHERE id = %s RETURNING event_seq',
+                                 (key,)).fetchone()
+                event = {k: data[k] for k in ('status', 'stage', 'progress', 'error', 'completed', 'total', 'confirmed') if k in data}
+                db.execute('INSERT INTO job_events (job_id, seq, attempt, type, data) VALUES (%s,%s,%s,%s,%s)',
+                           (key, seq['event_seq'], attempt or None, event_type, Jsonb(clean(event))))
+            self.save_messages(db, key, data, new=before is None)
             publish = getattr(self, 'publish_' + self.kind, None)
             if publish:
                 publish(db, project, key, job_id, data)
+        if self.kind == 'scripts' and status not in ACTIVE_STATUSES:
+            self.used.pop(job_id, None)
 
     def project(self, db, job_id, data, current=None):
-        if self.agent == 'style':
-            external, title = job_id, data.get('displayName') or ''
-        else:
-            external = data.get('projectId') or f"recovered-{data.get('snapshotId')}"
-            title = (data.get('result') or {}).get('title', '') if self.kind == 'scripts' else ''
-        if current:  # Tác vụ luôn ở nguyên dự án ban đầu.
-            db.execute("UPDATE projects SET last_active_at = now(), title = coalesce(nullif(%s, ''), title) WHERE id = %s",
+        scope = 'character' if self.kind == 'character_kits' else 'video'
+        external = data.get('kitId') if scope == 'character' else data.get('projectId')
+        external = external or (f"recovered-{data['snapshotId']}" if data.get('snapshotId') else job_id)
+        title = (data.get('result') or {}).get('title', '') if self.kind == 'scripts' else ''
+        if current:
+            db.execute("UPDATE projects SET updated_at = now(), title = coalesce(nullif(%s, ''), title) WHERE id = %s",
                        (clean(title), current))
             return current
-        # Khóa dòng dự án: việc đánh số phiên bản trong cùng dự án chạy lần lượt.
-        return db.execute(
-            'INSERT INTO projects (user_id, agent_id, external_id, title) VALUES (%s, %s, %s, %s)'
-            ' ON CONFLICT (user_id, agent_id, external_id) DO UPDATE SET last_active_at = now(),'
-            " title = coalesce(nullif(excluded.title, ''), projects.title) RETURNING id",
-            (self.user, self.agent, external, clean(title))).fetchone()['id']
+        return ensure_project(db, self.user, scope, external, clean(title))
 
-    def save_usage(self, db, key, usage):
-        for operation, part, row in usage_rows(usage):
-            known = not row.get('unknown_requests')
-            tokens = [row.get(name) if known else None for name in TOKENS]
-            requests = row.get('requests', row.get('generation_attempts')) or 0
-            if not requests and not any(tokens):
-                continue
-            db.execute('INSERT INTO usage (job_id, operation, part_key, requests, failures, input_tokens, output_tokens, cached_tokens)'
-                       ' VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (job_id, operation, part_key, model) DO UPDATE SET'
-                       ' requests = excluded.requests, failures = excluded.failures, input_tokens = excluded.input_tokens,'
-                       ' output_tokens = excluded.output_tokens, cached_tokens = excluded.cached_tokens',
-                       (key, operation, part, requests, row.get('generation_failures') or 0, *tokens))
-
-    def save_messages(self, db, project, key, data, *, new):
-        """Các hội thoại chỉ được nối thêm, nên chỉ cần ghi phần chưa có."""
+    def save_messages(self, db, key, data, *, new):
         from psycopg.types.json import Jsonb
         if self.kind == 'phase_edits':
             threads = {part: thread['messages'] for part, thread in data.get('threads', {}).items()}
-        elif self.kind in ('style_drafts', 'skill_improvements'):
-            threads = {'': data.get('messages') or []}
+        elif self.kind in ('style_drafts', 'skill_improvements', 'character_kits'):
+            if 'messages' not in data:
+                return
+            threads = {'': data['messages']}
         elif self.kind == 'scripts' and new:
-            text = data.get('instruction')
-            if text is None:
+            text = data.get('instruction') or data.get('sourceContent') or ''
+            if not text:
                 try:
                     text = (resolve_output(self.storage / 'scripts', key.hex) / 'input.txt').read_text(encoding='utf-8')
                 except OSError:
-                    text = ''
+                    pass
             threads = {'': [{'role': 'user', 'text': text}]} if text else {}
         else:
             return
-        saved = {row['part_key']: row['count'] for row in db.execute(
-            'SELECT part_key, count(*) FROM messages WHERE job_id = %s GROUP BY part_key', (key,))}
         for part, messages in threads.items():
-            for message in messages[saved.get(part, 0):]:
+            for index, message in enumerate(messages, 1):
                 extra = {name: value for name, value in message.items() if name not in ('role', 'text')}
-                db.execute('INSERT INTO messages (project_id, job_id, step_key, part_key, role, content, data)'
-                           ' VALUES (%s, %s, %s, %s, %s, %s, %s)',
-                           (project, key, self.step, part, message['role'], clean(message.get('text') or ''), Jsonb(clean(extra))))
+                db.execute('INSERT INTO messages (job_id, part_key, message_key, position, role, content, data, created_at)'
+                           ' VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (job_id, part_key, message_key) DO UPDATE SET'
+                           ' content=excluded.content, data=excluded.data'
+                           ' WHERE (messages.content,messages.data) IS DISTINCT FROM (excluded.content,excluded.data)',
+                           (key, part, str(message.get('id') or index), index, message['role'], clean(message.get('text') or ''),
+                            Jsonb(clean(extra)), moment(message.get('createdAt') or data.get('createdAt'))))
 
-    # ---------- phiên bản ----------
-    def version(self, db, project, step, data, *, key=None, part='', parent=None, job=None, inputs=(), note='',
-                input_hash=None, files=()):
-        """Thêm một phiên bản rồi chọn nó. Phiên bản đã có thì giữ nguyên và chỉ chọn lại."""
-        from psycopg.types.json import Jsonb
-        if key is not None:
-            found = db.execute('SELECT id FROM versions WHERE id = %s', (key,)).fetchone()
-        else:
-            found = db.execute('SELECT id FROM versions WHERE project_id = %s AND step_key = %s AND part_key = %s AND input_hash = %s'
-                               ' ORDER BY number DESC LIMIT 1', (project, step, part, input_hash)).fetchone()
+    def selection(self, db, project, step, part=''):
+        return db.execute('SELECT v.id, v.job_id FROM selections s JOIN versions v ON v.id=s.version_id'
+                          ' WHERE s.project_id=%s AND s.step_key=%s AND s.part_key=%s',
+                          (project, step, part)).fetchone()
+
+    def may_select(self, db, project, step, job, *, expected=None):
+        current = self.selection(db, project, step)
+        if expected:
+            return bool(current and current['id'] == uuid.UUID(expected))
+        if not current:
+            return True
+        return db.execute('SELECT (incoming.created_at, incoming.id) >= (current.created_at, current.id) AS newer'
+                          ' FROM jobs incoming, jobs current WHERE incoming.id=%s AND current.id=%s',
+                          (job, current['job_id'])).fetchone()['newer']
+
+    def version(self, db, project, step, data, *, job, key=None, part='', parent=None, inputs=(), note='',
+                input_hash=None, files=(), select=True, approve=False):
+        from psycopg.types.json import Json
+        found = db.execute('SELECT id FROM versions WHERE project_id=%s AND step_key=%s AND part_key=%s'
+                           ' AND (id=%s OR input_hash=%s)', (project, step, part, key, input_hash)).fetchone()
         if found:
             version_id = found['id']
         else:
-            parents = self.existing(db, [parent], project, step, part)
-            version_id = db.execute(
-                'INSERT INTO versions (id, project_id, agent_id, step_key, part_key, number, parent_id, job_id, note, data, input_hash)'
-                ' VALUES (%s, %s, %s, %s, %s, (SELECT coalesce(max(number), 0) + 1 FROM versions WHERE project_id = %s AND step_key = %s'
-                ' AND part_key = %s), %s, %s, %s, %s, %s) RETURNING id',
-                (key or uuid.uuid4(), project, self.agent, step, part, project, step, part, parents[0] if parents else None, job,
-                 clean(note), Jsonb(clean(data)) if data is not None else None, input_hash)).fetchone()['id']
-            for source in self.existing(db, inputs):
-                db.execute('INSERT INTO version_inputs VALUES (%s, %s) ON CONFLICT DO NOTHING', (version_id, source))
-            for path, options in files:
-                self.file(db, project, job, version_id, path, **options)
-        db.execute('INSERT INTO selections (project_id, step_key, part_key, version_id, approved_at) VALUES (%s, %s, %s, %s, now())'
-                   ' ON CONFLICT (project_id, step_key, part_key) DO UPDATE SET version_id = excluded.version_id,'
-                   ' approved_at = excluded.approved_at, updated_at = now()', (project, step, part, version_id))
+            version_id = key or uuid.uuid4()
+            db.execute(
+                'INSERT INTO versions (id,project_id,step_key,part_key,number,parent_id,job_id,attempt,note,data,input_hash)'
+                ' VALUES (%s,%s,%s,%s,(SELECT coalesce(max(number),0)+1 FROM versions WHERE project_id=%s AND step_key=%s'
+                ' AND part_key=%s),%s,%s,(SELECT nullif(attempt,0) FROM jobs WHERE id=%s),%s,%s,%s)',
+                (version_id, project, step, part, project, step, part, uuid.UUID(parent) if isinstance(parent, str) else parent,
+                 job, job, clean(note), Json(data), input_hash))
+            for source in set(filter(None, inputs)) - {version_id, version_id.hex}:
+                db.execute('INSERT INTO version_inputs (project_id,version_id,input_version_id) VALUES (%s,%s,%s)',
+                           (project, version_id, uuid.UUID(source) if isinstance(source, str) else source))
+            for role, path in files:
+                self.artifact(db, version_id, role, path)
+        if select:
+            self.select_version(db, project, step, part, version_id, approve=approve)
         return version_id
 
-    def existing(self, db, ids, project=None, step=None, part=None):
-        ids = [value if isinstance(value, uuid.UUID) else uuid.UUID(value) for value in ids if value]
-        rows = db.execute('SELECT v.id FROM versions v JOIN projects p ON p.id = v.project_id WHERE v.id = ANY(%s) AND p.user_id = %s'
-                          ' AND (%s::uuid IS NULL OR (v.project_id = %s AND v.step_key = %s AND v.part_key = %s))',
-                          (ids, self.user, project, project, step, part)).fetchall()
-        return [row['id'] for row in rows]
+    @staticmethod
+    def select_version(db, project, step, part, version_id, *, approve=False):
+        db.execute(
+            'INSERT INTO selections (project_id,step_key,part_key,version_id,approved_at)'
+            ' VALUES (%s,%s,%s,%s,CASE WHEN %s THEN now() END)'
+            ' ON CONFLICT (project_id,step_key,part_key) DO UPDATE SET version_id=excluded.version_id,'
+            ' approved_at=coalesce(excluded.approved_at, CASE WHEN selections.version_id=excluded.version_id'
+            ' THEN selections.approved_at END), updated_at=now()'
+            ' WHERE selections.version_id<>excluded.version_id OR'
+            ' (selections.approved_at IS NULL AND excluded.approved_at IS NOT NULL)',
+            (project, step, part, version_id, approve))
 
-    def file(self, db, project, job, version_id, path, *, entry=None, mime=None, sha256=''):
-        path = Path(path)
-        if not path.exists():
-            return
-        if path.is_dir():
-            size, digest = sum(item.stat().st_size for item in path.rglob('*') if item.is_file()), sha256
+    def artifact(self, db, version_id, role, path):
+        storage_key = path.resolve().relative_to(shared_root(self.storage)).as_posix()
+        if role == 'preview_bundle':
+            if not (path / 'index.html').is_file() or not (path / 'snapshot.json').is_file():
+                raise FileNotFoundError(path)
+            mime, size, digest = 'text/html', None, None
         else:
-            size = path.stat().st_size
+            mime = {'mp4': 'video/mp4', 'style_preview': 'image/png'}[role]
             with path.open('rb') as stream:
+                size = path.stat().st_size
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        # Một file kết quả thuộc đúng một phiên bản; ghi lại cùng đường dẫn thì file thuộc bản mới nhất.
-        db.execute('INSERT INTO files (project_id, job_id, version_id, origin, name, storage_key, is_folder, entry, mime, bytes, sha256)'
-                   " VALUES (%s, %s, %s, 'output', %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (storage, storage_key) DO UPDATE SET"
-                   ' version_id = excluded.version_id, job_id = excluded.job_id, bytes = excluded.bytes, sha256 = excluded.sha256',
-                   (project, job, version_id, path.name, str(path.resolve()), path.is_dir(), entry, mime, size, digest))
+        db.execute('INSERT INTO artifacts (version_id,role,storage_key,mime,bytes,sha256) VALUES (%s,%s,%s,%s,%s,%s)',
+                   (version_id, role, storage_key, mime, size, digest))
 
     def publish_scripts(self, db, project, key, job_id, data):
         if data.get('status') != 'succeeded':
             return
-        script = load(resolve_output(self.storage / 'scripts', job_id) / 'kich_ban.json') or data.get('result')
-        self.version(db, project, 'script', script, key=key, parent=data.get('baseScriptId'), job=key,
-                     inputs=self.used.pop(job_id, ()),
+        directory = resolve_output(self.storage / 'scripts', job_id)
+        script = json.loads((directory / 'kich_ban.json').read_text(encoding='utf-8'))
+        parent = data.get('baseScriptId')
+        inputs = list(self.used.get(job_id, ()))
+        if data.get('operation') == 'undo' and parent:
+            source = db.execute('SELECT parent_id FROM versions WHERE id=%s', (uuid.UUID(parent),)).fetchone()
+            if source and source['parent_id']:
+                inputs.append(source['parent_id'])
+        self.version(db, project, 'script', script, key=key, parent=parent, job=key, inputs=inputs,
+                     select=self.may_select(db, project, 'script', key, expected=parent),
                      note='Hoàn tác lần sửa gần nhất' if data.get('operation') == 'undo' else data.get('instruction') or '')
 
-    def publish_snapshot(self, db, project, job, snapshot, *, parent=None, changed=None, note=''):
-        """Một bản xem trước hoàn chỉnh cùng các cảnh tạo nên nó."""
+    def script_is_selected(self, db, project, script_id):
+        current = self.selection(db, project, 'script')
+        return bool(current and script_id and current['id'] == uuid.UUID(script_id))
+
+    def publish_assets(self, db, project, key, script_id, manifest, *, select, approve=False):
+        identity = [script_id, manifest]
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        return self.version(db, project, 'assets', manifest, job=key, inputs=[script_id],
+                            input_hash=digest, select=select, approve=approve)
+
+    def publish_snapshot(self, db, project, job, snapshot, *, parent=None, changed=None, note='', source=None):
+        key = uuid.UUID(snapshot['id'])
+        if db.execute('SELECT 1 FROM versions WHERE id=%s AND project_id=%s', (key, project)).fetchone():
+            return
         output = resolve_output(self.storage / 'previews', snapshot['id'])
-        script = load(output / 'kich_ban.json') or {'phases': []}
+        script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
         script_id = snapshot.get('scriptId')
-        inputs = [script_id]
+        select = self.script_is_selected(db, project, script_id) and self.may_select(
+            db, project, 'preview', job, expected=parent)
+        inputs = [script_id, source]
         manifest = load(output / 'png_assets.json')
+        assets = None
         if manifest and manifest.get('assets'):
-            digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-            inputs.append(self.version(db, project, 'assets', manifest, job=job, inputs=[script_id], input_hash=digest))
+            assets = self.publish_assets(db, project, job, script_id, manifest, select=select)
+            inputs.append(assets)
+        if select:
+            current_parts = [str(phase['id']) for phase in script['phases']]
+            db.execute("DELETE FROM selections WHERE project_id=%s AND step_key='scene' AND NOT (part_key=ANY(%s))",
+                       (project, current_parts))
+            if assets is None:
+                db.execute("DELETE FROM selections WHERE project_id=%s AND step_key='assets'", (project,))
         for index, phase in enumerate(script['phases'], 1):
             part = str(phase['id'])
-            content = {'phase': phase, 'scene': load(output / f'phase_{index}.scene.json')}
-            digest = hashlib.sha256(json.dumps([script_id, content], sort_keys=True).encode()).hexdigest()
-            current = db.execute("SELECT version_id FROM selections WHERE project_id = %s AND step_key = 'scene' AND part_key = %s",
-                                 (project, part)).fetchone()
-            inputs.append(self.version(db, project, 'scene', content, part=part, job=job, inputs=[script_id], input_hash=digest,
-                                       parent=current['version_id'] if current and part == changed else None,
-                                       note=note if part == changed else ''))
-        self.version(db, project, 'preview', snapshot, key=uuid.UUID(snapshot['id']), parent=parent, job=job, inputs=inputs, note=note,
-                     files=[(output, {'entry': 'index.html', 'mime': 'text/html', 'sha256': snapshot.get('revision') or ''})])
+            scene = load(output / f'phase_{index}.scene.json') or {}
+            content = {'phase': phase, 'scene': {name: scene[name] for name in ('code', 'bundle') if name in scene}}
+            previous = None
+            if parent:
+                previous = db.execute(
+                    "SELECT v.id,v.data FROM version_inputs i JOIN versions v ON v.id=i.input_version_id"
+                    " WHERE i.version_id=%s AND v.step_key='scene' AND v.part_key=%s",
+                    (uuid.UUID(parent), part)).fetchone()
+            if previous and part != changed and previous['data'] == content:
+                scene_id = previous['id']
+                if select:
+                    self.select_version(db, project, 'scene', part, scene_id)
+            else:
+                identity = [script_id, str(assets), content, parent if part == changed else None]
+                digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+                scene_id = self.version(db, project, 'scene', content, part=part, job=job, inputs=[script_id, assets],
+                                        select=select, input_hash=digest, parent=previous['id'] if previous else None,
+                                        note=note if part == changed else '')
+            inputs.append(scene_id)
+        self.version(db, project, 'preview', snapshot, key=key, parent=parent, job=job, inputs=inputs,
+                     select=select, note=note, files=[('preview_bundle', output)])
 
     def publish_graphics(self, db, project, key, job_id, data):
         result = data.get('result')
         if data.get('status') == 'succeeded' and result and result.get('complete') is not False:
             self.publish_snapshot(db, project, key, result)
+        if data.get('workflow') == 'assets-v1' and (data['status'] == 'awaiting_confirmation' or
+                                                    (data['status'] == 'queued' and data.get('confirmed'))):
+            path = resolve_output(self.storage / 'previews', job_id)
+            from asset_review import MANIFEST
+            manifest = load(path / MANIFEST)
+            if manifest and manifest.get('assets'):
+                script_id = data.get('config', {}).get('scriptId')
+                current = self.script_is_selected(db, project, script_id)
+                self.publish_assets(db, project, key, script_id, manifest, select=current, approve=bool(data.get('confirmed')))
 
     def publish_phase_edits(self, db, project, key, job_id, data):
         ids = data.get('snapshotIds') or []
-        known = set(self.existing(db, ids))
+        if data.get('status') != 'succeeded' or len(ids) < 2:
+            return
         operation = data.get('operation') or {}
-        for parent, snapshot_id in zip(ids, ids[1:]):
-            if uuid.UUID(snapshot_id) in known:
-                continue
-            last = snapshot_id == ids[-1]
-            snapshot = data['snapshot'] if last else load(resolve_output(self.storage / 'previews', snapshot_id) / 'snapshot.json')
-            if not snapshot:
-                continue
-            part = operation.get('phaseId') if last else None
-            request = next((message['text'] for message in (data.get('threads') or {}).get(part, {}).get('messages', [])
-                            if message.get('id') == operation.get('id')), '')
-            self.publish_snapshot(db, project, key, snapshot, parent=parent, changed=part,
-                                  note='Hoàn tác lần sửa gần nhất' if last and operation.get('undo') else request)
+        part = operation.get('phaseId')
+        request = next((message['text'] for message in (data.get('threads') or {}).get(part, {}).get('messages', [])
+                        if message.get('id') == operation.get('id')), '')
+        source = operation.get('restoreSnapshotId')
+        self.publish_snapshot(db, project, key, data['snapshot'], parent=ids[-2], changed=part, source=source,
+                              note='Hoàn tác lần sửa gần nhất' if operation.get('undo') else request)
 
     def publish_exports(self, db, project, key, job_id, data):
         if data.get('status') == 'succeeded':
             self.version(db, project, 'export', {name: data.get(name) for name in ('config', 'duration', 'width', 'height')},
                          key=key, job=key, inputs=[data.get('snapshotId')],
-                         files=[(self.storage / 'exports' / job_id / 'video.mp4', {'mime': 'video/mp4'})])
+                         select=self.may_select(db, project, 'export', key),
+                         files=[('mp4', self.storage / 'exports' / job_id / 'video.mp4')])
 
     def publish_style_drafts(self, db, project, key, job_id, data):
         if data.get('status') != 'succeeded' or not data.get('design') or not data.get('preview'):
             return
         revision = str(data['preview']['revision'])
-        self.version(db, project, 'style', data['design'], job=key, input_hash='revision-' + revision,
-                     files=[(self.storage / 'style_drafts' / job_id / 'versions' / revision / 'preview_style.png',
-                             {'mime': 'image/png'})])
+        current = self.selection(db, project, 'style', job_id)
+        self.version(db, project, 'style', data['design'], job=key, part=job_id,
+                     parent=current['id'] if current else None, input_hash='revision-' + revision,
+                     files=[('style_preview', self.storage / 'style_drafts' / job_id / 'versions' / revision / 'preview_style.png')])
 
     def publish_videos(self, db, project, key, job_id, data):
-        children = [uuid.UUID(data[field]) for field in ('scriptJobId', 'graphicsJobId', 'exportJobId') if data.get(field)]
-        # Kịch bản có sẵn từ trước không phải là tác vụ con của lần tạo video này.
-        db.execute('UPDATE jobs SET parent_id = %s WHERE id = ANY(%s) AND project_id = %s AND parent_id IS NULL AND created_at >= %s',
-                   (key, children, project, moment(data.get('createdAt'))))
+        for role in ('script', 'graphics', 'export'):
+            child = data.get(role + 'JobId')
+            if child:
+                db.execute('INSERT INTO job_links (project_id,video_job_id,child_job_id,role) VALUES (%s,%s,%s,%s)'
+                           ' ON CONFLICT (video_job_id,role) DO UPDATE SET child_job_id=excluded.child_job_id',
+                           (project, key, uuid.UUID(child), role))
+            else:
+                db.execute('DELETE FROM job_links WHERE video_job_id=%s AND role=%s', (key, role))
 
-    # ---------- giao việc cho tiến trình con ----------
     def hand_off(self, job_id, directory):
         path = Path(directory) / 'worker_input.json'
-        path.write_text(json.dumps(self.read(job_id), ensure_ascii=False), encoding='utf-8')
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(self.read(job_id), ensure_ascii=False), encoding='utf-8')
+        temporary.replace(path)
 
     def used_provider(self, job_id, config_id, model):
         with database.pool().connection() as db:
-            db.execute('UPDATE jobs SET provider_config_id = %s, model = %s WHERE id = %s AND user_id = %s',
-                       (config_id, model, uuid.UUID(job_id), self.user))
+            db.execute('UPDATE job_attempts a SET provider_config_id=%s FROM jobs j'
+                       ' WHERE a.job_id=j.id AND a.number=j.attempt AND j.id=%s AND j.user_id=%s',
+                       (config_id, uuid.UUID(job_id), self.user))
+
+    def current_attempt(self, job_id):
+        with database.pool().connection() as db:
+            row = db.execute('SELECT attempt FROM jobs WHERE id=%s AND kind=%s AND user_id=%s',
+                             (uuid.UUID(job_id), self.kind, self.user)).fetchone()
+            return row['attempt'] if row else None
+
+    def replay_calls(self, job_id, directory=None):
+        if directory is None:
+            root = 'previews' if self.kind == 'graphics' else self.kind
+            directory = resolve_output(self.storage / root, job_id)
+        path = Path(directory) / 'usage_calls.jsonl'
+        if not path.is_file():
+            return
+        with path.open(encoding='utf-8') as stream:
+            for line in stream:
+                try:
+                    call = json.loads(line)
+                except ValueError:
+                    continue  # The process may have stopped while writing the final line.
+                if call.get('job_id') == job_id and call.get('attempt'):
+                    self.save_call(job_id, call)
+
+    def save_call(self, job_id, call):
+        with database.pool().connection() as db:
+            db.execute(
+                'INSERT INTO usage_calls (id,job_id,attempt,stage,operation,part_key,operation_id,endpoint_id,provider,'
+                ' requested_model,model,outcome,input_tokens,output_tokens,cached_tokens,cost,currency,created_at)'
+                ' SELECT %s,j.id,a.number,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s FROM jobs j'
+                ' JOIN job_attempts a ON a.job_id=j.id AND a.number=coalesce(%s,j.attempt)'
+                ' WHERE j.id=%s AND j.user_id=%s AND j.kind=%s ON CONFLICT (id) DO NOTHING',
+                (uuid.UUID(call['id']), call['stage'], call['operation'], call.get('phase') or '', call.get('operation_id'),
+                 call.get('endpoint_id'), call.get('provider'), call.get('requested_model'), call.get('model'), call['outcome'],
+                 call.get('input_tokens'), call.get('output_tokens'), call.get('cached_input_tokens'), call.get('cost'),
+                 call.get('currency'), moment(call.get('created_at')), call.get('attempt'), uuid.UUID(job_id), self.user, self.kind))
 
     def saved_steps(self, project_id):
-        """JSON của các bước phân tích đã chạy, theo dấu vân tay đầu vào."""
         with database.pool().connection() as db:
             return {row['input_hash']: row['data'] for row in db.execute(
-                'SELECT v.input_hash, v.data FROM versions v JOIN projects p ON p.id = v.project_id WHERE p.user_id = %s'
-                " AND p.agent_id = %s AND p.external_id = %s AND v.step_key = 'analysis' ORDER BY v.number",
-                (self.user, self.agent, project_id))}
+                "SELECT v.input_hash,v.data FROM versions v JOIN projects p ON p.id=v.project_id WHERE p.user_id=%s"
+                " AND p.scope='video' AND p.external_id=%s AND v.step_key='analysis'", (self.user, project_id))}
 
     def save_step(self, job_id, name, input_hash, data):
+        key = uuid.UUID(job_id)
         with database.pool().connection() as db:
-            current = db.execute('SELECT project_id FROM jobs WHERE id = %s AND user_id = %s', (uuid.UUID(job_id), self.user)).fetchone()
+            current = db.execute('SELECT project_id FROM jobs WHERE id=%s AND user_id=%s AND kind=%s',
+                                 (key, self.user, self.kind)).fetchone()
+            if not current:
+                raise FileNotFoundError(job_id)
             project = self.project(db, job_id, {}, current['project_id'])
-            version_id = self.version(db, project, 'analysis', data, part=name, job=uuid.UUID(job_id), input_hash=input_hash)
-        self.used.setdefault(job_id, []).append(version_id)
+            version_id = self.version(db, project, 'analysis', data, part=name, job=key, input_hash=input_hash, select=False)
+        self.used.setdefault(job_id, set()).add(version_id)
 
 
-def import_files(storage):
-    """Đưa các job.json có từ trước vào database, bỏ qua tác vụ đã nhập. File gốc được giữ nguyên."""
-    count = 0
-    for kind in ('scripts', 'graphics', 'exports', 'videos', 'phase_edits', 'skill_improvements', 'style_drafts'):
-        state = job_state(storage, kind)
-        known = {row.get('id') for row in state.list()}
-        rows = [row for row in FileState(storage, kind).records() if row['id'] not in known]
-        for row in sorted(rows, key=lambda row: row.get('createdAt') or row.get('updatedAt') or ''):
-            try:
-                state.write(row['id'], row)
-                count += 1
-            except (KeyError, TypeError, ValueError, AttributeError, OSError) as error:
-                # Một bản ghi hỏng không được chặn máy chủ; file còn nguyên nên lần sau thử lại.
-                logging.getLogger(__name__).warning('Không nhập được %s/%s: %r', kind, row['id'], error)
-    return count
+def owner(storage):
+    return _owners.get(Path(storage).resolve()) or default_user()
+
+
+def ensure_project(db, user, scope, external, title=''):
+    return db.execute(
+        'INSERT INTO projects (user_id, scope, external_id, title) VALUES (%s,%s,%s,%s)'
+        ' ON CONFLICT (user_id, scope, external_id) DO UPDATE SET updated_at=now(),'
+        " title=coalesce(nullif(excluded.title,''),projects.title) RETURNING id",
+        (user, scope, external, title)).fetchone()['id']
+
+
+def shared_root(storage):
+    root = Path(storage).resolve()
+    return root.parent.parent if root.parent.name == 'users' and owner(root) != default_user() else root
+
+
+def artifact_path(storage, key):
+    path = (shared_root(storage) / key).resolve()
+    if not path.is_relative_to(Path(storage).resolve()):
+        raise FileNotFoundError(key)
+    return path
+
+
+def selected_version(storage, project_id, step):
+    with database.pool().connection() as db:
+        return db.execute(
+            "SELECT v.id, v.data, v.job_id FROM projects p JOIN selections s ON s.project_id=p.id"
+            " JOIN versions v ON v.id=s.version_id WHERE p.user_id=%s AND p.scope='video' AND p.external_id=%s"
+            " AND s.step_key=%s AND s.part_key=''", (owner(storage), project_id, step)).fetchone()
+
+
+def postgres_preview(storage, snapshot_id, *, partial=False):
+    if not output_id(snapshot_id):
+        raise FileNotFoundError(snapshot_id)
+    key = uuid.UUID(snapshot_id)
+    with database.pool().connection() as db:
+        row = db.execute(
+            "SELECT v.data, a.storage_key FROM versions v JOIN projects p ON p.id=v.project_id"
+            " JOIN artifacts a ON a.version_id=v.id AND a.role='preview_bundle'"
+            " WHERE v.id=%s AND v.step_key='preview' AND p.user_id=%s", (key, owner(storage))).fetchone()
+    if row:
+        directory = artifact_path(storage, row['storage_key'])
+        if (directory / 'snapshot.json').is_file():
+            return directory, row['data']
+        raise FileNotFoundError(snapshot_id)
+    if partial:
+        job = job_state(storage, 'graphics').read(snapshot_id)
+        snapshot = job.get('result')
+        if snapshot and snapshot.get('id') == snapshot_id and snapshot.get('complete') is False:
+            directory = resolve_output(Path(storage) / 'previews', snapshot_id)
+            if (directory / 'preview.json').is_file():
+                return directory, snapshot
+    raise FileNotFoundError(snapshot_id)
+
+
+def preview_record(storage, snapshot_id, *, partial=False):
+    if database.enabled():
+        return postgres_preview(storage, snapshot_id, partial=partial)
+    root = resolve_output(Path(storage) / 'previews', snapshot_id)
+    manifest = root / 'snapshot.json'
+    if partial and not manifest.is_file():
+        manifest = root / 'preview.json'
+    return root, json.loads(manifest.read_text(encoding='utf-8'))
+
+
+def published_artifact(storage, version_id, role):
+    if not database.enabled():
+        if role == 'mp4':
+            return Path(storage) / 'exports' / version_id / 'video.mp4'
+        raise ValueError(role)
+    if not output_id(version_id):
+        return None
+    with database.pool().connection() as db:
+        row = db.execute(
+            'SELECT a.storage_key FROM artifacts a JOIN versions v ON v.id=a.version_id'
+            ' JOIN projects p ON p.id=v.project_id WHERE a.version_id=%s AND a.role=%s AND p.user_id=%s',
+            (uuid.UUID(version_id), role, owner(storage))).fetchone()
+    return artifact_path(storage, row['storage_key']) if row else None
+
+
+def screenplay_bytes(storage, script_id):
+    if not database.enabled():
+        return (resolve_output(Path(storage) / 'scripts', script_id) / 'kich_ban.json').read_bytes()
+    if not output_id(script_id):
+        raise FileNotFoundError(script_id)
+    with database.pool().connection() as db:
+        row = db.execute(
+            "SELECT v.data FROM versions v JOIN projects p ON p.id=v.project_id"
+            " WHERE v.id=%s AND v.step_key='script' AND p.user_id=%s",
+            (uuid.UUID(script_id), owner(storage))).fetchone()
+    if not row:
+        raise FileNotFoundError(script_id)
+    return (json.dumps(row['data'], ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')

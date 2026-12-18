@@ -24,7 +24,7 @@ from .videos import VideoJobManager
 from .projects import list_projects
 from .project_state import ProjectState, get_project_state
 from .project_events import ProjectEventBroker, stream_project_states
-from .state import import_files, job_state
+from .state import job_state, preview_record, published_artifact
 from .users import UserMiddleware, Workspaces, check_settings, service_token
 
 
@@ -57,8 +57,6 @@ class Managers:
         from .phase_edits import PhaseEditManager
         from .skill_improvements import SkillImprovementManager
         from .style_studio import StyleStudioManager
-        if database.enabled():
-            import_files(storage)
         self.events = events
         self.styles = StyleStudioManager(storage)
         runner = {'chat_runner': run_for(self.styles.state.user)} if service_token() else {}
@@ -117,9 +115,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     async def lifespan(app):
         check_settings()
         with database.SingleServer() if database.enabled() else nullcontext():
-            if database.enabled():
-                database.migrate()
             try:
+                if database.enabled():
+                    database.migrate()
                 workspaces.open()
                 yield
             finally:
@@ -148,17 +146,11 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy dữ liệu.')
         return value
 
-    def snapshot_path(snapshot_id):
-        path = resolve_output(user_storage() / 'previews', checked_id(snapshot_id))
-        if not any((path / name).is_file() for name in ('snapshot.json', 'preview.json')):
-            raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
-        return path
-
-    def preview_data(path):
-        manifest = path / 'snapshot.json'
-        if not manifest.is_file():
-            manifest = path / 'preview.json'
-        return json.loads(manifest.read_text(encoding='utf-8'))
+    def snapshot_record(snapshot_id, *, partial=True):
+        try:
+            return preview_record(user_storage(), checked_id(snapshot_id), partial=partial)
+        except (FileNotFoundError, ValueError) as error:
+            raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.') from error
 
     def read_job(job_id):
         checked_id(job_id)
@@ -331,20 +323,20 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
 
     @app.get('/api/previews/{snapshot_id}')
     def get_preview(snapshot_id: str):
-        return preview_data(snapshot_path(snapshot_id))
+        return snapshot_record(snapshot_id)[1]
 
     @app.get('/api/previews/{snapshot_id}/index.html')
     def preview_playlist(snapshot_id: str):
-        directory = snapshot_path(snapshot_id)
+        directory, _ = snapshot_record(snapshot_id, partial=False)
         path = directory / 'index.html'
-        if not (directory / 'snapshot.json').is_file() or not path.is_file():
+        if not path.is_file():
             raise HTTPException(404, 'Không tìm thấy trình phát preview.')
         return FileResponse(path, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/previews/{snapshot_id}/{filename}')
     def phase(snapshot_id: str, filename: str):
-        path = snapshot_path(snapshot_id)
-        published = {phase['url'] for phase in preview_data(path)['phases']}
+        path, snapshot = snapshot_record(snapshot_id)
+        published = {phase['url'] for phase in snapshot['phases']}
         if (not re.fullmatch(r'phase_[1-9][0-9]*\.html', filename) or not (path / filename).is_file()
                 or f'/api/previews/{snapshot_id}/{filename}' not in published):
             raise HTTPException(404, 'Không tìm thấy phase.')
@@ -352,7 +344,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
 
     @app.get('/api/previews/{snapshot_id}/assets/{asset_path:path}')
     def preview_asset(snapshot_id: str, asset_path: str):
-        root = snapshot_path(snapshot_id) / 'assets'
+        directory, _ = snapshot_record(snapshot_id)
+        root = directory / 'assets'
         path = (root / asset_path).resolve()
         if (not path.is_relative_to(root.resolve()) or not path.is_file()
                 or path.suffix.lower() not in {'.js', '.css', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.wav', '.png', '.gif', '.jpeg', '.jpg', '.webp'}):
@@ -378,8 +371,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         job = read_job(job_id)
         if job['status'] != 'succeeded':
             raise HTTPException(409, 'Video chưa xuất xong.')
-        path = user_storage() / 'exports' / job_id / 'video.mp4'
-        if not path.is_file():
+        path = published_artifact(user_storage(), job_id, 'mp4')
+        if path is None or not path.is_file() or not path.stat().st_size:
             raise HTTPException(404, 'File video không còn trên máy chủ. Hãy xuất lại.')
         return FileResponse(path, media_type='video/mp4', filename=job['config']['filename'],
                             content_disposition_type='attachment' if download else 'inline')

@@ -231,7 +231,8 @@ class ImageAssetGenerator:
         with usage_stage(self.usage_stage), image_generation_usage():
             try:
                 started = time.monotonic()
-                with track_request() as observe:
+                with track_request(operation='image', requested_model=self.config['model'],
+                                   endpoint_id='image:' + hashlib.sha256(self.config['url'].encode()).hexdigest()[:16]) as observe:
                     try:
                         with urlopen(request, timeout=None) as response:
                             # Base64 adds ~1/3 overhead. Bound the JSON response too.
@@ -243,23 +244,23 @@ class ImageAssetGenerator:
                         raise ValueError("Response ảnh vượt giới hạn.")
                     payload = json.loads(raw)
                     observe(payload)
+                    try:
+                        if not isinstance(payload, dict):
+                            raise ValueError("/generate-image phải trả một JSON object.")
+                        if payload.get("success") is False:
+                            raise ValueError("/generate-image báo sinh ảnh thất bại.")
+                        data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
+                    except (KeyError, IndexError, TypeError, binascii.Error) as error:
+                        raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
+                    self.output_dir.mkdir(parents=True, exist_ok=True)
+                    try:
+                        info = validate_png(data, transparent=transparent)
+                    except ValueError:
+                        # Keep the rejected response for diagnosis.
+                        (self.output_dir / f"{key}.rejected.png").write_bytes(data)
+                        raise
             except (URLError, TimeoutError) as error:
                 raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
-            try:
-                if not isinstance(payload, dict):
-                    raise ValueError("/generate-image phải trả một JSON object.")
-                if payload.get("success") is False:
-                    raise ValueError("/generate-image báo sinh ảnh thất bại.")
-                data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
-            except (KeyError, IndexError, TypeError, binascii.Error) as error:
-                raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
-            self.output_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                info = validate_png(data, transparent=transparent)
-            except ValueError:
-                # Keep the rejected response for diagnosis.
-                (self.output_dir / f"{key}.rejected.png").write_bytes(data)
-                raise
             original = data
             data = normalize_png(data, requested_size, transparent=transparent)
             info = validate_png(data, transparent=transparent, expected_size=requested_size)

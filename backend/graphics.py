@@ -13,7 +13,7 @@ from .output_paths import named_output, resolve_output
 from .jobs import JobManager, ROOT, now
 from .models import GraphicsRequest
 from .scripts import ACTIVE, ScriptJobManager, project_script
-from .state import job_state
+from .state import job_state, screenplay_bytes
 from .users import worker_env
 from render_style import load_render_context
 from .still_previews import load_stills
@@ -183,7 +183,7 @@ class GraphicsJobManager(ScriptJobManager):
                 raise GraphicsInputError('Kịch bản chưa tạo thành công. Hãy hoàn tất bước 1.')
             if script_job['projectId'] != request.projectId:
                 raise GraphicsInputError('Kịch bản không thuộc dự án hiện tại.')
-            raw = (source / 'kich_ban.json').read_bytes()
+            raw = screenplay_bytes(self.storage, request.scriptId)
             script = json.loads(raw)
             from plant_kurzge import validate_generated
             errors = validate_generated(script)
@@ -324,6 +324,8 @@ class GraphicsJobManager(ScriptJobManager):
                 outcome = None
                 for line in process.stdout:
                     event = json.loads(line)
+                    if event.get('usageCall'):
+                        self.state.save_call(job_id, event['usageCall'])
                     if isinstance(event.get('tokenUsage'), dict):
                         self.update(job_id, tokenUsage=event['tokenUsage'])
                     if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases', 'compiling', 'checking', 'stills'):

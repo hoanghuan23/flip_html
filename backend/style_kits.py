@@ -209,7 +209,7 @@ def install_style_kit_routes(app, templates):
             with manager.lock if manager else nullcontext():
                 path, item = read_item(style_id, kit_id)
                 if manager:
-                    manager.idle(manager.directory(style_id, kit_id))
+                    manager.idle(manager.directory(style_id, kit_id), kit_id)
                 item['name'] = request.name
                 write_metadata(path, item)
                 if manager:
@@ -229,7 +229,7 @@ def install_style_kit_routes(app, templates):
             with manager.lock if manager else nullcontext():
                 metadata, _ = read_item(style_id, kit_id)
                 if manager:
-                    manager.idle(manager.directory(style_id, kit_id))
+                    manager.idle(manager.directory(style_id, kit_id), kit_id)
                 public = kit_path(directory(style_id, kit_id), kit_id, *([manager.work_root] if manager else []))
                 owner = SHARED_LIBRARY
                 if public != metadata.parent and public.exists():

@@ -92,8 +92,9 @@ def ask(request, rules, schema, payload):
 
 def analysis(directory, session, emit, request):
     storage = directory.parent.parent
-    evidence = gather_evidence(storage, session)
     work = directory / 'operations' / session['operation']['id']
+    handed_off = work / 'worker_evidence.json'
+    evidence = read_json(handed_off) if handed_off.is_file() else gather_evidence(storage, session)
     write_json(work / 'evidence.json', evidence)
     style = style_documents(session['styleId'])
     findings = []

@@ -16,7 +16,7 @@ from .image_store import resolve_images
 import shutil
 from .illustrations import MENTION
 from .output_paths import named_output, resolve_output
-from .state import job_state
+from .state import PgState, job_state
 from .users import run_in_slot, worker_env
 
 ACTIVE = ('queued', 'running')
@@ -86,7 +86,9 @@ class ScriptJobManager:
         self.event_sink = event_sink
         for data in self.state.list():
             if data['status'] in ACTIVE:
-                self.update(data['id'], status='failed', stage='failed',
+                if isinstance(self.state, PgState):
+                    self.state.replay_calls(data['id'])
+                self.update(data['id'], status='failed', stage='failed', storageStatus='interrupted',
                             error=f'Máy chủ đã khởi động lại. Hãy tạo lại {self.label}.')
 
     def directory(self, job_id):
@@ -152,7 +154,8 @@ class ScriptJobManager:
                     manifest[-1]['name'] = f"image_{item['number']}"
                     manifest[-1]['src'] = f'assets/illustrations/{filename}'
                 (directory / 'references.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
-            job = {'id': job_id, 'projectId': request.projectId, 'status': 'queued',
+            job = {'id': job_id, 'projectId': request.projectId, 'sourceContent': request.content,
+                   'imageBindings': [item.model_dump() for item in request.images], 'status': 'queued',
                    'stage': 'queued', 'createdAt': now(), 'updatedAt': now(),
                    'error': None, 'result': None}
             if request.styleId:
@@ -183,6 +186,8 @@ class ScriptJobManager:
             outcome = None
             for line in process.stdout:
                 event = json.loads(line)
+                if event.get('usageCall'):
+                    self.state.save_call(job_id, event['usageCall'])
                 if isinstance(event.get('tokenUsage'), dict):
                     self.update(job_id, tokenUsage=event['tokenUsage'])
                 if event.get('savedStep'):

@@ -2,6 +2,11 @@
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 import json
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import os
+import re
+import uuid
 import threading
 from urllib.error import HTTPError
 
@@ -10,6 +15,8 @@ _phase = ContextVar('token_usage_phase', default=None)
 _stage = ContextVar('token_usage_stage', default=None)
 _operation = ContextVar('token_usage_operation', default=None)
 _step = ContextVar('token_usage_step', default=None)
+_calls = ContextVar('usage_calls', default=None)
+_task = ContextVar('usage_task', default=None)
 FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
 GENERATION_FIELDS = ('generation_attempts', 'generation_failures', 'generation_retries')
 
@@ -187,8 +194,9 @@ def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forwar
                    existing_artifacts=existing_artifacts)
     token = _collector.set(serialized_record)
     try:
-        publish()
-        yield
+        with worker_calls(directory, stage, emit):
+            publish()
+            yield
     finally:
         _collector.reset(token)
 
@@ -262,26 +270,116 @@ def image_generation_usage():
 
 
 @contextmanager
-def track_request():
-    """Count even responses rejected by validators or returned as HTTP errors."""
-    record = _collector.get()
-    value = None
-    metrics = None
+def usage_task(name):
+    token = _task.set(name)
+    try:
+        yield
+    finally:
+        _task.reset(token)
 
-    def observe(payload):
-        nonlocal value, metrics
-        value = payload.get('usage') if isinstance(payload, dict) else None
-        metrics = payload.get('metrics') if isinstance(payload, dict) else None
+
+@contextmanager
+def capture_calls(stage, emit):
+    def capture(call):
+        emit({**call, 'stage': _stage.get() or stage})
+    token = _calls.set(capture)
+    try:
+        yield
+    finally:
+        _calls.reset(token)
+
+
+@contextmanager
+def worker_calls(directory, stage, emit):
+    if not os.environ.get('VIDEO_USAGE_EVENTS') or _calls.get() is not None:
+        yield
+        return
+
+    lock = threading.RLock()
+
+    def publish(call):
+        call = {**call, 'job_id': os.environ['VIDEO_USAGE_JOB'], 'attempt': int(os.environ['VIDEO_USAGE_ATTEMPT'])}
+        with lock, (directory / 'usage_calls.jsonl').open('a', encoding='utf-8') as journal:
+            journal.write(json.dumps(call, ensure_ascii=True) + '\n')
+            journal.flush()
+            os.fsync(journal.fileno())
+            emit(usageCall=call)
+
+    with capture_calls(stage, publish):
+        yield
+
+
+def response_usage(payload):
+    usage = payload.get('usage')
+    usage = usage if isinstance(usage, dict) else {}
+
+    def count(*keys):
+        value = next((usage[key] for key in keys if key in usage), None)
+        return value if type(value) is int and 0 <= value <= 9223372036854775807 else None
+
+    input_tokens = count('input_tokens', 'prompt_tokens')
+    cached = count('cached_input_tokens', 'cached_tokens')
+    if cached is None:
+        for key in ('input_tokens_details', 'prompt_tokens_details'):
+            detail = usage.get(key)
+            if isinstance(detail, dict) and type(detail.get('cached_tokens')) is int:
+                value = detail['cached_tokens']
+                if 0 <= value <= 9223372036854775807:
+                    cached = value
+                break
+    if input_tokens is not None and cached is not None and cached > input_tokens:
+        cached = None
+    currency = usage.get('currency', payload.get('currency'))
+    cost = usage.get('cost', payload.get('cost'))
+    if isinstance(cost, dict):
+        currency, cost = cost.get('currency'), cost.get('amount')
+    amount = None
+    if isinstance(currency, str) and re.fullmatch('[A-Z]{3}', currency.upper()) and cost is not None:
+        try:
+            value = Decimal(str(cost))
+            if value.is_finite() and 0 <= value < Decimal('1e15') and value.as_tuple().exponent >= -18:
+                amount = str(value)
+        except InvalidOperation:
+            pass
+    return {'input_tokens': input_tokens, 'output_tokens': count('output_tokens', 'completion_tokens'),
+            'cached_input_tokens': cached, 'cost': amount, 'currency': currency.upper() if amount is not None else None}
+
+
+def label(value):
+    return value.strip()[:200] if isinstance(value, str) and value.strip() else None
+
+
+@contextmanager
+def track_request(*, operation='text', requested_model=None, endpoint_id=None, provider=None, aggregate=True):
+    """Record each actual call once, including HTTP errors and missing measurements."""
+    record = _collector.get() if aggregate else None
+    capture = _calls.get()
+    payload = {}
+    failed = False
+
+    def observe(value):
+        nonlocal payload
+        if isinstance(value, dict):
+            payload = value
 
     try:
         yield observe
-    except HTTPError as error:
-        if record:
+    except BaseException as error:
+        failed = True
+        if isinstance(error, HTTPError) and (record or capture) and not payload:
             try:
                 observe(json.loads(error.read(65536)))
             except (OSError, ValueError):
                 pass
         raise
     finally:
+        if capture:
+            capture({'id': uuid.uuid4().hex, 'created_at': datetime.now(timezone.utc).isoformat(),
+                     'phase': _phase.get(), 'operation_id': _operation.get(),
+                     'operation': _task.get() or _step.get() or operation,
+                     'endpoint_id': label(endpoint_id), 'requested_model': label(requested_model),
+                     'provider': label(payload.get('provider')) or label(provider),
+                     'model': label(payload.get('model')), 'outcome': 'failed' if failed or payload.get('success') is False else 'completed',
+                     **response_usage(payload)})
         if record:
-            record(value, metrics=metrics)
+            record(payload.get('usage'), metrics=payload.get('metrics'))

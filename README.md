@@ -19,6 +19,11 @@ bản nháp cũ được giữ để không làm mất liên kết với preview
 config không xuất hiện trong lựa chọn mới. Mã tạo kit nhân vật từ bộ phận đã được gỡ.
 Dữ liệu preview và video đã sinh trong các thư mục local không bị xóa.
 
+## Lưu trữ video
+
+Đặt `AGENT_DATABASE_URL` để lưu job, hội thoại, phiên bản, lựa chọn và usage vào PostgreSQL.
+Media và tài liệu dựng hình nằm trong thư mục dữ liệu. Xem [hướng dẫn cấu hình và kiểm kê database](docs/DATABASE.md).
+
 ## Motion Canvas + PNG
 
 ### Sửa đổi kịch bản
@@ -84,8 +89,9 @@ cho phép xuất lại ngay, kể cả sau khi tải lại trang hoặc danh m�
 được cập nhật. Các lựa chọn ở mục tạo video không làm mất quyền xuất bản sửa
 đang xem. Trong lúc worker đang sửa, nút xuất vẫn chờ đến khi sửa hoàn tất.
 
-Hội thoại, ảnh gốc, ảnh tham khảo thu nhỏ, tác vụ và thống kê token nằm trong
-`storage/phase_edits/<id>/`; các snapshot mới nằm trong `storage/previews/`.
+Ảnh và file giao việc của phase edit nằm trong `storage/phase_edits/<id>/`; các snapshot
+nằm trong `storage/previews/`. Khi bật PostgreSQL, backend lưu hội thoại, tác vụ và usage
+vào database. Chế độ file lưu trạng thái và hội thoại như trong các thư mục công việc.
 Với Motion Canvas, kế hoạch sửa tách `sceneChanges` (thêm/xóa/thay phần tử,
 sửa chữ, bố cục, màu sắc, layer, chuyển động và hiệu ứng trong source) khỏi
 `actions` chuyển động của kịch bản. Phần tử viết bằng code có thể được chỉ định

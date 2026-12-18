@@ -2,6 +2,10 @@
 
 Mỗi test dùng một schema riêng rồi xóa, AI là máy chủ giả trong tiến trình này.
 """
+import asyncio
+import base64
+import io
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -31,15 +35,49 @@ class FakeAI(BaseHTTPRequestHandler):
     calls = []
 
     def do_POST(self):
-        prompt = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['prompt']
-        if prompt.startswith('Đánh giá nội dung'):
+        request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        prompt = request['prompt']
+        if self.path == '/generate-image':
+            from PIL import Image
+            image = io.BytesIO()
+            Image.new('RGB', tuple(request['size']), '#8065cb').save(image, format='PNG')
+            body = json.dumps({'data': [{'b64_json': base64.b64encode(image.getvalue()).decode()}],
+                               'provider': 'fixture-images', 'model': 'resolved-image',
+                               'usage': {'input_tokens': 6, 'output_tokens': 10, 'cost': '0.01', 'currency': 'EUR'}}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if prompt.startswith('You are a Vietnamese graphic style designer'):
+            from backend.test_style_studio import DESIGN
+            step, result = 'style', json.dumps({k: v for k, v in DESIGN.items() if k != 'name'})
+        elif prompt.startswith('You extract reusable improvements'):
+            step, result = 'skill', json.dumps({'message': 'Đã đọc dữ liệu chỉnh sửa.', 'items': []})
+        elif request['model'] == 'model-render':
+            from backend.test_motion_canvas import CODE, short_script
+            if prompt.startswith('Đánh giá nội dung'):
+                step, result = 'classify', json.dumps({'valid': True, 'reason': '', 'topic': 'Mây'})
+            elif prompt.startswith('You edit ONE'):
+                step, result = 'edit', json.dumps({'intent': 'edit', 'message': 'Đã đổi màu nền.',
+                    'sceneChanges': [{'operation': 'update', 'target': 'view.fill', 'instruction': 'Đổi màu nền.'}]})
+            elif prompt.startswith('Create ONE complete Motion Canvas'):
+                step = 'animation'
+                code = CODE.replace('#0f172a', '#172554') if 'Đổi màu nền.' in prompt else CODE
+                result = json.dumps({'code': code})
+            else:
+                step, script = 'script', short_script()
+                script['phases'][0]['voiceover'] = 'Mây trắng.'
+                result = json.dumps(script)
+        elif prompt.startswith('Đánh giá nội dung'):
             step, result = 'classify', classification('topic')
         elif prompt.startswith(planner.RESEARCH_PROMPT):
             step, result = 'research', research()
         else:
             step, result = 'script', json.dumps(generated('topic', TOPIC), ensure_ascii=False)
         self.calls.append((step, self.headers['x-api-key']))
-        body = json.dumps({'success': True, 'result': result}).encode()
+        body = json.dumps({'success': True, 'result': result, 'provider': 'fixture-provider', 'model': 'resolved-text',
+                           'usage': {'input_tokens': 12, 'output_tokens': 4, 'cached_input_tokens': 2,
+                                     'cost': '0.0001', 'currency': 'USD'}}).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
@@ -78,7 +116,7 @@ class DatabaseTests(unittest.TestCase):
             db.execute(f'DROP SCHEMA {self.schema} CASCADE')
 
     def start(self):
-        return TestClient(create_app(self.root))
+        return TestClient(create_app(self.root, templates_root=self.root / 'templates'))
 
     @staticmethod
     def user(name):
@@ -129,12 +167,15 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(state['script']['id'], job['id'])
             self.assertEqual(client.delete('/api/provider-configs/' + shown['id'], headers=self.user('binh')).status_code, 404)
 
+            self.assertEqual(client.get('/api/projects', headers=self.user('new-user')).json(), {'projects': []})
             sealed = self.rows('SELECT key_sealed FROM provider_configs')
             self.assertFalse(any(b'key-cua' in bytes(row['key_sealed']) for row in sealed))
-            used = self.rows('SELECT j.user_id, j.model, c.user_id AS owner FROM jobs j JOIN provider_configs c ON c.id = j.provider_config_id'
-                             ' ORDER BY j.user_id')
-            self.assertEqual([(row['user_id'], row['model'], row['owner']) for row in used],
-                             [('an', 'model-an', 'an'), ('binh', 'model-binh', 'binh')])
+            used = self.rows('SELECT DISTINCT a.user_id,u.requested_model,u.model,u.provider,c.user_id AS owner'
+                             ' FROM job_attempts a JOIN provider_configs c ON c.id=a.provider_config_id'
+                             ' JOIN usage_calls u ON (u.job_id,u.attempt)=(a.job_id,a.number) ORDER BY a.user_id')
+            self.assertEqual([(r['user_id'], r['requested_model'], r['model'], r['provider'], r['owner']) for r in used],
+                             [('an', 'model-an', 'resolved-text', 'fixture-provider', 'an'),
+                              ('binh', 'model-binh', 'resolved-text', 'fixture-provider', 'binh')])
 
     def test_missing_or_deleted_key_never_falls_back_to_another_key(self):
         with self.start() as client:
@@ -185,7 +226,7 @@ class DatabaseTests(unittest.TestCase):
             inputs = self.rows('SELECT i.version_id, v.part_key FROM version_inputs i JOIN versions v ON v.id = i.input_version_id'
                                ' WHERE i.version_id = %s ORDER BY v.part_key', versions[1]['id'])
             self.assertEqual([row['part_key'] for row in inputs], ['classify', 'research'])
-            self.assertEqual(self.rows('SELECT content FROM messages ORDER BY id')[0]['content'], TOPIC)
+            self.assertEqual(self.rows('SELECT m.content FROM messages m JOIN jobs j ON j.id=m.job_id ORDER BY j.created_at,m.position')[0]['content'], TOPIC)
             stages = [row['data']['stage'] for row in self.rows('SELECT data FROM job_events WHERE job_id = %s ORDER BY seq', versions[0]['id'])]
             self.assertEqual((stages[0], stages[-1]), ('queued', 'completed'))
             self.assertFalse(list((self.root / 'users').glob('*/scripts/*/job.json')))
@@ -201,7 +242,7 @@ class DatabaseTests(unittest.TestCase):
         job_state(storage, 'scripts').write(stuck, {'id': stuck, 'projectId': 'khac', 'status': 'running', 'stage': 'generating',
                                                     'createdAt': '2026-12-17T00:00:00+00:00', 'error': None})
         with self.start() as client:
-            self.assertEqual(self.rows('SELECT status FROM jobs WHERE id = %s', uuid.UUID(stuck))[0]['status'], 'failed')
+            self.assertEqual(self.rows('SELECT status FROM jobs WHERE id = %s', uuid.UUID(stuck))[0]['status'], 'interrupted')
             self.assertEqual(client.get('/api/scripts/' + done['id'], headers=self.user('an')).json()['result'], done['result'])
             self.assertIn('khởi động lại', client.get('/api/scripts/' + stuck, headers=self.user('an')).json()['error'])
 
@@ -236,67 +277,230 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual((env['CODEX_API_URL'], env['CODEX_API_TOKEN']), ('http://127.0.0.1:9/generate', 'key-noi-bo-2222'))
             self.assertFalse(env['IMAGE_API_BASE_URL'] or env['CODEX_IMAGE_API_URL'] or env['IMAGE_MODEL'])
 
-    def test_existing_files_are_imported_once_with_their_versions(self):
-        script, snapshot, export, edited = ('a' * 32, 'b' * 32, 'c' * 32, 'd' * 32)
-        session, video = 'e' * 32, 'f' * 32
-
-        def write(path, data):
-            path = self.root / path
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
-
-        at = [f'2026-12-17T0{hour}:00:00+00:00' for hour in range(6)]
-        phases = [{'id': 1, 'name': 'Một', 'duration': 5}, {'id': 2, 'name': 'Hai', 'duration': 5}]
-        screenplay = {'title': 'Mưa', 'phases': phases}
-        write(f'scripts/{script}/job.json', {'id': script, 'projectId': 'cu', 'status': 'succeeded', 'createdAt': at[1],
-                                             'result': {'title': 'Mưa', 'scenes': []}})
-        write(f'scripts/{script}/kich_ban.json', screenplay)
-        for item, code in ((snapshot, 'gốc'), (edited, 'đã sửa')):
-            write(f'previews/{item}/kich_ban.json', screenplay)
-            write(f'previews/{item}/phase_1.scene.json', {'code': 'giữ nguyên'})
-            write(f'previews/{item}/phase_2.scene.json', {'code': code})
-            write(f'previews/{item}/snapshot.json', {'id': item, 'projectId': 'cu', 'scriptId': script, 'phases': phases, 'revision': 'x'})
-        result = {'id': snapshot, 'projectId': 'cu', 'scriptId': script, 'complete': True, 'revision': 'x'}
-        usage = {'animation': {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 0, 'requests': 1, 'unknown_requests': 0,
-                               'phases': {'1': {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 0, 'requests': 1, 'unknown_requests': 0},
-                                          '2': {'input_tokens': 0, 'output_tokens': 0, 'cached_input_tokens': 0, 'requests': 2, 'unknown_requests': 2}},
-                               'shared': {}}}
-        write(f'graphics/{snapshot}/job.json', {'id': snapshot, 'projectId': 'cu', 'status': 'succeeded', 'createdAt': at[2],
-                                                'config': {'scriptId': script}, 'result': result, 'tokenUsage': usage})
-        write(f'exports/{export}/job.json', {'id': export, 'snapshotId': snapshot, 'projectId': 'cu', 'status': 'succeeded',
-                                             'createdAt': at[3], 'config': {'filename': 'mua.mp4'}})
-        (self.root / 'exports' / export / 'video.mp4').write_bytes(b'mp4')
-        write(f'videos/{video}/job.json', {'id': video, 'projectId': 'cu', 'status': 'succeeded', 'createdAt': at[0],
-                                           'scriptJobId': script, 'graphicsJobId': snapshot, 'exportJobId': export})
-        write(f'phase_edits/{session}/job.json', {
-            'id': session, 'projectId': 'cu', 'status': 'succeeded', 'createdAt': at[4], 'snapshotIds': [snapshot, edited],
-            'snapshot': {'id': edited, 'projectId': 'cu', 'scriptId': script, 'revision': 'y'},
-            'operation': {'id': '9' * 32, 'phaseId': '2', 'undo': False},
-            'threads': {'1': {'messages': []}, '2': {'messages': [{'id': '9' * 32, 'role': 'user', 'text': 'Đổi màu'},
-                                                                  {'id': '8' * 32, 'role': 'assistant', 'text': 'Đã đổi'}]}}})
-        with patch.dict(os.environ, {'AGENT_SERVICE_TOKEN': '', 'VIDEO_USER_ID': 'chu-cu'}):
-            for _ in range(2):  # Khởi động lại không nhập trùng.
+    def test_old_jobs_previews_and_uploads_are_not_imported(self):
+        key = uuid.uuid4().hex
+        for parent, name in (('scripts', 'job.json'), ('previews', 'snapshot.json'), ('exports', 'job.json'),
+                             ('character_kit_requests', 'job.json')):
+            path = self.root / parent / key / name
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'id': key, 'projectId': 'cu', 'status': 'running', 'phases': []}))
+        video = self.root / 'exports' / key / 'video.mp4'
+        video.write_bytes(b'old media')
+        with patch.dict(os.environ, {'AGENT_SERVICE_TOKEN': ''}):
+            for _ in range(2):
                 with self.start() as client:
-                    self.assertEqual(client.get('/api/projects').json()['projects'][0]['id'], 'cu')
-                    jobs = {row['kind']: row for row in self.rows('SELECT * FROM jobs')}
-                    self.assertEqual(len(self.rows('SELECT id FROM jobs')), 5)
-                    self.assertEqual({row['user_id'] for row in jobs.values()}, {'chu-cu'})
-                    self.assertEqual({jobs[kind]['parent_id'] for kind in ('scripts', 'graphics', 'exports')}, {uuid.UUID(video)})
-                    scenes = self.rows("SELECT part_key, number, parent_id, note FROM versions WHERE step_key = 'scene' ORDER BY part_key, number")
-                    self.assertEqual([(row['part_key'], row['number'], row['note']) for row in scenes],
-                                     [('1', 1, ''), ('2', 1, ''), ('2', 2, 'Đổi màu')])
-                    self.assertIsNotNone(scenes[2]['parent_id'])
-                    preview = self.rows('SELECT parent_id FROM versions WHERE id = %s', uuid.UUID(edited))[0]
-                    self.assertEqual(preview['parent_id'], uuid.UUID(snapshot))
-                    stale = self.rows('SELECT step_key FROM stale_selections')
-                    self.assertEqual([row['step_key'] for row in stale], ['export'], 'Sửa cảnh xong thì MP4 cũ cần xuất lại')
-                    tokens = self.rows('SELECT part_key, input_tokens FROM usage ORDER BY part_key')
-                    self.assertEqual([(row['part_key'], row['input_tokens']) for row in tokens], [('1', 10), ('2', None)])
-                    self.assertEqual([row['content'] for row in self.rows("SELECT content FROM messages WHERE part_key = '2' ORDER BY id")],
-                                     ['Đổi màu', 'Đã đổi'])
-                    mp4 = self.rows("SELECT bytes FROM files WHERE mime = 'video/mp4'")
-                    self.assertEqual([row['bytes'] for row in mp4], [3])
-        self.assertTrue((self.root / 'scripts' / script / 'job.json').is_file(), 'File gốc phải còn nguyên')
+                    self.assertEqual(client.get('/api/projects').json(), {'projects': []})
+                    self.assertEqual(client.get('/api/previews/' + key).status_code, 404)
+                    self.assertEqual(client.get('/api/exports/' + key + '/file').status_code, 404)
+                    self.assertEqual(self.rows('SELECT id FROM jobs'), [])
+        self.assertEqual(video.read_bytes(), b'old media')
+        self.assertTrue((self.root / 'scripts' / key / 'job.json').is_file())
+
+    def test_usage_calls_preserve_unknowns_costs_and_replays(self):
+        with self.start() as client:
+            self.save_key(client, 'an', 'key-cua-an-1111')
+            job = self.script(client, 'an')
+            storage = next((self.root / 'users').iterdir())
+            state = job_state(storage, 'scripts')
+            call = {'id': uuid.uuid4().hex, 'stage': 'script', 'operation': 'image', 'phase': '1',
+                    'provider': 'images', 'model': 'actual-image', 'requested_model': 'image-alias',
+                    'outcome': 'failed', 'cost': '0.02', 'currency': 'EUR'}
+            state.save_call(job['id'], call)
+            state.save_call(job['id'], call)
+            rows = self.rows("SELECT model, count(*) AS count, sum(cost) AS cost, sum(input_tokens) AS tokens"
+                             " FROM usage_calls GROUP BY model ORDER BY model")
+            self.assertEqual([(row['model'], row['count'], row['tokens']) for row in rows],
+                             [('actual-image', 1, None), ('resolved-text', 3, 36)])
+            self.assertEqual({row['currency'] for row in self.rows('SELECT currency FROM token_usage')}, {'USD', 'EUR'})
+
+    def test_style_chat_and_image_usage_persist_under_distinct_models(self):
+        image_url = f'http://127.0.0.1:{self.ai.server_port}/generate-image'
+        headers = self.user('style')
+        with patch.dict(os.environ, {'IMAGE_API_BASE_URL': image_url, 'IMAGE_MODEL': 'image-alias', 'IMAGE_API_KEY': ''}):
+            with self.start() as client:
+                self.save_key(client, 'style', 'key-cua-style')
+                draft = client.post('/api/style-drafts', headers=headers, json={
+                    'projectId': 'style-proj', 'categoryId': 'all_styles'}).json()
+                url = '/api/style-drafts/' + draft['id']
+                response = client.post(url + '/messages', headers=headers, json={
+                    'revision': 0, 'text': 'Tạo nét màu tím.'})
+                self.assertEqual(response.status_code, 202, response.text)
+                deadline = time.monotonic() + 25
+                while time.monotonic() < deadline:
+                    draft = client.get(url, headers=headers).json()
+                    if draft['status'] not in ('queued', 'running'):
+                        break
+                    time.sleep(.05)
+                self.assertEqual(draft['status'], 'succeeded', draft)
+                self.assertGreater(len(draft['messages']), 2)
+                self.assertEqual(client.get(draft['preview']['imageUrl'], headers=headers).status_code, 200)
+                models = self.rows('SELECT requested_model,model,currency,cached_tokens FROM usage_calls ORDER BY model')
+                self.assertEqual([(r['requested_model'], r['model'], r['currency'], r['cached_tokens']) for r in models],
+                                 [('image-alias', 'resolved-image', 'EUR', None), ('model-style', 'resolved-text', 'USD', 2)])
+                self.assertEqual(self.rows("SELECT step_key FROM selections"), [{'step_key': 'style'}])
+            with self.start() as client:
+                self.assertEqual(client.get(url, headers=headers).json()['messages'], draft['messages'])
+
+    def test_waiting_graphics_and_approval_keep_the_same_attempt(self):
+        headers = self.user('an')
+        with self.start() as client:
+            self.save_key(client, 'an', 'key-cua-an-1111')
+            script = self.script(client, 'an')
+            storage = next((self.root / 'users').iterdir())
+            state = job_state(storage, 'graphics')
+            graphics = uuid.uuid4().hex
+            output = storage / 'previews' / graphics
+            output.mkdir(parents=True)
+            (output / 'asset_previews.json').write_text(json.dumps({'assets': [{'id': 'cloud'}]}))
+            state.write(graphics, {'id': graphics, 'projectId': 'du-an', 'workflow': 'assets-v1',
+                                   'status': 'queued', 'config': {'scriptId': script['id']}})
+            waiting = state.read(graphics)
+            state.write(graphics, {**waiting, 'status': 'awaiting_confirmation'})
+        with self.start() as client:
+            url = '/api/graphics/' + graphics
+            self.assertEqual(client.get(url, headers=headers).json()['status'], 'awaiting_confirmation')
+            with patch('backend.graphics.load_stills', return_value=[]), patch('backend.graphics.GraphicsJobManager.submit_job'):
+                confirmed = client.post(url + '/confirm', headers=headers)
+            self.assertEqual(confirmed.status_code, 202, confirmed.text)
+            self.assertTrue(confirmed.json()['confirmed'])
+            attempts = self.rows('SELECT number,status,finished_at FROM job_attempts WHERE job_id=%s', uuid.UUID(graphics))
+            self.assertEqual(attempts, [{'number': 1, 'status': 'queued', 'finished_at': None}])
+            self.assertTrue(self.rows("SELECT approved_at FROM selections WHERE step_key='assets'")[0]['approved_at'])
+
+            from backend.project_events import ProjectEventBroker, stream_project_states
+
+            async def first_event():
+                stream = stream_project_states(storage, ProjectEventBroker(), 'du-an')
+                try:
+                    return await anext(stream)
+                finally:
+                    await stream.aclose()
+
+            event = asyncio.run(first_event())
+            self.assertIn('event: state', event)
+            self.assertIn(graphics, event)
+
+    def test_character_turn_persists_and_recovers_without_chat_files(self):
+        from PIL import Image
+        from backend.character_kit_studio import CharacterKitStudio
+        from token_usage import track_request
+        image = io.BytesIO()
+        Image.new('RGB', (48, 48), '#55aaff').save(image, format='PNG')
+        upload = 'data:image/png;base64,' + base64.b64encode(image.getvalue()).decode()
+
+        def reply(root, request, *, emit):
+            emit('Đang thử tạo.')
+            with track_request(requested_model='preset-alias', operation='image') as observe:
+                observe({'provider': 'fixture', 'model': 'preset-model', 'usage': {'input_tokens': 8}})
+            return {'operation': 'reply', 'message': 'Đã nhận yêu cầu.'}
+
+        with patch.dict(os.environ, {'AGENT_SERVICE_TOKEN': ''}):
+            with self.start() as client:
+                manager = client.app.state.character_kits
+                self.assertIsInstance(manager, CharacterKitStudio)
+                manager.chat_runner = reply
+                result = client.post('/api/styles/shared/kit-references', json={'filename': 'kit.png', 'dataUrl': upload})
+                self.assertEqual(result.status_code, 201, result.text)
+                kit = result.json()['id']
+                url = '/api/styles/shared/kits/' + kit
+                response = client.post(url + '/chat', json={'text': 'Nhân vật đứng.'})
+                self.assertIn(response.status_code, (200, 202), response.text)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    data = client.get(url).json()
+                    if data['status'] not in ('queued', 'running'):
+                        break
+                    time.sleep(.05)
+                self.assertEqual(data['chat'][-1]['text'], 'Đã nhận yêu cầu.')
+                self.assertEqual(self.rows("SELECT status FROM job_attempts WHERE job_id IN"
+                                           " (SELECT id FROM jobs WHERE kind='character_kits')"), [{'status': 'completed'}])
+                self.assertEqual(self.rows("SELECT model FROM usage_calls WHERE model='preset-model'"), [{'model': 'preset-model'}])
+                self.assertFalse(list(self.root.glob('character_kit_requests/*/chat.json')))
+            with self.start() as client:
+                self.assertEqual(client.get(url).json()['chat'], data['chat'])
+
+    @unittest.skipUnless(os.getenv('AGENT_TEST_REAL_RENDER'), 'Cần công cụ render và AGENT_TEST_REAL_RENDER=1')
+    def test_real_video_render_phase_edit_undo_and_restart(self):
+        # Use a short deterministic waveform so the real audio path and mux run
+        # without downloading a speech model or contacting a production service.
+        stub = self.root / 'python-fixture'
+        stub.mkdir()
+        (stub / 'vieneu.py').write_text(
+            "import array, wave\n"
+            "class Vieneu:\n"
+            "    def infer(self, text, voice): return text\n"
+            "    def save(self, samples, path):\n"
+            "        with wave.open(path, 'wb') as stream:\n"
+            "            stream.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))\n"
+            "            stream.writeframes(array.array('h', [1000, -1000] * 10000).tobytes())\n")
+        pythonpath = os.pathsep.join(filter(None, (str(stub), os.getenv('PYTHONPATH'))))
+        headers = self.user('render')
+
+        def poll(client, url):
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                response = client.get(url, headers=headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                job = response.json()
+                if job['status'] not in ('queued', 'running'):
+                    self.assertEqual(job['status'], 'succeeded', job.get('error'))
+                    return job
+                time.sleep(.1)
+            self.fail(f'Timed out at {url}')
+
+        with patch.dict(os.environ, {'PYTHONPATH': pythonpath}):
+            with self.start() as client:
+                self.save_key(client, 'render', 'fixture-only-key')
+                from backend.test_style_studio import png
+                encoded = 'data:image/png;base64,' + base64.b64encode(png()).decode()
+                uploaded = client.post('/api/images', headers=headers, json={
+                    'projectId': 'real-render', 'number': 1, 'kind': 'reference', 'filename': 'tham-khao.png',
+                    'dataUrl': encoded})
+                self.assertEqual(uploaded.status_code, 201, uploaded.text)
+                response = client.post('/api/videos', headers=headers, json={
+                    'projectId': 'real-render', 'content': 'Mây trắng chuyển động trên trời.',
+                    'styleId': 'data-visualization', 'categoryId': 'all_styles',
+                    'images': [{'number': 1, 'kind': 'reference', 'imageId': uploaded.json()['id']}]})
+                self.assertEqual(response.status_code, 202, response.text)
+                url = '/api/videos/' + response.json()['id']
+                job = poll(client, url)
+                preview_id = job['graphics']['result']['id']
+                self.assertEqual(client.get(f'/api/previews/{preview_id}/index.html', headers=headers).status_code, 200)
+                audio_url = job['graphics']['result']['phases'][0]['audio']['url']
+                self.assertTrue(client.get(audio_url, headers=headers).content.startswith(b'RIFF'))
+                mp4 = job['export']['result']['videoUrl']
+                downloaded = self.root / 'integration.mp4'
+                downloaded.write_bytes(client.get(mp4, headers=headers).content)
+                probe = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type',
+                                                 '-of', 'json', str(downloaded)])
+                self.assertEqual({row['codec_type'] for row in json.loads(probe)['streams']}, {'audio', 'video'})
+                response = client.post('/api/phase-edits', headers=headers,
+                                       json={'projectId': 'real-render', 'snapshotId': preview_id})
+                self.assertEqual(response.status_code, 200, response.text)
+                edit_url = '/api/phase-edits/' + response.json()['id']
+                sent = client.post(edit_url + '/phases/1/messages', headers=headers, json={
+                    'revision': 0, 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền.', 'time': .2})
+                self.assertEqual(sent.status_code, 202, sent.text)
+                edited = poll(client, edit_url)
+                self.assertNotEqual(edited['snapshot']['id'], preview_id)
+                response = client.post('/api/skill-improvements', headers=headers, json={
+                    'projectId': 'real-render', 'snapshotId': edited['snapshot']['id']})
+                self.assertEqual(response.status_code, 202, response.text)
+                skill = poll(client, '/api/skill-improvements/' + response.json()['id'])
+                self.assertEqual(skill['analysis']['snapshotId'], edited['snapshot']['id'])
+                sent = client.post(edit_url + '/phases/1/undo', headers=headers, json={
+                    'revision': edited['revision'], 'requestId': uuid.uuid4().hex})
+                self.assertEqual(sent.status_code, 202, sent.text)
+                undo = poll(client, edit_url)['snapshot']['id']
+                edges = self.rows('SELECT input_version_id FROM version_inputs WHERE version_id=%s', uuid.UUID(undo))
+                self.assertIn(uuid.UUID(preview_id), [row['input_version_id'] for row in edges])
+            with patch('backend.state._owners', {}), self.start() as client:
+                state = client.get('/api/projects/real-render/state', headers=headers).json()
+                restored = client.get('/api/projects', headers=headers).json()['projects'][0]
+                self.assertEqual(restored['referenceImages'][0]['serverId'], uploaded.json()['id'])
+                self.assertEqual(state['preview']['id'], undo)
+                self.assertEqual(state['lastSuccessfulExport']['id'], job['export']['id'])
+                self.assertEqual(client.get(mp4, headers=headers).content, downloaded.read_bytes())
 
     def test_state_keeps_key_order_and_odd_text(self):
         with patch.dict(os.environ, {'AGENT_SERVICE_TOKEN': ''}), self.start():

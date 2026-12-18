@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .output_paths import resolve_output
 from .jobs import JobManager, ROOT, now
 from .scripts import ACTIVE, ScriptJobManager
-from .state import job_state
+from .state import job_state, preview_record
 from .users import worker_env
 
 ID = r'^[a-f0-9]{32}$'
@@ -118,7 +118,7 @@ class PhaseEditManager(ScriptJobManager):
 
     def open(self, request):
         with self.lock:
-            snapshot = read_json(resolve_output(self.storage / 'previews', request.snapshotId) / 'snapshot.json')
+            _, snapshot = preview_record(self.storage, request.snapshotId)
             if snapshot.get('projectId') != request.projectId:
                 raise EditConflict('Preview không thuộc dự án hiện tại.')
             for session in self.state.list():
@@ -175,7 +175,8 @@ class PhaseEditManager(ScriptJobManager):
             session['requests'][request.requestId] = key
             session.update(revision=session['revision'] + 1, status='queued', stage='queued', error=None,
                            operation={'id': request.requestId, 'phaseId': phase_id, 'undo': undo,
-                                      'baseSnapshotId': session['snapshot']['id']})
+                                      'baseSnapshotId': session['snapshot']['id'],
+                                      **({'restoreSnapshotId': thread['history'][-1]} if undo else {})})
             self.record_operation(session, status='queued')
             self.write(session_id, session)
             self.submit_job(session_id)
@@ -203,6 +204,8 @@ class PhaseEditManager(ScriptJobManager):
             outcome = None
             for line in process.stdout:
                 event = json.loads(line)
+                if event.get('usageCall'):
+                    self.state.save_call(session_id, event['usageCall'])
                 if event.get('stage'):
                     self.update(session_id, stage=event['stage'])
                 if event.get('tokenUsage') is not None:

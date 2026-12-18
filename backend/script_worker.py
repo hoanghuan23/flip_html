@@ -55,7 +55,7 @@ def run_script(directory):
 
         def saved_step(name, identity, compute):
             """Đầu vào, model và prompt không đổi thì dùng lại JSON đã lưu, không gọi AI."""
-            key = hashlib.sha256(json.dumps([name, planner.MODEL, *identity], ensure_ascii=False).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([name, planner.API_URL, planner.MODEL, *identity], ensure_ascii=False).encode()).hexdigest()
             if key in saved:
                 data = saved[key]
             else:

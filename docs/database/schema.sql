@@ -1,292 +1,240 @@
--- Database riêng của Agent video. Postgres 13 trở lên.
--- user_id do hệ thống lớn cấp; agent không quản lý đăng nhập.
--- Nội dung file (ảnh, HTML cảnh, audio, MP4) nằm trong thư mục lưu trữ; bảng chỉ giữ đường dẫn (storage_key).
-
--- ============ 1. Key AI của user ============
--- Mỗi user có thể lưu nhiều key. Không có key mặc định: mỗi dự án bắt buộc chọn một key.
-CREATE TABLE provider_configs (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id      text NOT NULL CHECK (user_id <> ''),
-    provider     text NOT NULL,                     -- codex...
-    name         text NOT NULL,
-    model        text NOT NULL,
-    endpoint_id  text NOT NULL DEFAULT 'default',   -- máy chủ AI trong danh sách cho phép
-    key_sealed   bytea,                             -- key đã mã hóa; NULL sau khi xóa
-    key_last4    text NOT NULL,
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    updated_at   timestamptz NOT NULL DEFAULT now(),
-    deleted_at   timestamptz,
-    UNIQUE (id, user_id)
-);
-CREATE INDEX ON provider_configs (user_id);
-
--- ============ 2. Phong cách ============
--- Phong cách có sẵn: user_id NULL, nạp từ config/style_config.json. Phong cách user tạo qua chat: user_id của người tạo.
--- Nhóm chủ đề (categories) vẫn ở file cấu hình vì gắn với code dựng hình.
-CREATE TABLE styles (
-    id                 text PRIMARY KEY,
-    user_id            text,
-    name               text NOT NULL,
-    category_ids       text[] NOT NULL DEFAULT '{}',
-    source_style_id    text REFERENCES styles,        -- sửa từ phong cách nào
-    published_revision integer,                       -- bản đang hiện trong danh sách chọn; NULL: còn là bản nháp
-    created_at         timestamptz NOT NULL DEFAULT now(),
-    updated_at         timestamptz NOT NULL DEFAULT now()
+-- Sinh từ backend/migrations/video. Chạy python docs/database/make_erd.py để cập nhật.
+CREATE TABLE IF NOT EXISTS agent_migrations (
+    name text PRIMARY KEY,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    applied_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Mỗi lượt chat tạo/sửa phong cách hoặc mỗi lần cải tiến Skill thêm một bản. Bản cũ không bị ghi đè.
-CREATE TABLE style_revisions (
-    style_id      text NOT NULL REFERENCES styles ON DELETE CASCADE,
-    revision      integer NOT NULL CHECK (revision > 0),
-    design        jsonb NOT NULL,                     -- thiết kế phong cách (style.json)
-    skill         text NOT NULL DEFAULT '',           -- quy tắc tạo hình và chuyển động (SKILL.md)
-    preview_key   text,                               -- ảnh mẫu
-    job_id        uuid,                               -- tác vụ tạo ra bản này
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (style_id, revision)
-);
-ALTER TABLE styles ADD FOREIGN KEY (id, published_revision) REFERENCES style_revisions DEFERRABLE INITIALLY DEFERRED;
-
--- ============ 3. Dự án = một phiên làm việc ============
--- Đóng ứng dụng, hôm sau mở lại đúng dự án và làm tiếp từ kịch bản, preview, MP4 đã có.
 CREATE TABLE projects (
-    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id             text NOT NULL CHECK (user_id <> ''),
-    external_id         text NOT NULL,                -- projectId do giao diện tạo
-    title               text NOT NULL DEFAULT '',
-    content             text NOT NULL DEFAULT '',     -- nội dung người dùng nhập
-    category_id         text,
-    style_id            text REFERENCES styles,
-    provider_config_id  uuid NOT NULL,                -- key dùng cho mọi lần chạy của dự án
-    script_id           uuid,                         -- kịch bản đang chọn
-    snapshot_id         uuid,                         -- preview đang chọn
-    created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (user_id, external_id),
-    UNIQUE (id, user_id),
-    FOREIGN KEY (provider_config_id, user_id) REFERENCES provider_configs (id, user_id)
-);
-
--- Ảnh người dùng tải lên cho dự án.
-CREATE TABLE images (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id   uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    number       integer NOT NULL,
-    kind         text NOT NULL CHECK (kind IN ('reference', 'illustration')),
-    filename     text NOT NULL,
-    storage_key  text NOT NULL,
-    mime         text NOT NULL,
-    bytes        bigint NOT NULL,
-    sha256       text NOT NULL,
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (project_id, kind, number)
-);
-
--- ============ 4. Thư viện nhân vật (dùng chung mọi dự án của một user) ============
-CREATE TABLE characters (
-    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id        text NOT NULL CHECK (user_id <> ''),
-    name           text NOT NULL DEFAULT '',
-    origin         text NOT NULL CHECK (origin IN ('upload', 'ai')),   -- kit tải sẵn hoặc tạo bằng chat
-    reference_key  text NOT NULL,                     -- ảnh nguồn
-    created_at     timestamptz NOT NULL DEFAULT now(),
-    updated_at     timestamptz NOT NULL DEFAULT now(),
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
+    scope text NOT NULL CHECK (scope IN ('video', 'character')),
+    external_id text NOT NULL CHECK (external_id ~ '^[A-Za-z0-9_-]{1,100}$'),
+    title text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, scope, external_id),
     UNIQUE (id, user_id)
 );
+CREATE INDEX projects_activity ON projects (user_id, scope, updated_at DESC);
 
--- Tư thế PNG và chuyển động GIF của nhân vật. Chỉnh tiếp từ một kết quả: base_output_id.
-CREATE TABLE character_outputs (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    character_id    uuid NOT NULL REFERENCES characters ON DELETE CASCADE,
-    job_id          uuid,
-    kind            text NOT NULL CHECK (kind IN ('pose', 'animation')),
-    name            text NOT NULL DEFAULT '',
-    base_output_id  uuid REFERENCES character_outputs ON DELETE SET NULL,
-    storage_key     text NOT NULL,
-    review          text CHECK (review IN ('review_passed', 'needs_revision')),
-    hidden          boolean NOT NULL DEFAULT false,   -- đã gỡ khỏi thư viện
-    created_at      timestamptz NOT NULL DEFAULT now()
+CREATE TABLE provider_configs (
+    id uuid PRIMARY KEY,
+    user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
+    agent_id text CHECK (agent_id IN ('video', 'style', 'character')),
+    provider text NOT NULL CHECK (provider <> ''),
+    name text NOT NULL CHECK (name <> ''),
+    model text NOT NULL CHECK (model <> ''),
+    endpoint_id text NOT NULL CHECK (endpoint_id <> ''),
+    key_sealed bytea,
+    key_last4 text NOT NULL CHECK (length(key_last4) = 4),
+    is_default boolean NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz,
+    CHECK ((deleted_at IS NULL) = (key_sealed IS NOT NULL)),
+    CHECK (deleted_at IS NULL OR NOT is_default),
+    UNIQUE (id, user_id)
 );
-CREATE INDEX ON character_outputs (character_id);
+CREATE INDEX provider_configs_owner ON provider_configs (user_id, created_at) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX provider_default ON provider_configs (user_id, coalesce(agent_id, ''))
+    WHERE is_default AND deleted_at IS NULL;
 
--- ============ 5. Hội thoại ============
--- Bốn loại chat: sửa cảnh (phase_edit), tạo/sửa phong cách (style), cải tiến Skill (skill), tạo nhân vật (character).
-CREATE TABLE chats (
-    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id       text NOT NULL CHECK (user_id <> ''),
-    kind          text NOT NULL CHECK (kind IN ('phase_edit', 'style', 'skill', 'character')),
-    project_id    uuid,
-    snapshot_id   uuid,                               -- preview đang sửa (phase_edit, skill)
-    style_id      text REFERENCES styles ON DELETE CASCADE,
-    character_id  uuid,
-    provider_config_id uuid,                          -- key của chat ngoài dự án (style, character); chat trong dự án dùng key của dự án
-    revision      integer NOT NULL DEFAULT 0,         -- tăng sau mỗi lượt; chặn gửi trên bản cũ
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    updated_at    timestamptz NOT NULL DEFAULT now(),
+CREATE TABLE jobs (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    user_id text NOT NULL,
+    kind text NOT NULL CHECK (kind IN
+        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements', 'style_drafts', 'character_kits')),
+    request_id text,
+    request jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(request) = 'object'),
+    state json NOT NULL CHECK (json_typeof(state) = 'object'),
+    status text NOT NULL CHECK (status IN
+        ('idle', 'queued', 'running', 'waiting_for_user', 'completed', 'failed', 'rejected', 'cancelled', 'timed_out', 'interrupted')),
+    stage text,
+    progress numeric(5,2) CHECK (progress BETWEEN 0 AND 100),
+    error text,
+    attempt integer NOT NULL DEFAULT 0 CHECK (attempt >= 0),
+    event_seq bigint NOT NULL DEFAULT 0 CHECK (event_seq >= 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
     FOREIGN KEY (project_id, user_id) REFERENCES projects (id, user_id) ON DELETE CASCADE,
-    FOREIGN KEY (character_id, user_id) REFERENCES characters (id, user_id) ON DELETE CASCADE,
-    FOREIGN KEY (provider_config_id, user_id) REFERENCES provider_configs (id, user_id),
-    CHECK ((project_id IS NULL) = (provider_config_id IS NOT NULL)),
-    CHECK (CASE kind WHEN 'phase_edit' THEN project_id IS NOT NULL AND snapshot_id IS NOT NULL
-                     WHEN 'skill' THEN project_id IS NOT NULL AND snapshot_id IS NOT NULL AND style_id IS NOT NULL
-                     WHEN 'style' THEN style_id IS NOT NULL
-                     WHEN 'character' THEN character_id IS NOT NULL END)
+    UNIQUE (id, project_id),
+    UNIQUE (id, user_id),
+    UNIQUE (project_id, kind, request_id)
 );
-CREATE INDEX ON chats (user_id, kind);
+CREATE INDEX jobs_project_history ON jobs (project_id, kind, created_at DESC, id DESC);
+CREATE INDEX jobs_owner_kind ON jobs (user_id, kind, created_at, id);
+CREATE INDEX jobs_restart ON jobs (user_id) WHERE status IN ('queued', 'running');
+CREATE UNIQUE INDEX jobs_active_project_kind ON jobs (project_id, kind)
+    WHERE kind IN ('scripts', 'graphics', 'videos', 'character_kits') AND status IN ('queued', 'running');
+CREATE UNIQUE INDEX jobs_character_session ON jobs (project_id) WHERE kind = 'character_kits';
+
+CREATE TABLE job_attempts (
+    job_id uuid NOT NULL,
+    number integer NOT NULL CHECK (number > 0),
+    user_id text NOT NULL,
+    operation_id text,
+    status text NOT NULL CHECK (status IN
+        ('queued', 'running', 'waiting_for_user', 'completed', 'failed', 'rejected', 'cancelled', 'timed_out', 'interrupted')),
+    provider_config_id uuid,
+    queued_at timestamptz NOT NULL,
+    started_at timestamptz,
+    finished_at timestamptz,
+    error text,
+    PRIMARY KEY (job_id, number),
+    FOREIGN KEY (job_id, user_id) REFERENCES jobs (id, user_id) ON DELETE CASCADE,
+    FOREIGN KEY (provider_config_id, user_id) REFERENCES provider_configs (id, user_id),
+    CHECK ((finished_at IS NULL) = (status IN ('queued', 'running', 'waiting_for_user')))
+);
+CREATE INDEX job_attempts_provider ON job_attempts (provider_config_id) WHERE provider_config_id IS NOT NULL;
+
+CREATE TABLE job_events (
+    job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
+    seq bigint NOT NULL CHECK (seq > 0),
+    attempt integer,
+    type text NOT NULL CHECK (type IN ('status', 'progress')),
+    data jsonb NOT NULL CHECK (jsonb_typeof(data) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (job_id, seq),
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE
+);
+
+CREATE TABLE job_links (
+    project_id uuid NOT NULL,
+    video_job_id uuid NOT NULL,
+    child_job_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('script', 'graphics', 'export')),
+    PRIMARY KEY (video_job_id, role),
+    FOREIGN KEY (video_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (child_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    CHECK (video_job_id <> child_job_id)
+);
+CREATE INDEX job_links_child ON job_links (child_job_id);
 
 CREATE TABLE messages (
-    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    chat_id      uuid NOT NULL REFERENCES chats ON DELETE CASCADE,
-    thread       text NOT NULL DEFAULT '',            -- mã cảnh khi sửa cảnh; rỗng với chat khác
-    role         text NOT NULL CHECK (role IN ('user', 'assistant')),
-    text         text NOT NULL DEFAULT '',
-    attachments  jsonb NOT NULL DEFAULT '[]',         -- ảnh tham khảo, mục đề xuất được chọn...
-    job_id       uuid,                                -- tác vụ xử lý câu này
-    created_at   timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX ON messages (chat_id, thread, id);
-
--- ============ 6. Tác vụ = một lần chạy ============
--- Mỗi lần chạy là một dòng, không ghi đè: đây là lịch sử chạy. Tạo video là tác vụ cha của kịch bản, đồ họa và xuất MP4.
-CREATE TABLE jobs (
-    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id             text NOT NULL CHECK (user_id <> ''),
-    project_id          uuid,                         -- NULL với tác vụ phong cách, nhân vật
-    chat_id             uuid REFERENCES chats ON DELETE SET NULL,
-    parent_id           uuid REFERENCES jobs ON DELETE CASCADE,
-    kind                text NOT NULL CHECK (kind IN ('script', 'script_revision', 'graphics', 'video', 'export',
-                                                      'phase_edit', 'skill_improvement', 'style', 'character')),
-    request_id          text,                         -- chống gửi trùng
-    status              text NOT NULL DEFAULT 'queued' CHECK (status IN
-                        ('queued', 'running', 'waiting_for_user', 'succeeded', 'rejected', 'failed', 'cancelled')),
-    stage               text NOT NULL DEFAULT '',
-    progress            integer NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
-    input               jsonb NOT NULL DEFAULT '{}',  -- yêu cầu gửi vào
-    result              jsonb,                        -- kết quả nhỏ (đề xuất Skill, danh sách ảnh chờ duyệt...)
-    error               text,
-    provider_config_id  uuid NOT NULL,                -- key đã dùng: của dự án, hoặc của chat ngoài dự án
-    model               text NOT NULL DEFAULT '',
-    cancel_requested    boolean NOT NULL DEFAULT false,
-    created_at          timestamptz NOT NULL DEFAULT now(),
-    started_at          timestamptz,
-    finished_at         timestamptz,
-    updated_at          timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (user_id, request_id),
-    FOREIGN KEY (project_id, user_id) REFERENCES projects (id, user_id) ON DELETE CASCADE,
-    FOREIGN KEY (provider_config_id, user_id) REFERENCES provider_configs (id, user_id)
-);
-CREATE INDEX ON jobs (project_id, kind, created_at);
--- Mỗi dự án chỉ chạy một lần tạo kịch bản, đồ họa hoặc video tại một thời điểm.
-CREATE UNIQUE INDEX one_active_job ON jobs (project_id, kind)
-    WHERE status IN ('queued', 'running', 'waiting_for_user') AND kind IN ('script', 'graphics', 'video') AND parent_id IS NULL;
-
--- Tiến độ từng bước; giao diện nhận qua SSE.
-CREATE TABLE job_events (
-    job_id      uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
-    seq         integer NOT NULL,
-    type        text NOT NULL,                        -- stage, phase_published, error...
-    data        jsonb NOT NULL DEFAULT '{}',
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (job_id, seq)
+    job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
+    part_key text NOT NULL DEFAULT '',
+    message_key text NOT NULL CHECK (message_key <> ''),
+    position integer NOT NULL CHECK (position > 0),
+    role text NOT NULL CHECK (role IN ('user', 'assistant')),
+    content text NOT NULL,
+    data jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(data) = 'object'),
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (job_id, part_key, message_key),
+    UNIQUE (job_id, part_key, position)
 );
 
--- ============ 7. Token đã dùng ============
--- Một dòng cho mỗi (tác vụ, giai đoạn, yêu cầu, cảnh). Token NULL: không đo được, không đoán.
-CREATE TABLE usage (
-    id                   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    job_id               uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
-    stage                text NOT NULL,               -- script, graphics, narration, character...
-    operation            text NOT NULL DEFAULT '',    -- mã yêu cầu trong giai đoạn
-    phase                text NOT NULL DEFAULT '',    -- cảnh; rỗng nếu dùng chung
-    model                text NOT NULL DEFAULT '',
-    requests             integer NOT NULL DEFAULT 0,
-    failures             integer NOT NULL DEFAULT 0,
-    input_tokens         bigint,
-    output_tokens        bigint,
-    cached_tokens        bigint,
-    generation_attempts  integer,                     -- số lần tạo ảnh
-    generation_failures  integer,
-    created_at           timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (job_id, stage, operation, phase)
+CREATE TABLE versions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'scene', 'preview', 'export', 'style')),
+    part_key text NOT NULL DEFAULT '',
+    number integer NOT NULL CHECK (number > 0),
+    parent_id uuid,
+    job_id uuid NOT NULL,
+    attempt integer,
+    note text NOT NULL DEFAULT '',
+    data json NOT NULL CHECK (json_typeof(data) = 'object'),
+    input_hash text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (project_id, step_key, part_key, number),
+    UNIQUE (id, project_id),
+    UNIQUE (id, project_id, step_key, part_key),
+    FOREIGN KEY (parent_id, project_id, step_key, part_key) REFERENCES versions (id, project_id, step_key, part_key),
+    FOREIGN KEY (job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number),
+    CHECK (parent_id IS DISTINCT FROM id),
+    CHECK ((part_key <> '') = (step_key IN ('analysis', 'scene', 'style')))
 );
+CREATE UNIQUE INDEX version_cache ON versions (project_id, step_key, part_key, input_hash)
+    WHERE input_hash IS NOT NULL;
+CREATE INDEX versions_job ON versions (job_id);
+CREATE INDEX versions_parent ON versions (parent_id) WHERE parent_id IS NOT NULL;
+
+CREATE TABLE version_inputs (
+    project_id uuid NOT NULL,
+    version_id uuid NOT NULL,
+    input_version_id uuid NOT NULL,
+    PRIMARY KEY (version_id, input_version_id),
+    FOREIGN KEY (version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (input_version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
+    CHECK (version_id <> input_version_id)
+);
+CREATE INDEX version_inputs_source ON version_inputs (input_version_id);
+
+CREATE TABLE selections (
+    project_id uuid NOT NULL,
+    step_key text NOT NULL,
+    part_key text NOT NULL DEFAULT '',
+    version_id uuid NOT NULL,
+    approved_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, step_key, part_key),
+    FOREIGN KEY (version_id, project_id, step_key, part_key)
+        REFERENCES versions (id, project_id, step_key, part_key) ON DELETE CASCADE
+);
+
+CREATE TABLE project_images (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+    number integer NOT NULL CHECK (number BETWEEN 1 AND 10000),
+    kind text NOT NULL CHECK (kind IN ('reference', 'illustration')),
+    filename text NOT NULL CHECK (length(filename) BETWEEN 1 AND 255),
+    extension text NOT NULL CHECK (extension IN ('jpg', 'png', 'webp')),
+    bytes integer NOT NULL CHECK (bytes BETWEEN 1 AND 5242880),
+    sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX project_images_owner ON project_images (project_id, number);
+
+CREATE TABLE artifacts (
+    version_id uuid NOT NULL REFERENCES versions ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('preview_bundle', 'mp4', 'style_preview')),
+    storage_key text NOT NULL UNIQUE CHECK (
+        storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])' AND position(chr(92) IN storage_key) = 0
+    ),
+    mime text NOT NULL CHECK (mime IN ('text/html', 'video/mp4', 'image/png')),
+    bytes bigint CHECK (bytes > 0),
+    sha256 text CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    PRIMARY KEY (version_id, role),
+    CHECK ((role = 'preview_bundle') = (bytes IS NULL)),
+    CHECK (bytes IS NULL OR sha256 IS NOT NULL),
+    CHECK ((role, mime) IN (('preview_bundle', 'text/html'), ('mp4', 'video/mp4'), ('style_preview', 'image/png')))
+);
+
+CREATE TABLE usage_calls (
+    id uuid PRIMARY KEY,
+    job_id uuid NOT NULL,
+    attempt integer NOT NULL,
+    stage text NOT NULL CHECK (stage <> ''),
+    operation text NOT NULL CHECK (operation <> ''),
+    part_key text NOT NULL DEFAULT '',
+    operation_id text,
+    endpoint_id text,
+    provider text,
+    requested_model text,
+    model text,
+    outcome text NOT NULL CHECK (outcome IN ('completed', 'failed')),
+    input_tokens bigint CHECK (input_tokens >= 0),
+    output_tokens bigint CHECK (output_tokens >= 0),
+    cached_tokens bigint CHECK (cached_tokens >= 0 AND (input_tokens IS NULL OR cached_tokens <= input_tokens)),
+    cost numeric CHECK (cost >= 0 AND cost < 'Infinity'::numeric),
+    currency text CHECK (currency ~ '^[A-Z]{3}$'),
+    created_at timestamptz NOT NULL,
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE,
+    CHECK ((cost IS NULL) = (currency IS NULL))
+);
+CREATE INDEX usage_calls_attempt ON usage_calls (job_id, attempt, created_at);
 
 CREATE VIEW token_usage AS
-SELECT j.user_id, j.project_id, j.kind, j.provider_config_id, coalesce(nullif(u.model, ''), j.model) AS model,
-       date_trunc('day', j.created_at) AS day, count(DISTINCT j.id) AS jobs, sum(u.requests) AS requests,
-       sum(u.input_tokens) AS input_tokens, sum(u.output_tokens) AS output_tokens, sum(u.cached_tokens) AS cached_tokens,
-       count(*) FILTER (WHERE u.input_tokens IS NULL) AS rows_not_measured
-FROM usage u JOIN jobs j ON j.id = u.job_id
-GROUP BY 1, 2, 3, 4, 5, 6;
-
--- ============ 8. Kết quả ============
--- JSON trung gian khi viết kịch bản (nghiên cứu, dàn ý...). Cùng đầu vào, model và prompt thì dùng lại, không gọi AI.
-CREATE TABLE step_results (
-    project_id  uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    input_hash  text NOT NULL,
-    name        text NOT NULL,
-    data        jsonb NOT NULL,
-    job_id      uuid REFERENCES jobs ON DELETE SET NULL,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (project_id, input_hash)
-);
-
--- Mỗi lần tạo hoặc sửa kịch bản thêm một bản. base_id: bản được sửa; hoàn tác là thêm bản mới giống bản cũ.
-CREATE TABLE scripts (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id   uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    job_id       uuid REFERENCES jobs ON DELETE SET NULL,
-    base_id      uuid REFERENCES scripts,
-    operation    text NOT NULL CHECK (operation IN ('create', 'edit', 'edit_scene', 'undo')),
-    scene_id     text,                                -- cảnh được sửa
-    instruction  text NOT NULL DEFAULT '',            -- yêu cầu sửa của người dùng
-    title        text NOT NULL DEFAULT '',
-    data         jsonb NOT NULL,                      -- các cảnh, lời đọc, thời lượng (kich_ban.json)
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (id, project_id)
-);
-
--- Preview: các cảnh animation đã dựng từ một kịch bản. Sửa cảnh tạo preview mới với parent_id là bản trước.
-CREATE TABLE snapshots (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id      uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    job_id          uuid REFERENCES jobs ON DELETE SET NULL,
-    script_id       uuid NOT NULL,
-    parent_id       uuid REFERENCES snapshots,
-    style_id        text NOT NULL,
-    style_revision  integer NOT NULL,
-    complete        boolean NOT NULL DEFAULT false,   -- false: các cảnh đang được công bố dần
-    total_phases    integer NOT NULL,
-    duration        numeric(10, 3) NOT NULL DEFAULT 0,
-    phases          jsonb NOT NULL DEFAULT '[]',      -- mỗi cảnh: mã, tên, thời lượng, file HTML, audio
-    storage_key     text NOT NULL,                    -- thư mục chứa HTML và tài nguyên
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (id, project_id),
-    FOREIGN KEY (script_id, project_id) REFERENCES scripts (id, project_id),
-    FOREIGN KEY (style_id, style_revision) REFERENCES style_revisions
-);
-CREATE INDEX ON snapshots (project_id, created_at);
-
--- MP4 đã xuất thành công. Lần xuất lỗi chỉ nằm ở jobs, nên video tốt trước đó vẫn còn.
-CREATE TABLE exports (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id   uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    job_id       uuid UNIQUE REFERENCES jobs ON DELETE SET NULL,
-    snapshot_id  uuid NOT NULL,
-    config       jsonb NOT NULL DEFAULT '{}',         -- FPS, chất lượng
-    storage_key  text NOT NULL,
-    bytes        bigint NOT NULL,
-    duration     numeric(10, 3) NOT NULL,
-    width        integer NOT NULL,
-    height       integer NOT NULL,
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    FOREIGN KEY (snapshot_id, project_id) REFERENCES snapshots (id, project_id)
-);
-CREATE INDEX ON exports (project_id, created_at);
-
--- Lựa chọn của dự án phải thuộc chính dự án đó.
-ALTER TABLE projects ADD FOREIGN KEY (script_id, id) REFERENCES scripts (id, project_id);
-ALTER TABLE projects ADD FOREIGN KEY (snapshot_id, id) REFERENCES snapshots (id, project_id);
-ALTER TABLE chats ADD FOREIGN KEY (snapshot_id, project_id) REFERENCES snapshots (id, project_id) ON DELETE CASCADE;
-ALTER TABLE style_revisions ADD FOREIGN KEY (job_id) REFERENCES jobs ON DELETE SET NULL;
-ALTER TABLE character_outputs ADD FOREIGN KEY (job_id) REFERENCES jobs ON DELETE SET NULL;
-ALTER TABLE messages ADD FOREIGN KEY (job_id) REFERENCES jobs ON DELETE SET NULL;
+SELECT j.user_id, j.kind, a.provider_config_id, u.provider, u.endpoint_id,
+       u.requested_model, u.model, u.stage, u.operation, u.currency,
+       (u.created_at AT TIME ZONE 'UTC')::date AS day,
+       count(*) AS requests, count(*) FILTER (WHERE u.outcome = 'failed') AS failures,
+       sum(u.input_tokens) AS input_tokens, sum(u.output_tokens) AS output_tokens,
+       sum(u.cached_tokens) AS cached_tokens, sum(u.cost) AS cost,
+       count(*) FILTER (WHERE u.input_tokens IS NULL OR u.output_tokens IS NULL OR u.cached_tokens IS NULL) AS unknown_requests
+FROM usage_calls u JOIN job_attempts a ON (a.job_id, a.number) = (u.job_id, u.attempt)
+JOIN jobs j ON j.id = u.job_id
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;

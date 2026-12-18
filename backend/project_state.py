@@ -6,7 +6,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from .output_paths import output_id
+from . import database
+from .output_paths import output_id, resolve_output
+from .state import artifact_path, owner, published_artifact
 from .projects import read_json, records
 
 ACTIVE_STATUSES = ('queued', 'running', 'awaiting_confirmation')
@@ -49,9 +51,9 @@ def export_view(storage, job):
     if job is None:
         return None
     result = dict(job)
-    path = storage / 'exports' / job['id'] / 'video.mp4'
+    path = published_artifact(storage, job['id'], 'mp4') if job.get('status') == 'succeeded' else None
     metadata = None
-    if job.get('status') == 'succeeded':
+    if path is not None:
         try:
             metadata = path.stat()
         except OSError:
@@ -70,13 +72,13 @@ def get_project_state(storage: Path, project_id: str):
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', project_id):
         raise FileNotFoundError(project_id)
 
+    if database.enabled():
+        return postgres_project_state(storage, project_id)
+
     stored = {kind: list(records(storage, kind))
               for kind in ('videos', 'scripts', 'graphics', 'phase_edits')}
     jobs = {kind: [row for row in rows if row.get('projectId') == project_id]
             for kind, rows in stored.items()}
-    video = latest(jobs['videos'])
-    script = latest(jobs['scripts'])
-    graphics = latest(jobs['graphics'])
     graphics_ids = {row['id'] for row in jobs['graphics']}
     sessions = {row['id']: row for row in jobs['phase_edits']}
     snapshots = {}
@@ -119,12 +121,68 @@ def get_project_state(storage: Path, project_id: str):
                  or export_owners.get(row['id']) or f"recovered-{row.get('snapshotId')}")
         if owner == project_id:
             exports.append(row)
+    if not any(jobs.values()) and not snapshots and not exports:
+        raise FileNotFoundError(project_id)
+    return state_view(storage, project_id, jobs, exports, preview, phase_edit)
+
+
+def postgres_project_data(storage, project_id=None):
+    with database.pool().connection() as db:
+        db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        projects = db.execute(
+            "SELECT p.id,p.external_id,p.title,p.updated_at FROM projects p WHERE p.user_id=%s AND p.scope='video'"
+            " AND (%s::text IS NULL OR p.external_id=%s) ORDER BY p.updated_at DESC,p.id",
+            (owner(storage), project_id, project_id)).fetchall()
+        grouped = {row['id']: {'project': row, 'jobs': {kind: [] for kind in
+                   ('scripts', 'graphics', 'videos', 'exports', 'phase_edits')}, 'selections': {}} for row in projects}
+        if not grouped:
+            return []
+        for row in db.execute('SELECT project_id,kind,state FROM jobs WHERE project_id=ANY(%s)'
+                              ' AND kind=ANY(%s) ORDER BY created_at,id',
+                              (list(grouped), ['scripts', 'graphics', 'videos', 'exports', 'phase_edits'])):
+            grouped[row['project_id']]['jobs'][row['kind']].append(row['state'])
+        for row in db.execute(
+            "SELECT s.project_id,s.step_key,v.id,v.data,a.storage_key FROM selections s JOIN versions v ON v.id=s.version_id"
+            " LEFT JOIN artifacts a ON a.version_id=v.id AND a.role='preview_bundle'"
+            " WHERE s.project_id=ANY(%s) AND s.part_key='' AND s.step_key IN ('script','preview','export')", (list(grouped),)):
+            grouped[row['project_id']]['selections'][row['step_key']] = row
+    return list(grouped.values())
+
+
+def selected_preview(storage, project):
+    selected = project['selections'].get('preview')
+    if selected and selected['storage_key']:
+        path = artifact_path(storage, selected['storage_key'])
+        if (path / 'snapshot.json').is_file():
+            return selected['data'], path
+    return None, None
+
+
+def postgres_project_state(storage, project_id):
+    found = postgres_project_data(storage, project_id)
+    if not found:
+        raise FileNotFoundError(project_id)
+    project = found[0]
+    jobs = project['jobs']
+    preview, _ = selected_preview(storage, project)
+    if not preview:
+        graphics = latest(jobs['graphics'])
+        candidate = (graphics or {}).get('result')
+        if (candidate and candidate.get('complete') is False
+                and (resolve_output(storage / 'previews', candidate['id']) / 'preview.json').is_file()):
+            preview = candidate
+    phase_edit = latest([row for row in jobs['phase_edits']
+                         if preview and (row.get('snapshot') or {}).get('id') == preview['id']])
+    return state_view(storage, project_id, jobs, jobs['exports'], preview, phase_edit)
+
+
+def state_view(storage, project_id, jobs, exports, preview, phase_edit):
+    video = latest(jobs['videos'])
+    script = latest(jobs['scripts'])
+    graphics = latest(jobs['graphics'])
     export = export_view(storage, latest(exports))
     playable = [view for row in exports if (view := export_view(storage, row))['fileAvailable']]
     last_successful = latest(playable)
-
-    if not any(jobs.values()) and not snapshots and not exports:
-        raise FileNotFoundError(project_id)
 
     # A running pipeline represents its children. A child resumed separately
     # after its parent stopped must still be visible as an independent task.

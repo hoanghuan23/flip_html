@@ -7,7 +7,10 @@ from pathlib import Path
 import re
 import uuid
 
-from PIL import Image
+from PIL import Image, ImageOps
+
+from . import database
+from .state import ensure_project, owner
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -81,7 +84,15 @@ def save_image(storage: Path, upload: ImageUpload):
     metadata = {'id': image_id, 'projectId': upload.projectId, 'number': upload.number,
                 'kind': upload.kind, 'filename': upload.filename,
                 'sha256': hashlib.sha256(raw).hexdigest(), 'extension': extension}
-    (directory / 'image.json').write_text(json.dumps(metadata, ensure_ascii=False), encoding='utf-8')
+    if database.enabled():
+        with database.pool().connection() as db:
+            project = ensure_project(db, owner(storage), 'video', upload.projectId)
+            db.execute('INSERT INTO project_images (id,project_id,number,kind,filename,extension,bytes,sha256)'
+                       ' VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',
+                       (uuid.UUID(image_id), project, upload.number, upload.kind, upload.filename,
+                        extension, len(raw), metadata['sha256']))
+    else:
+        (directory / 'image.json').write_text(json.dumps(metadata, ensure_ascii=False), encoding='utf-8')
     return {key: metadata[key] for key in ('id', 'number', 'kind', 'sha256')}
 
 
@@ -94,11 +105,13 @@ def resolve_images(storage: Path, project_id: str, bindings: list[ImageBinding],
         missing = ', '.join(f'@image_{n}' for n in sorted(mentions - set(numbers)))
         raise ValueError(f'Chưa tải ảnh minh họa được nhắc trong nội dung: {missing}.')
     resolved = []
+    postgres = database.enabled()
+    stored = image_metadata(storage, project_id, [binding.imageId for binding in bindings]) if postgres and bindings else {}
     for binding in bindings:
         directory = storage / 'images' / project_id / binding.imageId
         try:
-            metadata = json.loads((directory / 'image.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError) as error:
+            metadata = stored[binding.imageId] if postgres else json.loads((directory / 'image.json').read_text(encoding='utf-8'))
+        except (KeyError, OSError, ValueError) as error:
             if binding.number not in mentions:
                 continue
             raise ValueError(f'Ảnh @image_{binding.number} không còn trên server. Hãy tải ảnh lại.') from error
@@ -116,3 +129,35 @@ def resolve_images(storage: Path, project_id: str, bindings: list[ImageBinding],
             raise ValueError(f'Ảnh @image_{binding.number} đã thay đổi trên server.')
         resolved.append({**metadata, 'path': path})
     return resolved
+
+
+def image_metadata(storage, external_id, image_ids):
+    with database.pool().connection() as db:
+        return {row['id'].hex: {**row, 'id': row['id'].hex, 'projectId': external_id}
+                for row in db.execute(
+                    "SELECT i.id,i.number,i.kind,i.filename,i.extension,i.sha256 FROM project_images i"
+                    " JOIN projects p ON p.id=i.project_id WHERE p.user_id=%s AND p.scope='video'"
+                    " AND p.external_id=%s AND i.id=ANY(%s)",
+                    (owner(storage), external_id, [uuid.UUID(key) for key in image_ids]))}
+
+
+def project_image_previews(storage, project_id, bindings):
+    metadata = image_metadata(storage, project_id, [binding['imageId'] for binding in bindings])
+    previews = []
+    for binding in bindings:
+        item = metadata.get(binding['imageId'])
+        if not item:
+            continue
+        path = storage / 'images' / project_id / item['id'] / ('original.' + item['extension'])
+        try:
+            with Image.open(path) as original:
+                image = ImageOps.exif_transpose(original)
+                image.thumbnail((384, 384))
+                target = io.BytesIO()
+                image.save(target, format='WEBP', quality=75)
+        except (OSError, ValueError):
+            continue
+        previews.append({'id': item['id'], 'serverId': item['id'], 'name': f"image_{item['number']}",
+                         'number': item['number'], 'kind': item['kind'],
+                         'dataUrl': 'data:image/webp;base64,' + base64.b64encode(target.getvalue()).decode('ascii')})
+    return previews

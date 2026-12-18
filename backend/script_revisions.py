@@ -6,6 +6,7 @@ import shutil
 import uuid
 
 from .jobs import now
+from .state import PgState, screenplay_bytes, selected_version
 
 
 class RevisionConflict(ValueError):
@@ -13,6 +14,9 @@ class RevisionConflict(ValueError):
 
 
 def latest_script(manager, project_id):
+    if isinstance(manager.state, PgState):
+        selected = selected_version(manager.state.storage, project_id, 'script')
+        return manager.read(selected['id'].hex) if selected else None
     return max((job for job in manager.state.list() if job.get('projectId') == project_id
                 and job.get('status') == 'succeeded'),
                key=lambda job: job.get('createdAt', job.get('updatedAt', '')), default=None)
@@ -44,7 +48,7 @@ def create_revision(manager, request):
         jobs = manager.state.list()
         for job in jobs:
             if job.get('projectId') == request.projectId and job.get('requestId') == request.requestId:
-                saved = json.loads((manager.directory(job['id']) / 'revision.json').read_text(encoding='utf-8'))
+                saved = job.get('request') or json.loads((manager.directory(job['id']) / 'revision.json').read_text(encoding='utf-8'))
                 if saved != payload:
                     raise RevisionConflict('Mã yêu cầu đã được dùng cho nội dung khác.')
                 return job
@@ -65,7 +69,8 @@ def create_revision(manager, request):
             if parent['projectId'] != request.projectId or parent['status'] != 'succeeded':
                 raise RevisionConflict('Không tìm thấy phiên bản kịch bản để hoàn tác.')
         source = manager.directory(source_id)
-        script = json.loads((source / 'kich_ban.json').read_text(encoding='utf-8'))
+        raw = screenplay_bytes(manager.root.parent, source_id)
+        script = json.loads(raw)
         from plant_kurzge import validate_generated
         from .scripts import project_script
         errors = validate_generated(script)
@@ -80,7 +85,7 @@ def create_revision(manager, request):
         try:
             copy_references(source, directory)
             shutil.copy2(source / 'input.txt', directory / 'input.txt')
-            shutil.copy2(source / 'kich_ban.json', directory / 'base_script.json')
+            (directory / 'base_script.json').write_bytes(raw)
             if (source / 'render_config.json').is_file():
                 shutil.copy2(source / 'render_config.json', directory / 'render_config.json')
             (directory / 'revision.json').write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
@@ -88,7 +93,8 @@ def create_revision(manager, request):
                    'requestId': request.requestId, 'instruction': request.instruction,
                    'scope': request.scope, 'sceneId': request.sceneId, 'operation': request.operation,
                    'status': 'queued', 'stage': 'queued', 'createdAt': now(), 'updatedAt': now(),
-                   'styleId': base.get('styleId'), 'error': None, 'result': None}
+                   'styleId': base.get('styleId'), 'sourceContent': base.get('sourceContent'),
+                   'imageBindings': base.get('imageBindings', []), 'request': payload, 'error': None, 'result': None}
             manager.write(job_id, job)
         except Exception:
             shutil.rmtree(directory)

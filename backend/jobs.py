@@ -12,7 +12,7 @@ import uuid
 
 from .output_paths import resolve_output
 from .models import ExportRequest
-from .state import job_state
+from .state import PgState, job_state, preview_record
 from .users import run_in_slot, worker_env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +41,7 @@ class JobManager:
         self.event_sink = event_sink
         for data in self.state.list():
             if data['status'] in ('queued', 'running'):
-                self.update(data['id'], status='failed', stage='failed',
+                self.update(data['id'], status='failed', stage='failed', storageStatus='interrupted',
                             error='Máy chủ đã khởi động lại. Hãy thử xuất lại video.')
 
     def read(self, job_id):
@@ -74,9 +74,8 @@ class JobManager:
 
     def create(self, request: ExportRequest):
         with self.lock:
-            snapshot_root = resolve_output(self.storage / 'previews', request.snapshotId)
             try:
-                snapshot = json.loads((snapshot_root / 'snapshot.json').read_text(encoding='utf-8'))
+                _, snapshot = preview_record(self.storage, request.snapshotId)
             except FileNotFoundError as error:
                 raise PreviewNotFoundError(request.snapshotId) from error
             config = request.config.model_dump()
@@ -108,8 +107,10 @@ class JobManager:
                 job = self.update(job_id, status='running', stage='preparing', startedAt=now())
             directory = self.jobs / job_id
             output = directory / 'video.mp4'
+            snapshot = (preview_record(self.storage, job['snapshotId'])[0] if isinstance(self.state, PgState)
+                        else resolve_output(self.storage / 'previews', job['snapshotId']))
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
-                       '--input', str(resolve_output(self.storage / 'previews', job['snapshotId'])),
+                       '--input', str(snapshot),
                        '--output', str(output)]
             tool_env = worker_env(self.state)
             local_tools = Path(tool_env.get('VIDEO_TOOLS_DIR') or self.storage / 'tools')
@@ -175,7 +176,7 @@ class JobManager:
                 finally:
                     timer.cancel()
                 if timed_out.is_set():
-                    raise RuntimeError('Xuất video vượt quá 60 phút. Hãy giảm thời lượng video và thử lại.')
+                    raise TimeoutError('Xuất video vượt quá 60 phút. Hãy giảm thời lượng video và thử lại.')
                 if code:
                     detail = next((line.removeprefix('Lỗi: ') for line in reversed(recent)
                                    if line.startswith('Lỗi:')), 'Không thể hoàn tất render. Xem render.log trên máy chủ.')
@@ -189,7 +190,8 @@ class JobManager:
                         result={'videoUrl': f'/api/exports/{job_id}/file',
                                 'downloadUrl': f'/api/exports/{job_id}/file?download=true', 'bytes': size})
         except Exception as exc:
-            self.update(job_id, status='failed', stage='failed', error=str(exc), completedAt=now())
+            status = {'storageStatus': 'timed_out'} if isinstance(exc, TimeoutError) else {}
+            self.update(job_id, status='failed', stage='failed', error=str(exc), completedAt=now(), **status)
         finally:
             if process is not None and process.poll() is None:
                 self.kill_process(process)

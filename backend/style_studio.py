@@ -273,6 +273,8 @@ class StyleStudioManager(ScriptJobManager):
             outcome = None
             for line in process.stdout:
                 event = json.loads(line)
+                if event.get('usageCall'):
+                    self.state.save_call(draft_id, event['usageCall'])
                 if event.get('stage'):
                     self.update(draft_id, stage=event['stage'])
                 if event.get('tokenUsage'):

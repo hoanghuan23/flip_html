@@ -43,4 +43,4 @@ source.addEventListener("missing", () => {
 
 ## Giới hạn triển khai hiện tại
 
-Kênh báo thay đổi hiện ở bộ nhớ **một tiến trình backend**. Chạy nhiều tiến trình hoặc nhiều máy chủ cần pub/sub dùng chung để mọi kết nối SSE đều nhận được cập nhật, còn trạng thái bền vững cần chuyển khỏi file `job.json` sang DB/queue phù hợp. API hiện chưa có xác thực người dùng hoặc CORS; khi frontend khác origin, dùng proxy cùng origin hoặc cấu hình CORS và phân quyền trước khi mở dịch vụ cho nhiều người dùng. SSE không thay các API bắt đầu, hủy hoặc tải tài nguyên.
+Kênh báo thay đổi nằm trong một tiến trình backend. Khi đặt `AGENT_DATABASE_URL`, endpoint trạng thái và SSE cùng đọc dữ liệu PostgreSQL đã commit. Một tiến trình API sở hữu schema để vận hành hàng đợi. Chế độ nhiều user cần gateway gửi `X-Service-Token` và `X-User-Id`. Dùng proxy cùng origin cho frontend. Các API bắt đầu, hủy và tải tài nguyên tiếp tục dùng các endpoint riêng. Xem [cấu hình kết nối](DATABASE.md).
