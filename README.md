@@ -719,8 +719,26 @@ IMAGE_API_BASE_URL=http://127.0.0.1:8000/generate-image
 IMAGE_API_KEY=your-codex-server-token
 IMAGE_MODEL=your-codex-model
 IMAGE_QUALITY=medium
+IMAGE_MAX_WORKERS=10
 VIENEU_VOICE=Hải Đăng
 ```
+
+`IMAGE_MAX_WORKERS` nhận số nguyên dương, mặc định là 3 khi bỏ trống cấu hình
+khỏi môi trường và `.env`. Đặt 1 để xử lý tuần tự. Với giá trị 10, mỗi lượt dựng
+preview hoặc duyệt ảnh xử lý tối đa 10 ảnh PNG độc lập cùng lúc. Nếu chỉ có
+4 đối tượng, hàng đợi dùng tối đa 4 luồng.
+
+Khi API sinh ảnh trả HTTP 429, 502 hoặc 503, hàng đợi giảm một nửa số yêu cầu
+đồng thời (tối thiểu 1) và thử lại ảnh lỗi tối đa 2 lần. Thời gian chờ lần lượt
+là 2 và 4 giây, hoặc lâu hơn theo `Retry-After` của máy chủ. Sau mỗi 3 yêu cầu
+sinh ảnh thành công liên tiếp ở mức tải mới, hàng đợi tăng thêm 1 luồng đến
+giới hạn đã cấu hình.
+
+Các tư thế và góc nhìn của cùng đối tượng chờ ảnh gốc
+làm tham chiếu. Tiến độ cập nhật theo ảnh hoàn thành, thứ tự lớp theo kịch bản.
+Mỗi lượt dựng mới có mã riêng trong yêu cầu sinh ảnh nền và đạo cụ để tách
+cache trên máy chủ. **Thử lại** hoặc `--resume` dùng lại mã và các PNG hợp lệ
+của lượt đó. Nhân vật `@` tiếp tục dùng thư viện kit đã duyệt.
 
 `IMAGE_API_KEY` phải trùng `CODEX_API_TOKEN` của `codex_server`; `IMAGE_MODEL`
 là model Codex gửi cho server. Nếu bỏ các biến ảnh, backend suy ra `/generate-image` từ `CODEX_API_URL` và

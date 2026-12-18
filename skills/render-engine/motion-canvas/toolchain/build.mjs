@@ -183,11 +183,12 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const mediaPath = path.join(work, 'media.tsx');
     const mediaDataPath = path.join(work, 'media-data.ts');
     const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
-    await fs.writeFile(assetPath, 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
+    await fs.writeFile(assetPath, 'export const decoded = new Map<string, HTMLImageElement>();\n'
+      + 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
       + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');
     await fs.copyFile(path.join(here,'../runtime/media.tsx'), mediaPath);
     await fs.copyFile(path.join(here,'../runtime/gif.ts'), path.join(work, 'gif.ts'));
-    await fs.writeFile(mediaDataPath, 'import {images} from "./assets"; export {images};\n'
+    await fs.writeFile(mediaDataPath, 'export {images, decoded} from "./assets";\n'
       + 'export const definitions: Record<string,any> = '+safeJSON(selectedMedia)+';\n'
       + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');
     await fs.writeFile(scenePath, code);
@@ -201,7 +202,7 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const runtime = await fs.readFile(path.join(here, '../runtime/adapter.js'), 'utf8');
     const overlaySource = 'const trustedOverlays = ' + safeJSON(overlays) + ';\n';
     const mediaInspection=used.media.size ? "import {KitMedia as TrustedKitMedia} from './media';\n" : 'const TrustedKitMedia = null;\n';
-    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages} from './assets';\n"
+    await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages, decoded} from './assets';\n"
       + mediaInspection + overlaySource + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
       resolve: {alias: {'@flip/assets': assetPath,'@flip/media':mediaPath,'@flip/media-data':mediaDataPath}},

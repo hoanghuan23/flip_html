@@ -269,12 +269,34 @@ class ChatTests(unittest.TestCase):
         with self.assertRaises(InvalidSupport):
             self.chat(sceneReferences=refs, composition=composition)
         self.assertNotIn('chat_pose', self.service.requests)
+        refs[0].update(layerId='STATIC_TABLEAU', assetIds=['BG', 'WORKSTATION'])
+        composition['external_assets'].append({'id': 'WORKSTATION'})
+        with self.assertRaisesRegex(InvalidSupport, r'STATIC_TABLEAU \(BG, WORKSTATION\)'):
+            self.chat(number=2, sceneReferences=refs, composition=composition)
+        self.assertNotIn('chat_pose', self.service.requests)
         self.service.plan = new_plan()
-        self.chat(number=2, sceneReferences=refs, composition=composition)
+        self.chat(number=3, sceneReferences=refs, composition=composition)
+        planning = self.service.requests['chat_plan'][0]
+        self.assertIn('SCENE REFERENCE #1 is one combined layer STATIC_TABLEAU', planning)
+        self.assertIn('members belong together in this PNG: BG, WORKSTATION', planning)
         for step in ('chat_plan', 'chat_pose', 'chat_review'):
             prompt, images = self.service.requests[step]
             self.assertIn('oblique', prompt)
             self.assertEqual(any(p.name.startswith('scene_reference_') for p in images), step == 'chat_plan')
+
+    def test_seated_pose_is_judged_before_screen_coordinates(self):
+        composition = {'version': 2, 'shot': {'camera': {'orientation': 'front'},
+                       'contacts': ['Elbow (1005,640) rests on DESK.'], 'fit_to_pose': ['DESK']},
+                       'external_assets': [{'id': 'DESK', 'category': 'object', 'name': 'Desk',
+                                            'description': 'Top at y=615..760'}]}
+        self.chat(text='Ngồi chống cằm', composition=composition, sourceOnly=True)
+        for label in ('chat_plan', 'chat_pose', 'chat_review'):
+            prompt, _ = self.service.requests[label]
+            self.assertNotIn('1005,640', prompt)
+            self.assertNotIn('615..760', prompt)
+            self.assertIn('rests on DESK', prompt)
+        self.assertIn('ISOLATED POSE REVIEW', self.service.requests['chat_review'][0])
+        self.assertIn('1005,640', composition['shot']['contacts'][0])
 
     def test_v2_held_phone_and_support_reference_reach_all_stages(self):
         import hashlib

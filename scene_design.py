@@ -14,7 +14,27 @@ continuous performance unless the screenplay or a real change needs a split.
 For each phase add scene_design: {"shot_id":"S1","camera":{"framing":"...","orientation":"...",
 "elevation":"..."},"lighting":"...","layout":"...","contacts":["..."],
 "layers":[{"id":"ASCII_ID","asset_ids":["ASSET_ID"],"render_mode":"png|code",
-"description":"..."}]}. Keep these notes concise and specific to this shot.
+"description":"..."}],"occlusions":[]}. Keep these notes concise and specific to this shot.
+Order layers from far to near. Before grouping, trace lines of sight through
+each moving character over the entire take. Put fixed objects on opposite
+sides of a character in different layers, even if both are stationary. Use
+separate logical IDs for a seat behind the actor and a desk in front. Specify
+their sizes and screen positions, clear knee space and sole contacts on bare
+floor away from wheels. Preserve unobstructed silhouettes on each layer.
+For separate seated kit poses describe body contacts by anatomy and supporting
+surface. Give approximate framing and furniture footprints in layout. Do not
+prescribe exact joint coordinates in the cue, contacts or individual assets.
+The compositor measures the approved pose and fits separate furniture to it.
+For a foreground PNG partially covering a separate kit character, add to
+scene_design.occlusions one entry per actor and foreground asset, e.g.
+{"actor":"PERSON","occluder":"DESK","behind":"thighs behind apron and near leg",
+"in_front":"elbow and forearm above tabletop"}. Use logical asset IDs. Put
+the foreground PNG after the kit in layers, on transparent pixels, separate
+from background and rear supports. Keep it scene-owned in cue interactions.
+Describe which features cover or remain visible, including body parts crossing
+edges. Keep the complete actor in the kit. The renderer masks it after measuring
+the actual images. For other layer types describe depth in layout and contacts.
+Use [] if no masking is needed. A complete combined still needs no mask.
 Reuse shot_id, layer IDs and grouping across consecutive beats with the same
 view and staging. Change shot_id for a cut or a new perspective, lighting or
 spatial arrangement. Choose layers from the union of motion across that shot.
@@ -49,6 +69,41 @@ def camera_context(phase):
     # The structured design is authoritative. Legacy prose is used only when absent.
     return {'camera': camera or {k: phase.get('camera', {}).get(k) for k in ('view', 'detail')},
             **({'lighting': design['lighting']} if design.get('lighting') else {})}
+
+
+def actor_occlusions(phase, actor):
+    return [rule for rule in phase.get('scene_design', {}).get('occlusions', [])
+            if rule['actor'] == actor]
+
+
+def _occlusion_errors(design, assets, cues):
+    rules = design.get('occlusions', [])
+    if not isinstance(rules, list):
+        return ['occlusions phải là danh sách.']
+    layers = design.get('layers', [])
+    owners = {aid: i for i, layer in enumerate(layers) for aid in layer['asset_ids']}
+    seen, errors = set(), []
+    for rule in rules:
+        if not isinstance(rule, dict) or not all(isinstance(rule.get(k), str) and rule[k].strip()
+                                                for k in ('actor', 'occluder', 'behind', 'in_front')):
+            errors.append('occlusions cần actor, occluder, behind và in_front.')
+            continue
+        actor, front = rule['actor'], rule['occluder']
+        if (actor not in owners or front not in owners or (actor, front) in seen
+                or assets[actor].get('animation_mode') != 'kit_media'
+                or len(layers[owners[actor]]['asset_ids']) != 1):
+            errors.append(f'Cặp che khuất {actor}/{front} phải duy nhất và dùng nhân vật kit tách lớp.')
+            continue
+        seen.add((actor, front))
+        layer = layers[owners[front]]
+        if (owners[actor] >= owners[front] or layer['render_mode'] != 'png'
+                or any(assets[k].get('category') in ('background', 'character')
+                       or 'illustration_number' in assets[k] for k in layer['asset_ids'])):
+            errors.append(f'{front} cần lớp PNG tiền cảnh riêng sau {actor}, tách khỏi nền.')
+        if not any(c['assetId'] == actor and any(i['assetId'] == front and i['owner'] == 'scene'
+                                                   for i in c.get('interactions', [])) for c in cues):
+            errors.append(f'{front} phải thuộc scene trong tương tác của {actor}.')
+    return errors
 
 
 def design_errors(script):
@@ -96,6 +151,7 @@ def design_errors(script):
                     invalid_cue = True
         if invalid_cue:
             continue
+        layer_error_count = len(errors)
         for layer in layers:
             if (not isinstance(layer, dict) or not isinstance(layer.get('id'), str)
                     or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['id'])
@@ -145,6 +201,8 @@ def design_errors(script):
                                 and not (action['type'] == 'fade' and mode == 'presentation'))):
                         errors.append(prefix + 'cụm PNG tĩnh không được chứa chuyển động độc lập.')
                         break
+        if len(errors) == layer_error_count:
+            errors.extend(prefix + message for message in _occlusion_errors(design, assets, cues))
         required = {a['target'] for a in phase.get('actions', [])}
         required.update(cue['assetId'] for cue in phase.get('character_media', []))
         if layers and required - seen:
@@ -183,6 +241,39 @@ def shot_keys(script):
 def kit_layer(phase, actor):
     return next((layer for layer in phase.get('scene_design', {}).get('layers', [])
                  if actor in layer['asset_ids'] and len(layer['asset_ids']) > 1), None)
+
+
+def pose_furniture(script, phase):
+    """Identify independently placeable supports of a stationary seated pose."""
+    cues = phase.get('character_media', [])
+    if len(cues) != 1 or cues[0]['kind'] != 'pose' or cues[0].get('static_composite'):
+        return []
+    cue = cues[0]
+    posture = cue.get('continuity', {})
+    if posture.get('start') != 'sitting' or posture.get('end') != 'sitting':
+        return []
+    design = phase.get('scene_design', {})
+    if not design.get('camera') or phase.get('camera', {}).get('motion', 'static') != 'static':
+        return []
+    layers = design.get('layers', [])
+    separate = {layer['asset_ids'][0] for layer in layers
+                if len(layer['asset_ids']) == 1 and layer['render_mode'] == 'png'}
+    supports = {i['assetId'] for i in cue.get('interactions', [])
+                if i['owner'] == 'scene' and i['relation'] == 'support'}
+    subjects = supports | {cue['assetId']}
+    if not subjects <= separate:
+        return []
+    assets = {a['id']: a for a in script['assets']}
+    if not any(assets[k]['category'] == 'background' for k in supports):
+        return []
+    if any(a['target'] in subjects and a.get('motion') != 'presentation'
+           for a in phase.get('actions', [])):
+        return []
+    # A shared take may depend on the same fixed support across several beats.
+    shots = shot_keys(script)
+    if list(shots.values()).count(shots[phase['id']]) > 1:
+        return []
+    return sorted(k for k in supports if assets[k]['category'] == 'object')
 
 
 def phase_layers(script, phase):
@@ -239,6 +330,8 @@ def image_layers(script):
     recipes = {}
     previous_context = {}
     shots = shot_keys(script)
+    foreground = {(shots[p['id']], rule['occluder']) for p in script['phases']
+                  for rule in p.get('scene_design', {}).get('occlusions', [])}
     fixed = {}
     for phase in script['phases']:
         shot_context = camera_context(phase)
@@ -272,6 +365,8 @@ def image_layers(script):
                     'layout': design.get('layout', ''), 'layer': layer['description'],
                     'contacts': [c for c in contacts if any(aid in c for aid in layer['asset_ids'])
                                  or not any(aid in c for aid in assets)]}}
+                if any((shots[phase['id']], aid) in foreground for aid in layer['asset_ids']):
+                    context['foreground'] = True
                 # Camera/layout prose may differ between beats. Freeze reusable artwork
                 # only within its shot, never a changed pose or a different set of members.
                 identity = (shots[phase['id']], tuple(sorted(layer['asset_ids'])),

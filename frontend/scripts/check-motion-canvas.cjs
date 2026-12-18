@@ -62,11 +62,12 @@ async function main() {
     const motionTargets = [...new Set([...motionChecks.map(check => check.key), ...(input.inspectionTargets ?? [])])];
     const motionReports = [];
     const reviewFrames = [];
-    const reviewTimes = [...new Set(motionChecks.length ? motionChecks.flatMap(check => [
+    const actionReviewTimes = motionChecks.length ? motionChecks.flatMap(check => [
       Math.max(0, check.start - 1/30),
       ...(check.sample_fractions ?? [.5]).filter(f => f > 0 && f < .98)
         .map(f => check.start + (check.end - check.start) * f),
-      Math.min(input.duration, check.end + 1/30)]) : [0, input.duration / 2, input.duration])];
+      Math.min(input.duration, check.end + 1/30)]) : [0, input.duration / 2, input.duration];
+    const reviewTimes = [...new Set([...actionReviewTimes, ...(input.contactTimes ?? [])])];
     const reviewDir = input.reviewDir && path.resolve(input.reviewDir);
     if (reviewDir && !reviewDir.startsWith(root + path.sep)) throw Error('Invalid review directory');
     if (reviewDir) fs.mkdirSync(reviewDir, {recursive: true});

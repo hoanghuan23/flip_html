@@ -18,7 +18,6 @@ stage.finalBuffer.id = 'motion-canvas-stage';
 stage.finalBuffer.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain';
 document.getElementById('stage').append(stage.finalBuffer);
 let fatal = null;
-const decoded = new Map();
 const imageReady = Promise.all([...new Set([...Object.values(trustedImages),
   ...trustedOverlays.filter(row => row.src).map(row => row.src)])].filter(src => !src.startsWith('data:image/gif;')).map(async src => {
   const image = new Image();

@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 import motion_canvas_motion as mc
+import contact_alignment as contacts
 import plant_kurzge as planner
 from .output_paths import named_output, output_id, resolve_output
 from .phase_edits import read_json, write_json, validate_edit_source
@@ -91,6 +92,11 @@ when they mention affected content. Do not change caption for unrelated titles.
 When changing shot layout, camera, contacts or resource boundaries, update
 sceneDesign using the existing scene_design format in this same plan. Preserve
 unaffected design; sceneChanges are authoritative over previous shot notes.
+Keep sceneDesign.layers in back-to-front order. For partial coverage of a kit
+actor by a separate foreground PNG, preserve or update sceneDesign.occlusions
+entries {actor, occluder, behind, in_front} with logical asset IDs and body
+regions. Keep the foreground scene-owned. For existing combined scenery reuse
+the original image and describe the near edges in contacts for masking.
 actions, when supplied, REPLACE the complete screenplay motion list. Only use
 move/rotate/scale/fade/morph/loop, target a declared screenplay asset ID, provide
 start/end within duration and object-valued from/to (move x/y, rotate angle,
@@ -209,14 +215,17 @@ def refresh_media(output, script, context):
     return definitions
 
 
-def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=()):
+def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=(),
+            *, contact_plan=None, request=None, attempt=1):
     """Restamp wrappers and recheck all phases; retain untouched bundles byte-for-byte."""
     from png_assets import normalize_assets
     script = normalize_assets(script, context)
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index
-    refresh_media(output, script, context)
+    # Edits already prepared the exact images used for placement. Undo restores older cues.
+    if code is None:
+        refresh_media(output, script, context)
     assets = mc.load_assets(output)
     fingerprint = mc.scene_fingerprint(script, context, assets)
     write_json(output / 'kich_ban.json', script)
@@ -238,8 +247,18 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             saved = read_json(output / f'phase_{index}.scene.json')
         page = mc.scene_page(phase, saved['bundle'], fingerprint)
         emit(stage='checking')
-        report = mc.check_page(page, phase, output, motion=motion_checks(script, index),
+        review = {}
+        if contact_plan and index == changed_index:
+            review = dict(contact_plan=contact_plan, request=request,
+                          review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}')
+        report = mc.check_page(page, phase, output, motion=motion_checks(script, index), **review,
                                text_checks=text_checks if index == changed_index else ())
+        if review:
+            decisions_path = output / f'phase_{index}.decisions.json'
+            decisions = read_json(decisions_path) if decisions_path.exists() else {}
+            decisions.update(contactAlignment=contact_plan['measurements'], visualReview='contacts_passed')
+            write_json(decisions_path, decisions)
+            report['renderDecisions'] = decisions
         report.update(fingerprint=fingerprint, artifact=mc.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
@@ -332,8 +351,13 @@ def execute(directory, emit, request=None):
             added = add_assets(output, script, plan, asset_ids)
             refresh_media(output, script, context)
             from character_media import load_media
-            prompt = (mc.scene_prompt(script, index, context, None, mc.load_assets(output),
-                                      load_media(output, script, mc.load_assets(output)))
+            assets = mc.load_assets(output)
+            media = load_media(output, script, assets)
+            contact_plan = contacts.prepare(output, phase, index, assets, media, request)
+            if contact_plan:
+                attachments = contact_plan['images'] + attachments
+            prompt = (mc.scene_prompt(script, index, context, None, assets, media)
+                      + contacts.instructions(contact_plan)
                       + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                       + '\nUSER CONVERSATION:\n' + json.dumps(conversation, ensure_ascii=False)
                       + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)
@@ -352,6 +376,7 @@ def execute(directory, emit, request=None):
                     if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                         raise ValueError('Cần JSON chỉ chứa chuỗi code TSX.')
                     snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
+                                       contact_plan=contact_plan, request=request, attempt=attempt + 1,
                                        text_checks=[check.model_dump(mode='json') for check in plan.textChecks])
                     break
                 except (ValueError, KeyError) as error:
@@ -359,6 +384,9 @@ def execute(directory, emit, request=None):
                     if attempt == 2:
                         raise ValueError('Không dựng được phase sau 3 lần thử: ' + str(error)) from error
                     feedback = '\nPREVIOUS CODE:\n' + raw[-200000:] + '\nREPAIR ERROR:\n' + str(error)
+                    if isinstance(error, contacts.ContactMismatch):
+                        attachments = contact_plan['images'] + [error.preview]
+                        feedback += '\nThe last attached image shows the failed composite. Correct its layout.'
             message = plan.message
         write_json(work / 'result.json', {'message': message, 'snapshot': snapshot})
     except BaseException:

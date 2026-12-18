@@ -1,14 +1,15 @@
 /** Trusted PNG poses and GIF animations from a character kit. */
 import {Img, Node, NodeProps, Rect, RectProps} from '@motion-canvas/2d';
 import {ThreadGenerator, createSignal, tween} from '@motion-canvas/core';
-import {definitions, images} from '@flip/media-data';
+import {definitions, images, decoded} from '@flip/media-data';
 import {gifAnimation} from './gif';
 
 interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
 interface Cue {size?: [number, number]; kind: 'pose'|'motion'; gif?: string; frames?: string[]; durations: number[]; loop: boolean;
   composition?: {version: number; interactions?: Interaction[]}}
 interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
-interface Props extends NodeProps {media: Definition; cue?: string; height?: number}
+interface Occlusion {cue: string; image: string; polygon: [number, number][]}
+interface Props extends NodeProps {media: Definition; cue?: string; height?: number; occlusions?: Occlusion[]}
 
 class GifImage extends Rect {
   constructor(props: RectProps, private readonly frame: () => HTMLCanvasElement | null) {super(props);}
@@ -32,12 +33,21 @@ export class KitMedia extends Node {
   private readonly displayHeight: number;
   private readonly cueId = createSignal('');
   private readonly frameIndex = createSignal(0);
+  private readonly masks: Occlusion[];
 
-  constructor({media, cue, height = 340, ...props}: Props) {
+  constructor({media, cue, height = 340, occlusions = [], ...props}: Props) {
     if (!Object.values(definitions).includes(media)) throw Error('Use a verified characterMedia() definition');
     super({...props, key: props.key ?? 'subject:' + media.assetId});
     if (!Number.isFinite(height) || height <= 0) throw Error('KitMedia height must be positive');
     this.definition = media;
+    this.masks = occlusions;
+    for (const {cue, image, polygon} of occlusions) {
+      if (!Object.hasOwn(media.cues, cue) || !images[image]?.startsWith('data:image/png;') ||
+          polygon.length < 3 || polygon.length > 64 ||
+          polygon.some(p => p.length !== 2 || p.some(n => !Number.isFinite(n) || n < 0 || n > 1000))) {
+        throw Error('Invalid occlusion: supply a cue, a rendered PNG ID and 3–64 points in 0..1000');
+      }
+    }
     this.displayHeight = height;
     const initialCue = cue ?? Object.keys(media.cues)[0];
     this.image = new Img({key: this.key + ':frame', height, width: height, src: null});
@@ -90,7 +100,45 @@ export class KitMedia extends Node {
     });
   }
 
-  inspectMedia() {return {assetId: this.definition.assetId, cue: this.cueId(), frame: this.frameIndex()};}
+  private activeMasks() {return this.masks.filter(m => m.cue === this.cueId());}
+
+  // destination-out must affect only this actor's offscreen surface.
+  protected requiresCache(): boolean {
+    return this.masks.length > 0 || super.requiresCache();
+  }
+
+  protected draw(context: CanvasRenderingContext2D): void {
+    super.draw(context);
+    for (const {image, polygon} of this.activeMasks()) {
+      const src = images[image];
+      const pixels = decoded.get(src);
+      const siblings = this.parent()!.children();
+      const matching = siblings.filter((n): n is Img => n instanceof Img && n.src() === src);
+      const node = matching[0];
+      if (!pixels || matching.length !== 1 || node.zIndex() > this.zIndex() ||
+          (node.zIndex() === this.zIndex() && siblings.indexOf(node) >= siblings.indexOf(this))) {
+        throw Error('Place one Img for ' + image + ' as a sibling before the masked KitMedia');
+      }
+      const m = this.worldToLocal().multiply(node.localToWorld());
+      const w = node.width(), h = node.height();
+      context.save();
+      context.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      context.translate(-w / 2, -h / 2);
+      context.beginPath();
+      for (const [x, y] of polygon) context.lineTo(w*x/1000, h*y/1000);
+      context.closePath();
+      context.clip();
+      context.globalCompositeOperation = 'destination-out';
+      context.globalAlpha = node.opacity() * node.alpha();
+      context.drawImage(pixels, 0, 0, w, h);
+      context.restore();
+    }
+  }
+
+  inspectMedia() {
+    return {assetId: this.definition.assetId, cue: this.cueId(), frame: this.frameIndex(),
+      ...(this.masks.length ? {occluders: this.activeMasks().map(m => m.image)} : {})};
+  }
 
   /** Gate separately drawn objects against the EXACT frame currently displayed.
    * Following a tween's raw time would disagree with discretely sampled frames
