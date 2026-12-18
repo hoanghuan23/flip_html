@@ -19,6 +19,8 @@ from .jobs import JobManager, ROOT, now
 from .output_paths import resolve_output
 from .phase_edits import ID, EditConflict, checked_id, read_json, write_json
 from .scripts import ACTIVE, ScriptJobManager
+from .state import job_state
+from .users import worker_env
 from .style_studio import catalog_lock
 
 SUPPORTED_STYLES = LEARNABLE_2D_STYLES
@@ -143,13 +145,11 @@ def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
     if snapshot.get('complete') is False or not snapshot.get('phases'):
         raise EditConflict('Cần bản HTML animation hoàn chỉnh.')
     for kind in ('graphics', 'videos'):
-        for path in (storage / kind).glob('*/job.json'):
-            job = read_json(path)
+        for job in job_state(storage, kind).list():
             if job.get('projectId') == project_id and job.get('status') in ACTIVE:
                 raise EditConflict('Chờ quá trình tạo video hoàn tất.')
     edit = None
-    for path in (storage / 'phase_edits').glob('*/job.json'):
-        row = read_json(path)
+    for row in job_state(storage, 'phase_edits').list():
         if row.get('projectId') == project_id and snapshot_id in row.get('snapshotIds', []):
             edit = row
             break
@@ -314,8 +314,10 @@ def apply_patches(style_id, documents, reply, selected):
 
 
 class SkillImprovementManager(ScriptJobManager):
-    def __init__(self, storage, phase_edits=None):
+    def __init__(self, storage, phase_edits=None, *, shared=None):
         self.storage = storage
+        # Danh mục phong cách dùng chung, nên bản lưu để khôi phục cũng phải ở chỗ chung.
+        self.versions = (shared or storage) / 'style_versions'
         self.phase_edits = phase_edits
         with catalog_lock():
             self.recover_publication()
@@ -336,7 +338,7 @@ class SkillImprovementManager(ScriptJobManager):
         tx = read_json(journal)
         style_id, token = tx['styleId'], checked_id(tx['token'])
         style_files(style_id)
-        archive = self.storage / 'style_versions' / style_id / token
+        archive = self.versions / style_id / token
         receipt = read_json(archive / 'receipt.json')
         config = models.load_style_config()
         committed = any(r['id'] == style_id and r.get('skill_improvement_commit') == token for r in config['styles'])
@@ -355,12 +357,11 @@ class SkillImprovementManager(ScriptJobManager):
         journal.unlink()
 
     def recover_receipts(self):
-        for marker in (self.storage / 'style_versions').glob('*/*/committed.json'):
+        for marker in (self.versions).glob('*/*/committed.json'):
             receipt = read_json(marker.parent / 'receipt.json')
-            path = self.root / checked_id(receipt['sessionId']) / 'job.json'
-            if not path.exists():
+            if not self.state.exists(checked_id(receipt['sessionId'])):
                 continue
-            session = read_json(path)
+            session = self.read(receipt['sessionId'])
             if receipt['requestId'] not in session.get('receipts', []):
                 self.finish_receipt(session, receipt)
                 self.write(session['id'], session)
@@ -398,8 +399,7 @@ class SkillImprovementManager(ScriptJobManager):
         with self.lock, self.phase_lock():
             snapshot, edit = snapshot_context(self.storage, request.projectId, request.snapshotId)
             root_id = edit['rootSnapshotId'] if edit else snapshot.get('rootSnapshotId', snapshot['id'])
-            for path in self.root.glob('*/job.json'):
-                session = read_json(path)
+            for session in self.state.list():
                 if session['projectId'] == request.projectId and session['rootSnapshotId'] == root_id:
                     if session['status'] == 'idle' and not session.get('analysis') and not session.get('operation'):
                         return self.queue(session, 'analyze', uuid.uuid4().hex)
@@ -421,7 +421,7 @@ class SkillImprovementManager(ScriptJobManager):
         if text:
             session['messages'].append({'id': request_id, 'role': 'user', 'text': text, 'analysisId': analysis_id})
         self.write(session['id'], session)
-        self.executor.submit(self.run, session['id'])
+        self.submit_job(session['id'])
         return self.view(session['id'])
 
     def submit(self, session_id, request, *, reanalyze=False):
@@ -466,7 +466,7 @@ class SkillImprovementManager(ScriptJobManager):
             documents = apply_patches(session['styleId'], style['documents'], result['patch'], selected)
             changed = [name for name in documents if documents[name] != style['documents'][name]]
             token = session['operation']['id']
-            archive = self.storage / 'style_versions' / session['styleId'] / token
+            archive = self.versions / session['styleId'] / token
             archive.mkdir(parents=True, exist_ok=True)
             config = models.load_style_config()
             entry = next(r for r in config['styles'] if r['id'] == session['styleId'])
@@ -542,9 +542,11 @@ class SkillImprovementManager(ScriptJobManager):
                         return
                     session = self.update(session_id, status='running', stage='analyzing')
                     operation = session['operation']
+                    env = worker_env(self.state, session_id, database=True)
+                    self.state.hand_off(session_id, self.root / session_id)
                     process = subprocess.Popen([sys.executable, '-u', '-m', 'backend.skill_improvement_worker',
                         str(self.root / session_id)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                        text=True, encoding='utf-8', start_new_session=True)
+                        text=True, encoding='utf-8', start_new_session=True, env=env)
                     self.process, self.process_job_id = process, session_id
                 timer = threading.Timer(1800, lambda p=process: JobManager.kill_process(p))
                 timer.start()

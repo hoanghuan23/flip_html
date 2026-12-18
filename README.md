@@ -201,6 +201,9 @@ Vite chuyển `/api` tới backend ở cổng 8001. `VIDEO_STORAGE_DIR` đổi n
 (mặc định `storage/`). API export sử dụng các preview có `snapshot.json` và ID
 32 ký tự hex đã lưu; CLI bên dưới hỗ trợ mọi thư mục/tên preview hợp lệ.
 
+Mặc định project lưu trạng thái bằng file. Để dùng Postgres và phục vụ nhiều user, xem
+[docs/DATABASE.md](docs/DATABASE.md).
+
 ## Tích hợp giao diện riêng với backend
 
 Luồng tạo video đầy đủ dùng `POST /api/videos`: backend tự tạo kịch bản, đồ họa,

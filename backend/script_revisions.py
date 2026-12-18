@@ -13,9 +13,7 @@ class RevisionConflict(ValueError):
 
 
 def latest_script(manager, project_id):
-    jobs = [json.loads(path.read_text(encoding='utf-8'))
-            for path in manager.root.glob('*/job.json')]
-    return max((job for job in jobs if job.get('projectId') == project_id
+    return max((job for job in manager.state.list() if job.get('projectId') == project_id
                 and job.get('status') == 'succeeded'),
                key=lambda job: job.get('createdAt', job.get('updatedAt', '')), default=None)
 
@@ -43,7 +41,7 @@ def create_revision(manager, request):
     with manager.lock:
         if manager.stopping:
             raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
-        jobs = [json.loads(path.read_text(encoding='utf-8')) for path in manager.root.glob('*/job.json')]
+        jobs = manager.state.list()
         for job in jobs:
             if job.get('projectId') == request.projectId and job.get('requestId') == request.requestId:
                 saved = json.loads((manager.directory(job['id']) / 'revision.json').read_text(encoding='utf-8'))
@@ -95,5 +93,5 @@ def create_revision(manager, request):
         except Exception:
             shutil.rmtree(directory)
             raise
-        manager.executor.submit(manager.run, job_id)
+        manager.submit_job(job_id)
         return job

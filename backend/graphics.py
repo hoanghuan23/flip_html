@@ -13,6 +13,8 @@ from .output_paths import named_output, resolve_output
 from .jobs import JobManager, ROOT, now
 from .models import GraphicsRequest
 from .scripts import ACTIVE, ScriptJobManager, project_script
+from .state import job_state
+from .users import worker_env
 from render_style import load_render_context
 from .still_previews import load_stills
 
@@ -176,7 +178,7 @@ class GraphicsJobManager(ScriptJobManager):
         config = request.model_dump(exclude={'previewOnly'})
         source = resolve_output(self.storage / 'scripts', request.scriptId)
         try:
-            script_job = json.loads((source / 'job.json').read_text(encoding='utf-8'))
+            script_job = job_state(self.storage, 'scripts').read(request.scriptId)
             if script_job['status'] != 'succeeded':
                 raise GraphicsInputError('Kịch bản chưa tạo thành công. Hãy hoàn tất bước 1.')
             if script_job['projectId'] != request.projectId:
@@ -205,8 +207,7 @@ class GraphicsJobManager(ScriptJobManager):
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng.')
             previous = []
-            for path in self.root.glob('*/job.json'):
-                job = json.loads(path.read_text(encoding='utf-8'))
+            for job in self.state.list():
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
                     return job
                 if job.get('key') == key and job['status'] == 'awaiting_confirmation':
@@ -274,7 +275,7 @@ class GraphicsJobManager(ScriptJobManager):
                 job.update(workflow='assets-v1', confirmed=bool(retry and retry.get('confirmed')),
                            sourceSignature=signature(config), previews=load_stills(output))
             self.write(job_id, job)
-            self.executor.submit(self.run, job_id)
+            self.submit_job(job_id)
             return job
 
     def confirm(self, job_id):
@@ -289,8 +290,7 @@ class GraphicsJobManager(ScriptJobManager):
                 raise GraphicsInputError('PNG thành phần chưa sẵn sàng để xác nhận.')
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng.')
-            for path in self.root.glob('*/job.json'):
-                other = json.loads(path.read_text(encoding='utf-8'))
+            for other in self.state.list():
                 if other['id'] != job_id and other['projectId'] == job['projectId'] and other['status'] in ACTIVE:
                     raise GraphicsInputError('Dự án đang có tác vụ đồ họa khác. Hãy chờ hoàn tất.')
             output = resolve_output(self.storage / 'previews', job_id)
@@ -300,7 +300,7 @@ class GraphicsJobManager(ScriptJobManager):
                 raise GraphicsInputError('PNG thành phần thiếu hoặc không hợp lệ. Hãy tạo lại đồ họa.') from error
             job = self.update(job_id, confirmed=True, status='queued', stage='queued',
                               completed=0, total=0, error=None, previews=previews)
-            self.executor.submit(self.run, job_id)
+            self.submit_job(job_id)
             return job
 
     def run(self, job_id):
@@ -318,7 +318,7 @@ class GraphicsJobManager(ScriptJobManager):
                     process = subprocess.Popen(
                         [sys.executable, '-u', '-m', 'backend.graphics_worker', str(output), mode],
                         cwd=ROOT, stdout=subprocess.PIPE, stderr=log,
-                        text=True, encoding='utf-8', start_new_session=True)
+                        text=True, encoding='utf-8', start_new_session=True, env=worker_env(self.state, job_id))
                     self.process = process
                     self.process_job_id = job_id
                 outcome = None

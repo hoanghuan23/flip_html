@@ -12,6 +12,8 @@ import uuid
 
 from .output_paths import resolve_output
 from .models import ExportRequest
+from .state import job_state
+from .users import run_in_slot, worker_env
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,24 +32,21 @@ class JobManager:
         self.jobs = storage / 'exports'
         self.jobs.mkdir(parents=True, exist_ok=True)
         (storage / 'previews').mkdir(parents=True, exist_ok=True)
+        self.state = job_state(storage, 'exports')
         self.lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='render')
         self.process = None
         self.process_job_id = None
         self.stopping = False
         self.event_sink = event_sink
-        for path in self.jobs.glob('*/job.json'):
-            data = json.loads(path.read_text(encoding='utf-8'))
+        for data in self.state.list():
             if data['status'] in ('queued', 'running'):
                 self.update(data['id'], status='failed', stage='failed',
                             error='Máy chủ đã khởi động lại. Hãy thử xuất lại video.')
 
     def read(self, job_id):
         with self.lock:
-            path = self.jobs / job_id / 'job.json'
-            if not path.is_file():
-                raise FileNotFoundError(job_id)
-            return json.loads(path.read_text(encoding='utf-8'))
+            return self.state.read(job_id)
 
     def update(self, job_id, **changes):
         with self.lock:
@@ -69,10 +68,7 @@ class JobManager:
             return job
 
     def write(self, job_id, data):
-        path = self.jobs / job_id / 'job.json'
-        temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
-        temporary.replace(path)
+        self.state.write(job_id, data)
         if self.event_sink:
             self.event_sink(data.get('projectId'))
 
@@ -84,8 +80,7 @@ class JobManager:
             except FileNotFoundError as error:
                 raise PreviewNotFoundError(request.snapshotId) from error
             config = request.config.model_dump()
-            for path in self.jobs.glob('*/job.json'):
-                job = json.loads(path.read_text(encoding='utf-8'))
+            for job in self.state.list():
                 if (job['status'] in ('queued', 'running') and
                         job['snapshotId'] == request.snapshotId and job['config'] == config):
                     return job
@@ -101,7 +96,7 @@ class JobManager:
             if snapshot.get('projectId'):
                 job['projectId'] = snapshot['projectId']
             self.write(job_id, job)
-            self.executor.submit(self.render, job_id)
+            self.executor.submit(run_in_slot, self, 'exports', self.render, job_id)
             return job
 
     def render(self, job_id):
@@ -116,8 +111,8 @@ class JobManager:
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
                        '--input', str(resolve_output(self.storage / 'previews', job['snapshotId'])),
                        '--output', str(output)]
-            tool_env = os.environ.copy()
-            local_tools = self.storage / 'tools'
+            tool_env = worker_env(self.state)
+            local_tools = Path(tool_env.get('VIDEO_TOOLS_DIR') or self.storage / 'tools')
             if os.name == 'nt':
                 binary_root = local_tools / 'video-binaries/node_modules'
                 ffmpeg = binary_root / '@ffmpeg-installer/win32-x64/ffmpeg.exe'
@@ -222,8 +217,7 @@ class JobManager:
             self.stopping = True
             self.kill_process(self.process)
         self.executor.shutdown(wait=True, cancel_futures=True)
-        for path in self.jobs.glob('*/job.json'):
-            job = json.loads(path.read_text(encoding='utf-8'))
+        for job in self.state.list():
             if job['status'] in ('queued', 'running'):
                 self.update(job['id'], status='failed', stage='failed',
                             error='Máy chủ đã dừng. Hãy thử xuất lại video.')

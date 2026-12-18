@@ -1,4 +1,5 @@
 """Private worker protocol: stage/terminal JSON lines, never credentials."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -8,6 +9,7 @@ import plant_kurzge as planner
 from script_analysis import parse_detailed
 from .illustrations import attach_events, validate_events
 from .scripts import project_script, validate_for_ui
+from .state import read_worker_input
 from token_usage import collect_usage
 
 
@@ -27,8 +29,7 @@ def run_script(directory):
         if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
             raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
         content = (directory / 'input.txt').read_text(encoding='utf-8')
-        metadata_path = directory / 'job.json'
-        metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
+        metadata = read_worker_input(directory)
         from render_style import script_planning_rules
         context_path = directory / 'render_config.json'
         context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
@@ -49,9 +50,25 @@ def run_script(directory):
                     return [str(error)]
             return []
 
+        saved_path = directory / 'saved_steps.json'
+        saved = json.loads(saved_path.read_text(encoding='utf-8')) if saved_path.is_file() else {}
+
+        def saved_step(name, identity, compute):
+            """Đầu vào, model và prompt không đổi thì dùng lại JSON đã lưu, không gọi AI."""
+            key = hashlib.sha256(json.dumps([name, planner.MODEL, *identity], ensure_ascii=False).encode()).hexdigest()
+            if key in saved:
+                data = saved[key]
+            else:
+                data = compute()
+                # Kết quả từ chối hoặc lỗi mạng phải được thử lại ở lần sau.
+                if data.get('valid') is False or data == planner.RESEARCH_UNAVAILABLE:
+                    return data
+            emit(savedStep={'name': name, 'hash': key, 'data': data})
+            return data
+
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
-            extra_validate=validate_script, prompt_suffix=prompt_suffix,
+            extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
         )
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []

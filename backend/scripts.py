@@ -16,6 +16,8 @@ from .image_store import resolve_images
 import shutil
 from .illustrations import MENTION
 from .output_paths import named_output, resolve_output
+from .state import job_state
+from .users import run_in_slot, worker_env
 
 ACTIVE = ('queued', 'running')
 
@@ -73,6 +75,7 @@ def validate_for_ui(script):
 class ScriptJobManager:
     def __init__(self, storage: Path, *, kind='scripts', label='kịch bản', event_sink=None):
         self.root = storage / kind
+        self.state = job_state(storage, kind)
         self.label = label
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -81,8 +84,7 @@ class ScriptJobManager:
         self.process_job_id = None
         self.stopping = False
         self.event_sink = event_sink
-        for path in self.root.glob('*/job.json'):
-            data = json.loads(path.read_text(encoding='utf-8'))
+        for data in self.state.list():
             if data['status'] in ACTIVE:
                 self.update(data['id'], status='failed', stage='failed',
                             error=f'Máy chủ đã khởi động lại. Hãy tạo lại {self.label}.')
@@ -92,13 +94,13 @@ class ScriptJobManager:
 
     def read(self, job_id):
         with self.lock:
-            return json.loads((self.directory(job_id) / 'job.json').read_text(encoding='utf-8'))
+            return self.state.read(job_id)
+
+    def submit_job(self, job_id):
+        self.executor.submit(run_in_slot, self, self.root.name, self.run, job_id)
 
     def write(self, job_id, data):
-        path = self.directory(job_id) / 'job.json'
-        temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-        temporary.replace(path)
+        self.state.write(job_id, data)
         if self.event_sink:
             self.event_sink(data.get('projectId'))
 
@@ -126,8 +128,7 @@ class ScriptJobManager:
         with self.lock:
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
-            for path in self.root.glob('*/job.json'):
-                job = json.loads(path.read_text(encoding='utf-8'))
+            for job in self.state.list():
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
                     return job
             images = resolve_images(self.root.parent, request.projectId, request.images, request.content)
@@ -157,7 +158,7 @@ class ScriptJobManager:
             if request.styleId:
                 job['styleId'] = request.styleId
             self.write(job_id, job)
-            self.executor.submit(self.run, job_id)
+            self.submit_job(job_id)
             return job
 
     def run(self, job_id):
@@ -166,12 +167,16 @@ class ScriptJobManager:
             with self.lock:
                 if self.stopping or self.read(job_id)['status'] == 'cancelled':
                     return
-                self.update(job_id, status='running', stage='validating')
+                job = self.update(job_id, status='running', stage='validating')
+                env = worker_env(self.state, job_id)
+                self.state.hand_off(job_id, self.directory(job_id))
+                (self.directory(job_id) / 'saved_steps.json').write_text(
+                    json.dumps(self.state.saved_steps(job.get('projectId')), ensure_ascii=False), encoding='utf-8')
                 worker = 'backend.script_revision_worker' if self.read(job_id).get('baseScriptId') else 'backend.script_worker'
                 process = subprocess.Popen(
                     [sys.executable, '-u', '-m', worker, str(self.directory(job_id))],
                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    text=True, encoding='utf-8', start_new_session=True,
+                    text=True, encoding='utf-8', start_new_session=True, env=env,
                 )
                 self.process = process
                 self.process_job_id = job_id
@@ -180,6 +185,9 @@ class ScriptJobManager:
                 event = json.loads(line)
                 if isinstance(event.get('tokenUsage'), dict):
                     self.update(job_id, tokenUsage=event['tokenUsage'])
+                if event.get('savedStep'):
+                    step = event['savedStep']
+                    self.state.save_step(job_id, step['name'], step['hash'], step['data'])
                 if event.get('stage') in ('validating', 'classifying', 'researching', 'generating', 'normalizing', 'saving'):
                     self.update(job_id, stage=event['stage'])
                 if event.get('status') in ('succeeded', 'rejected', 'failed'):
@@ -234,8 +242,7 @@ class ScriptJobManager:
             self.stopping = True
             JobManager.kill_process(self.process)
         self.executor.shutdown(wait=True, cancel_futures=True)
-        for path in self.root.glob('*/job.json'):
-            job = json.loads(path.read_text(encoding='utf-8'))
+        for job in self.state.list():
             if job['status'] in ACTIVE:
                 self.update(job['id'], status='failed', stage='failed',
                             error=f'Máy chủ đã dừng. Hãy tạo lại {self.label}.')

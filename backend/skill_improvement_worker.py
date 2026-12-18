@@ -8,6 +8,7 @@ import uuid
 import plant_kurzge as planner
 from token_usage import collect_usage
 from .phase_edits import read_json, write_json
+from .state import read_worker_input
 from .jobs import now
 from .skill_improvements import (AnalysisReply, ChatReply, PatchReply, apply_patches,
                                  digest, gather_evidence, style_documents)
@@ -184,7 +185,7 @@ def chat(directory, session, emit, request):
 
 def execute(directory, emit, request=None):
     directory = Path(directory)
-    session = read_json(directory / 'job.json')
+    session = read_worker_input(directory)
     request = request or planner.request_text
     operation = session['operation']
     work = directory / 'operations' / operation['id']

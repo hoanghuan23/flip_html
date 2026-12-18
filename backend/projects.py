@@ -6,6 +6,7 @@ import re
 
 from .scripts import project_script
 from .output_paths import output_id, resolve_output
+from .state import job_state
 
 
 def read_json(path):
@@ -17,11 +18,7 @@ def read_json(path):
 
 
 def records(storage, kind):
-    for path in (storage / kind).glob('*/job.json'):
-        if output_id(path.parent):
-            data = read_json(path)
-            if data.get('id') == output_id(path.parent):
-                yield data
+    yield from job_state(storage, kind).records()
 
 
 def list_projects(storage: Path):

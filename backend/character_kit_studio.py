@@ -20,6 +20,7 @@ from character_library import SHARED_LIBRARY, allocate_character_folder, kit_met
 from .jobs import now
 from .character_kit_gif import export_motion_gif
 from .character_kit_artwork import artwork_framing
+from .users import run_in_slot
 
 BUSY = {'queued', 'running'}
 
@@ -99,6 +100,10 @@ class CharacterKitStudio:
                 except (FileNotFoundError, KeyError, OSError, ValueError):
                     pass  # A damaged old kit must not prevent other kits from loading.
         self.rebuild_library()
+
+    @property
+    def stopping(self):
+        return self.closed
 
     def library_style(self, style_id, kit_id):
         if (not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id)
@@ -557,7 +562,7 @@ class CharacterKitStudio:
         job.update(status='queued', updatedAt=now(), error=None, events=[])
         write_json(directory / 'job.json', job)
         self.rebuild_index(job['styleId'])
-        self.executor.submit(self.work, job['styleId'], job['kitId'])
+        self.executor.submit(run_in_slot, self, 'character_kits', self.work, job['styleId'], job['kitId'])
 
     def prepare_source(self, directory, image):
         """Register the uploaded reference; no reference pose is generated."""

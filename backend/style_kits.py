@@ -85,15 +85,16 @@ def write_metadata(path, item):
     atomic_write(path, json.dumps(item, ensure_ascii=False).encode('utf-8'))
 
 
-def install_style_kit_routes(app, templates: Path):
+def install_style_kit_routes(app, templates):
+    """templates() trả về thư mục của user đang gọi."""
     def directory(style_id, kit_id=None):
         if (not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', style_id)
                 or (style_id != SHARED_LIBRARY
-                    and style_id not in legacy_styles(templates)
+                    and style_id not in legacy_styles(templates())
                     and not any(row['id'] == style_id for row in models.load_style_config()['styles']))):
             raise HTTPException(404, 'Không tìm thấy phong cách.')
-        path = library_root(templates)
-        if path.is_symlink() or not path.resolve().is_relative_to(templates.resolve()):
+        path = library_root(templates())
+        if path.is_symlink() or not path.resolve().is_relative_to(templates().resolve()):
             raise HTTPException(404, 'Không tìm thấy phong cách.')
         return path
 
@@ -138,7 +139,7 @@ def install_style_kit_routes(app, templates: Path):
                 if origin == 'ai':
                     items = manager.generated_items(SHARED_LIBRARY)
                     return {'kits': sorted(items, key=lambda item: (item['createdAt'], item['id']))}
-            root = library_root(templates)
+            root = library_root(templates())
             if origin == 'ai':
                 return {'kits': [json.loads(path.read_text(encoding='utf-8'))
                                  for path in sorted(root.glob('*/ai.json'))]}
@@ -155,7 +156,7 @@ def install_style_kit_routes(app, templates: Path):
             manager = getattr(app.state, 'character_kits', None)
             if manager:
                 manager.rebuild_library()
-            rows = character_catalog(library_root(templates))
+            rows = character_catalog(library_root(templates()))
             return {'characters': [{'id': row['id'], 'name': row['name']} for row in rows]}
         return perform(read)
 
@@ -185,7 +186,7 @@ def install_style_kit_routes(app, templates: Path):
             raw, extension = decode_kit_image(request)
             kit_id = uuid.uuid4().hex
             manager = getattr(app.state, 'character_kits', None)
-            target = allocate_character_folder(templates, request.filename, manager.work_root if manager else None)
+            target = allocate_character_folder(templates(), request.filename, manager.work_root if manager else None)
             item = {'id': kit_id, 'styleId': SHARED_LIBRARY, 'folder': target.name,
                     'name': Path(request.filename).stem.strip()[:80] or 'Ảnh bộ kit',
                     'filename': request.filename, 'format': extension, 'size': len(raw),

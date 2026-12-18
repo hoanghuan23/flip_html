@@ -17,6 +17,7 @@ import motion_canvas_motion as mc
 import plant_kurzge as planner
 from .output_paths import named_output, output_id, resolve_output
 from .phase_edits import read_json, write_json, validate_edit_source
+from .state import read_worker_input
 
 
 class AssetChange(BaseModel):
@@ -257,7 +258,7 @@ def publish(storage, output, session, script, context, changed_index, code, emit
 
 def execute(directory, emit, request=None):
     request = request or planner.request_text
-    session = read_json(directory / 'job.json')
+    session = read_worker_input(directory)
     operation = session['operation']
     storage = directory.parent.parent
     source = resolve_output(storage / 'previews', operation['baseSnapshotId'])
@@ -371,7 +372,7 @@ def run(directory):
         print(json.dumps(event, ensure_ascii=True), flush=True)
     try:
         from token_usage import collect_usage, phase_usage
-        session = read_json(directory / 'job.json')
+        session = read_worker_input(directory)
         with (directory / 'worker.log').open('a', encoding='utf-8') as log, contextlib.redirect_stderr(log):
             # Keep the JSON protocol separate from diagnostics printed by integrations.
             protocol = sys.stdout

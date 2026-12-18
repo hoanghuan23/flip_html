@@ -627,13 +627,17 @@ VIDEO KHÔNG AUDIO / KHÔNG LỜI ĐỌC:
 """
 
 
+RESEARCH_UNAVAILABLE = {'status': 'unverified', 'sources': [],
+                        'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
+
+
 def research_topic(text, *, retries=0, structured_summary=False):
     feedback = ''
     for _ in range(min(retries, 2) + 1):
         try:
             value = extract_json(request_text(RESEARCH_PROMPT + text + feedback))
         except (HTTPError, URLError, TimeoutError):
-            return {'status': 'unverified', 'sources': [], 'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
+            return dict(RESEARCH_UNAVAILABLE)
         except ValueError as error:
             value = None
         if structured_summary and isinstance(value, dict) and isinstance(value.get('summary'), (dict, list)):
@@ -687,7 +691,9 @@ def mode_prompt(kind, text, *, silent=False):
     return template.replace('\nSCHEMA\n', DESIGN_RULES + '\nSCHEMA\n', 1).replace('<<TEXT>>', text)
 
 
-def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None):
+def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None, saved_step=None):
+    saved_step = saved_step or (lambda name, identity, compute: compute())
+
     def stage(name):
         if on_stage:
             on_stage(name)
@@ -698,7 +704,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if sources:
         check_source_limits(sources)
     stage('classifying')
-    validation = validate_input(original)
+    validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
     if not validation["valid"]:
         reason = validation["reason"].strip() or "Không xác định được chủ đề hay mục đích."
         raise InputRejectedError(f"Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}")
@@ -719,7 +725,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     research = {'status': 'not_required', 'sources': []}
     if kind == 'topic':
         stage('researching')
-        research = research_topic(original)
+        research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
     silent = kind == 'visual_script' or bool(sources and not any(s['voiceover'] for s in sources))
     # The renderer suffix also serves standalone revisions. The main prompt
     # already includes the motion contract, so send it only once here.

@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from .output_paths import resolve_output
 from .jobs import JobManager, ROOT, now
 from .scripts import ACTIVE, ScriptJobManager
+from .state import job_state
+from .users import worker_env
 
 ID = r'^[a-f0-9]{32}$'
 
@@ -91,11 +93,10 @@ class PhaseEditManager(ScriptJobManager):
     def __init__(self, storage, *, event_sink=None):
         super().__init__(storage, kind='phase_edits', label='chỉnh sửa phase', event_sink=event_sink)
         self.storage = storage
-        for path in self.root.glob('*/job.json'):
-            session = read_json(path)
+        for session in self.state.list():
             operation = session.get('operation')
             if operation and session['status'] == 'failed':
-                record = path.parent / 'operations' / operation['id'] / 'operation.json'
+                record = self.root / session['id'] / 'operations' / operation['id'] / 'operation.json'
                 if record.exists() and read_json(record).get('status') in ACTIVE:
                     self.record_operation(session, status='failed', error=session.get('error'))
 
@@ -120,12 +121,11 @@ class PhaseEditManager(ScriptJobManager):
             snapshot = read_json(resolve_output(self.storage / 'previews', request.snapshotId) / 'snapshot.json')
             if snapshot.get('projectId') != request.projectId:
                 raise EditConflict('Preview không thuộc dự án hiện tại.')
-            for path in self.root.glob('*/job.json'):
-                session = read_json(path)
+            for session in self.state.list():
                 if session['projectId'] == request.projectId and request.snapshotId in session['snapshotIds']:
                     return session
             succeeded = any(job.get('snapshotId') == request.snapshotId and job.get('status') == 'succeeded'
-                            for job in (read_json(p) for p in (self.storage / 'exports').glob('*/job.json')))
+                            for job in job_state(self.storage, 'exports').list())
             if not succeeded:
                 raise EditConflict('Xuất video thành công trước khi sửa phase.')
             try:
@@ -178,7 +178,7 @@ class PhaseEditManager(ScriptJobManager):
                                       'baseSnapshotId': session['snapshot']['id']})
             self.record_operation(session, status='queued')
             self.write(session_id, session)
-            self.executor.submit(self.run, session_id)
+            self.submit_job(session_id)
             return session
 
     def run(self, session_id):
@@ -191,9 +191,11 @@ class PhaseEditManager(ScriptJobManager):
                 session = self.update(session_id, status='running', stage='analyzing')
                 self.record_operation(session, status='running')
                 operation = session['operation']
+                env = worker_env(self.state, session_id)
+                self.state.hand_off(session_id, self.root / session_id)
                 process = subprocess.Popen([sys.executable, '-u', '-m', 'backend.phase_edit_worker',
                                             str(self.root / session_id)], cwd=ROOT, stdout=subprocess.PIPE,
-                                           stderr=subprocess.DEVNULL, text=True, encoding='utf-8', start_new_session=True)
+                                           stderr=subprocess.DEVNULL, text=True, encoding='utf-8', start_new_session=True, env=env)
                 self.process = process
                 self.process_job_id = session_id
             timer = threading.Timer(1800, lambda: JobManager.kill_process(process))
@@ -256,9 +258,8 @@ class PhaseEditManager(ScriptJobManager):
 
     def close(self):
         super().close()
-        for path in self.root.glob('*/job.json'):
-            session = read_json(path)
+        for session in self.state.list():
             if session.get('operation') and session['status'] == 'failed':
-                record = path.parent / 'operations' / session['operation']['id'] / 'operation.json'
+                record = self.root / session['id'] / 'operations' / session['operation']['id'] / 'operation.json'
                 if record.exists() and read_json(record).get('status') in ACTIVE:
                     self.record_operation(session, status='failed', error=session.get('error'))

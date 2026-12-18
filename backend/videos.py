@@ -35,6 +35,10 @@ class VideoJobManager(ScriptJobManager):
         self.exports = exports
         self.stop_event = threading.Event()
 
+    def submit_job(self, job_id):
+        # Chỉ điều phối các tác vụ con; mỗi loại tác vụ con đã có giới hạn chạy riêng.
+        self.executor.submit(self.run, job_id)
+
     def view(self, job_id):
         job = self.read(job_id)
         for field, manager, key in (
@@ -59,8 +63,7 @@ class VideoJobManager(ScriptJobManager):
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
             from .script_revisions import RevisionConflict
-            for path in self.scripts.root.glob('*/job.json'):
-                pending = json.loads(path.read_text(encoding='utf-8'))
+            for pending in self.scripts.state.list():
                 if (pending.get('projectId') == request.projectId and pending.get('baseScriptId')
                         and pending['status'] in ACTIVE):
                     raise RevisionConflict('Chờ sửa kịch bản hoàn tất trước khi dựng video.')
@@ -71,12 +74,11 @@ class VideoJobManager(ScriptJobManager):
                 if not (self.scripts.directory(request.scriptId) / 'kich_ban.json').is_file():
                     raise ValueError('Không tìm thấy JSON kịch bản đã lưu.')
             previous = []
-            for path in self.root.glob('*/job.json'):
-                job = json.loads(path.read_text(encoding='utf-8'))
+            for job in self.state.list():
                 if job['projectId'] == request.projectId and job['status'] in ACTIVE:
                     return job
                 if job['status'] == 'failed' and (job.get('key') == key or
-                        retry_after_runtime_fix(path.parent, job, payload, context)):
+                        retry_after_runtime_fix(self.directory(job['id']), job, payload, context)):
                     previous.append(job)
             retry = max(previous, key=lambda row: row['updatedAt']) if previous else None
             job_id = retry['id'] if retry else uuid.uuid4().hex
@@ -91,7 +93,7 @@ class VideoJobManager(ScriptJobManager):
             if request.scriptId:
                 job['scriptJobId'] = request.scriptId
             self.write(job_id, job)
-            self.executor.submit(self.run, job_id)
+            self.submit_job(job_id)
             return job
 
     def existing(self, job_id, field, manager):

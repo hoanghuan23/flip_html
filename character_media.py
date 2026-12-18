@@ -16,7 +16,7 @@ from backend.jobs import ROOT, now
 from backend.character_kit.catalog import safe_file
 from image_asset_generator import atomic_write, validate_png
 
-TEMPLATES = ROOT / 'skills' / 'templates'
+TEMPLATES = Path(os.environ.get('VIDEO_TEMPLATES_DIR') or ROOT / 'skills' / 'templates')
 MANIFEST = 'character_media.json'
 
 

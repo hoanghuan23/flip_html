@@ -18,6 +18,7 @@ from . import models
 from .image_store import decode_image
 from .jobs import ROOT, JobManager, now
 from .scripts import ACTIVE, ScriptJobManager
+from .users import worker_env
 from image_asset_generator import atomic_write
 
 WORKER_ROOT = Path(__file__).resolve().parents[1]
@@ -165,7 +166,7 @@ class StyleStudioManager(ScriptJobManager):
             config = models.load_style_config()
             if not any(row['id'] == request.categoryId for row in config['categories']):
                 raise ValueError('Nhóm chủ đề không tồn tại.')
-            drafts = [self.read(path.parent.name) for path in self.root.glob('*/job.json')]
+            drafts = self.state.list()
             matching = [d for d in drafts if d['projectId'] == request.projectId
                         and d.get('sourceStyleId') == request.sourceStyleId and not d.get('archived')]
             if matching and not request.fresh:
@@ -250,7 +251,7 @@ class StyleStudioManager(ScriptJobManager):
             draft.update(revision=draft['revision'] + 1, status='queued', stage='queued', error=None,
                          updatedAt=now(), saved=None)
             self.write(draft_id, draft)
-            self.executor.submit(self.run, draft_id)
+            self.submit_job(draft_id)
             return draft
 
     def run(self, draft_id):
@@ -261,10 +262,12 @@ class StyleStudioManager(ScriptJobManager):
                 if self.stopping:
                     return
                 self.update(draft_id, status='running', stage='analyzing')
+                env = worker_env(self.state, draft_id)
+                self.state.hand_off(draft_id, self.root / draft_id)
                 process = subprocess.Popen([sys.executable, '-u', '-m', 'backend.style_worker',
                                             str(self.root / draft_id)], cwd=WORKER_ROOT,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                           text=True, encoding='utf-8', start_new_session=True)
+                                           text=True, encoding='utf-8', start_new_session=True, env=env)
                 self.process = process
             # Worker diagnostics use a file; only the small JSON protocol goes to stdout.
             outcome = None
