@@ -21,6 +21,10 @@ sides of a character in different layers, even if both are stationary. Use
 separate logical IDs for a seat behind the actor and a desk in front. Specify
 their sizes and screen positions, clear knee space and sole contacts on bare
 floor away from wheels. Preserve unobstructed silhouettes on each layer.
+For separate seated kit poses describe body contacts by anatomy and supporting
+surface. Give approximate framing and furniture footprints in layout. Do not
+prescribe exact joint coordinates in the cue, contacts or individual assets.
+The compositor measures the approved pose and fits separate furniture to it.
 For a foreground PNG partially covering a separate kit character, add to
 scene_design.occlusions one entry per actor and foreground asset, e.g.
 {"actor":"PERSON","occluder":"DESK","behind":"thighs behind apron and near leg",
@@ -237,6 +241,39 @@ def shot_keys(script):
 def kit_layer(phase, actor):
     return next((layer for layer in phase.get('scene_design', {}).get('layers', [])
                  if actor in layer['asset_ids'] and len(layer['asset_ids']) > 1), None)
+
+
+def pose_furniture(script, phase):
+    """Identify independently placeable supports of a stationary seated pose."""
+    cues = phase.get('character_media', [])
+    if len(cues) != 1 or cues[0]['kind'] != 'pose' or cues[0].get('static_composite'):
+        return []
+    cue = cues[0]
+    posture = cue.get('continuity', {})
+    if posture.get('start') != 'sitting' or posture.get('end') != 'sitting':
+        return []
+    design = phase.get('scene_design', {})
+    if not design.get('camera') or phase.get('camera', {}).get('motion', 'static') != 'static':
+        return []
+    layers = design.get('layers', [])
+    separate = {layer['asset_ids'][0] for layer in layers
+                if len(layer['asset_ids']) == 1 and layer['render_mode'] == 'png'}
+    supports = {i['assetId'] for i in cue.get('interactions', [])
+                if i['owner'] == 'scene' and i['relation'] == 'support'}
+    subjects = supports | {cue['assetId']}
+    if not subjects <= separate:
+        return []
+    assets = {a['id']: a for a in script['assets']}
+    if not any(assets[k]['category'] == 'background' for k in supports):
+        return []
+    if any(a['target'] in subjects and a.get('motion') != 'presentation'
+           for a in phase.get('actions', [])):
+        return []
+    # A shared take may depend on the same fixed support across several beats.
+    shots = shot_keys(script)
+    if list(shots.values()).count(shots[phase['id']]) > 1:
+        return []
+    return sorted(k for k in supports if assets[k]['category'] == 'object')
 
 
 def phase_layers(script, phase):

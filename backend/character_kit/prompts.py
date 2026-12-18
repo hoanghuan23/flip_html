@@ -1,5 +1,6 @@
 """Versioned recipes: changing these invalidates the corresponding API cache."""
 import json
+import re
 
 VERSION = 6
 DIRECT_IDENTITY_VERSION = 3
@@ -725,6 +726,23 @@ def composition_prompt(composition):
     if not composition:
         return ''
     if composition.get('shot'):
+        if composition['shot'].get('fit_to_pose'):
+            # Keep descriptions of the gesture and sides. Old scripts also contain
+            # screen coordinates for surfaces that have not been placed yet.
+            shot = composition['shot']
+            contacts = [re.sub(r'\(\s*\d+\s*,\s*\d+\s*\)', '', line)
+                        for line in shot.get('contacts', [])]
+            external = [{k: row[k] for k in ('id', 'name', 'category')} for row in composition['external_assets']]
+            composition = {**composition, 'external_assets': external,
+                           'shot': {**shot, 'contacts': contacts}}
+            return ('\nSHOT COMPOSITION. Generate the seated actor first, at natural kit proportions. '
+                    'Keep joints connected, weight on the hips, knees bent and resting limbs '
+                    'plausible for their intended support. Preserve gaze, handedness, expression, '
+                    'body-to-body contact and any actor-owned props. Draw the complete body even '
+                    'where it will be occluded. Exclude every external asset. Use shot camera '
+                    'perspective. Give no screen coordinates for joints or external contacts. '
+                    'The compositor will fit the separate supports to the painted pose.\n'
+                    + json.dumps(composition, ensure_ascii=False))
         return ('\nSHOT COMPOSITION. The shot camera defines optical perspective and crop. '
                 'VIEW is only the closest library orientation. Preserve the original identity. '
                 'Render only the actor and actor-owned assets on transparent pixels. '

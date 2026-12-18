@@ -268,11 +268,52 @@ class ShotPipelineTests(unittest.TestCase):
                 raise InvalidSupport({**bg, 'path': str(output / bg['file'])})
             return [], {}
         with patch('png_assets.ImageAssetGenerator') as generator, patch('character_media.prepare_media', resolve):
-            generator.return_value.generate.side_effect = files
+            def render(prompt, **kwargs):
+                if 'Correction:' in prompt:
+                    return files[2]
+                return files[1] if '"id": "room"' in prompt else files[0]
+
+            generator.return_value.generate.side_effect = render
             result = PNGAssetLibrary(kit_shot(), self.output, style_context=self.context).prepare()
             self.assertEqual(generator.return_value.generate.call_count, 3)
             self.assertEqual(generator.return_value.generate.call_args.kwargs['reference_images'], [])
             self.assertEqual((self.output / result.metadata[1]['file']).read_bytes(), png('green'))
+
+    def test_seated_pose_precedes_separate_assets_and_only_bad_prop_is_rebuilt(self):
+        script = kit_shot()
+        phase = script['phases'][0]
+        phase['character_media'][0]['interactions'][1]['relation'] = 'support'
+        script['assets'].append(dict(script['assets'][1], id='laptop', name='Computer'))
+        phase['scene_design']['layers'].append(dict(phase['scene_design']['layers'][1],
+            id='computer', asset_ids=['laptop'], description='Open portable computer'))
+        phase['character_media'][0]['interactions'].append(
+            dict(assetId='laptop', relation='independent', owner='scene', start=0, end=1))
+        phase['scene_design']['contacts'] = ['actor elbow (1005,640) on support']
+        files = []
+        for color in ('blue', 'green', 'red', 'yellow'):
+            path = self.root / (color + '.png')
+            path.write_bytes(png(color))
+            files.append((path, {}))
+        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
+            def generate(style, kit, cue, *args, **kwargs):
+                api.return_value.generate.assert_not_called()
+                self.assertNotIn('sceneReferences', cue)
+                self.assertEqual(cue['composition']['shot']['fit_to_pose'], ['support'])
+                return {'status': 'review_passed', 'kind': 'pose', 'image': 'source.png', 'description': 'Sitting'}
+            api.return_value.generate.side_effect = files
+            vision.return_value.vision.side_effect = [
+                {'passed': False, 'issues': [dict(target='laptop', severity='error', detail='Miniature scene')]},
+                {'passed': True, 'issues': []}]
+            with patch('character_media._generate', side_effect=generate) as gen:
+                library = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+            gen.assert_called_once()
+            calls = api.return_value.generate.call_args_list
+            self.assertEqual(len(calls), 4)
+            self.assertIn('Miniature scene', calls[-1].args[0])
+            self.assertIn('"id": "laptop"', calls[-1].args[0])
+            self.assertNotIn(phase['scene_design']['layout'], calls[-1].args[0])
+            laptop = next(row for row in library.metadata if row['id'] == 'laptop')
+            self.assertEqual((self.output / laptop['file']).read_bytes(), png('yellow'))
 
     def test_reviewed_full_shot_fills_browser_frame_without_stretching_or_duplicate_assets(self):
         import motion_canvas_motion as mc

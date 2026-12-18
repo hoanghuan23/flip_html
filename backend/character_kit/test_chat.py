@@ -284,6 +284,20 @@ class ChatTests(unittest.TestCase):
             self.assertIn('oblique', prompt)
             self.assertEqual(any(p.name.startswith('scene_reference_') for p in images), step == 'chat_plan')
 
+    def test_seated_pose_is_judged_before_screen_coordinates(self):
+        composition = {'version': 2, 'shot': {'camera': {'orientation': 'front'},
+                       'contacts': ['Elbow (1005,640) rests on DESK.'], 'fit_to_pose': ['DESK']},
+                       'external_assets': [{'id': 'DESK', 'category': 'object', 'name': 'Desk',
+                                            'description': 'Top at y=615..760'}]}
+        self.chat(text='Ngồi chống cằm', composition=composition, sourceOnly=True)
+        for label in ('chat_plan', 'chat_pose', 'chat_review'):
+            prompt, _ = self.service.requests[label]
+            self.assertNotIn('1005,640', prompt)
+            self.assertNotIn('615..760', prompt)
+            self.assertIn('rests on DESK', prompt)
+        self.assertIn('ISOLATED POSE REVIEW', self.service.requests['chat_review'][0])
+        self.assertIn('1005,640', composition['shot']['contacts'][0])
+
     def test_v2_held_phone_and_support_reference_reach_all_stages(self):
         import hashlib
         scene = self.root / 'room.png'

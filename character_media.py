@@ -294,12 +294,17 @@ def composition_for_cue(script, phase, cue):
             'included_assets': [definition(aid) for aid in sorted(included_ids)],
             'interactions': cue['interactions'], 'continuity': cue['continuity']}
     design = phase.get('scene_design', {})
-    from scene_design import actor_occlusions, camera_context
+    from scene_design import actor_occlusions, camera_context, pose_furniture
     occlusions = actor_occlusions(phase, cue['assetId'])
     if design.get('camera') or occlusions:
         result['shot'] = {**camera_context(phase), 'contacts': design.get('contacts', [])}
         if occlusions:
             result['shot']['occlusions'] = occlusions
+        furniture = pose_furniture(script, phase)
+        if furniture:
+            from contact_alignment import enabled
+            if enabled():
+                result['shot']['fit_to_pose'] = furniture
     if cue.get('static_composite'):
         result['static_composite'] = cue['static_composite']
         result['continuity'] = {**cue['continuity'], 'instruction': cue['static_composite']['description']}
@@ -654,7 +659,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if composition and composition.get('static_composite'):
                 media_cue['description'] = composition['static_composite']['description']
             # Only verified, locally generated scene PNGs may become references.
-            if composition and composition.get('version') == 2:
+            if (composition and composition.get('version') == 2
+                    and not composition.get('shot', {}).get('fit_to_pose')):
                 support_ids = {row['assetId'] for row in cue['interactions']
                                if row['relation'] == 'support'
                                and (row['owner'] == 'scene' or not composition.get('static_composite'))}
@@ -674,6 +680,9 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         ref.update(layerId=row['assetId'], assetIds=sorted(members))
                     refs.append(ref)
                 if refs:
+                    # Prefer direct physical supports over a floor-only background.
+                    objects = {r['id'] for r in composition['external_assets'] if r['category'] == 'object'}
+                    refs.sort(key=lambda r: not objects.intersection(r.get('assetIds', [r['assetId']])))
                     media_cue['sceneReferences'] = refs[:2]
                     composition = {**composition, 'support_references': [
                         {key: row[key] for key in ('assetId', 'sha256', 'layerId', 'assetIds') if key in row}

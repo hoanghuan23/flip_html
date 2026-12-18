@@ -382,6 +382,13 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     review_prompt += motion_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += scene_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += prompts.PRACTICAL_REVIEW
+    if (request.get('composition') or {}).get('shot', {}).get('fit_to_pose'):
+        review_prompt += (
+            '\nISOLATED POSE REVIEW. Reject broken anatomy, wrong posture or gesture, '
+            'missed contact between body parts, wrong ownership, missing actor-owned props '
+            'and identity defects. External furniture and floor have no final position yet. '
+            'Do not project joints onto scene coordinates or fail the pose for estimated '
+            'external gaps. Judge physical contact with scene layers only in the final composite.')
     if (root / '_internal/direct_identity_version.json').is_file():
         review_prompt += prompts.DIRECT_ANIMAL_MOTION
     review_image = static_review_reference(raw, turn / 'pose_review.png') if static_composite else pose_path

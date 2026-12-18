@@ -145,6 +145,55 @@ class ContactTests(unittest.TestCase):
         self.assertEqual(list(map(round, fit['position'])), [40, -24])
         self.assertLess(max(fit['residual_px']), 8)
 
+    def test_seat_and_desk_follow_measured_pose_without_scaling_to_script_joints(self):
+        from PIL import Image
+        pose = Image.new('RGBA', (768, 1024))
+        pose.paste('black', (209, 151, 576, 926))
+        furniture = {'seat': Image.new('RGBA', (600, 960), 'orange'),
+                     'desk': Image.new('RGBA', (1860, 680), 'brown')}
+        measured = contacts.SeatedAlignment(
+            centerX=1110, bottomY=955, visibleHeight=630, soles=[[330, 903], [680, 903]],
+            furniture=[dict(image='seat', contact='hip', actor=[505, 688], surface=[500, 565],
+                            baseY=894, floorY=955),
+                       dict(image='desk', contact='elbow', actor=[290, 624], surface=[350, 225],
+                            baseY=935, floorY=965)], guidance='Keep both feet clear.')
+        solved = contacts._seat_fit(measured, pose, furniture)
+        self.assertTrue(any(row['layers'] == ['seat', 'desk'] for row in solved['legOverlaps']))
+        self.assertAlmostEqual(solved['fit']['height'], 1024*630/775, delta=.1)
+        self.assertAlmostEqual(solved['anchors'][-1]['target'][1], 722, delta=1)
+        for obj, placement, anchor in zip(measured.furniture, solved['placements'], solved['anchors'][2:]):
+            width, height = placement['width'], placement['height']
+            x, y = placement['position']
+            self.assertAlmostEqual(width / height, furniture[obj.image].width / furniture[obj.image].height, places=3)
+            self.assertAlmostEqual(y+540+(obj.baseY/1000-.5)*height, obj.floorY, delta=.1)
+            self.assertAlmostEqual(y+540+(obj.surface[1]/1000-.5)*height, anchor['target'][1], delta=.15)
+            self.assertAlmostEqual(x+960+(obj.surface[0]/1000-.5)*width, anchor['target'][0], delta=.15)
+        measured.occlusions = [contacts.Occlusion(image='desk', polygon=[
+            [220, 150], [890, 150], [890, 660], [220, 660]])]
+        with self.assertRaisesRegex(ValueError, 'mặt nạ che điểm tựa'):
+            contacts._seat_fit(measured, pose, furniture)
+        measured.furniture[0].baseY = 400
+        with self.assertRaisesRegex(ValueError, 'thấp hơn'):
+            contacts._seat_fit(measured, pose, furniture)
+
+    def test_seated_alignment_retries_missing_support_and_uses_physical_id(self):
+        self.saved.clear()
+        self.saved.update(frames=['pose'], composition={'shot': {'fit_to_pose': ['support']}})
+        self.cue['interactions'][1]['relation'] = 'support'
+        self.assets = [self.asset('pose', 'actor', png('blue'), role='kit_media_frame'),
+                       self.asset('room', 'room', png('red')),
+                       self.asset('variant', 'support', png('yellow'))]
+        answer = dict(centerX=950, bottomY=900, visibleHeight=550, soles=[[450, 860], [550, 860]],
+                      furniture=[dict(image='variant', contact='hip', actor=[500, 650], surface=[500, 450],
+                                      baseY=875, floorY=900)], guidance='Seat behind the actor')
+        request = Mock(side_effect=[json.dumps(dict(answer, furniture=[dict(answer['furniture'][0], image='wrong')])),
+                                    json.dumps(answer)])
+        plan = self.plan(request)
+        self.assertEqual(plan['measurements'][0]['placements'][0]['image'], 'variant')
+        self.assertIn('fitToPose', contacts.instructions(plan))
+        self.assertEqual(self.plan(request), plan)
+        self.assertEqual(request.call_count, 2)
+
     def browser(self, command, *, payload, timeout):
         folder = Path(payload['reviewDir'])
         folder.mkdir(parents=True, exist_ok=True)
