@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -46,7 +47,11 @@ class StillGenerationTests(unittest.TestCase):
 
             def progress(stage, completed, total):
                 rows = load_stills(output)
-                events.append((stage, completed, total, sum(row['complete'] for row in rows)))
+                ready = {asset['id'] for row in rows for asset in row['assets']}
+                self.assertEqual(len(ready), completed)
+                self.assertEqual(rows[0]['complete'], {'DESERT', 'CLOUD'} <= ready)
+                self.assertEqual(rows[1]['complete'], {'DESERT', 'CACTUS'} <= ready)
+                events.append((stage, completed, total))
                 self.assertFalse(list(output.glob('*.preview.png')))
                 self.assertFalse(list(output.glob('*.html')))
                 self.assertFalse((output / 'assets/audio').exists())
@@ -56,8 +61,7 @@ class StillGenerationTests(unittest.TestCase):
                 self.assertEqual(generate.call_count, 3)
                 build_stills(script, output, load_render_style('character-cartoon'), lambda *args: None)
                 self.assertEqual(generate.call_count, 3)
-            self.assertEqual(events, [('stills', 0, 3, 0), ('stills', 1, 3, 0),
-                                      ('stills', 2, 3, 1), ('stills', 3, 3, 2)])
+            self.assertEqual(events, [('stills', n, 3) for n in range(4)])
             rows = load_stills(output, complete=True)
             self.assertEqual([[a['assetId'] for a in row['assets']] for row in rows],
                              [['DESERT', 'CLOUD'], ['DESERT', 'CACTUS']])
@@ -146,7 +150,9 @@ class StillApiTests(unittest.TestCase):
                 self.assertEqual(self.client.post(f"/api/graphics/{self.job['id']}/confirm").status_code, 409)
                 if fail_early:
                     raise ValueError('Interrupted after phase one')
-        with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())):
+        # These API scenarios interrupt specifically after the first phase.
+        with patch.dict(os.environ, IMAGE_MAX_WORKERS='1'), \
+                patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())):
             build_stills(review_script(), self.output, load_render_style('character-cartoon'), progress)
         self.manager.update(self.job['id'], status='awaiting_confirmation', stage='awaiting_confirmation')
 

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 from pydantic import Field, model_validator
 
 from backend.character_kit.models import Review, StrictModel
@@ -46,6 +46,112 @@ class Alignment(StrictModel):
     anchors: list[Anchor] = Field(max_length=12)
     guidance: str = Field(min_length=1, max_length=1500)
     occlusions: list[Occlusion] = Field(default_factory=list, max_length=16)
+
+
+Unit = Annotated[float, Field(ge=0, le=1000)]
+Point = Annotated[list[Unit], Field(min_length=2, max_length=2)]
+
+
+class FurnitureContact(StrictModel):
+    image: str
+    contact: str = Field(min_length=1, max_length=180)
+    actor: Point
+    surface: Point
+    baseY: Unit
+    floorY: float = Field(gt=0, le=1080)
+    exposed: bool = True
+
+
+class SeatedAlignment(StrictModel):
+    centerX: float = Field(ge=0, le=1920)
+    bottomY: float = Field(gt=0, le=1080)
+    visibleHeight: float = Field(ge=20, le=1080)
+    soles: list[Point] = Field(min_length=1, max_length=8)
+    furniture: list[FurnitureContact] = Field(min_length=1, max_length=12)
+    guidance: str = Field(min_length=1, max_length=1500)
+    occlusions: list[Occlusion] = Field(default_factory=list, max_length=16)
+
+
+def _leg_overlaps(layers, top, bottom):
+    """Flag merged silhouettes in the shin band for layout repair, allowing perspective."""
+    warnings = []
+    masks = {}
+    for name, image, x, y, scale in layers:
+        # Sample a common canvas strip. Avoid the seat, apron and ground shadows.
+        band = image.getchannel('A').transform(
+            (1920, bottom-top), Image.Transform.AFFINE,
+            (1/scale, 0, -x/scale, 0, 1/scale, (top-y)/scale))
+        mask = band.point(lambda a: 255 if a >= 192 else 0)
+        for other, previous in masks.items():
+            overlap = ImageChops.multiply(previous, mask)
+            box = overlap.getbbox()
+            if box and overlap.histogram()[255] >= 4*(bottom-top):
+                warnings.append({'layers': [other, name], 'region': [box[0], top+box[1], box[2], top+box[3]]})
+        masks[name] = mask
+    return warnings
+
+
+def _seat_fit(result, actor, furniture):
+    """Project a whole pose first, then fit each support between its contact and floor."""
+    if sorted(c.image for c in result.furniture) != sorted(furniture):
+        raise ValueError('Cần một điểm tựa chính cho mỗi ảnh đồ nội thất tách riêng.')
+    w, h = actor.size
+    alpha = actor.getchannel('A')
+    left, top, right, bottom = alpha.point(lambda a: 255 if a >= 128 else 0).getbbox() or alpha.getbbox()
+    scale = result.visibleHeight / (bottom - top)
+    x = result.centerX - (left + right) / 2 * scale
+    y = result.bottomY - bottom * scale
+    if x + left*scale < 0 or x + right*scale > 1920 or y + top*scale < 0:
+        raise ValueError('Điều chỉnh khung để thấy toàn bộ nhân vật.')
+
+    def painted(image, point):
+        u, v = (round(n * length / 1000) for n, length in zip(point, image.size))
+        tol = max(2, round(max(image.size)*.015))
+        if image.getchannel('A').crop((u-tol, v-tol, u+tol+1, v+tol+1)).getextrema()[1] < 8:
+            raise ValueError(f'Điểm {point} nằm trong vùng trong suốt. Đo lại trên toàn ảnh.')
+
+    anchors, placements = [], []
+    layers = [('actor', actor, x, y, scale)]
+
+    def project(point, contact):
+        painted(actor, point)
+        u, v = x + point[0]*w*scale/1000, y + point[1]*h*scale/1000
+        anchors.append(dict(contact=contact, actor=point, target=[round(u, 1), round(v, 1)]))
+        return u, v
+
+    for point in result.soles:
+        project(point, 'sole on floor')
+    for c in result.furniture:
+        image = furniture[c.image]
+        painted(image, c.surface)
+        u, v = project(c.actor, c.contact)
+        if c.exposed:
+            for mask in result.occlusions:
+                if mask.image == c.image:
+                    region = Image.new('1', (1001, 1001))
+                    ImageDraw.Draw(region).polygon([tuple(p) for p in mask.polygon], fill=1)
+                    if region.getpixel(tuple(map(round, c.surface))):
+                        raise ValueError(f'{c.image}: mặt nạ che điểm tựa cần thấy {c.surface}. '
+                                         'Sửa đường bao để lộ chi đang tỳ lên bề mặt.')
+        if c.baseY <= c.surface[1] or c.floorY <= v:
+            raise ValueError(f'{c.image}: chân đồ vật phải thấp hơn điểm tựa.')
+        height = (c.floorY - v) * 1000 / (c.baseY - c.surface[1])
+        width = height * image.width / image.height
+        if not (20 <= height <= 4320 and 20 <= width <= 7680):
+            raise ValueError(f'{c.image}: kiểm tra lại mặt tựa và đáy chân.')
+        layers.append((c.image, image, u-c.surface[0]*width/1000,
+                       v-c.surface[1]*height/1000, height/image.height))
+        placements.append(dict(image=c.image, width=round(width, 1), height=round(height, 1),
+                               position=[round(u + (.5-c.surface[0]/1000)*width - 960, 1),
+                                         round(v + (.5-c.surface[1]/1000)*height - 540, 1)]))
+    low = max(a['target'][1] for a in anchors[len(result.soles):])
+    span = result.bottomY - low
+    if span <= 0:
+        raise ValueError('Điểm tựa của người ngồi phải cao hơn đế chân.')
+    warnings = _leg_overlaps(layers, int(low + .60*span), round(low + .74*span)) if span >= 8 else []
+    return {'anchors': anchors, 'placements': placements, 'legOverlaps': warnings,
+            'fit': {'height': round(h*scale, 1),
+                    'position': [round(x+w*scale/2-960, 1), round(y+h*scale/2-540, 1)]}}
 
 
 class ContactMismatch(ValueError):
@@ -139,7 +245,27 @@ For a separate movable prop explain where it must be placed. For travel use one 
 instant and explain trajectory. Choose plausible targets consistent with ONE uniform actor scale,
 keeping the actor in the frame. Maintain plausible scale relative to furniture. Place soles
 on exposed floor clear of wheels. Use [] for anchors only if there is no physical support.
-Inspect depth even in legacy merged scenery. For each foreground object partially covering
+"""
+
+MEASURE_SEATED = """Measure a separately painted seated actor and free-standing furniture.
+Each blue outline encloses a COMPLETE PNG, transparent margins included. Measure all
+actor points, soles, furniture surface points and baseY in 0..1000 relative to their
+own tile, top-left origin. Use actual paint, never infer joints from script coordinates.
+In 1920x1080 scene pixels choose centerX of the visible actor, bottomY at the soles,
+and visibleHeight from head to feet, preserving the intended framing and floor.
+List both soles. For each physical image in fitToPose give ONE primary contact:
+actor = underside of hip or resting elbow, surface = matching usable point INSIDE
+seat cushion or desktop, baseY = lowest load-bearing foot of that furniture in
+its own tile excluding shadow, floorY = projected floor for that foot in SCENE pixels.
+Set exposed=true when that contact must be visible (e.g. elbow on desk). Its surface
+point must be outside that object's mask. Shape the mask around resting limbs.
+Choose a surface point that leaves space for other contacts, knees, shins and feet.
+Keep furniture legs clear of each other. Fit neighboring props such as the laptop to
+the resulting surface. Explain secondary contacts and depth in guidance. The renderer
+solves all sizes and positions. Script joint coordinates and prop bounds are estimates.
+"""
+
+MEASURE_DEPTH = """Inspect depth even in legacy merged scenery. For each foreground object partially covering
 the actor, return occlusions with the EXACT physical PNG image ID and a simple polygon
 outlining only its near surfaces. Polygon points are [x,y] in 0..1000 relative to that
 PNG tile INCLUDING margins, top left origin, independent of its placement. The mask uses
@@ -151,7 +277,7 @@ No stretching. Report guidance in Vietnamese. Return JSON only.
 """
 
 
-def _measure(output, folder, phase, cue, actor, supports, request, rules):
+def _measure(output, folder, phase, cue, actor, supports, request, rules, fit_ids=()):
     with _read(output, actor) as image:
         size = image.size
         count = image.n_frames
@@ -160,6 +286,7 @@ def _measure(output, folder, phase, cue, actor, supports, request, rules):
             image.seek(n)
             tiles.append((f"Actor {cue['assetId']} frame {n+1}/{count}", image.convert('RGBA')))
     actor_image = _board(tiles, len(tiles), (432, 576))
+    pose = tiles[0][1]
     tiles = []
     for row in supports:
         with _read(output, row) as image:
@@ -173,13 +300,24 @@ def _measure(output, folder, phase, cue, actor, supports, request, rules):
                'contacts': phase.get('scene_design', {}).get('contacts', []),
                'supports': [{'image': r['id'], 'members': r.get('asset_ids') or [r['assetId']]}
                             for r in supports]}
-    prompt = MEASURE + json.dumps(context, ensure_ascii=False) + '\n' + json.dumps(Alignment.model_json_schema())
+    schema = Alignment
+    if fit_ids:
+        furniture = {name: tile for (name, tile), row in zip(tiles, supports) if row['assetId'] in fit_ids}
+        if len(furniture) != len(fit_ids):
+            raise ValueError('Thiếu ảnh vật đỡ độc lập để căn theo tư thế.')
+        context['fitToPose'] = list(furniture)
+        schema = SeatedAlignment
+    prompt = ((MEASURE_SEATED if fit_ids else MEASURE) + MEASURE_DEPTH
+              + json.dumps(context, ensure_ascii=False) + '\n' + json.dumps(schema.model_json_schema()))
     key = hashlib.sha256(prompt.encode()+actor_image+scene_image).hexdigest()
     path = folder / f'anchors_{key}.json'
     sources = {r['image']: r['members'] for r in context['supports']}
 
+    solved = {}
     def check(result):
-        if not result.anchors and any(i['relation'] == 'support' and i['owner'] == 'scene'
+        if fit_ids:
+            solved.update(_seat_fit(result, pose, furniture))
+        elif not result.anchors and any(i['relation'] == 'support' and i['owner'] == 'scene'
                                       for i in cue['interactions']):
             raise ValueError('Thiếu điểm tiếp xúc với vật đỡ.')
         covered = set()
@@ -192,12 +330,14 @@ def _measure(output, folder, phase, cue, actor, supports, request, rules):
             raise ValueError('Thiếu mặt nạ cho lớp tiền cảnh ' + ', '.join(sorted(missing)))
 
     if path.is_file():
-        result = Alignment.model_validate_json(path.read_bytes())
+        result = schema.model_validate_json(path.read_bytes())
         check(result)
     else:
-        result = _inspect(request, prompt, images, Alignment, check)
+        result = _inspect(request, prompt, images, schema, check)
         atomic_write(path, result.model_dump_json(indent=2).encode())
-    return {**context, **result.model_dump(), 'fit': _fit(result.anchors, size)}, images
+    if not fit_ids:
+        solved['fit'] = _fit(result.anchors, size)
+    return {**context, **result.model_dump(), **solved}, images
 
 
 def prepare(output, phase, index, assets, media, request):
@@ -229,7 +369,8 @@ def prepare(output, phase, index, assets, media, request):
         if not supports:
             continue
         actor = by_id[saved.get('gif') or saved['frames'][0]]
-        result, images = _measure(Path(output), folder, phase, cue, actor, supports, request, rules)
+        result, images = _measure(Path(output), folder, phase, cue, actor, supports, request, rules,
+                                  composition.get('shot', {}).get('fit_to_pose', []))
         measurements.append(dict(result, cueId=cue['media_id']))
         if len(attachments) < 4:
             attachments.extend(images)
@@ -269,13 +410,23 @@ def instructions(plan):
                  'are relative to the complete PNG in 0..1000. Refine the near edges if needed. '
                  'Never split or duplicate a GIF. Example prop with measured values: occlusions={'
                  + json.dumps(masks) + '}\n')
+    if any(m.get('placements') for m in plan['measurements']):
+        depth += ('\nFor fitToPose, use fit.height and fit.position on KitMedia and the computed '
+                  'placements on the corresponding full Img nodes. These are already Motion Canvas '
+                  'sizes and centered positions. They supersede screenplay coordinates. '
+                  'Keep the actor intact, align secondary props to the resulting surfaces. '
+                  'To repair a contact, adjust the furniture surface or uniform scale about its '
+                  'floor contact. legOverlaps flags shared opaque pixels in the shin area, in '
+                  'top-left scene pixels. Resolve distracting overlaps by choosing a different '
+                  'point on the same support surface or refining the furniture floor depth '
+                  'while preserving contact. Keep furniture legs distinct from knees and soles.\n')
     return (depth + '\nCONTACT ALIGNMENT: The attached actor and support image pairs follow cue order '
             '(first two cues). Use actual painted geometry over approximate screenplay positions. '
             'actor coordinates are normalized 0..1000 including margins, target coordinates are '
-            '1920x1080 top left. fit is a least squares estimate for KitMedia height and centered '
+            '1920x1080 top left. fit supplies KitMedia height and centered '
             'Motion Canvas position. Do not subtract the screen center from fit.position again. '
             'If fit is null use the anchor and an appropriate height to solve for the position. '
-            'Inspect residual_px and refine against real surfaces. Preserve '
+            'Inspect residual_px when present and refine against real surfaces. Preserve '
             'motion, use a uniform scale and respect contact intervals. Never warp the actor or '
             'move the entire scene to fake alignment.\n' + json.dumps(plan['measurements'], ensure_ascii=False))
 
@@ -321,6 +472,9 @@ def _review_frames(output, folder, plan, report, request, times, name):
               'meet exposed floor clear of chair wheels, props touch the correct hand, and scale '
               'is plausible relative to furniture. Check depthRules and sight lines. Near table '
               'legs and aprons must cover the correct parts of the seated body. Reject reversed '
+              'depth between furniture legs, merged leg silhouettes that look like a single '
+              'support, detached or displaced shins and implausible hip-to-knee alignment. '
+              'Check separate secondary props rest on actual surfaces. Reject reversed '
               'depth, clipped visible limbs, cutout seams and feet resting on casters '
               'where applicable. Only judge contacts active at that time. Allow intentional motion, '
               'perspective, and foot lift during a gait. '

@@ -1,15 +1,22 @@
 """PNG generation and immutable asset manifests for Motion Canvas scenes."""
 import base64
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 import copy
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
+import time
+from uuid import uuid4
 from PIL import Image, ImageOps
 
-from image_asset_generator import ImageAssetGenerator, validate_png, atomic_write
+from image_asset_generator import ImageAssetGenerator, ImageServiceError, validate_png, atomic_write
 from backend.illustrations import uploaded_background
+from backend.output_paths import output_id
 from scene_logic import REAL_WORLD_RULES
 from render_style import style_prompt, load_render_style
 
@@ -175,7 +182,8 @@ def image_specs(script):
         separate.update(item['assetId'] for cue in phase.get('character_media', [])
                         for item in cue.get('interactions', []) if item['owner'] == 'scene')
     omitted = grouped - separate
-    from scene_design import image_layers
+    from scene_design import image_layers, pose_furniture
+    seated = {p['id'] for p in script['phases'] if pose_furniture(script, p)}
     # A shared image must meet the strictest alignment requirements of all its uses.
     standalone = {p['id'] for p in script['phases']
                   if len(p.get('scene_design', {}).get('layers', [])) == 1
@@ -184,6 +192,10 @@ def image_specs(script):
         if asset['source_id'] in omitted:
             continue
         background = asset["category"] == "background"
+        if (asset['category'] in ('object', 'background') and seated.intersection(asset['phase_ids'])
+                and not asset.get('included_assets') and not asset.get('poses')
+                and 'illustration_number' not in asset):
+            asset['separate_layer'] = True
         if background and asset.get('kit_actor') and standalone.issuperset(asset['phase_ids']):
             asset['standalone_shot'] = True
         sizes = re.findall(r"(\d+)\s*[x×]\s*(\d+)", asset.get("description", ""))
@@ -361,7 +373,8 @@ def _generate_kit_layer(generator, output, asset, source, prompt):
 
 def asset_prompt(script, asset, pose, style_context=None):
     from render_style import image_style_prompt
-    if (asset.get('included_assets') or any(v.get('foreground') for v in asset.get('camera_views', []))
+    if (asset.get('separate_layer') or asset.get('included_assets')
+            or any(v.get('foreground') for v in asset.get('camera_views', []))
             or (asset.get('explicit_membership') and asset['category'] == 'background'
                 and 'illustration_number' not in asset)):
         return _layer_prompt(asset, style_context)
@@ -454,6 +467,133 @@ def refresh_kit_layers(script, context, output, existing):
     return result
 
 
+def _check_layers(output, specs, rows):
+    """Check the background and props no longer shown to the pose planner."""
+    from backend.character_kit.chat import InvalidSupport
+    from backend.character_kit.models import Review
+    from backend.character_kit.pipeline import Service
+    from token_usage import usage_stage
+    props = {s['id']: [s['category'], s['name']] for s in specs if s.get('separate_layer')}
+    candidates = [r for r in rows if r['id'] in props]
+    for start in range(0, len(candidates), 5):
+        batch = candidates[start:start+5]
+        label = 'props_' + str(start)
+        prompt = ('Check separate images in this exact order. A background contains only the '
+                  'unoccupied environment. Each transparent prop contains only its named object. '
+                  'Reject a miniature scene inside a prop, people, duplicate furniture, '
+                  'missing object or another layer painted into it. Ignore placement, scale, '
+                  'empty margins and small shadows. For each error use the exact image ID as '
+                  'issue.target. Report in Vietnamese.\n'
+                  + json.dumps([[r['id'], props[r['id']]] for r in batch], ensure_ascii=False))
+        with usage_stage('images'):
+            report = Service(output / 'kit_reviews', resume=True).vision(
+                label, prompt, [output / r['file'] for r in batch], Review)
+        for issue in report['issues']:
+            if issue['severity'] == 'error':
+                row = next((r for r in batch if r['id'] == issue['target']), None)
+                if not row:
+                    raise ValueError('Không xác định được ảnh đạo cụ lỗi. ' + issue['detail'])
+                raise InvalidSupport({**row, 'path': str((output / row['file']).resolve()),
+                                      'detail': issue['detail']})
+        if not report['passed']:
+            raise ValueError('Ảnh đạo cụ chưa đạt. ' + report['summary'])
+
+
+def _preview_generator(output):
+    scope = output_id(output)
+    if not scope:
+        # CLI previews have no job ID. Keep their scope stable across --resume.
+        marker = output / '.image-render-id'
+        if not marker.exists():
+            atomic_write(marker, uuid4().hex.encode())
+        scope = marker.read_text(encoding='ascii')
+    return ImageAssetGenerator(output / 'generated_images', resume=True, request_scope=digest(scope)[:32])
+
+
+def _image_workers():
+    value = os.getenv('IMAGE_MAX_WORKERS', '3').strip()
+    if not value.isdecimal() or int(value) < 1:
+        raise ValueError('IMAGE_MAX_WORKERS phải là số nguyên dương.')
+    return int(value)
+
+
+class _ImageConcurrency:
+    """Adjust admissions within one preview. In-flight requests finish normally."""
+    def __init__(self, maximum):
+        self.maximum = self.limit = maximum
+        self.generation = 0
+        self.successes = 0
+        self.resume_at = 0
+
+    def throttle(self, generation, delay):
+        # A burst of errors from the same batch should halve the limit only once.
+        self.resume_at = max(self.resume_at, time.monotonic() + delay)
+        self.successes = 0
+        if generation == self.generation:
+            self.limit = max(1, self.limit // 2)
+            self.generation += 1
+
+    def succeeded(self, generation):
+        if generation != self.generation or self.limit == self.maximum:
+            return
+        self.successes += 1
+        if self.successes >= 3:
+            self.limit += 1
+            self.successes = 0
+
+
+def _render_images(specs, workers, render, publish):
+    """Submit one pose per source at a time. Only the coordinator publishes rows."""
+    queues = {}
+    for asset in specs:
+        poses = {asset['base_pose']: [asset['id']]}
+        for pose in asset['poses']:
+            poses.setdefault(pose['description'], []).append(pose['id'])
+        queue = queues.setdefault(asset['source_id'], deque())
+        for description, ids in poses.items():
+            queue.append((asset, description, ids, 0))
+
+    if not queues:
+        return
+    concurrency = _ImageConcurrency(min(workers, len(queues)))
+    ready = deque(queues)
+    identities = {}
+    pending = {}
+    with ThreadPoolExecutor(max_workers=concurrency.maximum, thread_name_prefix='png') as pool:
+        while ready or pending:
+            delay = concurrency.resume_at - time.monotonic()
+            if delay > 0 and not pending:
+                time.sleep(delay)
+                delay = concurrency.resume_at = 0
+            while delay <= 0 and ready and len(pending) < concurrency.limit:
+                # A different request may have failed while publishing the last PNG.
+                if any(future.done() for future in pending):
+                    break
+                source = ready.popleft()
+                asset, pose, ids, retries = queues[source].popleft()
+                future = pool.submit(copy_context().run, render, asset, pose, ids[0], identities.get(source))
+                pending[future] = (asset, pose, ids, retries, concurrency.generation)
+            done, _ = wait(pending, timeout=delay if delay > 0 else None, return_when=FIRST_COMPLETED)
+            for future in done:
+                asset, pose, ids, retries, generation = pending.pop(future)
+                source = asset['source_id']
+                try:
+                    path, info = future.result()
+                except ImageServiceError as error:
+                    if error.status not in (429, 502, 503) or retries >= 2:
+                        raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
+                    concurrency.throttle(generation, max(error.retry_after, 2 ** (retries + 1)))
+                    queues[source].appendleft((asset, pose, ids, retries + 1))
+                    ready.appendleft(source)
+                    continue
+                if not info.get('resumed'):
+                    concurrency.succeeded(generation)
+                identities.setdefault(source, path)
+                publish(asset, pose, ids, path)
+                if queues[source]:
+                    ready.append(source)
+
+
 class PNGAssetLibrary:
     def __init__(self, script, output, *, style_context=None, on_progress=None):
         self.script = normalize_assets(script, style_context or {})
@@ -468,6 +608,7 @@ class PNGAssetLibrary:
         self.script = prepare_composition(self.script, self.output)
         write_asset_prompts(self.script, self.output, self.context)
         specs = image_specs(self.script)
+        workers = _image_workers() if specs else 1
         # A previously approved background can still contain a support/object
         # reassigned by the new plan. Revalidate those recipes through the image
         # cache rather than blindly accepting the old review's same asset ID.
@@ -489,89 +630,97 @@ class PNGAssetLibrary:
         if specs:
             migrate_asset_image_cache(self.output / 'generated_images')
         visual_references = uploaded_references(self.output) if specs else []
-        total = sum(1 + len(a['poses']) for a in specs)
+        from character_media import prepare_media
+        from contact_alignment import enabled
+        from scene_design import pose_furniture
+        beats = [p for p in self.script['phases'] if p.get('character_media')]
+        # Mixed takes and fixed groups still need their verified support PNGs first.
+        media_rows = None
+        if beats and enabled() and all(pose_furniture(self.script, p) for p in beats):
+            media_rows, _ = prepare_media(self.script, self.context, self.output)
+        total = len(recipes)
         self.progress('images', 0, total)
-        metadata, completed, generator = [], 0, None
-        identities = {}
-        for asset in specs:
-            generated, files, identity = {}, {}, identities.get(asset['source_id'], [])
-            supplied = (uploaded_background(self.output, asset['illustration_number'])
-                        if 'illustration_number' in asset else None)
-            if supplied and asset['poses']:
-                raise ValueError('Ảnh nền tải lên không có pose hoặc morph.')
-            for aid, pose in [(asset['id'], asset['base_pose']),
-                              *((p['id'], p['description']) for p in asset['poses'])]:
-                key = (asset['id'], pose)
-                if key not in generated:
-                    if supplied:
-                        generated[key] = supplied
-                        if reviewed and reviewed[aid][0].read_bytes() != supplied[0].read_bytes():
-                            raise ValueError('Ảnh nền không khớp PNG đã xác nhận.')
-                    elif reviewed:
-                        generated[key] = reviewed[aid]
-                    else:
-                        refs = [*identity, *visual_references][:5]
-                        prompt = asset_prompt(self.script, asset, pose, self.context)
-                        (self.output / 'prompts' / f'image_{digest(aid)[:16]}.txt').write_text(prompt, encoding='utf-8')
-                        if generator is None:
-                            generator = ImageAssetGenerator(self.output / 'generated_images', resume=True)
-                        # Older character recipes allowed contact props to be painted in.
-                        legacy = ([] if asset['category'] == 'character' or asset.get('camera_views')
-                                  or asset.get('included_assets') else
-                                  [legacy_asset_prompt(self.script, asset, pose, self.context)])
-                        try:
-                            if aid in sources:
-                                generated[key] = _generate_kit_layer(generator, self.output, asset, sources[aid], prompt)
-                            else:
-                                generated[key] = generator.generate(prompt, transparent=asset['transparent'],
-                                    requested_size=[asset['width'], asset['height']], reference_images=refs,
-                                    legacy_prompts=legacy)
-                        except ValueError as error:
-                            raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
-                    identity = identity or [generated[key][0]]
-                    identities.setdefault(asset['source_id'], identity)
-                    completed += 1
-                    self.progress('images', completed, total)
-                path, _ = generated[key]
-                data = path.read_bytes()
-                info = validate_png(data, transparent=asset['transparent'])
-                if key not in files:
-                    relative = f'assets/{digest(aid)[:16]}.png'
-                    atomic_write(self.output / relative, data)
-                    files[key] = relative
-                row = {**info, 'id': aid, 'pose': pose, 'file': files[key],
-                       'sha256': hashlib.sha256(data).hexdigest(), 'resumed': False,
+        generator = None
+        if not reviewed and any('illustration_number' not in asset for asset in specs):
+            generator = _preview_generator(self.output)
+
+        def render(asset, pose, aid, identity):
+            if 'illustration_number' in asset:
+                if asset['poses']:
+                    raise ValueError('Ảnh nền tải lên không có pose hoặc morph.')
+                path, info = uploaded_background(self.output, asset['illustration_number'])
+                if reviewed and reviewed[aid][0].read_bytes() != path.read_bytes():
+                    raise ValueError('Ảnh nền không khớp PNG đã xác nhận.')
+                return path, info
+            if reviewed:
+                return reviewed[aid]
+
+            prompt = asset_prompt(self.script, asset, pose, self.context)
+            try:
+                if aid in sources:
+                    return _generate_kit_layer(generator, self.output, asset, sources[aid], prompt)
+                refs = ([identity] if identity else []) + visual_references
+                # Older character recipes allowed contact props to be painted in.
+                legacy = []
+                if asset['category'] != 'character' and not asset.get('camera_views') and not asset.get('included_assets'):
+                    legacy.append(legacy_asset_prompt(self.script, asset, pose, self.context))
+                return generator.generate(prompt, transparent=asset['transparent'],
+                                          requested_size=[asset['width'], asset['height']],
+                                          reference_images=refs[:5], legacy_prompts=legacy)
+            except ImageServiceError:
+                raise
+            except ValueError as error:
+                raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
+
+        rows = {}
+
+        def publish(asset, pose, ids, path):
+            data = path.read_bytes()
+            info = validate_png(data, transparent=asset['transparent'])
+            relative = f'assets/{digest(ids[0])[:16]}.png'
+            atomic_write(self.output / relative, data)
+            sha = hashlib.sha256(data).hexdigest()
+            for aid in ids:
+                row = {**info, 'id': aid, 'pose': pose, 'file': relative,
+                       'sha256': sha, 'resumed': False, 'recipe': recipes[aid],
                        'display_size': [asset['width'], asset['height']],
-                       'assetId': asset['id'], 'transparent': asset['transparent']}
-                row.update(assetId=asset['source_id'], asset_ids=asset['asset_ids'],
-                           phase_ids=asset['phase_ids'], recipe=recipes[aid])
+                       'assetId': asset['source_id'], 'transparent': asset['transparent'],
+                       'asset_ids': asset['asset_ids'], 'phase_ids': asset['phase_ids']}
                 if aid in sources:
                     row.update(role='kit_media_frame', assetId=asset['kit_actor'],
                                source_sha256=source_hashes[aid], reviewed_layer=True)
-                metadata.append(row)
+                rows[aid] = row
+                self.progress('images', len(rows), total)
                 if on_asset:
                     on_asset(row)
+
+        _render_images(specs, workers, render, publish)
+        # Completion order must never determine paint order or the scene fingerprint.
+        metadata = [rows[aid] for aid in recipes]
         from backend.character_kit.chat import InvalidSupport
-        from character_media import prepare_media
-        # Reuse the kit planning call to detect contaminated support references.
-        # A failed reference gets one clean replacement, never an edit of the bad image.
-        for attempt in range(2):
+        # Replace only the rejected layer, once per image. Never edit a contaminated PNG.
+        replaced = set()
+        while True:
             atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
             try:
-                media_rows, _ = prepare_media(self.script, self.context, self.output)
+                if enabled():
+                    _check_layers(self.output, specs, metadata)
+                if media_rows is None:
+                    media_rows, _ = prepare_media(self.script, self.context, self.output)
                 break
             except InvalidSupport as error:
-                if attempt:
-                    raise
                 row = next(r for r in metadata if r['sha256'] == error.reference['sha256']
                            and (self.output / r['file']).resolve() == Path(error.reference['path']))
                 spec = next(a for a in specs if a['id'] == row['id'] or
                             any(p['id'] == row['id'] for p in a['poses']))
-                if 'illustration_number' in spec or row.get('role'):
+                if 'illustration_number' in spec or row.get('role') or row['id'] in replaced:
                     raise
+                replaced.add(row['id'])
                 prompt = asset_prompt(self.script, spec, row['pose'], self.context)
                 prompt += '\nCorrection: remove occupants and independently supplied objects from this layer.'
-                generator = generator or ImageAssetGenerator(self.output / 'generated_images', resume=True)
+                if error.reference.get('detail'):
+                    prompt += '\nRejected image defect: ' + error.reference['detail']
+                generator = generator or _preview_generator(self.output)
                 path, _ = generator.generate(prompt, transparent=spec['transparent'],
                                               requested_size=row['display_size'], reference_images=[])
                 data = path.read_bytes()

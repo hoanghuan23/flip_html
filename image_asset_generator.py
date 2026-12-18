@@ -2,12 +2,14 @@
 
 import base64
 import binascii
+from email.utils import parsedate_to_datetime
 import hashlib
 import io
 import json
 import os
 import time
 import tempfile
+from threading import Lock
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
@@ -24,9 +26,22 @@ MAX_BYTES = 20 * 1024 * 1024
 
 class ImageServiceError(ValueError):
     """Transport/service failure, not evidence that the painted part is wrong."""
-    def __init__(self, message, *, status=None, transient=False):
+    def __init__(self, message, *, status=None, transient=False, retry_after=0):
         super().__init__(message)
         self.status, self.transient = status, transient
+        self.retry_after = retry_after
+
+
+def _retry_after(headers):
+    value = (headers or {}).get('Retry-After', '').strip()
+    if not value:
+        return 0
+    try:
+        if value.isdecimal():
+            return float(int(value))
+        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError, OSError):
+        return 0
 
 
 def image_http_error(error, key, observe, *, references=False):
@@ -59,7 +74,7 @@ def image_http_error(error, key, observe, *, references=False):
         message += '; kiểm tra model, API key và server.'
     if detail:
         message += ': ' + detail
-    return ImageServiceError(message, status=error.code,
+    return ImageServiceError(message, status=error.code, retry_after=_retry_after(error.headers),
                              transient=error.code in (429, 500, 502, 503))
 
 
@@ -138,11 +153,14 @@ def validate_png(data, *, transparent=False, expected_size=None):
 
 
 class ImageAssetGenerator:
-    def __init__(self, output_dir, configuration=None, *, resume=False, usage_stage='images'):
+    def __init__(self, output_dir, configuration=None, *, resume=False, usage_stage='images',
+                 request_scope=None):
         self.output_dir = Path(output_dir)
         self.config = configuration if configuration is not None else image_config()
         self.resume = resume
         self.usage_stage = usage_stage
+        self.request_scope = request_scope
+        self._request_locks = {}
 
     def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=(),
                  reference_instructions=None):
@@ -170,6 +188,15 @@ class ImageAssetGenerator:
         if references:
             recipe['reference_sha256'] = [hashlib.sha256(data).hexdigest() for data in references]
         key = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        # Different layer IDs can describe the same pixels. Check the cache again
+        # after the first writer has finished both the PNG and its metadata.
+        with self._request_locks.setdefault(key, Lock()):
+            return self._load_or_generate(key, recipe, references, prompt, legacy_prompts)
+
+    def _load_or_generate(self, key, recipe, references, prompt, legacy_prompts):
+        full_prompt = recipe['prompt']
+        transparent = recipe['transparent']
+        requested_size = recipe['requested_size']
         path = self.output_dir / f"{key}.png"
         meta_path = path.with_suffix(".json")
         candidates = [(path, recipe)]
@@ -189,6 +216,10 @@ class ImageAssetGenerator:
                 pass
         if not self.config.get("key"):
             raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
+        # Local recipes already live inside one job. The server keys its shared
+        # cache on the request body and only accepts the existing API fields.
+        if self.request_scope:
+            full_prompt += f"\nInternal render ID (never draw it): {self.request_scope}"
         body = {"prompt": full_prompt, "model": self.config["model"],
                 "size": list(requested_size), "quality": self.config['quality'], "transparent": transparent}
         if references:
