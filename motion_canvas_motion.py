@@ -174,9 +174,8 @@ or camera, including the background, without animating the character's body.
 Legacy synchronized scale/move actions on the members describe that single
 camera transform. Combine presentation-only fade-ins into one reveal of the
 whole group; do not create separate prop nodes for those presentation actions.
-Actor-owned supports form a fixed composite: keep its root fixed and never
-move the bed/chair to depict the character walking. Use the supplied support
-reference and stable contact anchor when composing scene-owned furniture.
+Use the supplied support reference and stable contact anchor for scene-owned
+furniture. Keep it fixed when a character moves away from it.
 For every separately drawn interacting object use its own persistent root with
 key="subject:OBJECT_ID" and opacity={() => actor().sceneOpacity("OBJECT_ID")}.
 Multiply that gate by any intentional opacity animation. This trusted gate follows
@@ -372,6 +371,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
+    if plan_only:
+        from character_composition import separate_scene_assets
+        script = separate_scene_assets(script)
     script = normalize_assets(script, context)
     output.mkdir(parents=True, exist_ok=True)
     if not plan_only:

@@ -312,7 +312,8 @@ HÀNH ĐỘNG GIẢI THÍCH
 - Trạng thái chưa xuất hiện/chưa hiển thị/ẩn dùng fade với opacity=0, hiện dùng
   opacity=1; không dùng morph tới/từ một pose rỗng. Mỗi pose phải mô tả hình
   nhìn thấy được để sinh asset, còn thời điểm ẩn/hiện do timeline điều khiển.
-- Chỉ tách lớp khi cần điều khiển độc lập; vùng cố định có thể gộp theo thiết kế cảnh.
+- Mỗi lớp chỉ chứa một asset. Nền và đồ vật đứng riêng có lớp riêng kể cả khi
+  đứng yên. Đạo cụ đang được cầm hoặc đeo có thể nằm trong hình của nhân vật kit.
   Khi cần đổi hình/tư thế, dùng các pose qua morph.
   Phối hợp move và pose để thấy được bước trung gian quan trọng, thay vì chỉ
   mờ hình đầu sang hình cuối rồi coi quá trình đã được giải thích.
@@ -421,13 +422,13 @@ def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_im
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.') from error
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.')
-    with track_request() as observe:
+    with track_request(requested_model=payload['model'], endpoint_id=os.getenv('VIDEO_AI_ENDPOINT_ID') or 'default') as observe:
         with urlopen(request, timeout=timeout) as response:
             data = json.load(response)
         observe(data)
-    if (not isinstance(data, dict) or data.get("success") is not True
-            or not isinstance(data.get("result"), str) or not data["result"].strip()):
-        raise ValueError("Server không trả kết quả text thành công.")
+        if (not isinstance(data, dict) or data.get("success") is not True
+                or not isinstance(data.get("result"), str) or not data["result"].strip()):
+            raise ValueError("Server không trả kết quả text thành công.")
     return data["result"].strip()
 
 
@@ -627,13 +628,17 @@ VIDEO KHÔNG AUDIO / KHÔNG LỜI ĐỌC:
 """
 
 
+RESEARCH_UNAVAILABLE = {'status': 'unverified', 'sources': [],
+                        'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
+
+
 def research_topic(text, *, retries=0, structured_summary=False):
     feedback = ''
     for _ in range(min(retries, 2) + 1):
         try:
             value = extract_json(request_text(RESEARCH_PROMPT + text + feedback))
         except (HTTPError, URLError, TimeoutError):
-            return {'status': 'unverified', 'sources': [], 'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
+            return dict(RESEARCH_UNAVAILABLE)
         except ValueError as error:
             value = None
         if structured_summary and isinstance(value, dict) and isinstance(value.get('summary'), (dict, list)):
@@ -687,7 +692,9 @@ def mode_prompt(kind, text, *, silent=False):
     return template.replace('\nSCHEMA\n', DESIGN_RULES + '\nSCHEMA\n', 1).replace('<<TEXT>>', text)
 
 
-def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None):
+def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None, saved_step=None):
+    saved_step = saved_step or (lambda name, identity, compute: compute())
+
     def stage(name):
         if on_stage:
             on_stage(name)
@@ -698,7 +705,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if sources:
         check_source_limits(sources)
     stage('classifying')
-    validation = validate_input(original)
+    from token_usage import usage_task
+    with usage_task('classify'):
+        validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
     if not validation["valid"]:
         reason = validation["reason"].strip() or "Không xác định được chủ đề hay mục đích."
         raise InputRejectedError(f"Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}")
@@ -719,7 +728,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     research = {'status': 'not_required', 'sources': []}
     if kind == 'topic':
         stage('researching')
-        research = research_topic(original)
+        with usage_task('research'):
+            research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
     silent = kind == 'visual_script' or bool(sources and not any(s['voiceover'] for s in sources))
     # The renderer suffix also serves standalone revisions. The main prompt
     # already includes the motion contract, so send it only once here.
@@ -763,7 +773,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     for _ in range(min(retries, 2) + 1):
         script, errors = None, []
         try:
-            script = extract_json(request_text(prompt))
+            with usage_task('script'):
+                script = extract_json(request_text(prompt))
             if not isinstance(script, dict):
                 raise ValueError('Kịch bản phải là một đối tượng JSON.')
             if isinstance(script.get('rejection_reason'), str) and script['rejection_reason'].strip():
@@ -812,6 +823,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             normalize_annotation_actions(script)
             normalize_cues(script)
             errors = validate_generated(script)
+            if not errors and any(len(layer['asset_ids']) > 1 for phase in script['phases']
+                                  for layer in phase.get('scene_design', {}).get('layers', [])):
+                errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
             if not errors and not sources:
                 for label in requested_labels(visual):
                     if not any(label in p.get('description', '') for p in phases):

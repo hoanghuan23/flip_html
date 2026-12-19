@@ -1,5 +1,6 @@
 """Contact measurements, timed checks and repair using offline vision and browser fixtures."""
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -14,8 +15,10 @@ import contact_alignment as contacts
 import motion_canvas_motion as mc
 from backend.test_character_media import gif_bytes, png
 from backend.test_motion_canvas import fake_compile
+from backend.test_scripts import ACCEPTED
 from backend.test_shot_pipeline import kit_shot
 from character_media import composition_for_cue
+from plant_kurzge import generate_script
 from png_assets import asset_prompt, image_specs
 from render_style import load_render_context
 from scene_design import design_errors
@@ -78,6 +81,23 @@ class ContactTests(unittest.TestCase):
         design['layers'] = [room, actor, desk]
         design['occlusions'][0]['occluder'] = 'unknown'
         self.assertTrue(design_errors(self.script))
+
+    def test_script_retry_identifies_the_missing_foreground_interaction(self):
+        self.depth_design()
+        broken = copy.deepcopy(self.script)
+        cue = broken['phases'][0]['character_media'][0]
+        cue['interactions'] = [item for item in cue['interactions'] if item['assetId'] != 'support']
+
+        with patch('plant_kurzge.request_text', side_effect=[
+                ACCEPTED, json.dumps(broken), json.dumps(self.script)]) as request:
+            result = generate_script('Nhân vật ngồi tựa khuỷu tay lên bàn.')
+
+        self.assertEqual(result, self.script)
+        self.assertEqual(request.call_count, 3)
+        repair = request.call_args.args[0].split('LẦN TRƯỚC BỊ LỖI', 1)[1]
+        self.assertIn('Phase 1: scene_design', repair)
+        self.assertIn('interactions của cue có assetId="actor"', repair)
+        self.assertIn('assetId="support" và owner="scene"', repair)
 
     def test_foreground_obligations_and_masked_runtime_inspection(self):
         self.depth_design()

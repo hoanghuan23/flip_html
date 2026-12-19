@@ -1,15 +1,18 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import shutil
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import State
 
+from . import database
 from .output_paths import resolve_output
 from .jobs import JobManager, PreviewNotFoundError, ROOT
 from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest, ScriptRevisionRequest
@@ -21,6 +24,8 @@ from .videos import VideoJobManager
 from .projects import list_projects
 from .project_state import ProjectState, get_project_state
 from .project_events import ProjectEventBroker, stream_project_states
+from .state import job_state, preview_record, published_artifact
+from .users import UserMiddleware, Workspaces, check_settings, service_token
 
 
 def chrome_available():
@@ -43,65 +48,109 @@ def chrome_available():
         '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'))
 
 
+class Managers:
+    """Các bộ quản lý tác vụ của một user."""
+
+    def __init__(self, storage, templates, *, shared, events):
+        from .character_chat_worker import run_for
+        from .character_kit_studio import CharacterKitStudio
+        from .phase_edits import PhaseEditManager
+        from .skill_improvements import SkillImprovementManager
+        from .style_studio import StyleStudioManager
+        self.events = events
+        self.styles = StyleStudioManager(storage)
+        runner = {'chat_runner': run_for(self.styles.state.user)} if service_token() else {}
+        self.character_kits = CharacterKitStudio(templates, storage=storage, **runner)
+        self.phase_edits = PhaseEditManager(storage, event_sink=events.publish)
+        self.skill_improvements = SkillImprovementManager(storage, self.phase_edits, shared=shared)
+        self.jobs = JobManager(storage, event_sink=events.publish)
+        self.scripts = ScriptJobManager(storage, event_sink=events.publish)
+        self.graphics = GraphicsJobManager(storage, event_sink=events.publish)
+        self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs, event_sink=events.publish)
+
+    def close(self):
+        for manager in (self.character_kits, self.videos, self.skill_improvements, self.phase_edits,
+                        self.graphics, self.scripts, self.jobs, self.styles):
+            manager.close()
+
+
+class UserState(State):
+    """app.state.scripts và các bộ quản lý khác luôn là của user đang gọi."""
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            workspaces = self._state.get('workspaces')
+            managers = workspaces.current() if workspaces else None
+            if managers is None:
+                raise
+            return getattr(managers, name)
+
+
 def create_app(storage_root: Path | None = None, *, templates_root: Path | None = None):
     storage = (storage_root or Path(os.environ.get('VIDEO_STORAGE_DIR', ROOT / 'storage'))).resolve()
     templates = (templates_root or ROOT / 'skills' / 'templates').resolve()
-    event_broker = ProjectEventBroker()
+    brokers = {}
 
-    from .style_studio import StyleStudioManager
     from .style_routes import install_style_routes
     from .style_kits import install_style_kit_routes
-    from .character_kit_studio import CharacterKitStudio
-    from .phase_edits import PhaseEditManager
     from .phase_edit_routes import install_phase_edit_routes
-    from .skill_improvements import SkillImprovementManager
     from .skill_improvement_routes import install_skill_improvement_routes
+    from .provider_routes import install_provider_routes
+
+    def event_broker():
+        return brokers.setdefault(user_storage(), ProjectEventBroker())
+
+    def start(user_dir, user_templates):
+        return Managers(user_dir, user_templates, shared=storage,
+                        events=brokers.setdefault(user_dir, ProjectEventBroker()))
+
+    workspaces = Workspaces(storage, templates, start)
+
+    def user_storage():
+        return workspaces.paths()[1]
 
     @asynccontextmanager
     async def lifespan(app):
-        app.state.styles = StyleStudioManager(storage)
-        app.state.character_kits = CharacterKitStudio(templates, storage=storage)
-        app.state.phase_edits = PhaseEditManager(storage, event_sink=event_broker.publish)
-        app.state.skill_improvements = SkillImprovementManager(storage, app.state.phase_edits)
-        app.state.jobs = JobManager(storage, event_sink=event_broker.publish)
-        app.state.scripts = ScriptJobManager(storage, event_sink=event_broker.publish)
-        app.state.graphics = GraphicsJobManager(storage, event_sink=event_broker.publish)
-        app.state.videos = VideoJobManager(storage, app.state.scripts, app.state.graphics, app.state.jobs,
-                                          event_sink=event_broker.publish)
-        try:
-            yield
-        finally:
-            app.state.character_kits.close()
-            app.state.videos.close()
-            app.state.skill_improvements.close()
-            app.state.phase_edits.close()
-            app.state.graphics.close()
-            app.state.scripts.close()
-            app.state.jobs.close()
-            app.state.styles.close()
+        check_settings()
+        with database.SingleServer() if database.enabled() else nullcontext():
+            try:
+                if database.enabled():
+                    database.migrate()
+                workspaces.open()
+                yield
+            finally:
+                workspaces.close()
+                database.close()
 
     app = FastAPI(title='AI Video Studio', lifespan=lifespan)
+    app.state = UserState({'workspaces': workspaces})
+    app.add_middleware(UserMiddleware)
     install_style_routes(app)
-    install_style_kit_routes(app, templates)
+    install_style_kit_routes(app, lambda: workspaces.paths()[2])
+    install_provider_routes(app)
     install_phase_edit_routes(app)
     install_skill_improvement_routes(app)
+
+    if database.enabled():
+        import psycopg
+
+        @app.exception_handler(psycopg.Error)
+        def database_error(request, error):
+            logging.getLogger(__name__).error('Lỗi database: %s', error)
+            return JSONResponse({'detail': 'Không đọc hoặc ghi được database. Hãy thử lại.'}, 503)
 
     def checked_id(value):
         if not re.fullmatch(r'[a-f0-9]{32}', value):
             raise HTTPException(404, 'Không tìm thấy dữ liệu.')
         return value
 
-    def snapshot_path(snapshot_id):
-        path = resolve_output(storage / 'previews', checked_id(snapshot_id))
-        if not any((path / name).is_file() for name in ('snapshot.json', 'preview.json')):
-            raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
-        return path
-
-    def preview_data(path):
-        manifest = path / 'snapshot.json'
-        if not manifest.is_file():
-            manifest = path / 'preview.json'
-        return json.loads(manifest.read_text(encoding='utf-8'))
+    def snapshot_record(snapshot_id, *, partial=True):
+        try:
+            return preview_record(user_storage(), checked_id(snapshot_id), partial=partial)
+        except (FileNotFoundError, ValueError) as error:
+            raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.') from error
 
     def read_job(job_id):
         checked_id(job_id)
@@ -114,16 +163,17 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     def health():
         dependencies = {name: bool(shutil.which(name)) for name in ('node', 'npx', 'ffmpeg', 'ffprobe')}
         dependencies['chrome'] = chrome_available()
-        return {'ready': all(dependencies.values()), 'dependencies': dependencies}
+        return {'ready': all(dependencies.values()), 'dependencies': dependencies,
+                'storage': 'postgres' if database.enabled() else 'file'}
 
     @app.get('/api/projects')
     def projects():
-        return {'projects': list_projects(storage)}
+        return {'projects': list_projects(user_storage())}
 
     @app.get('/api/projects/{project_id}/state', response_model=ProjectState)
     def project_state(project_id: str):
         try:
-            return get_project_state(storage, project_id)
+            return get_project_state(user_storage(), project_id)
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy dự án trên máy chủ.')
         except OSError:
@@ -133,12 +183,12 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
              responses={200: {'content': {'text/event-stream': {'schema': {'type': 'string'}}}}})
     async def project_events(project_id: str):
         try:
-            await asyncio.to_thread(get_project_state, storage, project_id)
+            await asyncio.to_thread(get_project_state, user_storage(), project_id)
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy dự án trên máy chủ.')
         except OSError:
             raise HTTPException(503, 'Không thể đọc trạng thái dự án. Hãy thử lại.')
-        return StreamingResponse(stream_project_states(storage, event_broker, project_id),
+        return StreamingResponse(stream_project_states(user_storage(), event_broker(), project_id),
                                  media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
@@ -184,7 +234,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ đồ họa.')
         from asset_review import load_review_images
-        output = resolve_output(storage / 'previews', graphics_id)
+        output = resolve_output(user_storage() / 'previews', graphics_id)
         try:
             script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
             images = load_review_images(output, script, digest=match[1])
@@ -222,12 +272,10 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         with app.state.videos.lock, app.state.scripts.lock:
             try:
                 active = ('queued', 'running')
-                for path in (storage / 'videos').glob('*/job.json'):
-                    job = json.loads(path.read_text(encoding='utf-8'))
+                for job in job_state(user_storage(), 'videos').list():
                     if job.get('projectId') == request.projectId and job['status'] in active:
                         raise RevisionConflict('Chờ tạo video hoàn tất hoặc dừng tác vụ trước khi sửa kịch bản.')
-                for path in (storage / 'phase_edits').glob('*/job.json'):
-                    session = json.loads(path.read_text(encoding='utf-8'))
+                for session in job_state(user_storage(), 'phase_edits').list():
                     if session.get('projectId') == request.projectId and session.get('status') in active:
                         raise RevisionConflict('Chờ sửa phase hoàn tất trước khi sửa kịch bản.')
                 return create_revision(app.state.scripts, request)
@@ -267,7 +315,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     @app.post('/api/images', status_code=201)
     def upload_image(request: ImageUpload):
         try:
-            return save_image(storage, request)
+            return save_image(user_storage(), request)
         except ValueError as error:
             raise HTTPException(422, str(error))
         except OSError:
@@ -275,20 +323,20 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
 
     @app.get('/api/previews/{snapshot_id}')
     def get_preview(snapshot_id: str):
-        return preview_data(snapshot_path(snapshot_id))
+        return snapshot_record(snapshot_id)[1]
 
     @app.get('/api/previews/{snapshot_id}/index.html')
     def preview_playlist(snapshot_id: str):
-        directory = snapshot_path(snapshot_id)
+        directory, _ = snapshot_record(snapshot_id, partial=False)
         path = directory / 'index.html'
-        if not (directory / 'snapshot.json').is_file() or not path.is_file():
+        if not path.is_file():
             raise HTTPException(404, 'Không tìm thấy trình phát preview.')
         return FileResponse(path, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/previews/{snapshot_id}/{filename}')
     def phase(snapshot_id: str, filename: str):
-        path = snapshot_path(snapshot_id)
-        published = {phase['url'] for phase in preview_data(path)['phases']}
+        path, snapshot = snapshot_record(snapshot_id)
+        published = {phase['url'] for phase in snapshot['phases']}
         if (not re.fullmatch(r'phase_[1-9][0-9]*\.html', filename) or not (path / filename).is_file()
                 or f'/api/previews/{snapshot_id}/{filename}' not in published):
             raise HTTPException(404, 'Không tìm thấy phase.')
@@ -296,7 +344,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
 
     @app.get('/api/previews/{snapshot_id}/assets/{asset_path:path}')
     def preview_asset(snapshot_id: str, asset_path: str):
-        root = snapshot_path(snapshot_id) / 'assets'
+        directory, _ = snapshot_record(snapshot_id)
+        root = directory / 'assets'
         path = (root / asset_path).resolve()
         if (not path.is_relative_to(root.resolve()) or not path.is_file()
                 or path.suffix.lower() not in {'.js', '.css', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.wav', '.png', '.gif', '.jpeg', '.jpg', '.webp'}):
@@ -322,8 +371,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         job = read_job(job_id)
         if job['status'] != 'succeeded':
             raise HTTPException(409, 'Video chưa xuất xong.')
-        path = storage / 'exports' / job_id / 'video.mp4'
-        if not path.is_file():
+        path = published_artifact(user_storage(), job_id, 'mp4')
+        if path is None or not path.is_file() or not path.stat().st_size:
             raise HTTPException(404, 'File video không còn trên máy chủ. Hãy xuất lại.')
         return FileResponse(path, media_type='video/mp4', filename=job['config']['filename'],
                             content_disposition_type='attachment' if download else 'inline')

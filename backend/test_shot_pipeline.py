@@ -7,8 +7,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
-
 from backend.test_scene_design import designed_shot
 from backend.test_character_media import png
 from backend.character_kit.chat import InvalidSupport
@@ -99,35 +97,6 @@ class ShotPipelineTests(unittest.TestCase):
         script['phases'].append(second)
         self.assertTrue(design_errors(script))
 
-    def test_standalone_layout_reaches_generation_and_review_and_invalidates_resume(self):
-        script = grouped_shot()
-        design = script['phases'][0]['scene_design']
-        design['layout'] = 'Window on left, seated actor facing laptop on right.'
-        design['contacts'] = ['actor elbow on support at (1130,650)']
-        image = self.root / 'frame.png'
-        Image.new('RGB', (320, 180), 'blue').save(image)
-        warning = {'target': 'actor', 'severity': 'warning', 'detail': 'Position differs slightly.'}
-        error = {'target': 'actor', 'severity': 'error', 'detail': 'Elbow floats above desk.'}
-        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
-            api.return_value.generate.return_value = image, {}
-            vision.return_value.vision.side_effect = [
-                {'passed': True, 'issues': [warning], 'summary': 'OK'},
-                {'passed': True, 'issues': [error], 'summary': 'Floating elbow'},
-                {'passed': True, 'issues': [], 'summary': 'OK'}]
-            PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
-            prompt = api.return_value.generate.call_args.args[0]
-            self.assertIn(design['layout'], prompt)
-            self.assertIn(design['contacts'][0], prompt)
-            review = vision.return_value.vision.call_args.args[1]
-            self.assertIn(prompt, review)
-            self.assertIn('local anchors are guides', review)
-            design['layout'] = 'Window on right, seated actor facing laptop on left.'
-            PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
-            self.assertEqual(api.return_value.generate.call_count, 3)
-            correction = api.return_value.generate.call_args.args[0]
-            self.assertIn(design['layout'], correction)
-            self.assertIn(error['detail'], correction)
-
     def test_shared_kit_layer_requires_alignment_if_any_beat_has_an_overlay(self):
         script = grouped_shot()
         second = copy.deepcopy(script['phases'][0])
@@ -148,30 +117,42 @@ class ShotPipelineTests(unittest.TestCase):
         self.assertTrue(foreground['transparent'])
         self.assertFalse(foreground.get('standalone_shot'))
 
-    def test_group_is_one_reviewed_kit_image_with_source_identity_and_cached_resume(self):
+    def test_rebuild_old_group_generates_separate_scenery_and_kit_pose(self):
         script = grouped_shot()
-        image = self.root / 'frame.png'
-        Image.new('RGB', (1920, 1080), 'blue').save(image)
-        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
-            api.return_value.generate.return_value = image, {}
-            vision.return_value.vision.return_value = {'passed': True, 'issues': [], 'summary': 'OK'}
-            for _ in range(2):
-                library = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
-                row, = library.metadata
-                self.assertEqual(row['role'], 'kit_media_frame')
-                media = load_media(self.output, library.script, library.metadata)
-                cue = media['actor']['cues']['p1_0']
-                self.assertEqual(cue['frames'], ['frame'])
-                self.assertTrue(cue['composition']['full_frame'])
-                self.assertEqual(cue['size'], [1920, 1080])
-            api.return_value.generate.assert_called_once()
-            self.assertEqual(api.return_value.generate.call_args.kwargs['reference_images'], [self.public / 'source.png'])
-            vision.return_value.vision.assert_called_once()
-            (self.public / 'source.png').write_bytes(png('green'))
-            vision.return_value.vision.return_value = {'passed': False, 'issues': [], 'summary': 'Wrong identity'}
-            with self.assertRaisesRegex(ValueError, 'Wrong identity'):
-                PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
-            self.assertEqual(api.return_value.generate.call_count, 3)
+        scenery = self.root / 'scenery.png'
+        scenery.write_bytes(png('blue'))
+        with patch('png_assets.ImageAssetGenerator') as api, \
+                patch('backend.character_kit.pipeline.Service') as vision, \
+                patch('character_media._generate', return_value={'status': 'review_passed', 'kind': 'pose',
+                      'image': 'source.png', 'description': 'Resting'}) as pose:
+            api.return_value.generate.return_value = scenery, {}
+            vision.return_value.vision.return_value = {'passed': True, 'issues': []}
+            library = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+        layers = library.script['phases'][0]['render_plan']
+        self.assertEqual([row['asset_ids'] for row in layers], [['room'], ['actor'], ['support']])
+        self.assertIn('Complete fixed scene.', library.script['phases'][0]['scene_design']['layout'])
+        self.assertEqual({r['assetId'] for r in library.metadata if not r.get('role')}, {'room', 'support'})
+        self.assertEqual(api.return_value.generate.call_count, 2)
+        for call in api.return_value.generate.call_args_list:
+            self.assertTrue(call.args[0].startswith('SINGLE LAYER.'))
+            self.assertNotIn('Complete fixed scene.', call.args[0])
+        pose.assert_called_once()
+        self.assertEqual(pose.call_args.args[2]['composition']['included_assets'], [])
+        cue = load_media(self.output, library.script, library.metadata)['actor']['cues']['p1_0']
+        self.assertNotIn('fixed_layer', cue['composition'])
+
+    def test_unchanged_legacy_kit_group_can_be_reused_but_cannot_be_regenerated(self):
+        from png_assets import digest, image_recipe, refresh_kit_layers
+        script = grouped_shot()
+        spec, = image_specs(script)
+        sha = hashlib.sha256((self.public / 'source.png').read_bytes()).hexdigest()
+        recipe = digest([image_recipe(spec, script, spec['base_pose'], self.context), sha])
+        saved = {'recipe': recipe, 'reviewed_layer': True, 'file': 'assets/old.png'}
+        row, = refresh_kit_layers(script, self.context, self.output, [saved])
+        self.assertEqual(row['file'], saved['file'])
+        script['phases'][0]['character_media'][0]['description'] = 'A different pose'
+        with self.assertRaisesRegex(ValueError, 'tạo lại đồ họa'):
+            refresh_kit_layers(script, self.context, self.output, [saved])
 
     def test_phase_reference_and_approved_pose_continuity(self):
         script = kit_shot()
@@ -224,24 +205,6 @@ class ShotPipelineTests(unittest.TestCase):
         # Standing ignores the ground, but the desk in the same PNG still matters.
         self.assertEqual(_actor_contract(request['composition'])['support_references'], [expected])
 
-    def test_phase_edit_refreshes_only_changed_group_and_reuses_unchanged_cue(self):
-        from backend.phase_edit_worker import refresh_media
-        image = self.root / 'scene.png'
-        Image.new('RGB', (320, 180), 'yellow').save(image)
-        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
-            api.return_value.generate.return_value = image, {}
-            vision.return_value.vision.return_value = {'passed': True, 'issues': [], 'summary': 'OK'}
-            library = PNGAssetLibrary(grouped_shot(), self.output, style_context=self.context).prepare()
-            script = library.script
-            refresh_media(self.output, script, self.context)
-            api.return_value.generate.assert_called_once()
-            script['phases'][0]['character_media'][0]['description'] = 'A different pose'
-            media = refresh_media(self.output, script, self.context)
-            self.assertEqual(api.return_value.generate.call_count, 2)
-            self.assertEqual(vision.return_value.vision.call_count, 2)
-            self.assertNotEqual(media['actor']['cues']['p1_0']['frames'], ['frame'])
-            self.assertIn('A different pose', api.return_value.generate.call_args.args[0])
-
     def test_articulation_in_one_beat_keeps_connected_geometry_across_take(self):
         from png_assets import normalize_assets
         script = designed_shot()
@@ -267,7 +230,8 @@ class ShotPipelineTests(unittest.TestCase):
             if bg['sha256'] == hashlib.sha256(files[1][0].read_bytes()).hexdigest():
                 raise InvalidSupport({**bg, 'path': str(output / bg['file'])})
             return [], {}
-        with patch('png_assets.ImageAssetGenerator') as generator, patch('character_media.prepare_media', resolve):
+        with patch('png_assets.ImageAssetGenerator') as generator, patch('character_media.prepare_media', resolve), \
+                patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
             def render(prompt, **kwargs):
                 if 'Correction:' in prompt:
                     return files[2]
@@ -315,34 +279,78 @@ class ShotPipelineTests(unittest.TestCase):
             laptop = next(row for row in library.metadata if row['id'] == 'laptop')
             self.assertEqual((self.output / laptop['file']).read_bytes(), png('yellow'))
 
-    def test_reviewed_full_shot_fills_browser_frame_without_stretching_or_duplicate_assets(self):
-        import motion_canvas_motion as mc
-        frame = Image.new('RGB', (1920, 1080), '#332211')
-        frame.paste('#ed8122', (0, 0, 288, 1080))
-        frame.paste('#33aaee', (1632, 0, 1920, 1080))
-        path = self.root / 'scene.png'
-        frame.save(path)
-        script = grouped_shot()
+    def test_motion_reviews_independent_prop_before_generating_kit_and_publishing(self):
+        script = kit_shot()
         phase = script['phases'][0]
-        script['total_duration'] = phase['duration'] = phase['character_media'][0]['end'] = 1
-        phase['actions'][0].update(start=0, end=.2)
-        code = """import {makeScene2D} from '@motion-canvas/2d';
-import {createRef, waitFor} from '@motion-canvas/core';
-import {KitMedia, characterMedia} from '@flip/media';
-export default makeScene2D(function* (view) {
-  const group = createRef<KitMedia>();
-  view.add(<KitMedia ref={group} media={characterMedia('actor')} height={1080} cue="p1_0" opacity={0}/>);
-  yield* group().opacity(1, .2);
-  yield* waitFor(.8);
-});"""
-        with patch('png_assets.ImageAssetGenerator') as api, patch('backend.character_kit.pipeline.Service') as vision:
-            api.return_value.generate.return_value = path, {}
-            vision.return_value.vision.return_value = {'passed': True, 'issues': [], 'summary': 'OK'}
-            mc.build_preview(script, self.output, lambda prompt, **kw: json.dumps({'code': code}),
-                             style_context=self.context)
-        report = json.loads((self.output / 'phase_1.check.json').read_text())
-        self.assertTrue(report['passed'])
-        middle = next(row for row in report['reviewFrames'] if row['t'] == .5)
-        with Image.open(self.output / middle['file']) as rendered:
-            for f, rgb in ((.07, (237, 129, 34)), (.5, (51, 34, 17)), (.93, (51, 170, 238))):
-                self.assertEqual(rendered.getpixel((int(rendered.width*f), rendered.height//2))[:3], rgb)
+        phase['character_media'][0]['kind'] = 'motion'
+        phase['scene_design']['layout'] = 'The actor sits in front of several pieces of furniture.'
+        phase['scene_design']['layers'][1]['description'] = 'A laptop with an empty screen.'
+        script['assets'][1].update(name='Laptop', description='An open laptop.')
+        phase['actions'].append({'target': 'support', 'type': 'morph', 'from': {'pose': 'Closed'},
+                                 'to': {'pose': 'Open'}, 'start': 0, 'end': 1})
+        wrong = self.root / 'wrong.png'
+        corrected = self.root / 'corrected.png'
+        wrong.write_bytes(png('red'))
+        corrected.write_bytes(png('green'))
+        published = []
+
+        def render(prompt, **kwargs):
+            self.assertNotIn(phase['scene_design']['layout'], prompt)
+            self.assertTrue(prompt.startswith('SINGLE LAYER.'))
+            return (wrong if 'Draw only this pose: Closed.' in prompt and 'Correction:' not in prompt else corrected), {}
+
+        def resolve(script, context, output):
+            self.assertFalse(published)
+            rows = json.loads((output / 'scene_reference_assets.json').read_text())
+            laptop = next(row for row in rows if row['assetId'] == 'support')
+            self.assertEqual((output / laptop['file']).read_bytes(), corrected.read_bytes())
+            self.assertTrue(all(row['sha256'] == laptop['sha256'] for row in rows if row['file'] == laptop['file']))
+            return [], {}
+
+        with patch('png_assets.ImageAssetGenerator') as api, \
+                patch('backend.character_kit.pipeline.Service.vision') as review, \
+                patch('character_media.prepare_media', side_effect=resolve) as media:
+            api.return_value.generate.side_effect = render
+            review.side_effect = [{'passed': False, 'issues': [dict(target='support--pose-1', severity='error',
+                                   detail='Miniature scene')]}, {'passed': True, 'issues': []}]
+            PNGAssetLibrary(script, self.output, style_context=self.context).prepare(on_asset=published.append)
+        media.assert_called_once()
+        self.assertEqual(api.return_value.generate.call_count, 4)
+        self.assertEqual(len(published), 4)
+        laptop = next(row for row in published if row['id'] == 'support')
+        self.assertEqual(laptop['sha256'], hashlib.sha256(corrected.read_bytes()).hexdigest())
+
+    def test_wrong_prop_facing_retries_only_that_image_using_the_shot_geometry(self):
+        script = kit_shot()
+        phase = script['phases'][0]
+        phase['character_media'][0]['kind'] = 'motion'
+        phase['scene_design']['camera']['orientation'] = 'Frontal shot, camera faces the seated actor.'
+        phase['scene_design']['layers'][1]['description'] = 'Laptop between camera and actor, display faces the actor.'
+        script['assets'][1].update(name='Open laptop', description='Front-view open laptop.')
+        image = self.root / 'asset.png'
+        image.write_bytes(png('red'))
+        corrected = self.root / 'corrected.png'
+        corrected.write_bytes(png('green'))
+        detail = 'The display faces the camera. Show the outside of the lid instead.'
+
+        def render(prompt, **kwargs):
+            return (corrected if 'Correction:' in prompt else image), {}
+
+        with patch('png_assets.ImageAssetGenerator') as api, \
+                patch('backend.character_kit.pipeline.Service.vision') as review, \
+                patch('character_media.prepare_media', return_value=([], {})):
+            api.return_value.generate.side_effect = render
+            review.side_effect = [{'passed': False, 'issues': [dict(target='support', severity='error', detail=detail)]},
+                                  {'passed': True, 'issues': []}]
+            result = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+
+        calls = [call.args[0] for call in api.return_value.generate.call_args_list]
+        self.assertEqual(len(calls), 3)
+        initial, correction = [prompt for prompt in calls if '"id": "support"' in prompt]
+        for prompt in (initial, review.call_args_list[0].args[1]):
+            self.assertIn(phase['scene_design']['camera']['orientation'], prompt)
+            self.assertIn(phase['scene_design']['layers'][1]['description'], prompt)
+        self.assertIn('show the opposite side to the camera', initial)
+        self.assertIn(detail, correction)
+        row = next(r for r in result.metadata if r['assetId'] == 'support')
+        self.assertEqual((self.output / row['file']).read_bytes(), corrected.read_bytes())

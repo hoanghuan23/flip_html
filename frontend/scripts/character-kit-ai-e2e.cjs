@@ -213,12 +213,12 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     assert.equal(await selectedId(), selected);
     assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] > div', nodes => nodes.filter(node => node.textContent.includes('Tạo chuyển động chạy sang phải')).length), 1);
     await send('Tạo thử lỗi');
-    await page.waitForFunction(() => [...document.querySelectorAll('#phong-cach button')].some(node => node.textContent === 'Chạy tiếp'));
+    await page.waitForFunction(() => [...document.querySelectorAll('#phong-cach button')].some(node => node.textContent === 'Tạo lại'));
     detail = await (await fetch(url + base)).json();
     const turn = detail.chat.at(-1).turnId;
     const count = detail.presets.length;
-    await clickText('Chạy tiếp');
-    await page.waitForFunction(() => ![...document.querySelectorAll('#phong-cach button')].some(node => node.textContent === 'Chạy tiếp'));
+    await clickText('Tạo lại');
+    await page.waitForFunction(() => ![...document.querySelectorAll('#phong-cach button')].some(node => node.textContent === 'Tạo lại'));
     await waitComposer();
     detail = await (await fetch(url + base)).json();
     assert.equal(detail.chat.at(-1).turnId, turn);

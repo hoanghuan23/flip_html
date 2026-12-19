@@ -79,8 +79,12 @@ class ShotDesignTests(unittest.TestCase):
             if spec['category'] == 'background':
                 self.assertIn('Rear environment.', prompt)
                 self.assertNotIn('actor in front of support', prompt)
+            elif spec['category'] == 'object':
+                self.assertIn('Stationary behind actor.', prompt)
+                self.assertNotIn('actor in front of support', prompt)
             else:
-                self.assertIn('actor in front of support', prompt)
+                self.assertIn('Preserve contact and original appearance.', prompt)
+                self.assertNotIn('actor in front of support', prompt)
             self.assertIn('Render only this asset', prompt)
 
     def test_plan_only_saves_per_image_shot_prompts_without_calling_ai(self):
@@ -109,6 +113,25 @@ class ShotDesignTests(unittest.TestCase):
             ids = {aid for spec in specs if phase['id'] in map(str, spec['phase_ids'])
                    for aid in [spec['id'], *(pose['id'] for pose in spec['poses'])]}
             self.assertTrue(all(row['id'] in ids for row in phase['assets']))
+
+    def test_directional_prop_uses_its_own_visible_surfaces_for_each_view(self):
+        script = designed_shot()
+        first = script['phases'][0]
+        first['scene_design']['shot_id'] = 'take'
+        first['scene_design']['layers'][1]['visible_surfaces'] = 'Outer lid faces the camera. Display hidden.'
+        other = copy.deepcopy(first)
+        other['id'] = 2
+        other['scene_design']['layers'][1]['visible_surfaces'] = 'Display faces the camera. Outer lid hidden.'
+        script['phases'].append(other)
+        self.assertFalse(design_errors(script))
+        views = {tuple(asset['phase_ids']): asset_prompt(script, asset, asset['base_pose'])
+                 for asset in image_specs(script) if asset['source_id'] == 'support'}
+        for phase in (first, other):
+            surfaces = phase['scene_design']['layers'][1]['visible_surfaces']
+            prompt = views[(phase['id'],)]
+            self.assertIn(surfaces, prompt)
+            self.assertIn('Follow visible_surfaces when specified', prompt)
+            self.assertNotIn('actor in front of support', prompt)
 
     def test_expression_in_later_phase_does_not_change_first_phase_or_identity(self):
         script = designed_shot()
@@ -177,7 +200,8 @@ class ShotDesignTests(unittest.TestCase):
             image.save(raw, format='PNG')
             file = root / 'fixture.png'
             file.write_bytes(raw.getvalue())
-            with patch('png_assets.ImageAssetGenerator') as generator:
+            with patch('png_assets.ImageAssetGenerator') as generator, \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
                 generator.return_value.generate.return_value = file, {}
                 PNGAssetLibrary(script, root).prepare()
                 first = generator.return_value.generate.call_count
@@ -216,6 +240,7 @@ class ShotDesignTests(unittest.TestCase):
             request = Mock(return_value=json.dumps({'code': 'fixture scene'}))
             with patch.dict(os.environ, {'MOTION_CANVAS_REFERENCE_IMAGES': '1', 'CODEX_SUPPORTS_REFERENCE_IMAGES': '1'}), \
                     patch('png_assets.ImageAssetGenerator') as generator, \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}), \
                     patch.object(mc, 'compile_scene', side_effect=fake_compile), \
                     patch.object(mc, 'check_page', return_value={'passed': True}):
                 generator.return_value.generate.return_value = file, {}

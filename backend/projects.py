@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 import re
 
+from . import database
 from .scripts import project_script
 from .output_paths import output_id, resolve_output
+from .state import job_state
 
 
 def read_json(path):
@@ -17,14 +19,12 @@ def read_json(path):
 
 
 def records(storage, kind):
-    for path in (storage / kind).glob('*/job.json'):
-        if output_id(path.parent):
-            data = read_json(path)
-            if data.get('id') == output_id(path.parent):
-                yield data
+    yield from job_state(storage, kind).records()
 
 
 def list_projects(storage: Path):
+    if database.enabled():
+        return postgres_projects(storage)
     scripts = {job['id']: job for job in records(storage, 'scripts')}
     graphics = {job['id']: job for job in records(storage, 'graphics')}
     videos = list(records(storage, 'videos'))
@@ -169,3 +169,63 @@ def list_projects(storage: Path):
         project.update(jobId=job['id'], lastSuccessfulExportId=job['id'])
 
     return sorted(projects.values(), key=lambda project: project['updatedAt'], reverse=True)
+
+
+def postgres_projects(storage):
+    from .project_state import export_view, latest, postgres_project_data, selected_preview
+    result = []
+    for item in postgres_project_data(storage):
+        record = item['project']
+        jobs = item['jobs']
+        selection = item['selections']
+        if not (jobs['scripts'] or jobs['graphics'] or jobs['videos'] or jobs['exports']):
+            continue
+        script_id = selection['script']['id'].hex if 'script' in selection else None
+        script = next((job for job in jobs['scripts'] if job['id'] == script_id), {})
+        preview, directory = selected_preview(storage, item)
+        video = latest(jobs['videos']) or {}
+        graphics = latest(jobs['graphics']) or {}
+        export = latest([row for job in jobs['exports'] if (row := export_view(storage, job))['fileAvailable']])
+        source = script.get('sourceContent') or ''
+        view = {'id': record['external_id'], 'title': record['title'] or 'Dự án chưa đặt tên',
+                'sourceContent': source, 'categoryId': (preview or {}).get('categoryId') or video.get('categoryId') or 'all_styles',
+                'styleId': (preview or {}).get('styleId') or script.get('styleId') or video.get('styleId') or 'character-cartoon',
+                'scenes': [], 'messages': [], 'updatedAt': record['updated_at'].isoformat()}
+        if script:
+            screened = script['result']
+            if preview and preview.get('scriptId') == script_id:
+                screenplay = read_json(directory / 'kich_ban.json')
+                if screenplay:
+                    screened = project_script(screenplay)
+            view.update(scriptId=script_id, title=screened['title'], scenes=screened['scenes'])
+            view['scriptReview'] = {key: screened[key] for key in ('input_type', 'research', 'warnings') if key in screened}
+            if script.get('tokenUsage'):
+                view['tokenUsage'] = script['tokenUsage']
+            images = script.get('imageBindings') or []
+            if images:
+                from .image_store import project_image_previews
+                view['referenceImages'] = project_image_previews(storage, view['id'], images)
+            signature = json.dumps({'content': source, 'images': [
+                {'number': image['number'], 'kind': image['kind'], 'imageId': image['imageId']} for image in images]},
+                ensure_ascii=False, separators=(',', ':'))
+            if script.get('baseScriptId'):
+                view['scriptRevision'] = {'parentId': script['baseScriptId'], 'sourceSignature': signature}
+            pending = latest([row for row in jobs['scripts'] if row.get('baseScriptId') == script_id
+                              and row['status'] in ('queued', 'running')])
+            if pending:
+                view['pendingScriptRevision'] = {key: pending[key] for key in
+                    ('projectId','baseScriptId','requestId','instruction','scope','sceneId','operation')}
+                view['pendingScriptRevision'].update(jobId=pending['id'], sourceSignature=signature)
+        if preview:
+            view['snapshot'] = preview
+            if preview.get('tokenUsage'):
+                view['tokenUsage'] = {**view.get('tokenUsage', {}), **preview['tokenUsage']}
+        if graphics and graphics.get('config', {}).get('scriptId') == script_id:
+            view['graphicsPreviewId'] = graphics['id']
+        if video and video['status'] in ('queued', 'running', 'failed') and (
+                not script_id or not video.get('scriptJobId') or video['scriptJobId'] == script_id):
+            view['videoJobId'] = video['id']
+        if export:
+            view.update(jobId=export['id'], lastSuccessfulExportId=export['id'])
+        result.append(view)
+    return result

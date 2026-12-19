@@ -20,6 +20,9 @@ from character_library import SHARED_LIBRARY, allocate_character_folder, kit_met
 from .jobs import now
 from .character_kit_gif import export_motion_gif
 from .character_kit_artwork import artwork_framing
+from .users import run_in_slot
+from .state import PgState, job_state
+from token_usage import capture_calls
 
 BUSY = {'queued', 'running'}
 
@@ -75,20 +78,31 @@ class CharacterKitStudio:
         self.root = library_root(Path(templates).resolve())
         self.work_root = (Path(storage).resolve() if storage else self.root.parent) / 'character_kit_requests'
         migrate_character_storage(templates, self.work_root.parent)
+        self.state = job_state(self.work_root.parent, 'character_kits')
         self.chat_runner = chat_runner
         self.lock = threading.RLock()
         self.closed = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='character-kit')
-        for base in (self.root, self.work_root):
-            for path in base.glob('*/job.json'):
-                if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(base)):
-                    continue
-                job = read_json(path)
+        if isinstance(self.state, PgState):
+            for job in self.state.list():
                 if job['status'] in BUSY:
+                    job = self.state.read(job['id'])
+                    self.state.replay_calls(job['id'], self.workspace_directory(job['kitId']) / 'kit/_internal')
                     job.update(status='interrupted', updatedAt=now(),
-                               error='Máy chủ đã khởi động lại. Bấm Chạy tiếp để hoàn thành lượt đã lưu.')
-                    write_json(path, job)
-                    self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
+                               error='Máy chủ đã khởi động lại. Bấm Tạo lại để hoàn thành lượt đã lưu.')
+                    self.set_assistant(job, job['messages'], status='interrupted', text=job['error'])
+                    self.state.write(job['id'], job)
+        else:
+            for base in (self.root, self.work_root):
+                for path in base.glob('*/job.json'):
+                    if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(base)):
+                        continue
+                    job = read_json(path)
+                    if job['status'] in BUSY:
+                        job.update(status='interrupted', updatedAt=now(),
+                                   error='Máy chủ đã khởi động lại. Bấm Tạo lại để hoàn thành lượt đã lưu.')
+                        write_json(path, job)
+                        self.update_assistant(path.parent, job, status='interrupted', text=job['error'])
         for metadata_path in self.root.glob('*/outputs.json'):
             metadata = read_json(metadata_path, {})
             if any(value.get('hidden') for value in metadata.values()):
@@ -99,6 +113,10 @@ class CharacterKitStudio:
                 except (FileNotFoundError, KeyError, OSError, ValueError):
                     pass  # A damaged old kit must not prevent other kits from loading.
         self.rebuild_library()
+
+    @property
+    def stopping(self):
+        return self.closed
 
     def library_style(self, style_id, kit_id):
         if (not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id)
@@ -208,11 +226,11 @@ class CharacterKitStudio:
                     item = published or read_json(directory / 'image.json')
                     if item is None:
                         continue
-                    chat = read_json(directory / 'chat.json', {}) or {}
+                    chat = self.get_chat(directory, kit_id)
                     # An uploaded character is selectable before its first chat or generated pose.
                     if not published and item.get('origin') != 'reference' and not chat.get('messages'):
                         continue
-                    job = read_json(directory / 'job.json', {})
+                    job = self.get_job(directory, kit_id, {})
                     sessions.append({'id': kit_id, 'name': item['name'],
                                      'createdAt': item['createdAt'],
                                      'status': job.get('status', item.get('status', 'uploaded'))})
@@ -271,7 +289,7 @@ class CharacterKitStudio:
         style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
-            self.idle(directory)
+            self.idle(directory, kit_id)
             output = next((item for item in self.output_items(style_id, kit_id)
                            if item['outputId'] == output_id), None)
             if output is None:
@@ -445,7 +463,7 @@ class CharacterKitStudio:
                 has_reference = (reference.get('origin') == 'reference'
                                  and (metadata.parent / 'kit/source.png').is_file())
                 if ((not (metadata.parent / 'kit/character_presets.json').is_file() and not has_reference)
-                        or read_json(metadata.parent / 'job.json', {}).get('status') in BUSY):
+                        or self.get_job(metadata.parent, reference['id'], {}).get('status') in BUSY):
                     continue
                 try:
                     self.sync_public(style_id, reference['id'])
@@ -458,7 +476,7 @@ class CharacterKitStudio:
                 config = read_json(public / 'kit/character_presets.json', {})
                 if not config:
                     continue
-                job = read_json(directory / 'job.json', {})
+                job = self.get_job(directory, image['id'], {})
                 rows.append({'id': image['id'], 'name': image['name'],
                              'description': config['character']['description'],
                              'status': job.get('status', image.get('status', 'uploaded')),
@@ -468,23 +486,53 @@ class CharacterKitStudio:
             elif (style / 'index.json').exists():
                 (style / 'index.json').unlink()
 
-    def idle(self, directory):
+    def get_job(self, directory, kit_id, default=None):
+        if isinstance(self.state, PgState):
+            key = uuid.uuid5(uuid.NAMESPACE_URL, f'agent-video:{self.state.user}:character:{kit_id}').hex
+            try:
+                return self.state.read(key)
+            except FileNotFoundError:
+                return default
+        return read_json(directory / 'job.json', default)
+
+    def get_chat(self, directory, kit_id):
+        if isinstance(self.state, PgState):
+            return {'messages': self.get_job(directory, kit_id, {}).get('messages', [])}
+        return read_json(directory / 'chat.json', {'messages': []})
+
+    def save_job(self, directory, job, chat=None):
+        if isinstance(self.state, PgState):
+            key = uuid.uuid5(uuid.NAMESPACE_URL, f"agent-video:{self.state.user}:character:{job['kitId']}").hex
+            record = {**job, 'id': key}
+            if chat is not None:
+                record['messages'] = chat['messages']
+            self.state.write(key, record)
+        else:
+            if chat is not None:
+                write_json(directory / 'chat.json', chat)
+            write_json(directory / 'job.json', job)
+
+    def idle(self, directory, kit_id):
         if self.closed:
             raise HTTPException(503, 'Máy chủ đang dừng. Hãy thử lại.')
-        job = read_json(directory / 'job.json', {})
+        job = self.get_job(directory, kit_id, {})
         if job.get('status') in BUSY:
             raise HTTPException(409, 'Nhân vật đang được xử lý. Hãy chờ hoàn tất.')
         return job
 
-    def update_assistant(self, directory, job, **values):
+    @staticmethod
+    def set_assistant(job, messages, **values):
         turn = job.get('activeTurnId')
-        if job.get('workKind') != 'chat' or not turn:
-            return
-        chat = read_json(directory / 'chat.json', {'messages': []})
-        for message in chat['messages']:
-            if message['id'] == 'assistant-' + turn:
-                message.update(values)
-        write_json(directory / 'chat.json', chat)
+        if job.get('workKind') == 'chat' and turn:
+            for message in messages:
+                if message['id'] == 'assistant-' + turn:
+                    message.update(values)
+
+    def update_assistant(self, directory, job, **values):
+        kit_id = job.get('kitId') or directory.name
+        chat = self.get_chat(directory, kit_id)
+        self.set_assistant(job, chat['messages'], **values)
+        self.save_job(directory, job, chat)
 
     def file(self, style_id, kit_id, relative):
         style_id = self.library_style(style_id, kit_id)
@@ -494,7 +542,7 @@ class CharacterKitStudio:
         public = self.public_directory(kit_id) / 'kit'
         if relative.startswith('previews/'):
             config = read_json(public / 'character_presets.json', {})
-            chat = read_json(self.directory(style_id, kit_id) / 'chat.json', {'messages': []})['messages']
+            chat = self.get_chat(self.directory(style_id, kit_id), kit_id)['messages']
             chat_previews = {message['image'] for message in chat if message.get('image')}
             chat_previews.update((Path(message['animation']['manifest']).parent / 'animation.gif').as_posix()
                                  for message in chat if message.get('animation'))
@@ -510,7 +558,7 @@ class CharacterKitStudio:
         with self.lock:
             directory = self.directory(style_id, kit_id)
             image = read_json(self.public_directory(kit_id) / 'ai.json') or read_json(directory / 'image.json')
-            job = read_json(directory / 'job.json', {'status': 'uploaded', 'events': [], 'error': None})
+            job = self.get_job(directory, kit_id, {'status': 'uploaded', 'events': [], 'error': None})
             root = directory / 'kit'
             config = read_json(root / 'character_presets.json', {})
             public = self.public_directory(kit_id)
@@ -531,8 +579,10 @@ class CharacterKitStudio:
                         'gif': prefix + gif,
                         'manifest': prefix + animation['manifest'],
                         'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
-            chat = read_json(directory / 'chat.json', {'messages': []})['messages']
+            chat = self.get_chat(directory, kit_id)['messages']
             for message in chat:
+                if message['role'] == 'assistant' and message.get('status') in {'failed', 'interrupted'}:
+                    message['text'] = message['text'].replace('Bấm Chạy tiếp', 'Bấm Tạo lại')
                 # Older saved chats also display a single GIF on their next read.
                 if message.get('animation'):
                     message['image'] = export_motion_gif(root, message.pop('animation'))
@@ -547,17 +597,20 @@ class CharacterKitStudio:
             retry_identity = (job['status'] == 'unsupported'
                               and read_json(root / '_internal/direct_identity_version.json', {}).get('version')
                               != prompts.DIRECT_IDENTITY_VERSION)
-            return {'kit': image, 'reference': reference, 'status': job['status'], 'error': job.get('error'),
+            error = job.get('error')
+            if error:
+                error = error.replace('Bấm Chạy tiếp', 'Bấm Tạo lại')
+            return {'kit': image, 'reference': reference, 'status': job['status'], 'error': error,
                     'events': job.get('events', []), 'chat': chat, 'presets': presets, 'animations': animations,
                     'canChat': image['format'] != 'svg' and (job['status'] != 'unsupported' or retry_identity),
                     'canResume': job['status'] in {'failed', 'interrupted'} and job.get('workKind') == 'chat',
                     'configUrl': prefix + 'character_presets.json' if (public / 'kit/character_presets.json').is_file() else None}
 
-    def enqueue(self, directory, job):
+    def enqueue(self, directory, job, chat):
         job.update(status='queued', updatedAt=now(), error=None, events=[])
-        write_json(directory / 'job.json', job)
+        self.save_job(directory, job, chat)
         self.rebuild_index(job['styleId'])
-        self.executor.submit(self.work, job['styleId'], job['kitId'])
+        self.executor.submit(run_in_slot, self, 'character_kits', self.work, job['styleId'], job['kitId'])
 
     def prepare_source(self, directory, image):
         """Register the uploaded reference; no reference pose is generated."""
@@ -582,7 +635,7 @@ class CharacterKitStudio:
         style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
-            job = self.idle(directory)
+            job = self.idle(directory, kit_id)
             if not self.view(style_id, kit_id)['canChat']:
                 raise HTTPException(409, 'Hãy chọn ảnh nhân vật PNG, JPG hoặc WEBP phù hợp để tạo kit.')
             text = request.text.strip()
@@ -596,7 +649,7 @@ class CharacterKitStudio:
             self.prepare_source(directory, image)
             turn = uuid.uuid4().hex
             created = now()
-            chat = read_json(directory / 'chat.json', {'messages': []})
+            chat = self.get_chat(directory, kit_id)
             history = [{key: message[key] for key in ('role', 'text', 'presetId') if key in message}
                        for message in chat['messages'] if message.get('status') not in ('failed', 'interrupted')][-16:]
             write_json(directory / 'chat_requests' / (turn + '.json'),
@@ -606,7 +659,6 @@ class CharacterKitStudio:
                 {'id': 'user-' + turn, 'role': 'user', 'text': text, 'createdAt': created},
                 {'id': 'assistant-' + turn, 'role': 'assistant', 'text': 'Đang chờ xử lý…',
                  'status': 'queued', 'turnId': turn, 'createdAt': created}])
-            write_json(directory / 'chat.json', chat)
             previous_status = job.get('status', 'uploaded')
             if previous_status == 'unsupported':
                 previous_status = 'uploaded'
@@ -615,20 +667,21 @@ class CharacterKitStudio:
                 previous_status = results[-1]['status'] if results else 'uploaded'
             job.update(styleId=style_id, kitId=kit_id, workKind='chat', activeTurnId=turn,
                        previousStatus=previous_status, createdAt=job.get('createdAt', created))
-            self.enqueue(directory, job)
+            self.enqueue(directory, job, chat)
             return self.view(style_id, kit_id)
 
     def resume(self, style_id, kit_id):
         style_id = self.library_style(style_id, kit_id)
         with self.lock:
             directory = self.directory(style_id, kit_id)
-            job = self.idle(directory)
+            job = self.idle(directory, kit_id)
             if job.get('workKind') != 'chat':
                 raise HTTPException(409, 'Hãy gửi mô tả trong chat để tạo tư thế hoặc hành động mới.')
             if job.get('status') not in {'failed', 'interrupted'}:
-                raise HTTPException(409, 'Chỉ chạy tiếp lượt bị lỗi hoặc gián đoạn.')
-            self.update_assistant(directory, job, status='queued', text='Đang chờ chạy tiếp…')
-            self.enqueue(directory, job)
+                raise HTTPException(409, 'Chỉ tạo lại được lượt bị lỗi hoặc gián đoạn.')
+            chat = self.get_chat(directory, kit_id)
+            self.set_assistant(job, chat['messages'], status='queued', text='Đang chờ tạo lại…')
+            self.enqueue(directory, job, chat)
             return self.view(style_id, kit_id)
 
     def sync_name(self, style_id, kit_id):
@@ -664,51 +717,58 @@ class CharacterKitStudio:
             if self.closed:
                 return
             directory = self.directory(style_id, kit_id)
-            job = read_json(directory / 'job.json')
+            job = self.get_job(directory, kit_id)
             job.update(status='running', updatedAt=now())
-            write_json(directory / 'job.json', job)
-            self.rebuild_index(style_id)
             self.update_assistant(directory, job, status='running', text='AI đang tạo theo mô tả của bạn…')
+            self.rebuild_index(style_id)
         def emit(message):
             with self.lock:
-                current = read_json(directory / 'job.json')
+                current = self.get_job(directory, kit_id)
                 current['events'] = (current['events'] + [{'at': now(), 'message': message}])[-100:]
                 current['updatedAt'] = now()
-                write_json(directory / 'job.json', current)
+                self.save_job(directory, current)
         try:
             root = directory / 'kit'
             error = None
             request = read_json(directory / 'chat_requests' / (job['activeTurnId'] + '.json'))
-            result = self.chat_runner(root, request, emit=emit)
+            if isinstance(self.state, PgState):
+                with capture_calls('character_chat', lambda call: self.state.save_call(job['id'], call)):
+                    if getattr(self.chat_runner, 'uses_worker', False):
+                        result = self.chat_runner(root, request, emit=emit, state=self.state, job_id=job['id'])
+                    else:
+                        result = self.chat_runner(root, request, emit=emit)
+            else:
+                result = self.chat_runner(root, request, emit=emit)
             if result.get('animation'):
                 result = {**result, 'image': export_motion_gif(root, result['animation']),
                           'message': f'Đã tạo “{result["name"]}”.'}
             with self.lock:
+                chat = self.get_chat(directory, kit_id)
                 if result['operation'] == 'reply':
                     status = result.get('status', job.get('previousStatus', 'uploaded'))
                     error = result['message'] if status == 'unsupported' else None
-                    self.update_assistant(directory, job, status='unsupported' if error else 'succeeded',
+                    self.set_assistant(job, chat['messages'], status='unsupported' if error else 'succeeded',
                                           text=result['message'])
                 else:
                     self.publish(style_id, kit_id, result)
-                    self.update_assistant(directory, job, status=result['status'], text=result['message'],
+                    self.set_assistant(job, chat['messages'], status=result['status'], text=result['message'],
                                           presetId=result['presetId'], name=result['name'], image=result['image'],
                                           review=result['report']['visual_review'], animation=None,
                                           cycleChecks=result['report'].get('cycle_checks', []))
                     status = result['status']
-            with self.lock:
-                current = read_json(directory / 'job.json')
+                current = self.get_job(directory, kit_id)
                 current.update(status=status, error=error, updatedAt=now())
-                write_json(directory / 'job.json', current)
+                if isinstance(self.state, PgState):
+                    current['storageStatus'] = 'completed'
+                self.save_job(directory, current, chat)
                 self.sync_name(style_id, kit_id)
         except Exception as error:
             with self.lock:
-                current = read_json(directory / 'job.json')
+                current = self.get_job(directory, kit_id)
                 message = str(error).replace(str(self.root.parent.parent), '[dự án]')
                 current.update(status='failed', error=message, updatedAt=now())
-                write_json(directory / 'job.json', current)
                 self.update_assistant(directory, current, status='failed',
-                                      text='Chưa tạo xong. Bấm Chạy tiếp để thử lại lượt này.')
+                                      text='Chưa tạo xong. Bấm Tạo lại để thử lại lượt này.')
                 self.rebuild_index(style_id)
 
     def close(self):

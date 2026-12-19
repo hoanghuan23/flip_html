@@ -464,6 +464,14 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(failed['status'], 'failed')
         self.assertTrue(failed['canResume'])
         self.assertEqual(len(failed['presets']), 0)
+        retry_message = 'Chưa tạo xong. Bấm Tạo lại để thử lại lượt này.'
+        self.assertEqual(failed['chat'][-1]['text'], retry_message)
+        chat_path = self.path(kit) / 'chat.json'
+        saved = json.loads(chat_path.read_text())
+        saved['messages'][-1]['text'] = retry_message.replace('Tạo lại', 'Chạy tiếp')
+        write_json(chat_path, saved)
+        reloaded = self.client.get(self.url + '/' + kit['id']).json()
+        self.assertEqual(reloaded['chat'][-1]['text'], retry_message)
         turn = failed['chat'][-1]['turnId']
         cached = self.path(kit) / 'kit/_internal/chat' / turn / 'pose.png'
         raw = cached.read_bytes()

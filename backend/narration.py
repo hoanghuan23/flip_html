@@ -82,8 +82,10 @@ def synthesize(text, cache):
     # service has no explicit Hugging Face cache location (notably on Windows).
     os.environ.setdefault('HF_HOME', str(cache.parent / 'tools/hf-cache'))
     tts = get_tts()
+    from token_usage import track_request
     try:
-        generated = tts.infer(text=text, voice=config['voice'])
+        with track_request(operation='narration', provider='vieneu', endpoint_id='local', aggregate=False):
+            generated = tts.infer(text=text, voice=config['voice'])
     except Exception as error:
         raise ValueError('VieNeu không tạo được thuyết minh. Hãy kiểm tra VIENEU_VOICE và model trên máy chủ.') from error
     try:
@@ -149,6 +151,7 @@ def synthesize_at_cues(text, cues, cache):
 
 
 def prepare_narration(script, output, cache, on_progress=None):
+    from token_usage import phase_usage, usage_stage
     phases = script['phases']
     for index, phase in enumerate(phases):
         if not phase.get('voiceover'):
@@ -157,8 +160,9 @@ def prepare_narration(script, output, cache, on_progress=None):
             on_progress('narration', index, len(phases))
         events = phase.get('illustration_events', [])
         cues = [event['cue'] for event in events if event['operation'] != 'hide']
-        audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
-                        synthesize(phase['voiceover'], cache))
+        with usage_stage('narration'), phase_usage(phase['id']):
+            audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
+                            synthesize(phase['voiceover'], cache))
         duration = math.ceil(saved['duration'] * 30) / 30
         if duration > 120:
             raise ValueError(f"Lời đọc cảnh {index + 1} dài hơn 120 giây. Hãy chia thành các cảnh ngắn hơn.")

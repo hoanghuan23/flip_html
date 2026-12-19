@@ -1,0 +1,233 @@
+CREATE TABLE projects (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
+    scope text NOT NULL CHECK (scope IN ('video', 'character')),
+    external_id text NOT NULL CHECK (external_id ~ '^[A-Za-z0-9_-]{1,100}$'),
+    title text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, scope, external_id),
+    UNIQUE (id, user_id)
+);
+CREATE INDEX projects_activity ON projects (user_id, scope, updated_at DESC);
+
+CREATE TABLE provider_configs (
+    id uuid PRIMARY KEY,
+    user_id text NOT NULL CHECK (user_id ~ '^[A-Za-z0-9._:@-]{1,128}$'),
+    agent_id text CHECK (agent_id IN ('video', 'style', 'character')),
+    provider text NOT NULL CHECK (provider <> ''),
+    name text NOT NULL CHECK (name <> ''),
+    model text NOT NULL CHECK (model <> ''),
+    endpoint_id text NOT NULL CHECK (endpoint_id <> ''),
+    key_sealed bytea,
+    key_last4 text NOT NULL CHECK (length(key_last4) = 4),
+    is_default boolean NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz,
+    CHECK ((deleted_at IS NULL) = (key_sealed IS NOT NULL)),
+    CHECK (deleted_at IS NULL OR NOT is_default),
+    UNIQUE (id, user_id)
+);
+CREATE INDEX provider_configs_owner ON provider_configs (user_id, created_at) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX provider_default ON provider_configs (user_id, coalesce(agent_id, ''))
+    WHERE is_default AND deleted_at IS NULL;
+
+CREATE TABLE jobs (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    user_id text NOT NULL,
+    kind text NOT NULL CHECK (kind IN
+        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements', 'style_drafts', 'character_kits')),
+    request_id text,
+    request jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(request) = 'object'),
+    state json NOT NULL CHECK (json_typeof(state) = 'object'),
+    status text NOT NULL CHECK (status IN
+        ('idle', 'queued', 'running', 'waiting_for_user', 'completed', 'failed', 'rejected', 'cancelled', 'timed_out', 'interrupted')),
+    stage text,
+    progress numeric(5,2) CHECK (progress BETWEEN 0 AND 100),
+    error text,
+    attempt integer NOT NULL DEFAULT 0 CHECK (attempt >= 0),
+    event_seq bigint NOT NULL DEFAULT 0 CHECK (event_seq >= 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    FOREIGN KEY (project_id, user_id) REFERENCES projects (id, user_id) ON DELETE CASCADE,
+    UNIQUE (id, project_id),
+    UNIQUE (id, user_id),
+    UNIQUE (project_id, kind, request_id)
+);
+CREATE INDEX jobs_project_history ON jobs (project_id, kind, created_at DESC, id DESC);
+CREATE INDEX jobs_owner_kind ON jobs (user_id, kind, created_at, id);
+CREATE INDEX jobs_restart ON jobs (user_id) WHERE status IN ('queued', 'running');
+CREATE UNIQUE INDEX jobs_active_project_kind ON jobs (project_id, kind)
+    WHERE kind IN ('scripts', 'graphics', 'videos', 'character_kits') AND status IN ('queued', 'running');
+CREATE UNIQUE INDEX jobs_character_session ON jobs (project_id) WHERE kind = 'character_kits';
+
+CREATE TABLE job_attempts (
+    job_id uuid NOT NULL,
+    number integer NOT NULL CHECK (number > 0),
+    user_id text NOT NULL,
+    operation_id text,
+    status text NOT NULL CHECK (status IN
+        ('queued', 'running', 'waiting_for_user', 'completed', 'failed', 'rejected', 'cancelled', 'timed_out', 'interrupted')),
+    provider_config_id uuid,
+    queued_at timestamptz NOT NULL,
+    started_at timestamptz,
+    finished_at timestamptz,
+    error text,
+    PRIMARY KEY (job_id, number),
+    FOREIGN KEY (job_id, user_id) REFERENCES jobs (id, user_id) ON DELETE CASCADE,
+    FOREIGN KEY (provider_config_id, user_id) REFERENCES provider_configs (id, user_id),
+    CHECK ((finished_at IS NULL) = (status IN ('queued', 'running', 'waiting_for_user')))
+);
+CREATE INDEX job_attempts_provider ON job_attempts (provider_config_id) WHERE provider_config_id IS NOT NULL;
+
+CREATE TABLE job_events (
+    job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
+    seq bigint NOT NULL CHECK (seq > 0),
+    attempt integer,
+    type text NOT NULL CHECK (type IN ('status', 'progress')),
+    data jsonb NOT NULL CHECK (jsonb_typeof(data) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (job_id, seq),
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE
+);
+
+CREATE TABLE job_links (
+    project_id uuid NOT NULL,
+    video_job_id uuid NOT NULL,
+    child_job_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('script', 'graphics', 'export')),
+    PRIMARY KEY (video_job_id, role),
+    FOREIGN KEY (video_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (child_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    CHECK (video_job_id <> child_job_id)
+);
+CREATE INDEX job_links_child ON job_links (child_job_id);
+
+CREATE TABLE messages (
+    job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
+    part_key text NOT NULL DEFAULT '',
+    message_key text NOT NULL CHECK (message_key <> ''),
+    position integer NOT NULL CHECK (position > 0),
+    role text NOT NULL CHECK (role IN ('user', 'assistant')),
+    content text NOT NULL,
+    data jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(data) = 'object'),
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (job_id, part_key, message_key),
+    UNIQUE (job_id, part_key, position)
+);
+
+CREATE TABLE versions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'scene', 'preview', 'export', 'style')),
+    part_key text NOT NULL DEFAULT '',
+    number integer NOT NULL CHECK (number > 0),
+    parent_id uuid,
+    job_id uuid NOT NULL,
+    attempt integer,
+    note text NOT NULL DEFAULT '',
+    data json NOT NULL CHECK (json_typeof(data) = 'object'),
+    input_hash text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (project_id, step_key, part_key, number),
+    UNIQUE (id, project_id),
+    UNIQUE (id, project_id, step_key, part_key),
+    FOREIGN KEY (parent_id, project_id, step_key, part_key) REFERENCES versions (id, project_id, step_key, part_key),
+    FOREIGN KEY (job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number),
+    CHECK (parent_id IS DISTINCT FROM id),
+    CHECK ((part_key <> '') = (step_key IN ('analysis', 'scene', 'style')))
+);
+CREATE UNIQUE INDEX version_cache ON versions (project_id, step_key, part_key, input_hash)
+    WHERE input_hash IS NOT NULL;
+CREATE INDEX versions_job ON versions (job_id);
+CREATE INDEX versions_parent ON versions (parent_id) WHERE parent_id IS NOT NULL;
+
+CREATE TABLE version_inputs (
+    project_id uuid NOT NULL,
+    version_id uuid NOT NULL,
+    input_version_id uuid NOT NULL,
+    PRIMARY KEY (version_id, input_version_id),
+    FOREIGN KEY (version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (input_version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
+    CHECK (version_id <> input_version_id)
+);
+CREATE INDEX version_inputs_source ON version_inputs (input_version_id);
+
+CREATE TABLE selections (
+    project_id uuid NOT NULL,
+    step_key text NOT NULL,
+    part_key text NOT NULL DEFAULT '',
+    version_id uuid NOT NULL,
+    approved_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, step_key, part_key),
+    FOREIGN KEY (version_id, project_id, step_key, part_key)
+        REFERENCES versions (id, project_id, step_key, part_key) ON DELETE CASCADE
+);
+
+CREATE TABLE project_images (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+    number integer NOT NULL CHECK (number BETWEEN 1 AND 10000),
+    kind text NOT NULL CHECK (kind IN ('reference', 'illustration')),
+    filename text NOT NULL CHECK (length(filename) BETWEEN 1 AND 255),
+    extension text NOT NULL CHECK (extension IN ('jpg', 'png', 'webp')),
+    bytes integer NOT NULL CHECK (bytes BETWEEN 1 AND 5242880),
+    sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX project_images_owner ON project_images (project_id, number);
+
+CREATE TABLE artifacts (
+    version_id uuid NOT NULL REFERENCES versions ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('preview_bundle', 'mp4', 'style_preview')),
+    storage_key text NOT NULL UNIQUE CHECK (
+        storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])' AND position(chr(92) IN storage_key) = 0
+    ),
+    mime text NOT NULL CHECK (mime IN ('text/html', 'video/mp4', 'image/png')),
+    bytes bigint CHECK (bytes > 0),
+    sha256 text CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+    PRIMARY KEY (version_id, role),
+    CHECK ((role = 'preview_bundle') = (bytes IS NULL)),
+    CHECK (bytes IS NULL OR sha256 IS NOT NULL),
+    CHECK ((role, mime) IN (('preview_bundle', 'text/html'), ('mp4', 'video/mp4'), ('style_preview', 'image/png')))
+);
+
+CREATE TABLE usage_calls (
+    id uuid PRIMARY KEY,
+    job_id uuid NOT NULL,
+    attempt integer NOT NULL,
+    stage text NOT NULL CHECK (stage <> ''),
+    operation text NOT NULL CHECK (operation <> ''),
+    part_key text NOT NULL DEFAULT '',
+    operation_id text,
+    endpoint_id text,
+    provider text,
+    requested_model text,
+    model text,
+    outcome text NOT NULL CHECK (outcome IN ('completed', 'failed')),
+    input_tokens bigint CHECK (input_tokens >= 0),
+    output_tokens bigint CHECK (output_tokens >= 0),
+    cached_tokens bigint CHECK (cached_tokens >= 0 AND (input_tokens IS NULL OR cached_tokens <= input_tokens)),
+    cost numeric CHECK (cost >= 0 AND cost < 'Infinity'::numeric),
+    currency text CHECK (currency ~ '^[A-Z]{3}$'),
+    created_at timestamptz NOT NULL,
+    FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE,
+    CHECK ((cost IS NULL) = (currency IS NULL))
+);
+CREATE INDEX usage_calls_attempt ON usage_calls (job_id, attempt, created_at);
+
+CREATE VIEW token_usage AS
+SELECT j.user_id, j.kind, a.provider_config_id, u.provider, u.endpoint_id,
+       u.requested_model, u.model, u.stage, u.operation, u.currency,
+       (u.created_at AT TIME ZONE 'UTC')::date AS day,
+       count(*) AS requests, count(*) FILTER (WHERE u.outcome = 'failed') AS failures,
+       sum(u.input_tokens) AS input_tokens, sum(u.output_tokens) AS output_tokens,
+       sum(u.cached_tokens) AS cached_tokens, sum(u.cost) AS cost,
+       count(*) FILTER (WHERE u.input_tokens IS NULL OR u.output_tokens IS NULL OR u.cached_tokens IS NULL) AS unknown_requests
+FROM usage_calls u JOIN job_attempts a ON (a.job_id, a.number) = (u.job_id, u.attempt)
+JOIN jobs j ON j.id = u.job_id
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;

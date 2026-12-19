@@ -16,7 +16,7 @@ from backend.jobs import ROOT, now
 from backend.character_kit.catalog import safe_file
 from image_asset_generator import atomic_write, validate_png
 
-TEMPLATES = ROOT / 'skills' / 'templates'
+TEMPLATES = Path(os.environ.get('VIDEO_TEMPLATES_DIR') or ROOT / 'skills' / 'templates')
 MANIFEST = 'character_media.json'
 
 
@@ -704,6 +704,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if entry:
                 emit(f'Phase {phase["id"]}: tái sử dụng {entry.get("name") or entry["description"]} từ thư viện kit.')
             if entry is None:
+                if composition and composition.get('static_composite'):
+                    raise ValueError('Cảnh cũ dùng ảnh gộp. Hãy tạo lại đồ họa để dựng từng lớp.')
                 if composition and cue['kind'] == 'motion':
                     reference = _choose(cue, [row for row in _entries(config)
                                              if row.get('status') == 'review_passed'

@@ -65,22 +65,23 @@ def static_fixture(support='HAMMOCK'):
 
 
 class CompositionTests(unittest.TestCase):
-    def test_static_groups_plan_before_images_reuse_across_camera_phases_and_retime(self):
+    def test_fixed_scenery_stays_separate_across_camera_phases_and_retime(self):
         from png_assets import image_specs
         for support in ('HAMMOCK', 'SOFA', 'DESK_CHAIR'):
             with self.subTest(support=support), tempfile.TemporaryDirectory() as temporary:
                 script, plan = static_fixture(support)
+                plan.pop('static_composites')
                 original = copy.deepcopy(script)
                 request = Mock(return_value=json.dumps(plan))
                 result = prepare_composition(script, temporary, request=request)
                 self.assertEqual(script, original)
-                self.assertEqual([a['id'] for a in image_specs(result)], ['BG'])
+                self.assertEqual({a['id'] for a in image_specs(result)},
+                                 {'BG', support, 'UMBRELLA', 'TABLE', 'COCONUT'})
                 contracts = [composition_for_cue(result, phase, phase['character_media'][0])
                              for phase in result['phases']]
                 self.assertEqual(contracts[0], contracts[1])
-                self.assertEqual(len(contracts[0]['included_assets']), 4)
-                self.assertEqual(contracts[0]['static_composite']['canvas'], [1536, 1024])
-                self.assertIn('STATIC COMPOSITE EXCLUSIONS', result['assets'][1]['description'])
+                self.assertEqual(contracts[0]['included_assets'], [])
+                self.assertNotIn('static_composite', contracts[0])
                 prepare_composition(result, temporary, request=request)
                 retimed = copy.deepcopy(script)
                 for phase in retimed['phases']:
@@ -89,16 +90,22 @@ class CompositionTests(unittest.TestCase):
                 prepare_composition(retimed, temporary, request=request)
                 self.assertEqual(request.call_count, 1)
 
-    def test_complete_legacy_pose_contract_is_considered_for_grouping(self):
+    def test_resolved_legacy_group_splits_furniture_and_keeps_held_prop(self):
+        from png_assets import image_specs
         script, plan = static_fixture()
-        script['character_composition_version'] = 2
-        for phase, row in zip(script['phases'], plan['cues']):
-            phase['character_media'][0].update(interactions=row['interactions'], continuity=row['continuity'])
+        script = apply_plan(script, validate_plan(script, plan))
+        for phase in script['phases']:
+            cue = phase['character_media'][0]
+            next(item for item in cue['interactions'] if item['assetId'] == 'UMBRELLA')['relation'] = 'held'
         with tempfile.TemporaryDirectory() as temporary:
-            request = Mock(return_value=json.dumps(plan))
+            request = Mock()
             result = prepare_composition(script, temporary, request=request)
-            self.assertEqual(request.call_count, 1)
-            self.assertIn('static_composite', result['phases'][0]['character_media'][0])
+            request.assert_not_called()
+            cue = result['phases'][0]['character_media'][0]
+            contract = composition_for_cue(result, result['phases'][0], cue)
+            self.assertNotIn('static_composite', cue)
+            self.assertEqual([row['id'] for row in contract['included_assets']], ['UMBRELLA'])
+            self.assertEqual({a['id'] for a in image_specs(result)}, {'BG', 'HAMMOCK', 'TABLE', 'COCONUT'})
 
     def test_camera_actions_and_presentation_reveals_allow_fixed_composite(self):
         script, plan = static_fixture()
@@ -116,23 +123,18 @@ class CompositionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_plan(script, plan)
 
-    def test_pose_edit_replans_resolved_group_but_camera_edit_keeps_it(self):
+    def test_rebuilding_legacy_group_preserves_pose_edit_without_replanning(self):
         script, plan = static_fixture()
         result = apply_plan(script, validate_plan(script, plan))
         with tempfile.TemporaryDirectory() as temporary:
             result['phases'][1]['camera']['detail'] = 'Zoom xa hơn.'
             prepare_composition(result, temporary, request=lambda _: self.fail('Camera does not change pose'))
             result['phases'][1]['character_media'][0]['description'] = 'Ngồi dậy.'
-            revised = copy.deepcopy(plan)
-            revised['static_composites'][0]['phaseIds'] = [1]
-            revised['cues'][1]['continuity'] = state('sitting', 'sitting')
-            revised['static_composites'].append({**plan['static_composites'][0], 'phaseIds': [2],
-                                                'description': 'Ngồi trên võng cạnh bàn.'})
-            request = Mock(return_value=json.dumps(revised))
+            request = Mock()
             updated = prepare_composition(result, temporary, request=request)
-            self.assertEqual(request.call_count, 1)
-            self.assertNotEqual(updated['phases'][0]['character_media'][0]['static_composite'],
-                                updated['phases'][1]['character_media'][0]['static_composite'])
+            request.assert_not_called()
+            self.assertEqual(updated['phases'][1]['character_media'][0]['description'], 'Ngồi dậy.')
+            self.assertFalse(updated['character_static_composites'])
 
     def test_grouped_prop_keeps_file_when_another_scene_needs_it_independently(self):
         from png_assets import image_specs

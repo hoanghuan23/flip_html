@@ -126,7 +126,7 @@ export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uplo
       {(error || detail?.error) && <p className={`${k.message} ${k.error}`} role="alert">{error || detail?.error}</p>}
       {error && <button type="button" onClick={() => setRefresh(value => value + 1)}>Tải lại nhân vật</button>}
       {detail?.canResume && <button className={k.chooseFilesButton} type="button" disabled={disabled}
-        onClick={() => void mutate(() => resumeKit(styleId, kit!.id))}>Chạy tiếp</button>}
+        onClick={() => void mutate(() => resumeKit(styleId, kit!.id))}>Tạo lại</button>}
       <label className={k.composerLabel} htmlFor={`kit-message-${kit?.id || 'empty'}`}>Chat tạo tư thế &amp; chuyển động</label>
       <form className={k.composer} onSubmit={event => { event.preventDefault(); if (canSend && draft.trim()) void mutate(sendDescription, true); }}>
           <textarea ref={composer} id={`kit-message-${kit?.id || 'empty'}`} aria-label="Tin nhắn cho trợ lý bộ kit" aria-describedby={chatHint ? `kit-chat-hint-${kit?.id || 'empty'}` : undefined}

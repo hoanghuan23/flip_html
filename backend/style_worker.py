@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import plant_kurzge as planner
+from .state import read_worker_input
 from .style_studio import StyleDesign, StyleDesignSpec, write_json
 from render_style import ENGINES_ROOT
 from .style_preview import generate_preview
@@ -50,7 +51,7 @@ def make_context(design, style_id='style-draft', revision=1):
 
 
 def generate(directory, emit):
-    draft = json.loads((directory / 'job.json').read_text(encoding='utf-8'))
+    draft = read_worker_input(directory)
     revision = draft['revision']
     output = directory / 'versions' / str(revision)
     output.mkdir(parents=True, exist_ok=True)

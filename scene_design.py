@@ -14,7 +14,7 @@ continuous performance unless the screenplay or a real change needs a split.
 For each phase add scene_design: {"shot_id":"S1","camera":{"framing":"...","orientation":"...",
 "elevation":"..."},"lighting":"...","layout":"...","contacts":["..."],
 "layers":[{"id":"ASCII_ID","asset_ids":["ASSET_ID"],"render_mode":"png|code",
-"description":"..."}],"occlusions":[]}. Keep these notes concise and specific to this shot.
+"description":"...","visible_surfaces":"..."}],"occlusions":[]}. Keep these notes concise and specific to this shot.
 Order layers from far to near. Before grouping, trace lines of sight through
 each moving character over the entire take. Put fixed objects on opposite
 sides of a character in different layers, even if both are stationary. Use
@@ -26,16 +26,29 @@ surface. Give approximate framing and furniture footprints in layout. Do not
 prescribe exact joint coordinates in the cue, contacts or individual assets.
 The compositor measures the approved pose and fits separate furniture to it.
 For a foreground PNG partially covering a separate kit character, add to
-scene_design.occlusions one entry per actor and foreground asset, e.g.
-{"actor":"PERSON","occluder":"DESK","behind":"thighs behind apron and near leg",
-"in_front":"elbow and forearm above tabletop"}. Use logical asset IDs. Put
-the foreground PNG after the kit in layers, on transparent pixels, separate
-from background and rear supports. Keep it scene-owned in cue interactions.
+scene_design.occlusions one entry per actor and foreground asset. For each
+entry, find the character_media cue in the same phase whose assetId equals
+actor. Its interactions must include an entry whose assetId equals occluder
+and whose owner is "scene". Use logical asset IDs. Use relation "support"
+when the foreground asset supports the actor and "independent" when it
+only blocks the view. This example shows the linked fields for a desk that
+supports the actor's elbow.
+{
+  "scene_design": {"occlusions": [{"actor":"PERSON","occluder":"DESK",
+    "behind":"thighs behind the desk apron","in_front":"elbow and forearm above the tabletop"}]},
+  "character_media": [{"assetId":"PERSON","kind":"pose","view":"front",
+    "description":"Ngồi tựa khuỷu tay lên bàn.","start":0,"end":4,
+    "continuity":{"start":"sitting","end":"sitting","instruction":"Giữ khuỷu tay tựa trên bàn."},
+    "interactions":[{"assetId":"DESK","relation":"support","owner":"scene","start":0,"end":1}]}]
+}
+Cue start/end are phase seconds. Interaction start/end are fractions of the
+cue. Put the foreground PNG after the kit in layers, on transparent pixels,
+separate from background and rear supports.
 Describe which features cover or remain visible, including body parts crossing
 edges. Keep the complete actor in the kit. The renderer masks it after measuring
 the actual images. For other layer types describe depth in layout and contacts.
-Use [] if no masking is needed. A complete combined still needs no mask.
-Reuse shot_id, layer IDs and grouping across consecutive beats with the same
+Use [] if no masking is needed.
+Reuse shot_id and layer IDs across consecutive beats with the same
 view and staging. Change shot_id for a cut or a new perspective, lighting or
 spatial arrangement. Choose layers from the union of motion across that shot.
 Describe framing, orientation, elevation and lighting in optical terms only.
@@ -43,16 +56,25 @@ Each layer description specifies just its visible contents, placement and
 empty contact anchors. Put cross-layer relationships in layout and contacts
 with exact asset IDs. Establish depth/occlusion, illumination and shared
 world coordinates, support/contact anchors, fixed regions and changing regions.
-Then choose the simplest layers that preserve that design: a complete still may
-be one illustration, fixed regions may share an image, independently controlled
-regions need separate layers. Text/charts remain editable code; uploaded images
-keep their original content. A fixed kit pose may share a reviewed PNG with
-physical props and even its generated background (one kit, one pose cue,
-no independent changes). Moving kits use separate reviewed motion media.
-List every visible logical asset exactly once in layers. Multi-asset PNG layers
-must be entirely static apart from camera transforms or a shared reveal. Keep
-changing subjects separate from their stationary surroundings. A single PNG may
-use expression poses; continuous articulation requires code or approved kit motion.
+For a directional asset whose front/back matters, write visible_surfaces on
+its layer. Name what the camera sees and what faces the other subject or stays
+hidden. Omit the field for assets without a meaningful facing. Keep the same
+wording across beats with the same view of that asset.
+For a front-facing character behind an open laptop aimed at them, show the
+outer lid to the camera and hide the display. Show the keyboard only where
+the camera angle actually reveals it beyond the lid. In a
+reverse angle from behind the user the display may be visible. Resolve the
+same geometry for screens, books, signs and other directional props. A frontal
+shot of the character does not imply a frontal product view of the prop.
+Give every logical asset its own layer (one ID in asset_ids), including in still
+shots. Draw backgrounds and freestanding objects separately from the character.
+Keep uploaded images in their original form. Text and charts use editable code.
+The kit media may contain a prop only while the character holds or wears it.
+For a phone being used in hand or an umbrella being held, mark that interval
+owner="actor", relation="held". Supports and freestanding furniture use
+owner="scene". Keep a logical layer for every prop so it can be shown on its own
+when put down or released. A PNG may use expression poses; continuous
+articulation requires code or approved kit motion.
 Let emotions motivate appropriate physical acting without adding story events. Explicit stillness and concrete user directions take priority.
 Distinguish action.motion expression, articulated, rigid and presentation. A
 returning action may have intermediate states in action.via (list of state objects,
@@ -102,7 +124,9 @@ def _occlusion_errors(design, assets, cues):
             errors.append(f'{front} cần lớp PNG tiền cảnh riêng sau {actor}, tách khỏi nền.')
         if not any(c['assetId'] == actor and any(i['assetId'] == front and i['owner'] == 'scene'
                                                    for i in c.get('interactions', [])) for c in cues):
-            errors.append(f'{front} phải thuộc scene trong tương tác của {actor}.')
+            errors.append(f'occlusions khai báo {front} che {actor}. Trong character_media, thêm hoặc sửa '
+                          f'interactions của cue có assetId="{actor}" để có mục với '
+                          f'assetId="{front}" và owner="scene".')
     return errors
 
 
@@ -157,6 +181,8 @@ def design_errors(script):
                     or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['id'])
                     or layer['id'] in ids or layer.get('render_mode') not in ('png', 'code')
                     or not isinstance(layer.get('description'), str)
+                    or ('visible_surfaces' in layer and (not isinstance(layer['visible_surfaces'], str)
+                        or not layer['visible_surfaces'].strip()))
                     or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
                     or any(not isinstance(aid, str) or aid not in assets or aid in seen
                            for aid in layer['asset_ids'])
@@ -365,12 +391,14 @@ def image_layers(script):
                     'layout': design.get('layout', ''), 'layer': layer['description'],
                     'contacts': [c for c in contacts if any(aid in c for aid in layer['asset_ids'])
                                  or not any(aid in c for aid in assets)]}}
+                if layer.get('visible_surfaces'):
+                    context['visible_surfaces'] = layer['visible_surfaces']
                 if any((shots[phase['id']], aid) in foreground for aid in layer['asset_ids']):
                     context['foreground'] = True
                 # Camera/layout prose may differ between beats. Freeze reusable artwork
                 # only within its shot, never a changed pose or a different set of members.
                 identity = (shots[phase['id']], tuple(sorted(layer['asset_ids'])),
-                            asset.get('kit_pose'), asset.get('kit_view'))
+                            asset.get('kit_pose'), asset.get('kit_view'), layer.get('visible_surfaces'))
                 asset, context = fixed.setdefault(identity, (asset, context))
             recipe = {'asset': asset, 'context': context}
             key = json.dumps(recipe, sort_keys=True, ensure_ascii=False)
