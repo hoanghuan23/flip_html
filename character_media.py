@@ -437,6 +437,26 @@ def _previous_revision(root, text, composition):
     return _revision_feedback(previous) if previous else ''
 
 
+def _pending_pose_request(root, request):
+    """Continue a pose or its support layout after an interrupted worker."""
+    ephemeral = {'id', 'createdAt'}
+    expected = {key: value for key, value in request.items() if key not in ephemeral}
+    candidates = []
+    for path in (root / '_internal/chat').glob('*/request.json'):
+        turn = path.parent
+        if (not re.fullmatch(r'[a-f0-9]{32}', turn.name) or (turn / 'result.json').exists()
+                or not (turn / 'plan.json').is_file()
+                or not any((turn / image).is_file() for image in ('pose.png', 'support_pose_layout.png'))):
+            continue
+        try:
+            saved = json.loads(path.read_text(encoding='utf-8'))
+            if saved.get('id') == turn.name and {k: v for k, v in saved.items() if k not in ephemeral} == expected:
+                candidates.append(saved)
+        except (OSError, ValueError):
+            continue
+    return max(candidates, key=lambda saved: saved['createdAt']) if candidates else request
+
+
 def _pending_motion_request(root, request):
     """Resume an interrupted sheet only for the same action, ownership and refs.
 
@@ -524,8 +544,11 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             request['text'] += REVIEW_CORRECTION + revision
         if cue.get('motionReferenceId'):
             request['motionReferenceId'] = cue['motionReferenceId']
-        if cue.get('sceneReferences') and not (revision and shot):
+        if cue.get('sceneReferences'):
             request['sceneReferences'] = cue['sceneReferences']
+        if (revision and shot and cue['kind'] == 'pose' and not cue.get('continuityReference')
+                and (cue.get('sceneReferences') or shot.get('fit_to_pose'))):
+            request['prepareSupportPose'] = True
         if cue.get('continuityReference'):
             request['continuityReference'] = cue['continuityReference']
         if cue['kind'] == 'motion':
@@ -533,6 +556,8 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             request = _pending_motion_request(root, request)
             if request['id'] != original_turn:
                 emit('Tiếp tục sprite sheet đã lưu; không tạo lại ảnh nếu có thể tách khung an toàn…')
+        else:
+            request = _pending_pose_request(root, request)
         atomic_write(root / '_internal/chat' / request['id'] / 'request.json',
                      json.dumps(request, ensure_ascii=False).encode())
         manager.prepare_source(directory, read_json(directory / 'image.json'))

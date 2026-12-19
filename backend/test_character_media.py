@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request, _previous_revision, bind_script, load_media,
+from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request, _pending_pose_request, _previous_revision, bind_script, load_media,
                              composition_for_phase, mentions, prepare_media, script_prompt)
 from token_usage import collect_usage
 
@@ -491,6 +491,22 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(_previous_revision(self.root, 'Hành động khác', composition), '')
         self.assertEqual(_previous_revision(self.root, text, {'external_assets': []}), '')
 
+    def test_interrupted_pose_reuses_layout_only_for_same_request(self):
+        saved = {'id': 'a' * 32, 'createdAt': '2026-12-14T01:00:00+00:00',
+                 'text': 'Ngồi đặt hai tay lên bàn.', 'prepareSupportPose': True,
+                 'sceneReferences': [{'assetId': 'DESK', 'sha256': 'original'}]}
+        turn = self.root / '_internal/chat' / saved['id']
+        turn.mkdir(parents=True)
+        (turn / 'request.json').write_text(json.dumps(saved), encoding='utf-8')
+        (turn / 'plan.json').write_text('{}', encoding='utf-8')
+        (turn / 'support_pose_layout.png').write_bytes(png('blue'))
+        request = {**saved, 'id': 'b' * 32, 'createdAt': '2026-12-14T02:00:00+00:00'}
+        self.assertEqual(_pending_pose_request(self.root, request), saved)
+        modified = {**request, 'sceneReferences': [{'assetId': 'DESK', 'sha256': 'changed'}]}
+        self.assertEqual(_pending_pose_request(self.root, modified), modified)
+        (turn / 'result.json').write_text('{}', encoding='utf-8')
+        self.assertEqual(_pending_pose_request(self.root, request), request)
+
     def test_pose_retries_review_once_and_still_blocks_unrepaired_output(self):
         self.save()
         (self.public / 'previews').mkdir()
@@ -565,7 +581,10 @@ class CharacterMediaTests(unittest.TestCase):
             prompt, refs = services[2].requests[label]
             selected = next(path for path in refs if path.name == 'selected_reference.png')
             self.assertEqual(selected.read_bytes(), original)
-            self.assertIn('Miệng còn há lớn.', prompt)
+            if label == 'chat_review':
+                self.assertNotIn('Miệng còn há lớn.', prompt)
+            else:
+                self.assertIn('Miệng còn há lớn.', prompt)
         # The failed preset remains a draft; only the new reviewed result is usable.
         self.assertEqual(first['status'], 'needs_revision')
         self.assertEqual(services[0].requests['chat_review'][1][1].read_bytes(), original)
@@ -631,13 +650,16 @@ class CharacterMediaTests(unittest.TestCase):
             reused = _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
             self.assertEqual(reused['id'], second['id'])
             self.assertEqual(generate.call_count, 2)
-        for label in ('chat_plan', 'chat_cycle_sheet', 'chat_set_review'):
+        for label in ('chat_plan', 'chat_cycle_sheet'):
             prompt = services[1].requests[label][0]
             request_text = (json.loads(prompt.split('\nCONTEXT:\n')[1])['request']
                             if label == 'chat_plan' else prompt)
             self.assertIn(REVIEW_CORRECTION, request_text)
             self.assertIn('Thiếu pha rút ngón.', prompt)
             self.assertNotIn(REVIEW_CORRECTION, services[0].requests[label][0])
+        retry_review, _ = services[1].requests['chat_set_review']
+        self.assertNotIn(REVIEW_CORRECTION, retry_review)
+        self.assertNotIn('Thiếu pha rút ngón.', retry_review)
 
     def test_interrupted_packed_sheet_is_published_without_another_image_call(self):
         from PIL import ImageDraw

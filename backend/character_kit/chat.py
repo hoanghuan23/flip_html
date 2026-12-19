@@ -111,7 +111,10 @@ class InvalidSupport(ValueError):
         label = reference['assetId']
         if reference.get('assetIds'):
             label = f"{reference['layerId']} ({', '.join(reference['assetIds'])})"
-        super().__init__(f"Ảnh tham chiếu {label} chứa chủ thể thuộc lớp khác.")
+        detail = reference.get('detail')
+        message = (f"Ảnh tham chiếu {label} chưa đạt. {detail}" if detail
+                   else f"Ảnh tham chiếu {label} chứa chủ thể thuộc lớp khác.")
+        super().__init__(message)
 
 
 def scene_reference_prompt(references):
@@ -355,6 +358,7 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     view = plan.get('view') or identity.get('view', 'front')
     plan = {**plan, 'view': view}
     pose_path = turn / 'pose.png'
+    support_layout = turn / 'support_pose_layout.png'
     if not pose_path.exists():
         emit('2. Tạo ảnh tư thế hoàn chỉnh…')
         prompt = direct_reference_prompt(prompts.chat_pose_prompt(plan, identity, request['text']), references)
@@ -363,7 +367,26 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
         prompt += scene_reference_prompt(references)
         if (root / '_internal/direct_identity_version.json').is_file():
             prompt += prompts.DIRECT_ANIMAL_MOTION
-        raw = service.image('chat_pose', prompt, references, canvas)
+        image_refs = references
+        if request.get('prepareSupportPose') and not static_composite:
+            composition = request['composition']
+            if not support_layout.is_file():
+                emit('2. Tạo bố cục tham chiếu cho các điểm tựa của tư thế…')
+                layout_prompt = prompts.support_pose_layout_prompt(plan, composition, request['text'])
+                support_refs = sorted(turn.glob('scene_reference_*.png'))
+                layout_image = service.image('support_pose_layout', layout_prompt,
+                                             [root / 'source.png', *support_refs], canvas)
+                validate_png(layout_image, transparent=True, expected_size=canvas)
+                write_bytes(support_layout, layout_image)
+            image_refs = [*references, support_layout]
+            prompt += (f'\nPOSE GEOMETRY OVERRIDE. Reference {len(image_refs)} is a full-body pose layout. '
+                       'Transfer its seated or supported posture, joint bends, foreshortening and '
+                       'hand and foot placement. Use the original reference only for the character’s '
+                       'identity and anatomy, including each limb’s thickness and whether it is a '
+                       'single solid stroke or a filled shape. Keep the requested gesture and expression authoritative. '
+                       'Remove every external support, construction guide and background from the '
+                       'layout. Preserve the complete connected actor after removing those guides.')
+        raw = service.image('chat_pose', prompt, image_refs, canvas)
         validate_png(raw, transparent=True, expected_size=canvas)
         write_bytes(pose_path, raw)
     else:
@@ -382,16 +405,23 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     review_prompt += motion_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += scene_reference_prompt([root / 'source.png', pose_path, *additional])
     review_prompt += prompts.PRACTICAL_REVIEW
-    if (request.get('composition') or {}).get('shot', {}).get('fit_to_pose'):
+    shot = (request.get('composition') or {}).get('shot', {})
+    if shot.get('fit_to_pose') or support_layout.is_file():
         review_prompt += (
             '\nISOLATED POSE REVIEW. Reject broken anatomy, wrong posture or gesture, '
             'missed contact between body parts, wrong ownership, missing actor-owned props '
-            'and identity defects. External furniture and floor have no final position yet. '
-            'Do not project joints onto scene coordinates or fail the pose for estimated '
-            'external gaps. Judge physical contact with scene layers only in the final composite.')
+            'and identity defects. Judge posture from visible joint bends, limb placement and '
+            'foreshortening. The exact point of contact with an external surface will be checked '
+            'in the final composite. Assess whether the painted pose makes that contact plausible.')
     if (root / '_internal/direct_identity_version.json').is_file():
         review_prompt += prompts.DIRECT_ANIMAL_MOTION
-    review_image = static_review_reference(raw, turn / 'pose_review.png') if static_composite else pose_path
+    if support_layout.is_file():
+        review_prompt += ('\nReference 2 shows the pose over a diagnostic light checkerboard. '
+                          'It makes dark stick limbs and actual alpha visible. The checkerboard '
+                          'belongs to the review only. Trace each black shoulder-to-elbow and '
+                          'elbow-to-wrist segment before judging whether hands are raised or dangling.')
+    review_image = (static_review_reference(raw, turn / 'pose_review.png')
+                    if static_composite or support_layout.is_file() else pose_path)
     review = service.vision('chat_review', review_prompt,
                             [root / 'source.png', review_image, *additional], Review)
     technical_passed = not any(issue['severity'] == 'error' for issue in checks)

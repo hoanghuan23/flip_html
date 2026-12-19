@@ -298,6 +298,35 @@ class ChatTests(unittest.TestCase):
         self.assertIn('ISOLATED POSE REVIEW', self.service.requests['chat_review'][0])
         self.assertIn('1005,640', composition['shot']['contacts'][0])
 
+    def test_supported_pose_repair_uses_layout_to_generate_the_cutout(self):
+        from hashlib import sha256
+        from backend.character_kit.models import ShotChatPlan
+
+        scene = self.root / 'desk.png'
+        scene.write_bytes(fixture_image('master'))
+        reference = {'assetId': 'DESK', 'path': str(scene), 'sha256': sha256(scene.read_bytes()).hexdigest()}
+        composition = {'version': 2, 'shot': {'camera': {'orientation': 'front'},
+                       'contacts': ['Both hands rest on DESK.']}, 'external_assets': []}
+        self.service.plan = ShotChatPlan.model_validate(new_plan()).model_dump()
+        generate_pose = self.service.image
+
+        def generate(label, prompt, references, canvas):
+            if label == 'support_pose_layout':
+                self.assertIn('Both hands rest on DESK.', prompt)
+                self.assertEqual([p.name for p in references], ['source.png', 'scene_reference_0.png'])
+                return fixture_image('master')
+            return generate_pose(label, prompt, references, canvas)
+
+        self.service.image = generate
+        result = self.chat(text='Ngồi đặt hai tay lên bàn.', composition=composition,
+                           sceneReferences=[reference], prepareSupportPose=True)
+        self.assertEqual(result['status'], 'review_passed')
+        prompt, references = self.service.requests['chat_pose']
+        self.assertIn('POSE GEOMETRY OVERRIDE', prompt)
+        self.assertIn('support_pose_layout.png', [p.name for p in references])
+        self.assertNotIn('scene_reference_0.png', [p.name for p in references])
+        self.assertNotIn('support_pose_layout.png', [p.name for p in self.service.requests['chat_review'][1]])
+
     def test_v2_held_phone_and_support_reference_reach_all_stages(self):
         import hashlib
         scene = self.root / 'room.png'

@@ -721,6 +721,27 @@ Report these defects as errors and set passed=false.
 """
 
 
+def support_pose_layout_prompt(plan, composition, request):
+    """Generate a pose reference with visible support guides before making the cutout."""
+    shot = composition['shot']
+    return ('Draw a single full-body character pose study in the stated camera view. Reference 1 '
+            'defines the original character design and limb thickness. Change its posture to match '
+            'the requested pose. Any later references show supports and their usable surfaces. '
+            'Show each relevant support as a thin dashed blue wireframe so it establishes the '
+            'contact plane without hiding any part of the character. Keep the background transparent. '
+            'Show each elbow, knee and wrist bend through the connected limb shapes. For a seated '
+            'pose, show the weight on the seat, thighs extending toward the knees and shins dropping '
+            'toward the feet. For hands resting on a desk, show relaxed bent elbows and forearms '
+            'projecting toward the desk, with both wrists and hands visibly resting on its top plane. '
+            'If the original uses solid dark stick limbs, represent each with a single dark stroke '
+            'from joint to joint. Bend the stroke itself; never give it a white interior, outline or '
+            'thick rounded joint. Match the shot camera, '
+            'leave transparent margins, and omit all labels and unrelated scenery.\n'
+            + json.dumps({'camera': shot['camera'], 'contacts': shot.get('contacts', []),
+                          'pose': plan['pose_instruction']}, ensure_ascii=False)
+            + '\nOriginal request and review feedback:\n' + request)
+
+
 def composition_prompt(composition):
     """One ownership contract for planning, image generation and isolated review."""
     if not composition:
@@ -823,5 +844,6 @@ def chat_review_prompt(rules, request, plan, *, selected_reference_index=None):
         rules += (f'\nREFERENCE ROLE OVERRIDE: Reference {selected_reference_index} is the '
                   'selected previous pose, not an alternate original view. It defines '
                   'current clothing, props and unchanged details for this edit.\n')
+    original_request = request.split('\nCORRECTION AFTER REVIEW:\n', 1)[0]
     return (rules + '\nPLAN:\n' + json.dumps(plan, ensure_ascii=False)
-            + '\nUSER REQUEST:\n' + request)
+            + '\nUSER REQUEST:\n' + original_request)
