@@ -7,7 +7,7 @@ Khi đặt `AGENT_DATABASE_URL`, PostgreSQL lưu lịch sử và trạng thái m
 | Dữ liệu | Bảng |
 | --- | --- |
 | Dự án, chủ sở hữu `user_id`, mã dự án từ frontend, tên và mốc hoạt động | `projects` |
-| Yêu cầu, cấu hình, trạng thái, tiến độ và lỗi của job. Lịch sử từng lần chạy và liên kết từ job video tới job kịch bản, đồ họa, xuất MP4 | `jobs`, `job_attempts`, `job_events`, `job_links` |
+| Yêu cầu, cấu hình, trạng thái, tiến độ và lỗi của job. Lịch sử từng lần chạy và liên kết từ job video tới job kịch bản, đồ họa, xuất MP4 | `jobs`, `job_attempts`, `job_events` |
 | Nội dung đầu vào khi tạo kịch bản, yêu cầu sửa kịch bản và hội thoại sửa cảnh, Style Studio, cải tiến Skill, kit nhân vật. Tin nhắn có thể kèm tham chiếu file đính kèm | `messages`, `jobs.state` |
 | Kết quả phân tích dùng lại, JSON kịch bản đầy đủ, manifest asset, dữ liệu phiên bản từng cảnh, metadata preview và MP4, thiết kế của bản xem thử phong cách. Quan hệ giữa các phiên bản, bản đang chọn và mốc duyệt PNG | `versions`, `version_inputs`, `selections` |
 | Metadata ảnh tải lên gồm dự án, số `@image_N`, loại ảnh, tên file, định dạng, kích thước và SHA-256 | `project_images` |
@@ -40,4 +40,4 @@ Catalog phong cách đã công bố nằm trên đĩa ở `config/style_config.j
 - Khi bỏ `AGENT_DATABASE_URL`, backend chạy ở chế độ file, đọc trạng thái job từ `job.json` và metadata ảnh upload từ `image.json`. Mỗi chế độ đọc lịch sử riêng.
 - Trình duyệt lưu nội dung đang soạn, thumbnail cục bộ, dự án đang mở và danh sách dự án đã ẩn trong `localStorage`. Nội dung gửi lên để tạo job được lưu theo các mục ở trên.
 
-Xem [cách cấu hình PostgreSQL](DATABASE.md), [thiết kế chi tiết](database/THIET-KE.md) và [migration hiện hành](../backend/migrations/video/0001_video.sql).
+Xem [cách cấu hình PostgreSQL](DATABASE.md), [thiết kế chi tiết](database/THIET-KE.md) và [các migration](../backend/migrations/video).

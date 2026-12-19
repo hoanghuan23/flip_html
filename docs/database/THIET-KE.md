@@ -1,6 +1,6 @@
 # Thiết kế PostgreSQL của Agent Video
 
-[DDL](schema.sql) và [ERD](ERD.drawio) được sinh từ [migration video](../../backend/migrations/video/0001_video.sql). [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, thay schema và cấu hình kết nối.
+[DDL](schema.sql) ghi các migration theo thứ tự áp dụng. [ERD](ERD.drawio) thể hiện schema 13 bảng sau khi [gộp liên kết vào `jobs`](../../backend/migrations/video/0002_merge_job_links.sql). [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, thay schema và cấu hình kết nối.
 
 ## Luồng dữ liệu
 
@@ -11,6 +11,8 @@ Kịch bản giữ dữ liệu đầu vào, metadata tham chiếu ảnh, bản p
 Trong PostgreSQL, selection là con trỏ đến phiên bản đang dùng của từng bước hoặc phần. Bản hoàn thành cũ đến muộn có thể vào lịch sử nhưng không đẩy lùi selection. Một bản sửa dựa trên preview không còn được chọn có thể tạo phiên bản lịch sử. Khi vừa tạo kịch bản mới, preview và MP4 cũ vẫn truy xuất được theo ID của chúng. API chọn bản xuất thành công gần nhất còn file để người dùng có thể phát khi lần xuất mới thất bại. Backend dùng thời gian tạo và ID để so thứ tự, không dùng thời gian sửa thư mục.
 
 Job có trạng thái và các lần chạy tách biệt. Chờ duyệt thuộc cùng lần chạy. Hủy, từ chối, lỗi, hết hạn và gián đoạn lưu kết quả riêng. Sau restart, job đang chạy hoặc đang chờ hàng đợi được đánh dấu gián đoạn. Tác vụ chờ duyệt giữ trạng thái. Hội thoại nhân vật cập nhật cùng ID tin nhắn phản hồi khi bắt đầu, xong hoặc lỗi. Có thể tiếp tục lượt nhân vật bị gián đoạn bằng thao tác hiện có. Lượt gọi AI trong nhật ký worker của job bị gián đoạn được ghi lại theo UUID và số lần chạy, tránh tính hai lần khi phát lại.
+
+Ba cột liên kết trên job video lưu các job con hiện tại. API lấy các ID từ cột và trả về `scriptJobId`, `graphicsJobId`, `exportJobId` khi có giá trị. Khi retry thay job con, job cũ vẫn tra cứu được theo ID và từng lần chạy của pipeline vẫn có bản ghi riêng. Khi xóa job con, khóa ngoại chỉ đặt cột liên kết tương ứng thành NULL. Migration dừng nếu hai nguồn liên kết cũ có ID khác nhau cho cùng một vai trò.
 
 Style Studio lưu job, chat và các bản xem thử ở PostgreSQL. Catalog phong cách, gói đã công bố và nhật ký cài gói giữ trên đĩa. Cải tiến Skill lưu phiên làm việc và tin nhắn trong PostgreSQL, còn kế hoạch, chứng cứ, patch và biên nhận xuất bản là file. Thư viện nhân vật lưu job, chat và usage trong PostgreSQL. Catalog đã công bố vẫn dùng các preset và manifest tương thích với renderer.
 
@@ -35,10 +37,9 @@ Worker nhận JSON giao việc và trả event qua stdout. Ứng dụng tạo ho
 |---|---|
 | `projects` | `id` UUID nội bộ. `user_id` định danh từ gateway hoặc user cục bộ. `scope` phân biệt dự án video với kit nhân vật. `external_id` mã frontend hoặc mã kit. `title` tên khôi phục dự án. `created_at`, `updated_at` mốc tạo và hoạt động. Unique theo `(user_id, scope, external_id)`. |
 | `provider_configs` | `id` UUID của cấu hình. `user_id` chủ key. `agent_id` phạm vi mặc định, NULL là chung trong user. `provider` giao thức cấu hình. `name` nhãn người dùng đặt. `model`, `endpoint_id` giá trị gửi khi gọi. `key_sealed` ciphertext, `key_last4` nhãn rút gọn. `is_default` lựa chọn mặc định theo phạm vi. `created_at`, `updated_at`, `deleted_at` vòng đời. Cấu hình đã thu hồi phải xóa ciphertext và cờ mặc định. |
-| `jobs` | `id` UUID public API. `project_id`, `user_id` tham chiếu ghép về đúng dự án. `kind` quản lý job. `request_id` bảo vệ idempotency khi API cung cấp. `request` đầu vào cấu hình. `state` JSON dùng cho DTO và giao việc. `status`, `stage`, `progress`, `error` trạng thái truy vấn. `attempt` số lần chạy hiện tại hoặc 0 cho phiên chưa chạy. `event_seq` số sự kiện đã cấp. `created_at`, `updated_at` mốc sắp xếp và khôi phục. |
+| `jobs` | `id` UUID public API. `project_id`, `user_id` tham chiếu ghép về đúng dự án. `kind` quản lý job. `request_id` bảo vệ idempotency khi API cung cấp. `request` đầu vào cấu hình. `state` JSON dùng cho DTO và giao việc. `script_job_id`, `graphics_job_id`, `export_job_id` tham chiếu tự thân cùng dự án và chỉ có giá trị với job video. `status`, `stage`, `progress`, `error` trạng thái truy vấn. `attempt` số lần chạy hiện tại hoặc 0 cho phiên chưa chạy. `event_seq` số sự kiện đã cấp. `created_at`, `updated_at` mốc sắp xếp và khôi phục. |
 | `job_attempts` | `job_id`, `number` khóa ghép của lần chạy. `user_id` giữ liên kết cùng chủ với job và key. `operation_id` lượt sửa hoặc chat. `status` kết quả của riêng lần chạy. `provider_config_id` cấu hình được đưa cho worker nếu dùng key theo user. `queued_at`, `started_at`, `finished_at` mốc vòng đời. `error` lý do kết thúc lỗi. |
 | `job_events` | `job_id`, `seq` khóa ghép thứ tự. `attempt` FK tới lần chạy, có thể NULL cho trạng thái idle. `type` trạng thái hoặc tiến độ. `data` trạng thái API, stage, lỗi, tiến độ hoặc mốc duyệt. `created_at` thời điểm ghi. |
-| `job_links` | `project_id` bắt buộc cả hai job cùng dự án. `video_job_id` pipeline. `child_job_id` job được pipeline sử dụng. `role` là script, graphics hoặc export và duy nhất trong pipeline. |
 | `messages` | `job_id` chủ thread. `part_key` ID cảnh hoặc chuỗi rỗng cho hội thoại chung. `message_key` định danh ổn định để ghi hoặc cập nhật. `position` thứ tự duy nhất trong thread. `role`, `content` người gửi và nội dung. `data` thời điểm timeline, tham chiếu file, trạng thái hoặc metadata phản hồi. `created_at` mốc tạo. |
 
 ### Kết quả, nguồn đầu vào và file

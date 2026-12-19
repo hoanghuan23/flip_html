@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from . import database
 from .output_paths import output_id, resolve_output
-from .state import artifact_path, owner, published_artifact
+from .state import JOB_STATE_COLUMNS, artifact_path, job_state_from_row, owner, published_artifact
 from .projects import read_json, records
 
 ACTIVE_STATUSES = ('queued', 'running', 'awaiting_confirmation')
@@ -137,10 +137,10 @@ def postgres_project_data(storage, project_id=None):
                    ('scripts', 'graphics', 'videos', 'exports', 'phase_edits')}, 'selections': {}} for row in projects}
         if not grouped:
             return []
-        for row in db.execute('SELECT project_id,kind,state FROM jobs WHERE project_id=ANY(%s)'
+        for row in db.execute(f'SELECT project_id,kind,{JOB_STATE_COLUMNS} FROM jobs WHERE project_id=ANY(%s)'
                               ' AND kind=ANY(%s) ORDER BY created_at,id',
                               (list(grouped), ['scripts', 'graphics', 'videos', 'exports', 'phase_edits'])):
-            grouped[row['project_id']]['jobs'][row['kind']].append(row['state'])
+            grouped[row['project_id']]['jobs'][row['kind']].append(job_state_from_row(row))
         for row in db.execute(
             "SELECT s.project_id,s.step_key,v.id,v.data,a.storage_key FROM selections s JOIN versions v ON v.id=s.version_id"
             " LEFT JOIN artifacts a ON a.version_id=v.id AND a.role='preview_bundle'"

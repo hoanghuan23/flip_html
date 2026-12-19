@@ -140,6 +140,67 @@ class DatabaseTests(unittest.TestCase):
         with database.pool().connection() as db:
             return db.execute(sql, values).fetchall()
 
+    def test_job_link_migration_preserves_history_and_restores_video_state(self):
+        from psycopg.errors import ForeignKeyViolation, RaiseException
+        from psycopg.types.json import Json
+        initial = database.migration_files()[:1]
+        with patch.object(database, 'migration_files', return_value=initial):
+            database.migrate()
+        video, script, graphics, export, old_export, missing = (uuid.uuid4() for _ in range(6))
+        with database.pool().connection() as db:
+            project = db.execute("INSERT INTO projects (user_id, scope, external_id) VALUES ('an', 'video', 'linked')"
+                                 ' RETURNING id').fetchone()['id']
+            state = {'id': video.hex, 'projectId': 'linked', 'status': 'failed', 'scriptJobId': script.hex,
+                     'exportJobId': export.hex, 'error': 'a\0b', 'extra': {'literal': r'\u0000'}}
+            for job, kind, data in ((video, 'videos', state), (script, 'scripts', {}), (graphics, 'graphics', {}),
+                                    (export, 'exports', {}), (old_export, 'exports', {}), (missing, 'videos',
+                                     {'id': missing.hex, 'exportJobId': uuid.uuid4().hex})):
+                db.execute("INSERT INTO jobs (id, project_id, user_id, kind, state, status, created_at, updated_at)"
+                           " VALUES (%s,%s,'an',%s,%s,'failed',now(),now())", (job, project, kind, Json(data)))
+            db.execute("INSERT INTO job_links VALUES (%s,%s,%s,'script'), (%s,%s,%s,'graphics'), (%s,%s,%s,'export')",
+                       (project, video, script, project, video, graphics, project, video, old_export))
+            db.execute("INSERT INTO job_attempts (job_id, number, user_id, status, queued_at, finished_at)"
+                       " VALUES (%s,1,'an','failed',now(),now()), (%s,2,'an','failed',now(),now()),"
+                       " (%s,1,'an','failed',now(),now())", (video, video, old_export))
+            db.execute("INSERT INTO job_events (job_id, seq, attempt, type, data) VALUES (%s,1,1,'status','{}'),"
+                       " (%s,2,2,'status','{}'), (%s,1,1,'status','{}')", (video, video, old_export))
+        attempts = self.rows('SELECT * FROM job_attempts ORDER BY job_id, number')
+        events = self.rows('SELECT * FROM job_events ORDER BY job_id, seq')
+
+        with self.assertRaisesRegex(RaiseException, 'conflicting job_links'):
+            database.migrate()
+        self.assertEqual(len(self.rows('SELECT * FROM job_links')), 3)
+        self.rows("DELETE FROM job_links WHERE role = 'export' RETURNING role")
+        database.migrate()
+        database.migrate()
+        self.assertEqual(self.rows("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()"
+                                   " AND table_type = 'BASE TABLE'"), [{'count': 13}])
+        self.assertEqual(self.rows('SELECT * FROM job_attempts ORDER BY job_id, number'), attempts)
+        self.assertEqual(self.rows('SELECT * FROM job_events ORDER BY job_id, seq'), events)
+
+        videos = PgState(self.root, 'videos', 'an')
+        restored = videos.read(video.hex)
+        self.assertEqual(restored, {**state, 'graphicsJobId': graphics.hex})
+        self.assertEqual(videos.read(missing.hex), {'id': missing.hex})
+        self.assertIn(restored, videos.list('linked'))
+        from backend.project_state import postgres_project_data
+        with patch('backend.project_state.owner', return_value='an'):
+            self.assertIn(restored, postgres_project_data(self.root, 'linked')[0]['jobs']['videos'])
+        expected_state = {key: value for key, value in state.items() if key not in ('scriptJobId', 'exportJobId')}
+        self.assertEqual(list(self.rows('SELECT state FROM jobs WHERE id=%s', video)[0]['state'].items()),
+                         list(expected_state.items()))
+
+        other_project = self.rows("INSERT INTO projects (user_id, scope, external_id) VALUES ('an','video','other')"
+                                  ' RETURNING id')[0]['id']
+        self.rows('UPDATE jobs SET project_id=%s WHERE id=%s RETURNING id', other_project, old_export)
+        with self.assertRaises(ForeignKeyViolation):
+            videos.write(video.hex, {**restored, 'exportJobId': old_export.hex})
+        self.assertEqual(videos.read(video.hex), restored)
+        self.rows('DELETE FROM jobs WHERE id=%s RETURNING id', export)
+        restored.pop('exportJobId')
+        self.assertEqual(videos.read(video.hex), restored)
+        self.assertEqual(self.rows('SELECT * FROM job_attempts ORDER BY job_id, number'), attempts)
+
     def test_requests_need_service_token_and_user(self):
         with self.start() as client:
             self.assertEqual(client.get('/api/health').json()['storage'], 'postgres')
@@ -436,14 +497,14 @@ class DatabaseTests(unittest.TestCase):
         pythonpath = os.pathsep.join(filter(None, (str(stub), os.getenv('PYTHONPATH'))))
         headers = self.user('render')
 
-        def poll(client, url):
+        def poll(client, url, expected='succeeded'):
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
                 response = client.get(url, headers=headers)
                 self.assertEqual(response.status_code, 200, response.text)
                 job = response.json()
                 if job['status'] not in ('queued', 'running'):
-                    self.assertEqual(job['status'], 'succeeded', job.get('error'))
+                    self.assertEqual(job['status'], expected, job.get('error'))
                     return job
                 time.sleep(.1)
             self.fail(f'Timed out at {url}')
@@ -457,13 +518,35 @@ class DatabaseTests(unittest.TestCase):
                     'projectId': 'real-render', 'number': 1, 'kind': 'reference', 'filename': 'tham-khao.png',
                     'dataUrl': encoded})
                 self.assertEqual(uploaded.status_code, 201, uploaded.text)
-                response = client.post('/api/videos', headers=headers, json={
+                payload = {
                     'projectId': 'real-render', 'content': 'Mây trắng chuyển động trên trời.',
                     'styleId': 'data-visualization', 'categoryId': 'all_styles',
-                    'images': [{'number': 1, 'kind': 'reference', 'imageId': uploaded.json()['id']}]})
+                    'images': [{'number': 1, 'kind': 'reference', 'imageId': uploaded.json()['id']}]}
+                from backend.jobs import JobManager
+
+                def fail_export(manager, job_id):
+                    manager.update(job_id, status='failed', error='Lỗi xuất MP4 thử nghiệm.')
+
+                with patch.object(JobManager, 'render', fail_export):
+                    response = client.post('/api/videos', headers=headers, json=payload)
+                    self.assertEqual(response.status_code, 202, response.text)
+                    url = '/api/videos/' + response.json()['id']
+                    failed = poll(client, url, 'failed')
+                self.assertEqual(failed['export']['status'], 'failed')
+
+                response = client.post('/api/videos', headers=headers, json=payload)
                 self.assertEqual(response.status_code, 202, response.text)
-                url = '/api/videos/' + response.json()['id']
+                self.assertEqual(response.json()['id'], failed['id'])
                 job = poll(client, url)
+                self.assertEqual(job['scriptJobId'], failed['scriptJobId'])
+                self.assertEqual(job['graphicsJobId'], failed['graphicsJobId'])
+                self.assertNotEqual(job['exportJobId'], failed['exportJobId'])
+                self.assertEqual(client.get('/api/exports/' + failed['exportJobId'], headers=headers).json()['status'], 'failed')
+                video_id = uuid.UUID(job['id'])
+                self.assertEqual(self.rows('SELECT number,status FROM job_attempts WHERE job_id=%s ORDER BY number', video_id),
+                                 [{'number': 1, 'status': 'failed'}, {'number': 2, 'status': 'completed'}])
+                self.assertEqual(self.rows('SELECT DISTINCT attempt FROM job_events WHERE job_id=%s ORDER BY attempt', video_id),
+                                 [{'attempt': 1}, {'attempt': 2}])
                 preview_id = job['graphics']['result']['id']
                 self.assertEqual(client.get(f'/api/previews/{preview_id}/index.html', headers=headers).status_code, 200)
                 audio_url = job['graphics']['result']['phases'][0]['audio']['url']
@@ -477,9 +560,22 @@ class DatabaseTests(unittest.TestCase):
                 response = client.post('/api/phase-edits', headers=headers,
                                        json={'projectId': 'real-render', 'snapshotId': preview_id})
                 self.assertEqual(response.status_code, 200, response.text)
-                edit_url = '/api/phase-edits/' + response.json()['id']
+                edit_id = response.json()['id']
+                edit_url = '/api/phase-edits/' + edit_id
+                edit_payload = {'revision': 0, 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền.', 'time': .2}
+                from backend.phase_edits import PhaseEditManager
+
+                def fail_edit(manager, session_id):
+                    manager.update(session_id, status='failed', error='Lỗi sửa phase thử nghiệm.')
+
+                with patch.object(PhaseEditManager, 'run', fail_edit):
+                    sent = client.post(edit_url + '/phases/1/messages', headers=headers, json=edit_payload)
+                    self.assertEqual(sent.status_code, 202, sent.text)
+                    failed_edit = poll(client, edit_url, 'failed')
+                self.assertEqual(failed_edit['snapshotIds'], [preview_id])
+
                 sent = client.post(edit_url + '/phases/1/messages', headers=headers, json={
-                    'revision': 0, 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền.', 'time': .2})
+                    **edit_payload, 'revision': failed_edit['revision'], 'requestId': uuid.uuid4().hex})
                 self.assertEqual(sent.status_code, 202, sent.text)
                 edited = poll(client, edit_url)
                 self.assertNotEqual(edited['snapshot']['id'], preview_id)
@@ -494,6 +590,12 @@ class DatabaseTests(unittest.TestCase):
                 undo = poll(client, edit_url)['snapshot']['id']
                 edges = self.rows('SELECT input_version_id FROM version_inputs WHERE version_id=%s', uuid.UUID(undo))
                 self.assertIn(uuid.UUID(preview_id), [row['input_version_id'] for row in edges])
+                edited_id = uuid.UUID(edited['snapshot']['id'])
+                self.assertEqual(self.rows('SELECT parent_id,attempt FROM versions WHERE id=ANY(%s) ORDER BY attempt',
+                                           [edited_id, uuid.UUID(undo)]),
+                                 [{'parent_id': uuid.UUID(preview_id), 'attempt': 2}, {'parent_id': edited_id, 'attempt': 3}])
+                self.assertEqual(self.rows('SELECT status FROM job_attempts WHERE job_id=%s ORDER BY number', uuid.UUID(edit_id)),
+                                 [{'status': 'failed'}, {'status': 'completed'}, {'status': 'completed'}])
             with patch('backend.state._owners', {}), self.start() as client:
                 state = client.get('/api/projects/real-render/state', headers=headers).json()
                 restored = client.get('/api/projects', headers=headers).json()['projects'][0]

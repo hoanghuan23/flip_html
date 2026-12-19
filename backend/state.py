@@ -17,6 +17,8 @@ STATUS = {'queued': 'queued', 'running': 'running', 'awaiting_confirmation': 'wa
           'master_ready': 'completed', 'review_passed': 'completed', 'needs_revision': 'completed',
           'unsupported': 'completed'}
 ACTIVE_STATUSES = {'queued', 'running', 'waiting_for_user'}
+VIDEO_JOB_LINKS = {'scriptJobId': 'script_job_id', 'graphicsJobId': 'graphics_job_id', 'exportJobId': 'export_job_id'}
+JOB_STATE_COLUMNS = ', '.join(('state', *VIDEO_JOB_LINKS.values()))
 _owners = {}
 
 
@@ -117,6 +119,14 @@ def clean(value):
     return value
 
 
+def job_state_from_row(row):
+    data = row['state']
+    for field, column in VIDEO_JOB_LINKS.items():
+        if row[column] is not None:
+            data[field] = row[column].hex
+    return data
+
+
 class PgState:
     def __init__(self, storage, kind, user_id):
         self.storage = Path(storage).resolve()
@@ -128,11 +138,11 @@ class PgState:
         if not output_id(str(job_id)):
             raise FileNotFoundError(job_id)
         with database.pool().connection() as db:
-            row = db.execute('SELECT state FROM jobs WHERE id = %s AND user_id = %s AND kind = %s',
+            row = db.execute(f'SELECT {JOB_STATE_COLUMNS} FROM jobs WHERE id = %s AND user_id = %s AND kind = %s',
                              (uuid.UUID(job_id), self.user, self.kind)).fetchone()
         if row is None:
             raise FileNotFoundError(job_id)
-        data = row['state']
+        data = job_state_from_row(row)
         if self.kind == 'character_kits':
             with database.pool().connection() as db:
                 data['messages'] = [dict(row['data'], id=row['message_key'], role=row['role'], text=row['content'])
@@ -153,8 +163,8 @@ class PgState:
             return self.read_jobs(db, project_id)
 
     def read_jobs(self, db, project_id=None):
-        return [row['state'] for row in db.execute(
-            'SELECT j.state FROM jobs j JOIN projects p ON p.id = j.project_id'
+        return [job_state_from_row(row) for row in db.execute(
+            f'SELECT {JOB_STATE_COLUMNS} FROM jobs j JOIN projects p ON p.id = j.project_id'
             ' WHERE j.user_id = %s AND j.kind = %s AND (%s::text IS NULL OR p.external_id = %s)'
             ' ORDER BY j.created_at, j.id', (self.user, self.kind, project_id, project_id))]
 
@@ -182,14 +192,20 @@ class PgState:
                 attempt = 1
             payload = {k: v for k, v in data.items()
                        if k != 'storageStatus' and (self.kind != 'character_kits' or k != 'messages')}
+            child_ids = (None, None, None)
+            if self.kind == 'videos':
+                links = [payload.pop(field, None) for field in VIDEO_JOB_LINKS]
+                child_ids = tuple(uuid.UUID(value) if value else None for value in links)
             request = data.get('request') or data.get('config') or {}
             db.execute(
                 'INSERT INTO jobs (id, project_id, user_id, kind, request_id, request, state, status, stage, progress,'
-                ' error, attempt, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)'
+                ' error, attempt, created_at, updated_at, script_job_id, graphics_job_id, export_job_id)'
+                ' VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)'
                 ' ON CONFLICT (id) DO UPDATE SET state=excluded.state, status=excluded.status, stage=excluded.stage,'
-                ' progress=excluded.progress, error=excluded.error, attempt=excluded.attempt, updated_at=excluded.updated_at',
+                ' progress=excluded.progress, error=excluded.error, attempt=excluded.attempt, updated_at=excluded.updated_at,'
+                ' script_job_id=excluded.script_job_id, graphics_job_id=excluded.graphics_job_id, export_job_id=excluded.export_job_id',
                 (key, project, self.user, self.kind, data.get('requestId'), Jsonb(clean(request)), Json(payload),
-                 status, stage, progress, clean(data.get('error')), attempt, moment(data.get('createdAt')), updated))
+                 status, stage, progress, clean(data.get('error')), attempt, moment(data.get('createdAt')), updated, *child_ids))
             if attempt and status != 'idle':
                 operation = data.get('operation')
                 operation_id = data.get('activeTurnId') or data.get('requestId')
@@ -436,16 +452,6 @@ class PgState:
         self.version(db, project, 'style', data['design'], job=key, part=job_id,
                      parent=current['id'] if current else None, input_hash='revision-' + revision,
                      files=[('style_preview', self.storage / 'style_drafts' / job_id / 'versions' / revision / 'preview_style.png')])
-
-    def publish_videos(self, db, project, key, job_id, data):
-        for role in ('script', 'graphics', 'export'):
-            child = data.get(role + 'JobId')
-            if child:
-                db.execute('INSERT INTO job_links (project_id,video_job_id,child_job_id,role) VALUES (%s,%s,%s,%s)'
-                           ' ON CONFLICT (video_job_id,role) DO UPDATE SET child_job_id=excluded.child_job_id',
-                           (project, key, uuid.UUID(child), role))
-            else:
-                db.execute('DELETE FROM job_links WHERE video_job_id=%s AND role=%s', (key, role))
 
     def hand_off(self, job_id, directory):
         path = Path(directory) / 'worker_input.json'

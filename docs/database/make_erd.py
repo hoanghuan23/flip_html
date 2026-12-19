@@ -14,6 +14,8 @@ from backend.database import LEDGER, migration_files
 SQL = '-- Sinh từ backend/migrations/video. Chạy python docs/database/make_erd.py để cập nhật.\n'
 SQL += LEDGER + '\n' + '\n'.join(path.read_text(encoding='utf-8') for path in migration_files())
 TABLE = re.compile(r'CREATE TABLE (?:IF NOT EXISTS )?(\w+) \((.*?)\n\);', re.S)
+DROPPED_TABLES = set(re.findall(r'^DROP TABLE (\w+);', SQL, re.M))
+TABLES = {name: body for name, body in TABLE.findall(SQL) if name not in DROPPED_TABLES}
 KEYWORDS = {'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'REFERENCES'}
 HEAD, ROW = 30, 22
 
@@ -21,10 +23,10 @@ SCHEMA_DESCRIPTIONS = {
     'agent_migrations': 'Ghi lại các migration đã áp dụng và mã kiểm tra của từng file.',
     'projects': 'Lưu dự án video hoặc bộ nhân vật của từng người dùng.',
     'provider_configs': 'Lưu cấu hình nhà cung cấp, model, endpoint và khóa API đã mã hóa.',
-    'jobs': 'Lưu yêu cầu, trạng thái và tiến độ của từng tác vụ trong dự án.',
+    'jobs': 'Lưu yêu cầu, trạng thái, tiến độ và liên kết của từng video đến các tác vụ con.',
     'job_attempts': 'Ghi thời gian, cấu hình và kết quả của mỗi lần chạy tác vụ.',
     'job_events': 'Ghi theo thứ tự các thay đổi trạng thái và tiến độ của tác vụ.',
-    'job_links': 'Liên kết tác vụ video với các tác vụ kịch bản, đồ họa và xuất video.',
+    'job_links': 'Bảng liên kết của schema ban đầu, được gộp vào jobs ở migration kế tiếp.',
     'messages': 'Lưu hội thoại giữa người dùng và trợ lý theo tác vụ hoặc theo cảnh.',
     'versions': 'Lưu các phiên bản kết quả của từng bước hoặc từng phần trong dự án.',
     'version_inputs': 'Ghi các phiên bản đầu vào dùng để tạo một phiên bản kết quả.',
@@ -45,7 +47,7 @@ GROUP_OF = {
     'projects': 'project', 'project_images': 'project', 'versions': 'project',
     'version_inputs': 'project', 'selections': 'project', 'artifacts': 'project',
     'jobs': 'work', 'job_attempts': 'work', 'job_events': 'work',
-    'job_links': 'work', 'messages': 'work', 'usage_calls': 'work',
+    'messages': 'work', 'usage_calls': 'work',
 }
 A, B, C, W = 60, 590, 1180, 285
 GAP, STEP = 40, 13
@@ -55,10 +57,11 @@ PAGES = [
       C: ['version_inputs', 'selections', 'artifacts']}, {'jobs', 'job_attempts'}),
     ('work', 'Tác vụ, hội thoại và usage',
      {A: ['projects', 'provider_configs'], B: ['jobs', 'job_attempts'],
-      C: ['job_links', 'messages', 'job_events', 'usage_calls']}, {'projects'}),
+      C: ['messages', 'job_events', 'usage_calls']}, {'projects'}),
 ]
 LABELS = {('versions', 'parent_id'): 'bản cha', ('selections', 'version_id'): 'đang chọn',
-          ('version_inputs', 'input_version_id'): 'đầu vào', ('job_links', 'child_job_id'): 'job theo vai trò'}
+          ('version_inputs', 'input_version_id'): 'đầu vào', ('jobs', 'script_job_id'): 'kịch bản',
+          ('jobs', 'graphics_job_id'): 'đồ họa', ('jobs', 'export_job_id'): 'xuất MP4'}
 ONE = set()
 NOTED = set()
 
@@ -66,7 +69,7 @@ NOTED = set()
 def foreign_keys():
     """Mọi khóa ngoại trong schema: (bảng, [cột], bảng đích, [cột đích])."""
     primary = {}
-    for name, body in TABLE.findall(SQL):
+    for name, body in TABLES.items():
         inline = re.search(r'^ {4}(\w+)\s[^\n]*PRIMARY KEY', body, re.M)
         primary[name] = [inline.group(1)] if inline else [
             part.strip() for part in re.search(r'PRIMARY KEY \(([^)]*)\)', body).group(1).split(',')]
@@ -77,7 +80,7 @@ def foreign_keys():
         targets = [part.strip() for part in targets.split(',')] if targets else primary[target]
         result.append((table, columns, target, targets))
 
-    for name, body in TABLE.findall(SQL):
+    for name, body in TABLES.items():
         for line in re.sub(r'\n\s+REFERENCES', ' REFERENCES', body).splitlines():
             match = re.match(r'\s*FOREIGN KEY \(([^)]*)\) REFERENCES (\w+)(?:\s*\(([^)]*)\))?', line)
             if match:
@@ -93,7 +96,7 @@ def foreign_keys():
 
 def tables():
     result = {}
-    for name, body in TABLE.findall(SQL):
+    for name, body in TABLES.items():
         columns, keys = [], set()
         for line in body.splitlines():
             match = re.match(r'^ {4}(\w+)\s+(.*)$', line)
@@ -107,6 +110,9 @@ def tables():
                 keys.add(column)
             columns.append((column, sqltype, 'NOT NULL' not in rest and 'PRIMARY KEY' not in rest))
         result[name] = (columns, keys)
+    for name, column, sqltype, constraints in re.findall(r'^ALTER TABLE (\w+) ADD COLUMN (\w+) (\w+)([^;]*);', SQL, re.M):
+        if name in result:
+            result[name][0].append((column, sqltype, 'NOT NULL' not in constraints))
     return result
 
 
