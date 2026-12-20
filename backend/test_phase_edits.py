@@ -392,32 +392,27 @@ class PhaseEditTests(unittest.TestCase):
 
 class PhaseEditApiTests(unittest.TestCase):
     setUp = PhaseEditTests.setUp
-    def test_api_routes_accept_text_and_remove_image_access(self):
+    def test_api_routes_retire_phase_mutations_and_keep_saved_session_readable(self):
         with patch.object(JobManager, 'render'), TestClient(create_app(self.storage)) as client:
             opened = client.post('/api/phase-edits', json={'projectId': 'project-one', 'snapshotId': self.snapshot['id']})
-            self.assertEqual(opened.status_code, 200, opened.text)
-            session = opened.json()
+            self.assertEqual(opened.status_code, 410, opened.text)
+            session = self.session
             url = f"/api/phase-edits/{session['id']}"
             message = {'revision': session['revision'], 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền'}
-            for invalid in ({key: value for key, value in message.items() if key != 'text'},
-                            {**message, 'text': ''}, {**message, 'text': '   '},
-                            {**message, 'images': []},
-                            {**message, 'images': [{'filename': 'image.png', 'dataUrl': image_data()}]}):
-                self.assertEqual(client.post(url + '/phases/2/messages', json=invalid).status_code, 422)
-            self.assertEqual(client.get(url).json()['revision'], 0)
+            result = client.post(url + '/phases/2/messages', json=message)
+            self.assertEqual(result.status_code, 410, result.text)
+            self.assertIn('Sửa đổi kịch bản', result.json()['detail'])
+            saved = client.get(url).json()
+            self.assertEqual(saved['revision'], 0)
+            self.assertEqual(saved['snapshot'], self.snapshot)
+            self.assertEqual(saved['threads']['2']['messages'], [])
             paths = client.get('/openapi.json').json()['paths']
             self.assertNotIn('/api/phase-edits/{session_id}/images/{image_id}', paths)
             self.assertNotIn('/api/phase-edits/{session_id}/phases/{phase_id}/undo', paths)
             self.assertEqual(client.post(url + '/phases/2/undo', json={
                 'revision': session['revision'], 'requestId': uuid.uuid4().hex}).status_code, 404)
             self.assertEqual(client.get(url + '/images/' + 'd' * 32).status_code, 404)
-            result = client.post(url + '/phases/2/messages', json=message)
-            self.assertEqual(result.status_code, 202, result.text)
-            self.assertNotIn('images', result.json()['threads']['2']['messages'][0])
-            self.assertEqual(client.get(url).json()['status'], 'queued')
-            self.assertEqual(client.post(url + '/phases/2/messages', json=message).json()['revision'], 1)
             self.assertEqual(client.get('/api/phase-edits/not-an-id').status_code, 404)
-            self.assertEqual(client.post(url + '/phases/missing/messages', json=message).status_code, 404)
 
 
 class PhaseEditWorkerIntegrationTests(unittest.TestCase):

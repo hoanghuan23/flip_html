@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, Film, Pencil,
-  CheckCircle2, AlertCircle, Trash2, Sparkles } from "lucide-react";
+import { Play, Pause, Film, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
 import { type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
@@ -9,20 +8,17 @@ import ExportControls, { type ExportState } from "./ExportControls";
 import { useStyleCatalog } from "./styleConfig";
 import { previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
-import PhaseChat from "./PhaseChat";
-import type { PhaseEditing } from "./usePhaseEdits";
 import SkillImprovementChat from "./SkillImprovementChat";
 import { getStyle } from "./styleCatalog";
 import { improvementStyles } from "./useSkillImprovements";
 
-export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false, editing }: {
+export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
   exporting: ExportState;
   onExport?: () => void;
   queued?: boolean;
-  editing?: PhaseEditing;
 }) {
   useStyleCatalog();
   const snapshot = project.snapshot;
@@ -32,7 +28,6 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameError, setFrameError] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
   const [skillChatOpen, setSkillChatOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -44,18 +39,13 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const aiPreview = motionPreview;
   const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
     (!snapshot || !!snapshot.renderer?.startsWith("motion-canvas-"));
-  const readonlyNote = "Chỉnh sửa phase chưa được hỗ trợ.";
-  const editBlocked = project.pendingScriptRevision ? "Chờ sửa kịch bản hoàn tất." : previewBusy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video hoàn tất." :
-    stale ? "Bấm “Tạo” để cập nhật preview trước khi sửa." : editing?.unavailable ||
-    (!editing?.session ? "Xuất video thành công để mở sửa phase." : undefined);
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
     ? "Cần có bản HTML animation hoàn chỉnh để cải tiến Skill."
     : previewBusy ? "Chờ quá trình tạo video hoàn tất."
-    : editing?.busy || project.phaseEditBusy ? "Chờ chỉnh sửa phase hoàn tất." : undefined;
+    : project.phaseEditBusy ? "Chờ chỉnh sửa phase hoàn tất." : undefined;
 
   useEffect(() => {
     setPlaying(false); setTime(0); setPhaseIndex(0);
-    setChatOpen(false);
     setSkillChatOpen(false);
   }, [project.id]);
   useEffect(() => {
@@ -145,7 +135,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <span className={s.outlineBadge}>HTML PREVIEW · 1920 × 1080</span>
       </div> : <details className={s.animationDetails} onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary>Xem HTML animation theo cảnh</summary>
-        <div className={`${s.playerLayout} ${chatOpen ? s.playerWithChat : ""}`}>
+        <div className={s.playerLayout}>
           <div className={s.phaseList} aria-label="Danh sách phase">
             {snapshot.phases.map((item, index) => <button key={item.id}
               className={`${s.phaseButton} ${phaseIndex === index ? s.activePhase : ""}`}
@@ -181,15 +171,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
                 disabled={!frameLoaded || (!!phase?.audio && !audioReady)} aria-label="Tua preview" onChange={(event) => seek(Number(event.target.value))} />
               <output>{timeLabel(time)} <span>/ {timeLabel(phase?.duration || 0)}</span></output>
             </div>}
-            {<div className={s.playerActions}>
-              <button className={s.secondarySmall} disabled={!!editBlocked || editing?.busy} title={editBlocked}
-                onClick={() => { setPlaying(false); setChatOpen(true); }}><Pencil size={14} /> Sửa phase này</button>
-              <button className={s.secondarySmall} disabled title={readonlyNote}><Trash2 size={14} /> Xóa phase này</button>
-            </div>}
-            {editBlocked && <p className={s.phaseChatHint} role="status">{editBlocked}</p>}
           </div>
-          {chatOpen && phase && editing && <PhaseChat key={`${project.id}-${phase.id}`} phaseId={phase.id} phaseName={phase.name}
-            time={time} editing={editing} disabledReason={editBlocked} onClose={() => setChatOpen(false)} />}
         </div>
         <div className={s.previewDisclaimer}><Film size={14} />
           {aiPreview ? "Hình ảnh và animation được AI tạo từ kịch bản và phong cách đã chọn. " : "Preview từ phiên bản trước. "}
@@ -201,7 +183,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           title={skillBlocked} aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
           <Sparkles size={16} />Cải tiến Skill
         </button>}
-        disabledReason={editing?.busy ? "Chờ sửa phase hoàn tất trước khi xuất video." : previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
+        disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
       {skillChatOpen && supportsImprovement && snapshot && <SkillImprovementChat key={`${project.id}-${snapshot.rootSnapshotId ?? snapshot.id}`}
         projectId={project.id} snapshotId={snapshot.id}
         styleName={getStyle(snapshot.styleId ?? project.styleId).name} disabledReason={skillBlocked}

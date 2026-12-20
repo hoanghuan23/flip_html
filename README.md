@@ -28,12 +28,11 @@ Media và tài liệu dựng hình nằm trong thư mục dữ liệu. Xem [hư�
 
 ### Sửa đổi kịch bản
 
-Sau khi có kịch bản, bấm **Sửa đổi kịch bản** để yêu cầu AI sửa toàn bộ, hoặc bấm
-bút chì của một cảnh để chỉ sửa cảnh đó. Ví dụ “Thay con chó thành con mèo,
-giữ nguyên bối cảnh và diễn biến”. Backend sửa JSON chi tiết gồm tài nguyên,
-hành động, lời đọc và nguồn của từng cảnh rồi kiểm tra trước khi cập nhật bảng.
-Sửa một cảnh giữ nguyên các cảnh khác và các asset gốc; phần thay thế dùng ID
-asset mới để không làm đổi nhân vật dùng chung. Hiện chưa hỗ trợ thêm/xóa cảnh.
+Sau khi có kịch bản, bấm **Sửa đổi kịch bản** và mô tả thay đổi, ví dụ “Thay
+con chó thành con mèo ở cảnh đầu”. AI đọc toàn bộ kịch bản, tự xác định các cảnh
+bị ảnh hưởng và đồng bộ diễn biến, trạng thái, tài nguyên, hành động và lời đọc
+của các cảnh liên quan. Backend kiểm tra JSON chi tiết trước khi cập nhật bảng.
+Hiện chưa hỗ trợ thêm/xóa cảnh.
 
 Mỗi lần sửa tạo một `scriptId` mới trong `storage/scripts/`, lưu `baseScriptId`,
 yêu cầu và bản nguồn để truy vết. Bản gốc và các MP4 cũ được giữ nguyên.
@@ -47,7 +46,7 @@ nút Tạo sẽ tạo kịch bản từ đầu vào mới. Preview/MP4 cũ vẫn
 được đánh dấu thuộc phiên bản trước trong lúc chờ bản mới.
 
 API `POST /api/script-revisions` nhận `{projectId, baseScriptId, requestId,
-instruction, scope: "all" | "scene", sceneId?, operation: "edit"}`,
+instruction, scope: "all", operation: "edit"}`,
 trả tác vụ theo dõi qua `GET /api/scripts/<id>`. `POST /api/videos` nhận thêm
 `scriptId` tùy chọn để dựng từ kịch bản đã lưu thuộc đúng dự án.
 
@@ -61,58 +60,14 @@ npm run build
 npm run test:script-revisions
 ```
 
-### Sửa từng phase bằng chat
+### Xem HTML animation theo cảnh và khôi phục bản sửa cũ
 
-Sau lần xuất MP4 thành công đầu tiên, mở **Xem HTML animation theo cảnh**, chọn
-phase rồi bấm **Sửa phase này**. Mỗi phase có hội thoại riêng, nhận yêu cầu
-bằng chữ, không hỗ trợ đính kèm ảnh. AI nhận ảnh chụp preview tại thời điểm
-đang xem. Dịch vụ văn bản phải hỗ trợ `reference_images`. Dịch vụ ảnh hiện tại
-được gọi khi cần tạo ảnh mới từ mô tả, có thể dùng tài nguyên cũ làm tham khảo.
-
-Chỉnh sửa giữ nguyên lời đọc, audio, thời lượng và thứ tự các phase. Kết quả chỉ
-được áp dụng sau khi biên dịch và kiểm tra trình duyệt thành công; lỗi có tối đa
-ba lần sửa code. Mỗi bản sửa tạo snapshot mới, chỉ biên dịch phase mục tiêu và
-kiểm tra lại các phase với fingerprint mới. Bundle và audio của các phase khác
-được giữ nguyên.
-Kịch bản gốc và các MP4 đã xuất không bị ghi đè.
-
-Sau khi chỉnh xong, bấm **Xuất video** để lấy MP4 mới. Bản MP4 thành công gần
-nhất vẫn xem/tải được khi xuất lại hoặc nếu xuất lỗi. Preview thiếu source TSX
-hoặc tài nguyên hợp lệ cần bấm **Tạo** để có bản hỗ trợ sửa. Chat phong cách
-vẫn giữ nguyên; hai nút cũ **Tạo lại animation** và **Chat với AI** trong preview,
-cùng nút chat kịch bản, đã được thay bằng luồng sửa phase này.
-
-Bản sửa phase là một preview đã dựng độc lập, dùng kịch bản và phong cách đã
-lưu trong snapshot. Khi sửa xong, giao diện không yêu cầu tạo lại preview và
-cho phép xuất lại ngay, kể cả sau khi tải lại trang hoặc danh mục phong cách
-được cập nhật. Các lựa chọn ở mục tạo video không làm mất quyền xuất bản sửa
-đang xem. Trong lúc worker đang sửa, nút xuất vẫn chờ đến khi sửa hoàn tất.
-
-Ảnh và file giao việc của phase edit nằm trong `storage/phase_edits/<id>/`; các snapshot
-nằm trong `storage/previews/`. Khi bật PostgreSQL, backend lưu hội thoại, tác vụ và usage
-vào database. Chế độ file lưu trạng thái và hội thoại như trong các thư mục công việc.
-Với Motion Canvas, kế hoạch sửa tách `sceneChanges` (thêm/xóa/thay phần tử,
-sửa chữ, bố cục, màu sắc, layer, chuyển động và hiệu ứng trong source) khỏi
-`actions` chuyển động của kịch bản. Phần tử viết bằng code có thể được chỉ định
-bằng nội dung chữ, ref/key hoặc mô tả trực quan, không cần giả thành asset ảnh.
-Một lượt có thể chứa nhiều thay đổi và giới hạn từng thay đổi bằng `start/end`.
-Kế hoạch được kiểm tra và tự sửa tối đa ba lần trước khi tạo ảnh; bản kế hoạch
-hợp lệ được lưu tại `operations/<requestId>/plan.json`. Ảnh mới có thể dùng
-`assetId` riêng để actions tham chiếu ngay trong kế hoạch, không thay ảnh gốc.
-Các `textChecks` kiểm tra chữ code cần xuất hiện/biến mất trên những khung hình
-được lấy mẫu (hoặc tại `time` cụ thể), rồi đưa lỗi trở lại bước sửa code.
-Kiểm tra này không đọc chữ đã nằm trong ảnh PNG và không thay thế việc xem lại
-toàn bộ hình ảnh. Lời đọc, audio, thời lượng và thứ tự phase vẫn được giữ nguyên.
-Tải lại trang hoặc chuyển dự án không hủy worker. Tác vụ dang dở khi server
-khởi động lại được đánh dấu lỗi; preview tốt gần nhất vẫn được giữ. Mỗi phiên
-chỉ xử lý một yêu cầu và dùng revision cùng `requestId` để chống xung đột/gửi trùng.
-
-API: `POST /api/phase-edits` nhận `{projectId, snapshotId}` để mở phiên;
-`GET /api/phase-edits/<id>` lấy trạng thái, snapshot và hội thoại;
-`POST /api/phase-edits/<id>/phases/<phaseId>/messages` nhận
-`{revision, requestId, text, time}` với `text` bắt buộc có chữ.
-Backend kiểm tra dự án sở hữu snapshot và lần xuất thành công trước khi mở phiên. Token chỉnh sửa được ghi
-riêng ở giai đoạn `phase_edits`, có phân bổ theo phase và tính cả lượt gọi lỗi.
+Mở **Xem HTML animation theo cảnh** để phát và kiểm tra từng phase. Mọi yêu cầu
+chỉnh sửa mới đi qua **Sửa đổi kịch bản**; các endpoint POST sửa riêng từng phase
+trả HTTP 410. Các phiên cũ vẫn có thể đọc qua `GET /api/phase-edits/<id>` và
+preview đã công bố vẫn dùng được để xem, xuất lại MP4 hoặc cải tiến Skill.
+Tài nguyên, hội thoại và usage lịch sử nằm trong `storage/phase_edits/<id>/`,
+`storage/previews/` và PostgreSQL tùy cấu hình.
 
 Kiểm thử bằng AI giả lập, có biên dịch/Chrome thật và không tốn token:
 
@@ -134,7 +89,7 @@ bằng chat, ví dụ “Cập nhật mục 1 và 2” hoặc “Cập nhật t�
 giải thích không ghi Skill. Nếu video tiếp tục được sửa, bấm **Phân tích lại**
 trước khi cập nhật. Đóng khung chat hoặc tải lại trang không hủy tác vụ.
 
-Chức năng dùng cùng cấu hình dịch vụ AI văn bản với bước sửa phase, không sinh
+Chức năng dùng cùng cấu hình dịch vụ AI văn bản với bước sửa kịch bản, không sinh
 ảnh hoặc dựng video mới. Các quy tắc được chọn được cập nhật từng phần vào
 `SKILL.md`, `style.json` và tài liệu tham chiếu liên quan của đúng phong cách.
 Video hiện tại giữ nguyên; lần tạo mới đọc phong cách mới nhất. Ảnh mẫu phong

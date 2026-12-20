@@ -1265,7 +1265,7 @@
 }
 .tableHeading {
   display: grid;
-  grid-template-columns: 46px 1fr 47px 57px;
+  grid-template-columns: 46px minmax(0, 1fr) 80px;
   gap: 12px;
   background: #faf9fc;
   color: #96909f;
@@ -1274,9 +1274,12 @@
   letter-spacing: 0.6px;
   padding: 13px 16px;
 }
+.tableHeading > span:last-child {
+  text-align: right;
+}
 .sceneRow {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 47px 57px;
+  grid-template-columns: 46px minmax(0, 1fr) 80px;
   gap: 12px;
   padding: 19px 16px;
   border-top: 1px solid #efedf4;
@@ -1341,12 +1344,7 @@
   color: #a197ae;
   padding-top: 8px;
   font-variant-numeric: tabular-nums;
-}
-.rowActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
+  text-align: right;
 }
 .scriptStatus {
   margin: 16px 0 0;
@@ -1390,11 +1388,8 @@
   padding: 12px 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
-}
-.tableFooter .textButton {
-  font-size: 10px;
 }
 .tableFooter > span {
   display: flex;
@@ -1590,16 +1585,6 @@
 }
 .transport output span {
   color: #c0b5ca;
-}
-.playerActions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.playerActions .secondarySmall {
-  font-size: 9px;
-  min-height: 32px;
-  color: #9685a7;
 }
 .previewDisclaimer {
   display: flex;
@@ -1945,7 +1930,7 @@
   }
   .sceneRow,
   .tableHeading {
-    grid-template-columns: 32px minmax(0, 1fr) 32px 52px;
+    grid-template-columns: 32px minmax(0, 1fr) 68px;
     gap: 8px;
     padding-left: 12px;
     padding-right: 12px;
@@ -2204,16 +2189,13 @@
     font-size: 10px;
   }
   .tableHeading {
-    grid-template-columns: 26px minmax(0, 1fr) 31px;
+    grid-template-columns: 26px minmax(0, 1fr) 60px;
     gap: 8px;
     padding: 12px 10px;
     font-size: 7px;
   }
-  .tableHeading > span:last-child {
-    display: none;
-  }
   .sceneRow {
-    grid-template-columns: 26px minmax(0, 1fr) 31px;
+    grid-template-columns: 26px minmax(0, 1fr) 60px;
     gap: 8px;
     padding: 15px 10px;
   }
@@ -2230,11 +2212,6 @@
   }
   .sceneCopy > small {
     font-size: 9px;
-  }
-  .rowActions {
-    grid-column: 2/-1;
-    justify-content: flex-end;
-    margin-top: 0;
   }
   .duration {
     font-size: 9px;
@@ -2271,17 +2248,6 @@
   .previewDisclaimer {
     font-size: 8px;
     align-items: flex-start;
-  }
-  .playerActions {
-    gap: 5px;
-  }
-  .playerActions > .secondarySmall {
-    font-size: 8px;
-    gap: 4px;
-    padding: 0 7px;
-  }
-  .playerActions > .secondarySmall > svg {
-    width: 12px;
   }
   .warning {
     flex-wrap: wrap;
@@ -2412,9 +2378,6 @@
   font-size: 11px;
   color: #8b7795;
 }
-.tableFooter .textButton {
-  font-size: 12px;
-}
 .primary,
 .secondary {
   font-size: 13px;
@@ -2463,9 +2426,6 @@
 .resultHeading p {
   font-size: 12px;
   color: #7e9487;
-}
-.playerActions .secondarySmall {
-  font-size: 11px;
 }
 .phaseButton strong {
   font-size: 12px;
@@ -2550,12 +2510,6 @@
   .tableFooter > span {
     font-size: 10px;
   }
-  .tableFooter .textButton {
-    font-size: 11px;
-  }
-  .playerActions .secondarySmall {
-    font-size: 10px;
-  }
   .resultFooter .primary,
   .resultFooter .secondary {
     font-size: 11px;
@@ -2632,27 +2586,6 @@
   font-weight: 600;
 }
 
-.playerWithChat { grid-template-columns: 145px minmax(0, 1fr) minmax(280px, 330px); }
-.playerWithChat .playerColumn { min-width: 0; }
-.phaseChat { min-width: 0; padding: 16px; border: 1px solid #e5dcf1; border-radius: 12px; background: #fcfaff; display: flex; flex-direction: column; gap: 12px; }
-.phaseChatHeading, .phaseComposerActions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.phaseChatHeading small { display: block; color: #87749b; margin-top: 4px; }
-.phaseChatHint { font-size: 12px; line-height: 1.6; color: #87749b; margin: 0; }
-.phaseConversation { max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
-.phaseConversation p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 4px 0; }
-.phaseUserMessage, .phaseAssistantMessage { padding: 10px; border-radius: 9px; background: white; }
-.phaseUserMessage { background: #eee7fa; }
-.phaseChat form { display: flex; flex-direction: column; gap: 10px; }
-.phaseChat textarea { min-height: 100px; width: 100%; resize: vertical; padding: 10px; border: 1px solid #ded4ed; border-radius: 8px; font: inherit; font-size: 13px; box-sizing: border-box; }
-.phaseChatStatus { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #7352a1; }
-.phaseChatError { color: #ae3e53; font-size: 12px; overflow-wrap: anywhere; }
-@media (max-width: 1100px) {
-  .playerWithChat { grid-template-columns: 140px minmax(0, 1fr); }
-  .phaseChat { grid-column: 1 / -1; }
-}
-@media (max-width: 640px) {
-  .playerWithChat { grid-template-columns: minmax(0, 1fr); }
-}
 
 .styleCardGroup { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .styleCardGroup > .styleCard { width: 100%; flex: 1; }

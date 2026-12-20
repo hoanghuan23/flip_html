@@ -52,6 +52,8 @@ def create_revision(manager, request):
                 if saved != payload:
                     raise RevisionConflict('Mã yêu cầu đã được dùng cho nội dung khác.')
                 return job
+        if request.scope == 'scene':
+            raise ValueError('Hãy dùng Sửa đổi kịch bản để AI xác định các cảnh cần sửa.')
         base = manager.read(request.baseScriptId)
         if base['projectId'] != request.projectId:
             raise RevisionConflict('Kịch bản không thuộc dự án hiện tại.')
@@ -70,8 +72,6 @@ def create_revision(manager, request):
         if errors:
             raise ValueError('Kịch bản gốc không hợp lệ: ' + '; '.join(errors))
         project_script(script)
-        if request.scope == 'scene' and request.sceneId not in {str(p['id']) for p in script['phases']}:
-            raise ValueError('Không tìm thấy cảnh cần sửa.')
         job_id = uuid.uuid4().hex
         directory = manager.root / job_id
         directory.mkdir()

@@ -1,6 +1,7 @@
 /** Persistent Skill chat, explicit selection, stale analyses, and 2D-only gating. No paid AI. */
 const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer-core');
@@ -82,7 +83,9 @@ const server = http.createServer(async (req, res) => {
       scriptId:project.scriptId,categoryId:project.categoryId,styleId:'art-svg',styleRevision:1,complete:true,renderer:'motion-canvas-v1',
       sourceSignature:JSON.stringify({projectId:project.id,scriptId:project.scriptId,categoryId:project.categoryId,styleId:'art-svg'}),
       duration:4,width:1920,height:1080,phases:[{id:'1',name:'Cảnh 1',duration:4,url:`/api/previews/${rootId}/phase_1.html`}]};
-    const seed=await page.evaluateOnNewDocument(project=>localStorage.setItem('ai-video-studio:v1',JSON.stringify({version:1,projects:[project],activeId:project.id})),{...project,snapshot:root});
+    const seed=await page.evaluateOnNewDocument(project=>{
+      if (window.top === window) localStorage.setItem('ai-video-studio:v1',JSON.stringify({version:1,projects:[project],activeId:project.id}));
+    },{...project,snapshot:root});
     await page.reload({waitUntil:'networkidle0'});
     await page.removeScriptToEvaluateOnNewDocument(seed.identifier);
     const open=async()=>{
@@ -112,7 +115,7 @@ const server = http.createServer(async (req, res) => {
     Object.assign(session,{status:'succeeded',stage:'completed',styleRevision:2,publication:'3'.repeat(32),updatedAt:stamp()});
     config.styles.find(style=>style.id==='art-svg').revision=2;
     await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('Đã đồng bộ'));
-    await page.screenshot({path:process.env.SKILL_UI_SCREENSHOT||'/tmp/skill-improvements-desktop.png'});
+    await page.screenshot({path:process.env.SKILL_UI_SCREENSHOT||path.join(os.tmpdir(),'skill-improvements-desktop.png')});
     await page.keyboard.press('Escape');
     await page.reload({waitUntil:'networkidle0'});await open();
     await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('Đã cập nhật Skill thành công.'));
@@ -129,10 +132,11 @@ const server = http.createServer(async (req, res) => {
     await page.setViewport({width:390,height:844});
     const fits=await page.$eval('dialog',node=>{const r=node.getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844&&node.scrollWidth<=node.clientWidth;});
     assert.ok(fits,'Mobile dialog fits viewport');
-    await page.screenshot({path:'/tmp/skill-improvements-mobile.png'});
+    await page.screenshot({path:path.join(os.tmpdir(),'skill-improvements-mobile.png')});
     await page.click('button[aria-label="Đóng chat cải tiến Skill"]');
     root={...root,styleId:'nguoi-que',renderer:'legacy-renderer-v1'};
     const unsupported=await page.evaluateOnNewDocument(root=>{
+      if (window.top !== window) return;
       const state=JSON.parse(localStorage.getItem('ai-video-studio:v1'));state.projects[0].snapshot=root;
       localStorage.setItem('ai-video-studio:v1',JSON.stringify(state));
     },root);

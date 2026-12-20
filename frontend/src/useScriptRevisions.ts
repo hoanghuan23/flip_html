@@ -72,13 +72,13 @@ export function useScriptRevisions(notify: (text: string, error?: boolean) => vo
     return () => { stopped = true; clearTimeout(timer); };
   }, [pendingKey, dispatch, notify]);
 
-  function send(instruction: string, sceneId?: string) {
+  function send(instruction: string) {
     const project = stateRef.current.projects.find(p => p.id === stateRef.current.activeId)!;
     if (!project.scriptId || project.pendingScriptRevision || submitting.current.has(project.id)) return;
     submitting.current.add(project.id);
     const request: ScriptRevisionRequest = { projectId: project.id, baseScriptId: project.scriptId,
       requestId: crypto.randomUUID().replaceAll("-", ""), instruction, operation: "edit",
-      scope: sceneId ? "scene" : "all", ...(sceneId ? { sceneId } : {}) };
+      scope: "all" };
     setErrors(values => ({ ...values, [project.id]: "" }));
     dispatch({ type: "patch", id: project.id, patch: {
       pendingScriptRevision: { ...request, sourceSignature: scriptSourceSignature(project) },

@@ -12,7 +12,8 @@ const requests = [], jobs = new Map();
 let project, snapshot, pipeline;
 const scene = animal => ({id: '1', name: `${animal} chạy`, narration: `${animal} chạy.`,
   description: `${animal} chạy qua đường.`, duration: 3, voiceover: `${animal} chạy.`});
-const result = animal => ({title: `${animal} chạy`, scenes: [scene(animal)], sourceContent: `${animal} chạy.`});
+const scenes = animal => [scene(animal), {...scene(animal), id: '2', name: `${animal} đến nơi`}];
+const result = animal => ({title: `${animal} chạy`, scenes: scenes(animal), sourceContent: `${animal} chạy.`});
 const oldExport = {id: ids.export, snapshotId: ids.snapshot, status: 'succeeded', stage: 'complete',
   config: {filename: 'old.mp4', fps: 30, quality: 'delivery'}, duration: 3, width: 1920, height: 1080,
   result: {videoUrl: '/old.mp4', downloadUrl: '/download', bytes: 100}, error: null};
@@ -61,7 +62,7 @@ const server = http.createServer(async (req, res) => {
     await page.goto(`http://127.0.0.1:${server.address().port}`, {waitUntil: 'networkidle0'});
     await page.waitForFunction(() => localStorage.getItem('ai-video-studio:v1'));
     project = await page.evaluate(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0]);
-    Object.assign(project, {sourceContent: 'Chó chạy.', title: 'Chó chạy', scriptId: ids.base, scenes: [scene('Chó')],
+    Object.assign(project, {sourceContent: 'Chó chạy.', title: 'Chó chạy', scriptId: ids.base, scenes: scenes('Chó'),
       jobId: ids.export, lastSuccessfulExportId: ids.export});
     snapshot = {id: ids.snapshot, scriptId: ids.base, projectId: project.id, revision: 'v1', complete: true,
       styleId: project.styleId, categoryId: project.categoryId, duration: 3, width: 1920, height: 1080,
@@ -79,17 +80,25 @@ const server = http.createServer(async (req, res) => {
       button.click();
     }, label);
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0]);
+    await page.click('button[aria-label="Mở rộng kịch bản"]');
+    assert.equal(await page.$$('#kich-ban button[aria-label^="Sửa cảnh"]').then(nodes => nodes.length), 0);
+    assert.equal(await page.$$('#kich-ban button[aria-label^="Xóa cảnh"]').then(nodes => nodes.length), 0);
+    assert.ok(!(await page.$eval('#kich-ban', node => node.textContent)).includes('Thêm cảnh'));
     await clickText('Sửa đổi kịch bản');
-    await page.type('dialog textarea', 'Thay chó thành mèo, giữ nguyên diễn biến.');
+    await page.type('dialog textarea', 'Thay chó thành mèo ở cảnh đầu.');
     await clickText('Áp dụng sửa đổi');
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].pendingScriptRevision?.jobId);
     assert.equal(requests.filter(r => r.pathname === '/api/script-revisions').length, 1);
+    const request = requests.find(r => r.pathname === '/api/script-revisions').body;
+    assert.equal(request.scope, 'all');
+    assert.equal('sceneId' in request, false);
     assert.equal((await saved()).scriptId, ids.base, 'Do not replace the script before revision succeeds');
     await page.reload({waitUntil: 'networkidle0'});
     Object.assign(jobs.get(ids.edit), {status: 'succeeded', stage: 'completed', result: result('Mèo')});
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].scriptId === id, {}, ids.edit);
     assert.equal(requests.filter(r => r.pathname === '/api/script-revisions').length, 1, 'Reload resumes polling without another edit');
     assert.equal((await saved()).sourceContent, 'Mèo chạy.');
+    assert.equal((await saved()).scenes[1].name, 'Mèo đến nơi');
     assert.equal(await page.$eval('video[aria-label="Video MP4 đã xuất"]', node => node.getAttribute('src')), '/old.mp4');
     await page.click('button[aria-label="Mở rộng kịch bản"]');
     assert.ok(!(await page.content()).includes('Hoàn tác lần sửa gần nhất'));
@@ -100,6 +109,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(rendered.body.content, 'Mèo chạy.');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].find(n => n.textContent.trim() === 'Sửa đổi kịch bản' && !n.disabled));
     assert.equal(requests.filter(r => r.pathname === '/api/videos').length, 1, 'Editing does not automatically render');
+    assert.equal(requests.filter(r => r.pathname === '/api/phase-edits').length, 0, 'No phase session opens after export');
     assert.deepEqual(errors, []);
     console.log('Script revision E2E passed: edit, reload, old MP4 and canonical reuse.');
   } finally {

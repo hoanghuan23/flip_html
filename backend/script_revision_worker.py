@@ -60,9 +60,21 @@ không dùng ảnh/kit của nhân vật cũ để thể hiện nhân vật mớ
 sourceContent là văn bản nguồn hoàn chỉnh sau sửa, dùng cho lần dựng sau; không chép yêu cầu sửa
 vào cuối nguồn. Không lấy lời đọc/diễn biến cũ ghi đè lên kết quả mới.
 Không bịa nguồn nghiên cứu. Nếu nội dung sửa làm nguồn cũ không còn phù hợp, đánh dấu chưa kiểm chứng.
-Nếu scope=scene: chỉ sửa đúng cảnh sceneId, giữ các cảnh khác giống hệt, giữ nguyên mọi asset
+'''
+    if request['scope'] == 'scene':
+        # Compatibility for jobs saved before scene-level revision was retired.
+        prompt += '''Chỉ sửa đúng cảnh sceneId, giữ các cảnh khác giống hệt, giữ nguyên mọi asset
 gốc và mọi trường toàn cục trừ total_duration, voiceoverText. Tạo asset mới với ID riêng cho nhân vật/đồ vật
 cần đổi rồi cập nhật các tham chiếu trong cảnh mục tiêu. Không sửa asset dùng chung.
+'''
+    else:
+        prompt += '''Đọc toàn bộ kịch bản theo thứ tự thời gian trước khi sửa. Tự xác định các phase
+cần thay đổi từ yêu cầu người dùng, kể cả khi người dùng chỉ nhắc đến một cảnh cụ thể.
+Lần theo hệ quả của thay đổi ở cả những cảnh trước và sau: điều kiện dẫn đến hành động, trạng thái
+của nhân vật, vị trí và tư thế, đạo cụ, bối cảnh, camera, lời thuyết minh và các tham chiếu asset dùng chung.
+Cập nhật mọi phase bị ảnh hưởng để final_state của cảnh trước và initial_state của cảnh sau nối tiếp
+hợp lý, phù hợp với chuyển cảnh hoặc bước nhảy thời gian chủ ý. Kiểm tra lại diễn biến toàn bộ video.
+Giữ nguyên những phase và chi tiết thực sự không bị ảnh hưởng bởi yêu cầu hoặc hệ quả của nó.
 '''
     from scene_design import DESIGN_RULES
     prompt += script_planning_rules(context) + DESIGN_RULES

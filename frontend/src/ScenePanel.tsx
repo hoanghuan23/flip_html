@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronDown, ChevronUp, Clock3, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock3, Pencil, Sparkles } from "lucide-react";
 import { Modal, SectionHeading } from "./components";
 import { safeSourceUrl, usesRevisedScript, type ProjectDraft } from "./types";
 import { isPhaseEditPreview, previewMatchesSource, previewNeedsUpdate } from "./previewState";
@@ -13,12 +13,12 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
   locked?: boolean;
   revisionBusy?: boolean;
   revisionError?: string;
-  onRevise?: (instruction: string, sceneId?: string) => void;
+  onRevise?: (instruction: string) => void;
   onRebuild?: () => void;
   onReloadLatest?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [edit, setEdit] = useState<{ sceneId?: string }>();
+  const [edit, setEdit] = useState(false);
   const [instruction, setInstruction] = useState("");
   const contentId = useId();
   const resolved = previewMatchesSource(project) || isPhaseEditPreview(project) ? project.snapshot : undefined;
@@ -27,10 +27,9 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
   const estimated = !resolved && project.scenes.some(scene => scene.voiceover || scene.duration_status === "estimated");
   const research = project.scriptReview?.research;
   const warnings = project.scriptReview?.warnings ?? [];
-  const readonlyNote = "Thêm hoặc xóa cảnh chưa được hỗ trợ.";
   const canEdit = !!project.scriptId && !!onRevise && !locked && !revisionBusy;
   const needsRebuild = !project.snapshot || previewNeedsUpdate(project);
-  function openEdit(sceneId?: string) { setInstruction(""); setEdit({ sceneId }); }
+  function openEdit() { setInstruction(""); setEdit(true); }
   return (
     <section className={s.embeddedScript} id="kich-ban">
       <SectionHeading
@@ -58,7 +57,7 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
           <span>{project.scriptId
             ? "Kịch bản đã được AI phân tích. Bảng dưới đây trích từ bản JSON chi tiết. "
             : "Đang xem kịch bản từ bản nháp đã lưu. "}
-            {onRevise ? "Bạn có thể yêu cầu AI sửa toàn bộ kịch bản hoặc từng cảnh." : "Phiên bản hiện tại chỉ hỗ trợ xem kịch bản."}
+            {onRevise ? "AI sẽ dựa vào toàn bộ kịch bản để xác định các cảnh cần sửa và giữ diễn biến nhất quán." : "Phiên bản hiện tại chỉ hỗ trợ xem kịch bản."}
           </span>
         </div>
         {revisionBusy && <p className={s.scriptStatus} role="status">Đang sửa kịch bản… Bạn có thể chuyển dự án hoặc tải lại trang.</p>}
@@ -91,7 +90,7 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
         <div className={s.scriptLayout}>
           <div className={s.sceneList}>
             <div className={s.tableHeading}>
-              <span>CẢNH</span><span>THUYẾT MINH &amp; HÌNH ẢNH</span><span>{estimated ? "ƯỚC TÍNH" : "GIÂY"}</span><span />
+              <span>CẢNH</span><span>THUYẾT MINH &amp; HÌNH ẢNH</span><span>{estimated ? "ƯỚC TÍNH" : "GIÂY"}</span>
             </div>
             {project.scenes.map((scene, index) => (
               <div key={scene.id} className={`${s.sceneRow} ${selectedId === scene.id ? s.activeRow : ""}`}>
@@ -111,33 +110,25 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
                   </div>}
                 </div>
                 <span className={s.duration}>{Number(durationOf(scene.id, scene.duration).toFixed(2))}s</span>
-                <div className={s.rowActions}>
-                  <button className={s.iconButton} disabled={!canEdit} title="Yêu cầu AI sửa cảnh này"
-                    onClick={() => openEdit(scene.id)} aria-label={`Sửa cảnh ${index + 1}`}><Pencil size={16} /></button>
-                  <button className={s.iconButton} disabled title={readonlyNote} aria-label={`Xóa cảnh ${index + 1}`}><Trash2 size={16} /></button>
-                </div>
               </div>
             ))}
             <div className={s.tableFooter}>
-              <button className={s.textButton} disabled title={readonlyNote}><Plus size={16} /> Thêm cảnh</button>
               <span><Clock3 size={14} /> {estimated ? "Ước tính " : ""}{Number(total.toFixed(2))} giây · {project.scenes.length} cảnh</span>
             </div>
           </div>
         </div>
       </div>
-      {edit && <Modal title={edit.sceneId ? `Sửa cảnh ${project.scenes.find(s => s.id === edit.sceneId)?.name || edit.sceneId}` : "Sửa đổi kịch bản"}
-        onClose={() => setEdit(undefined)}>
+      {edit && <Modal title="Sửa đổi kịch bản" onClose={() => setEdit(false)}>
         <form className={s.scriptRevisionForm} onSubmit={event => {
           event.preventDefault();
           if (!canEdit || !instruction.trim()) return;
-          onRevise?.(instruction.trim(), edit.sceneId); setEdit(undefined); setExpanded(true);
+          onRevise?.(instruction.trim()); setEdit(false); setExpanded(true);
         }}>
           <label htmlFor={`${contentId}-instruction`}>Bạn muốn thay đổi điều gì?</label>
           <textarea id={`${contentId}-instruction`} autoFocus rows={5} maxLength={10000} required
-            placeholder="Ví dụ: Thay con chó thành con mèo, giữ nguyên bối cảnh và diễn biến."
+            placeholder="Ví dụ: Cho nhân vật tỉnh dậy ở giữa video và tiếp tục làm việc đến hết câu chuyện."
             value={instruction} onChange={event => setInstruction(event.target.value)} />
-          <p>{edit.sceneId ? "Chỉ sửa cảnh đã chọn; các cảnh khác được giữ nguyên." : "Áp dụng yêu cầu trên toàn bộ kịch bản."}
-            {" "}Bản sửa sẽ cập nhật kịch bản trước. Video được dựng lại khi bạn bấm Tạo.</p>
+          <p>AI sẽ xác định các cảnh cần sửa và đồng bộ diễn biến giữa các cảnh liên quan. Bản sửa sẽ cập nhật kịch bản trước. Video được dựng lại khi bạn bấm Tạo.</p>
           <button type="submit" className={s.primary} disabled={!canEdit || !instruction.trim()}>Áp dụng sửa đổi</button>
         </form>
       </Modal>}

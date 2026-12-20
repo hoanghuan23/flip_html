@@ -1,4 +1,4 @@
-/** Phase text chat, reload and MP4 versioning. No paid services. */
+/** Read-only phase preview, saved edit recovery and MP4 versioning. No paid services. */
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -8,7 +8,7 @@ const {chromePath} = require('./chrome-path.cjs');
 const styles = require('../../config/style_config.json');
 const dist = path.resolve(__dirname, '../dist');
 const rootId = 'a'.repeat(32), sessionId = 'b'.repeat(32), pipelineId = 'c'.repeat(32);
-const renderJobs = new Map(), messages = [];
+const renderJobs = new Map(), phaseMutations = [];
 let root, session, serial = 20, rejectExport = false;
 const clone = value => JSON.parse(JSON.stringify(value));
 const server = http.createServer(async (req, res) => {
@@ -25,22 +25,9 @@ const server = http.createServer(async (req, res) => {
         error: null, result: {videoUrl: `/api/exports/${id}/video`, downloadUrl: `/api/exports/${id}/download`, bytes: 100}};
       renderJobs.set(id, value); return json(value, 202);
     }
-    if (pathname === '/api/phase-edits') {
-      if (!renderJobs.size) return json({detail: 'Export first'}, 409);
-      session ??= {id: sessionId, projectId: root.projectId, rootSnapshotId: rootId, snapshotIds: [rootId],
-        snapshot: clone(root), revision: 0, status: 'idle', stage: 'idle', error: null, tokenUsage: {},
-        threads: {'1': {messages: []}, '2': {messages: []}}};
-      return json(session);
-    }
-    const action = pathname.match(new RegExp(`^/api/phase-edits/${sessionId}/phases/([12])/messages$`));
-    if (action) {
-      if (body.revision !== session.revision) return json({detail: 'Revision conflict'}, 409);
-      const phaseId = action[1], thread = session.threads[phaseId];
-      session.revision++; session.status = 'queued'; session.stage = 'analyzing';
-      session.operation = {phaseId, baseSnapshotId: session.snapshot.id};
-      messages.push({phaseId, ...body});
-      thread.messages.push({id: body.requestId, role: 'user', text: body.text, time: body.time});
-      return json(session, 202);
+    if (pathname.startsWith('/api/phase-edits')) {
+      phaseMutations.push({pathname, body});
+      return json({detail: 'Phase editing retired'}, 410);
     }
     return json({detail: 'Unexpected mutation'}, 400);
   }
@@ -98,35 +85,42 @@ function finish() {
     const findButton = text => page.evaluateHandle(text => [...document.querySelectorAll('button')].filter(button => button.textContent.trim() === text).at(-1), text);
     const click = async text => {const handle = await findButton(text); await handle.asElement().click(); await handle.dispose();};
     const disabled = text => page.evaluate(text => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text)?.disabled, text);
-    const waitReady = () => page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Sửa phase này' && !button.disabled));
-    const waitWorking = () => page.waitForFunction(() => document.querySelector('[class*="phaseChatStatus"]')?.textContent.includes('AI đang phân tích'));
+    const waitReady = () => page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Xuất video' && !button.disabled));
     const openDetails = () => page.$eval('details[class*="animationDetails"]', node => {node.open = true;});
     const chooseOtherPhase = async () => {
       const selector = 'button[aria-pressed="false"][class*="phaseButton"]';
-      // Keep the click below the sticky header, including after chat layout changes.
+      // Keep the click below the sticky header.
       await page.$eval(selector, node => node.scrollIntoView({block: 'center', behavior: 'instant'}));
       await page.click(selector);
     };
     await openDetails();
-    assert.equal(await disabled('Sửa phase này'), true);
+    assert.equal(await disabled('Sửa phase này'), undefined);
+    assert.equal(await disabled('Xóa phase này'), undefined);
     await click('Xuất video');
+    await page.waitForFunction(() => document.querySelector('video[aria-label="Video MP4 đã xuất"]'));
     await waitReady();
     assert.equal(renderJobs.size, 1);
     await chooseOtherPhase();
-    await click('Sửa phase này');
-    await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Đổi nền sang màu tím');
-    assert.equal(await page.$$('[class*="phaseChat"] input[type="file"]').then(nodes => nodes.length), 0);
-    assert.equal(await disabled('Gửi'), false);
-    await click('Gửi');
-    await waitWorking();
+    assert.equal(await page.$eval('button[aria-pressed="true"][class*="phaseButton"]', node => node.textContent.includes('Phase 2')), true);
+    assert.deepEqual(phaseMutations, [], 'Export and playback never open a phase edit');
+
+    // A job accepted by the previous version can still finish and be recovered after reload.
+    session = {id: sessionId, projectId: root.projectId, rootSnapshotId: rootId, snapshotIds: [rootId],
+      snapshot: clone(root), revision: 1, status: 'queued', stage: 'analyzing', error: null, tokenUsage: {},
+      operation: {phaseId: '2'}, threads: {'1': {messages: []}, '2': {messages: []}}};
+    const pendingSeed = await page.evaluateOnNewDocument(id => {
+      if (window.top !== window) return;
+      const state = JSON.parse(localStorage.getItem('ai-video-studio:v1'));
+      Object.assign(state.projects[0], {phaseEditSessionId: id, phaseEditBusy: true});
+      localStorage.setItem('ai-video-studio:v1', JSON.stringify(state));
+    }, sessionId);
+    await page.reload({waitUntil: 'networkidle0'});
+    await page.removeScriptToEvaluateOnNewDocument(pendingSeed.identifier);
     assert.equal(await disabled('Xuất video'), true);
-    assert.equal(messages[0].phaseId, '2'); assert.equal(messages[0].text, 'Đổi nền sang màu tím');
-    assert.equal('images' in messages[0], false);
     const first = finish();
     await waitReady();
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].snapshot.id === id, {}, first);
-    assert.equal(await page.$eval('button[aria-pressed="true"][class*="phaseButton"]', node => node.textContent.includes('Phase 2')), true);
-    assert.equal(renderJobs.size, 1, 'Chat never auto-exports');
+    assert.equal(renderJobs.size, 1, 'Recovering a legacy edit never auto-exports');
     assert.ok((await page.content()).includes('Có chỉnh sửa chưa xuất video'));
     assert.ok(!(await page.content()).includes('Cần cập nhật preview'));
     assert.equal(await disabled('Xuất video'), false, 'A checked edit can be exported immediately');
@@ -143,28 +137,20 @@ function finish() {
     assert.ok(!(await page.content()).includes('Cần cập nhật preview'));
     assert.ok(!(await page.content()).includes('Kịch bản hoặc phong cách đã thay đổi'));
     assert.equal(await disabled('Xuất video'), false, 'Reload must retain export access to the edited revision');
-    await click('Sửa phase này');
-    assert.equal(await page.$eval('[aria-label="Hội thoại sửa phase"]', node => node.textContent.includes('Đổi nền sang màu tím')), false);
-    await chooseOtherPhase();
-    await page.waitForFunction(() => document.querySelector('[aria-label="Hội thoại sửa phase"]')?.textContent.includes('Đổi nền sang màu tím'));
-    assert.ok(!(await page.content()).includes('Hoàn tác lần sửa gần nhất'));
-    await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Đổi màu tiêu đề'); await click('Gửi');
-    await waitWorking();
-    const latest = finish(); await waitReady();
-    assert.notEqual(latest, first);
+    assert.equal(await disabled('Sửa phase này'), undefined);
+    assert.equal(await disabled('Xóa phase này'), undefined);
     rejectExport = true; await click('Xuất video');
     await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')]
       .some(node => node.textContent.includes('Render fixture failed')));
     assert.equal(await page.$$('video[aria-label="Video MP4 đã xuất"]').then(v => v.length), 1, 'Prior MP4 stays visible');
     await click('Xuất video');
     await page.waitForFunction(() => !document.body.textContent.includes('Có chỉnh sửa chưa xuất video'));
-    assert.equal([...renderJobs.values()].at(-1).snapshotId, latest);
+    assert.equal([...renderJobs.values()].at(-1).snapshotId, first);
     await waitReady();
-    await page.screenshot({path: path.join(require('node:os').tmpdir(), 'phase-chat-desktop.png'), fullPage: true});
     await page.setViewport({width: 430, height: 900});
-    assert.equal(await page.$eval('[class*="phaseChat"]', node => node.getBoundingClientRect().width <= 430), true);
-    await page.screenshot({path: path.join(require('node:os').tmpdir(), 'phase-chat-mobile.png'), fullPage: true});
+    assert.equal(await page.$eval('[class*="playerLayout"]', node => node.getBoundingClientRect().width <= 430), true);
+    assert.deepEqual(phaseMutations, []);
     assert.deepEqual(errors, []);
-    console.log('Phase chat E2E passed: export unlock, text-only request, phase isolation, reload, old pipeline, manual re-export and mobile layout.');
+    console.log('Phase preview E2E passed: read-only playback, saved edit recovery, old pipeline, manual re-export and mobile layout.');
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

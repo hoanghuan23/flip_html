@@ -31,7 +31,7 @@ import PreviewPanel from "./PreviewPanel";
 import s from "./Studio.module.css";
 import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
-import { usePhaseEdits } from "./usePhaseEdits";
+import { useSavedPhaseEdits } from "./usePhaseEdits";
 import { useScriptRevisions } from "./useScriptRevisions";
 
 export default function App() {
@@ -58,7 +58,7 @@ export default function App() {
   const video = useVideoJobs(notify);
   const revisions = useScriptRevisions(notify);
   const exporting = useExportJobs(video.busy || revisions.busy || !!project.phaseEditBusy, video.exporting.job);
-  const editing = usePhaseEdits(project, exporting.lastSuccessful);
+  useSavedPhaseEdits(project);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
   const [renameId, setRenameId] = useState<string>();
@@ -215,7 +215,7 @@ export default function App() {
               project={project}
               selectedId={selectedId}
               onSelect={setSelectedId}
-              locked={video.busy || editing.busy || exporting.busy || !!readingFiles[project.id]}
+              locked={video.busy || !!project.phaseEditBusy || exporting.busy || !!readingFiles[project.id]}
               revisionBusy={revisions.busy}
               revisionError={revisions.error}
               onRevise={revisions.send}
@@ -239,8 +239,8 @@ export default function App() {
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
           stopping={video.stopping}
-          locked={revisions.busy || editing.busy || (exporting.busy && !video.busy)}
-          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !editing.busy && !exporting.busy}
+          locked={revisions.busy || !!project.phaseEditBusy || (exporting.busy && !video.busy)}
+          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !project.phaseEditBusy && !exporting.busy}
           hasScript={!!project.scriptId}
           status={video.status}
           statusError={video.error}
@@ -249,9 +249,8 @@ export default function App() {
         />
         <PreviewPanel
           project={{ ...project, tokenUsage: video.tokenUsage }}
-          editing={editing}
           exporting={exporting}
-          onExport={() => !editing.busy && void exporting.create({
+          onExport={() => !project.phaseEditBusy && void exporting.create({
             ...defaultConfig,
             filename: project.title.replace(/[/\\\u0000\r\n]/g, "-").trim().slice(0, 116).replace(/^\.+$/, "") || defaultConfig.filename,
           })}

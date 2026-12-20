@@ -43,15 +43,21 @@ class RevisionPlannerTests(unittest.TestCase):
     def test_updates_canonical_script_and_source_without_restoring_old_voiceover(self):
         original = animal_script()
         original['phases'][0]['source'] = {'animation': 'Chó chạy.', 'voiceover': 'Chó chạy qua đường.'}
+        original['phases'].append({**copy.deepcopy(original['phases'][0]), 'id': 2,
+                                   'initial_state': 'Chó ở bên phải.', 'final_state': 'Chó rời đường.'})
+        original['total_duration'] *= 2
         changed = cat_revision(original)
-        request = {'instruction': 'Thay chó bằng mèo', 'scope': 'all', 'sceneId': None}
+        request = {'instruction': 'Thay chó bằng mèo ở cảnh đầu', 'scope': 'all', 'sceneId': None}
         with patch.object(planner, 'request_text', return_value=json.dumps({
-                'script': changed, 'sourceContent': 'Mèo chạy qua đường.'}, ensure_ascii=False)):
+                'script': changed, 'sourceContent': 'Mèo chạy qua đường.'}, ensure_ascii=False)) as ai:
             result, content = revise(original, 'Chó chạy qua đường.', request, [])
         self.assertEqual(content, 'Mèo chạy qua đường.')
         self.assertEqual(result['phases'][0]['voiceover'], 'Mèo chạy qua đường.')
         self.assertEqual(result['phases'][0]['actions'][0]['target'], 'CAT')
         self.assertEqual(result['phases'][0]['source']['voiceover'], 'Mèo chạy qua đường.')
+        self.assertEqual(result['phases'][0]['final_state'], result['phases'][1]['initial_state'])
+        self.assertEqual(result['phases'][1]['actions'][0]['target'], 'CAT')
+        self.assertIn('ở cả những cảnh trước và sau', ai.call_args.args[0])
         self.assertEqual(original['assets'][0]['id'], 'DOG')
 
     def test_scene_edit_repairs_shared_asset_mutation_and_keeps_other_scene_exactly(self):
@@ -204,6 +210,10 @@ class RevisionApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(instruction=' ')).status_code, 422)
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(projectId='another')).status_code, 409)
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(scope='scene', sceneId='99')).status_code, 422)
+        rejected = self.client.post('/api/script-revisions', json=self.request(scope='scene', sceneId='1'))
+        self.assertEqual(rejected.status_code, 422)
+        self.assertIn('Sửa đổi kịch bản', rejected.json()['detail'])
+        self.assertEqual(self.prompts, [])
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(operation='undo')).status_code, 422)
         directory = self.root / 'videos' / ('f' * 32)
         directory.mkdir(parents=True)
