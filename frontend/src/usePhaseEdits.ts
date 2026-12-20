@@ -9,13 +9,12 @@ export interface PhaseEditSession {
   id: string; projectId: string; rootSnapshotId: string; snapshotIds: string[];
   snapshot: PreviewSnapshot; revision: number; stage: string; error: string | null;
   status: "idle" | "queued" | "running" | "succeeded" | "failed";
-  threads: Record<string, { messages: PhaseMessage[]; history: string[] }>;
+  threads: Record<string, { messages: PhaseMessage[] }>;
   tokenUsage: PipelineUsage;
 }
 export interface PhaseEditing {
   session?: PhaseEditSession; busy: boolean; error: string; unavailable: string;
   send: (phaseId: string, text: string, time: number) => Promise<boolean>;
-  undo: (phaseId: string) => Promise<boolean>;
 }
 const active = (value?: PhaseEditSession) => value?.status === "queued" || value?.status === "running";
 
@@ -96,15 +95,16 @@ export function usePhaseEdits(project: ProjectDraft, successfulExport?: RenderJo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id, session?.status]);
 
-  async function perform(phaseId: string, payload: object, undo = false) {
+  async function send(phaseId: string, text: string, time: number) {
     const current = sessionRef.current;
     if (!current || inFlight.current || active(current)) return false;
     inFlight.current = true; setSubmitting(true); setError("");
-    const key = JSON.stringify([current.id, phaseId, current.revision, undo, payload]);
+    const payload = { text, time };
+    const key = JSON.stringify([current.id, phaseId, current.revision, payload]);
     const requestId = retry.current?.key === key ? retry.current.requestId : crypto.randomUUID().replaceAll("-", "");
     retry.current = { key, requestId };
     try {
-      const value = await api<PhaseEditSession>(`/api/phase-edits/${current.id}/phases/${encodeURIComponent(phaseId)}/${undo ? "undo" : "messages"}`,
+      const value = await api<PhaseEditSession>(`/api/phase-edits/${current.id}/phases/${encodeURIComponent(phaseId)}/messages`,
         { ...payload, revision: current.revision, requestId });
       if (projectRef.current.id === current.projectId) accept(value);
       retry.current = undefined;
@@ -121,6 +121,5 @@ export function usePhaseEdits(project: ProjectDraft, successfulExport?: RenderJo
   }
   return { session, busy: submitting || active(session) || !!project.phaseEditBusy,
     error: error || session?.error || "", unavailable,
-    send: (phaseId, text, time) => perform(phaseId, { text, time }),
-    undo: phaseId => perform(phaseId, {}, true) };
+    send };
 }

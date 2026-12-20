@@ -1,4 +1,4 @@
-/** Screenplay revision, reload, reuse and undo in Chrome; all services are fake. */
+/** Screenplay revision, reload and reuse in Chrome; all services are fake. */
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -7,7 +7,7 @@ const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
 const styleConfig = require('../../config/style_config.json');
 const dist = path.resolve(__dirname, '../dist');
-const ids = Object.fromEntries(['base', 'snapshot', 'export', 'edit', 'undo', 'video'].map((key, index) => [key, (index + 10).toString(16).repeat(32)]));
+const ids = Object.fromEntries(['base', 'snapshot', 'export', 'edit', 'video'].map((key, index) => [key, (index + 10).toString(16).repeat(32)]));
 const requests = [], jobs = new Map();
 let project, snapshot, pipeline;
 const scene = animal => ({id: '1', name: `${animal} chạy`, narration: `${animal} chạy.`,
@@ -24,7 +24,8 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(text); requests.push({pathname, body});
     if (pathname === '/api/phase-edits') return json({detail: 'Fixture không sửa phase.'}, 409);
     if (pathname === '/api/script-revisions') {
-      const id = body.operation === 'undo' ? ids.undo : ids.edit;
+      if (body.operation !== 'edit') return json({detail: 'Invalid operation'}, 422);
+      const id = ids.edit;
       const job = {id, projectId: body.projectId, baseScriptId: body.baseScriptId, status: 'running',
         stage: 'generating', error: null, result: null};
       jobs.set(id, job); return json(job, 202);
@@ -91,21 +92,16 @@ const server = http.createServer(async (req, res) => {
     assert.equal((await saved()).sourceContent, 'Mèo chạy.');
     assert.equal(await page.$eval('video[aria-label="Video MP4 đã xuất"]', node => node.getAttribute('src')), '/old.mp4');
     await page.click('button[aria-label="Mở rộng kịch bản"]');
+    assert.ok(!(await page.content()).includes('Hoàn tác lần sửa gần nhất'));
     await clickText('Tạo video từ kịch bản đã sửa');
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].videoJobId);
     const rendered = requests.find(r => r.pathname === '/api/videos');
     assert.equal(rendered.body.scriptId, ids.edit);
     assert.equal(rendered.body.content, 'Mèo chạy.');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].find(n => n.textContent.trim() === 'Sửa đổi kịch bản' && !n.disabled));
-    await page.click('button[aria-label="Mở rộng kịch bản"]');
-    await clickText('Hoàn tác lần sửa gần nhất');
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].pendingScriptRevision?.jobId);
-    Object.assign(jobs.get(ids.undo), {status: 'succeeded', stage: 'completed', result: result('Chó')});
-    await page.waitForFunction(id => JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0].scriptId === id, {}, ids.undo);
-    assert.equal((await saved()).sourceContent, 'Chó chạy.');
-    assert.equal(requests.filter(r => r.pathname === '/api/videos').length, 1, 'Editing and undo do not automatically render');
+    assert.equal(requests.filter(r => r.pathname === '/api/videos').length, 1, 'Editing does not automatically render');
     assert.deepEqual(errors, []);
-    console.log('Script revision E2E passed: edit, reload, old MP4, canonical reuse and undo.');
+    console.log('Script revision E2E passed: edit, reload, old MP4 and canonical reuse.');
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

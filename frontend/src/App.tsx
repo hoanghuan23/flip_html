@@ -219,7 +219,6 @@ export default function App() {
               revisionBusy={revisions.busy}
               revisionError={revisions.error}
               onRevise={revisions.send}
-              onUndo={revisions.undo}
               onRebuild={() => void video.create()}
               onReloadLatest={() => void revisions.reloadLatest()}
             />

@@ -1,4 +1,4 @@
-/** Phase text chat, undo, reload and MP4 versioning. No paid services. */
+/** Phase text chat, reload and MP4 versioning. No paid services. */
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -29,19 +29,17 @@ const server = http.createServer(async (req, res) => {
       if (!renderJobs.size) return json({detail: 'Export first'}, 409);
       session ??= {id: sessionId, projectId: root.projectId, rootSnapshotId: rootId, snapshotIds: [rootId],
         snapshot: clone(root), revision: 0, status: 'idle', stage: 'idle', error: null, tokenUsage: {},
-        threads: {'1': {messages: [], history: []}, '2': {messages: [], history: []}}};
+        threads: {'1': {messages: []}, '2': {messages: []}}};
       return json(session);
     }
-    const action = pathname.match(new RegExp(`^/api/phase-edits/${sessionId}/phases/([12])/(messages|undo)$`));
+    const action = pathname.match(new RegExp(`^/api/phase-edits/${sessionId}/phases/([12])/messages$`));
     if (action) {
       if (body.revision !== session.revision) return json({detail: 'Revision conflict'}, 409);
       const phaseId = action[1], thread = session.threads[phaseId];
       session.revision++; session.status = 'queued'; session.stage = 'analyzing';
-      session.operation = {phaseId, undo: action[2] === 'undo', baseSnapshotId: session.snapshot.id};
-      if (action[2] === 'messages') {
-        messages.push({phaseId, ...body});
-        thread.messages.push({id: body.requestId, role: 'user', text: body.text, time: body.time});
-      }
+      session.operation = {phaseId, baseSnapshotId: session.snapshot.id};
+      messages.push({phaseId, ...body});
+      thread.messages.push({id: body.requestId, role: 'user', text: body.text, time: body.time});
       return json(session, 202);
     }
     return json({detail: 'Unexpected mutation'}, 400);
@@ -65,14 +63,13 @@ const server = http.createServer(async (req, res) => {
 });
 
 function finish() {
-  const {phaseId, undo, baseSnapshotId} = session.operation;
+  const {phaseId} = session.operation;
   const thread = session.threads[phaseId];
   const snapshot = clone(session.snapshot);
   snapshot.id = (++serial).toString(16).padStart(32, '0');
   snapshot.editSessionId = session.id; snapshot.rootSnapshotId = rootId;
   snapshot.phases.forEach((phase, i) => {phase.url = `/api/previews/${snapshot.id}/phase_${i + 1}.html`;});
-  if (undo) thread.history.pop(); else thread.history.push(baseSnapshotId);
-  thread.messages.push({id: 'assistant-' + serial, role: 'assistant', text: undo ? 'Đã hoàn tác phase.' : 'Đã sửa phase.'});
+  thread.messages.push({id: 'assistant-' + serial, role: 'assistant', text: 'Đã sửa phase.'});
   session.snapshot = snapshot; session.snapshotIds.push(snapshot.id); session.status = 'succeeded'; session.stage = 'completed';
   return snapshot.id;
 }
@@ -150,14 +147,11 @@ function finish() {
     assert.equal(await page.$eval('[aria-label="Hội thoại sửa phase"]', node => node.textContent.includes('Đổi nền sang màu tím')), false);
     await chooseOtherPhase();
     await page.waitForFunction(() => document.querySelector('[aria-label="Hội thoại sửa phase"]')?.textContent.includes('Đổi nền sang màu tím'));
-    await click('Hoàn tác lần sửa gần nhất');
-    await waitWorking();
-    const undone = finish(); await waitReady();
-    assert.equal(session.threads['2'].history.length, 0);
+    assert.ok(!(await page.content()).includes('Hoàn tác lần sửa gần nhất'));
     await page.type('textarea[aria-label="Yêu cầu sửa phase"]', 'Đổi màu tiêu đề'); await click('Gửi');
     await waitWorking();
     const latest = finish(); await waitReady();
-    assert.notEqual(latest, undone);
+    assert.notEqual(latest, first);
     rejectExport = true; await click('Xuất video');
     await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')]
       .some(node => node.textContent.includes('Render fixture failed')));
@@ -171,6 +165,6 @@ function finish() {
     assert.equal(await page.$eval('[class*="phaseChat"]', node => node.getBoundingClientRect().width <= 430), true);
     await page.screenshot({path: path.join(require('node:os').tmpdir(), 'phase-chat-mobile.png'), fullPage: true});
     assert.deepEqual(errors, []);
-    console.log('Phase chat E2E passed: export unlock, text-only request, phase isolation, undo, reload, old pipeline, manual re-export and mobile layout.');
+    console.log('Phase chat E2E passed: export unlock, text-only request, phase isolation, reload, old pipeline, manual re-export and mobile layout.');
   } finally {if (browser) await browser.close(); server.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

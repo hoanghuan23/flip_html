@@ -6,7 +6,7 @@ import { isPhaseEditPreview, previewMatchesSource, previewNeedsUpdate } from "./
 import s from "./Studio.module.css";
 
 export default function ScenePanel({ project, selectedId, onSelect, locked = false, revisionBusy = false,
-  revisionError, onRevise, onUndo, onRebuild, onReloadLatest }: {
+  revisionError, onRevise, onRebuild, onReloadLatest }: {
   project: ProjectDraft;
   selectedId: string;
   onSelect: (id: string) => void;
@@ -14,7 +14,6 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
   revisionBusy?: boolean;
   revisionError?: string;
   onRevise?: (instruction: string, sceneId?: string) => void;
-  onUndo?: () => void;
   onRebuild?: () => void;
   onReloadLatest?: () => void;
 }) {
@@ -72,8 +71,6 @@ export default function ScenePanel({ project, selectedId, onSelect, locked = fal
             : needsRebuild ? "Kịch bản đã được sửa. Dựng lại video để áp dụng nội dung mới." : "Video đang dùng kịch bản đã sửa."}</span>
           {onRebuild && needsRebuild && usesRevisedScript(project) && <button type="button" className={s.secondarySmall} disabled={locked || revisionBusy}
             onClick={onRebuild}>Tạo video từ kịch bản đã sửa</button>}
-          {onUndo && <button type="button" className={s.textButton} disabled={!canEdit}
-            onClick={onUndo}>Hoàn tác lần sửa gần nhất</button>}
         </div>}
         {(warnings.length > 0 || (research && research.status !== "not_required")) && (
           <details className={s.scriptReview}>

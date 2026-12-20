@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { LoaderCircle, Send, Undo2, X } from "lucide-react";
+import { LoaderCircle, Send, X } from "lucide-react";
 import type { PhaseEditing } from "./usePhaseEdits";
 import s from "./Studio.module.css";
 
@@ -40,7 +40,5 @@ export default function PhaseChat({ phaseId, phaseName, time, editing, disabledR
         <button type="submit" className={s.primary} disabled={disabled || !text.trim()}><Send size={14} />Gửi</button>
       </div>
     </form>
-    <button type="button" className={s.secondarySmall} disabled={disabled || !thread?.history.length}
-      onClick={() => void editing.undo(phaseId)}><Undo2 size={14} />Hoàn tác lần sửa gần nhất</button>
   </aside>;
 }

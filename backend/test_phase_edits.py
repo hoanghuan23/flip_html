@@ -1,4 +1,4 @@
-"""Phase isolation, text requests, publication, undo and API recovery without paid AI."""
+"""Phase isolation, text requests, publication and API recovery without paid AI."""
 import base64
 import copy
 import hashlib
@@ -24,7 +24,7 @@ from backend.app import create_app
 from backend.graphics import completed_snapshot
 from backend.jobs import JobManager
 from backend.models import ExportRequest
-from backend.phase_edits import PhaseEditManager, EditMessage, EditRevision, OpenEdit, read_json, write_json, validate_edit_source
+from backend.phase_edits import PhaseEditManager, EditMessage, OpenEdit, read_json, write_json, validate_edit_source
 from backend.phase_edit_worker import EditPlan, execute, prepare_edit
 from backend.test_motion_canvas import CODE, fake_compile, short_script
 from render_style import load_render_context
@@ -183,7 +183,6 @@ class PhaseEditTests(unittest.TestCase):
         result = self.process(iter([{'intent': 'answer', 'message': 'Bạn muốn dùng màu nào?'}]))
         self.assertEqual(result['snapshot'], self.snapshot)
         self.assertEqual(self.compile.call_count, before)
-        self.assertEqual(result['threads']['1']['history'], [])
         self.assertEqual(result['tokenUsage']['phase_edits']['phases']['1']['total_tokens'], 15)
         operation = read_json(self.directory / 'operations' / result['operation']['id'] / 'operation.json')
         self.assertEqual(operation['type'], 'answer')
@@ -191,7 +190,7 @@ class PhaseEditTests(unittest.TestCase):
         self.assertIsNone(operation['resultSnapshotId'])
         self.assertEqual(operation['assistantMessageId'], result['threads']['1']['messages'][-1]['id'])
 
-    def test_edits_and_undo_keep_other_phase_bundle_audio_and_original_unchanged(self):
+    def test_edits_keep_other_phase_bundle_audio_and_original_unchanged(self):
         original = resolve_output(self.storage / 'previews', self.snapshot['id'])
         original_files = {p.name: p.read_bytes() for p in original.glob('phase_*')}
         first_bundle = read_json(original / 'phase_2.scene.json')['bundle']
@@ -203,28 +202,25 @@ class PhaseEditTests(unittest.TestCase):
         self.message('2')
         second = self.process(iter([{'intent': 'edit', 'message': 'Đã sửa phase 2.'}, {'code': CODE + '\n// second edit'}]))
         second_output = resolve_output(self.storage / 'previews', second['snapshot']['id'])
-        second_bundle = read_json(second_output / 'phase_2.scene.json')['bundle']
-        self.manager.submit(self.session['id'], '1', EditRevision(revision=second['revision'], requestId=uuid.uuid4().hex), undo=True)
-        undone = self.process(iter([]))
-        output = resolve_output(self.storage / 'previews', undone['snapshot']['id'])
-        self.assertEqual((output / 'phase_1.tsx').read_text(), CODE)
-        self.assertEqual(read_json(output / 'phase_2.scene.json')['bundle'], second_bundle)
-        self.assertEqual(undone['snapshot']['duration'], self.snapshot['duration'])
-        self.assertEqual(undone['threads']['1']['history'], [])
+        self.assertEqual((second_output / 'phase_1.tsx').read_text(), CODE + '\n// first edit')
+        self.assertEqual((second_output / 'phase_2.tsx').read_text(), CODE + '\n// second edit')
+        self.assertEqual(read_json(second_output / 'phase_1.scene.json')['bundle'],
+                         read_json(first_output / 'phase_1.scene.json')['bundle'])
+        self.assertEqual(second['snapshot']['duration'], self.snapshot['duration'])
         self.assertEqual({p.name: p.read_bytes() for p in original.glob('phase_*')}, original_files)
-        self.assertEqual(undone['tokenUsage']['phase_edits']['total_tokens'], 60)
+        self.assertEqual(second['tokenUsage']['phase_edits']['total_tokens'], 60)
         operations = sorted((read_json(path) for path in (self.directory / 'operations').glob('*/operation.json')),
                             key=lambda operation: operation['sequence'])
-        self.assertEqual([operation['type'] for operation in operations], ['edit', 'edit', 'undo'])
-        self.assertEqual(operations[-1]['baseSnapshotId'], second['snapshot']['id'])
-        self.assertEqual(operations[-1]['resultSnapshotId'], undone['snapshot']['id'])
-        script = read_json(output / 'kich_ban.json')
-        mc.validate_published(output, script, undone['snapshot']['revision'], read_json(output / 'render_config.json'))
+        self.assertEqual([operation['type'] for operation in operations], ['edit', 'edit'])
+        self.assertEqual(operations[-1]['baseSnapshotId'], first['snapshot']['id'])
+        self.assertEqual(operations[-1]['resultSnapshotId'], second['snapshot']['id'])
+        script = read_json(second_output / 'kich_ban.json')
+        mc.validate_published(second_output, script, second['snapshot']['revision'], read_json(second_output / 'render_config.json'))
         with patch.object(JobManager, 'render'):
             manager = JobManager(self.storage)
             try:
-                export = manager.create(ExportRequest(snapshotId=undone['snapshot']['id'], config={}))
-                self.assertEqual(export['snapshotId'], undone['snapshot']['id'])
+                export = manager.create(ExportRequest(snapshotId=second['snapshot']['id'], config={}))
+                self.assertEqual(export['snapshotId'], second['snapshot']['id'])
             finally:
                 manager.close()
 
@@ -409,7 +405,11 @@ class PhaseEditApiTests(unittest.TestCase):
                             {**message, 'images': [{'filename': 'image.png', 'dataUrl': image_data()}]}):
                 self.assertEqual(client.post(url + '/phases/2/messages', json=invalid).status_code, 422)
             self.assertEqual(client.get(url).json()['revision'], 0)
-            self.assertNotIn('/api/phase-edits/{session_id}/images/{image_id}', client.get('/openapi.json').json()['paths'])
+            paths = client.get('/openapi.json').json()['paths']
+            self.assertNotIn('/api/phase-edits/{session_id}/images/{image_id}', paths)
+            self.assertNotIn('/api/phase-edits/{session_id}/phases/{phase_id}/undo', paths)
+            self.assertEqual(client.post(url + '/phases/2/undo', json={
+                'revision': session['revision'], 'requestId': uuid.uuid4().hex}).status_code, 404)
             self.assertEqual(client.get(url + '/images/' + 'd' * 32).status_code, 404)
             result = client.post(url + '/phases/2/messages', json=message)
             self.assertEqual(result.status_code, 202, result.text)

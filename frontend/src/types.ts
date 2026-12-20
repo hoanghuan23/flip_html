@@ -197,7 +197,7 @@ export interface ProjectState {
     status: string;
     stage: string;
     error: string | null;
-    operation: { id: string; phaseId: string; undo: boolean; baseSnapshotId: string } | null;
+    operation: { id: string; phaseId: string; baseSnapshotId: string } | null;
     tokenUsage: PipelineUsage | null;
   } | null;
   error: string | null;
@@ -236,7 +236,7 @@ export interface ScriptRevisionRequest {
   instruction: string;
   scope: "all" | "scene";
   sceneId?: string;
-  operation: "edit" | "undo";
+  operation: "edit";
 }
 export const scriptSourceSignature = (p: Pick<ProjectDraft, "sourceContent" | "referenceImages">) => JSON.stringify({
   content: p.sourceContent,

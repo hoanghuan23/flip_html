@@ -26,13 +26,10 @@ class OpenEdit(BaseModel):
     snapshotId: str = Field(pattern=ID)
 
 
-class EditRevision(BaseModel):
+class EditMessage(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     revision: int = Field(ge=0, strict=True)
     requestId: str = Field(pattern=ID)
-
-
-class EditMessage(EditRevision):
-    model_config = ConfigDict(extra='forbid')
     text: str = Field(min_length=1, max_length=4000)
     time: float = Field(default=0, ge=0, allow_inf_nan=False)
 
@@ -108,8 +105,8 @@ class PhaseEditManager(ScriptJobManager):
         path = self.root / session['id'] / 'operations' / operation['id'] / 'operation.json'
         record = read_json(path) if path.exists() else {
             **operation, 'sequence': session['revision'], 'createdAt': now(),
-            'userMessageId': None if operation['undo'] else operation['id'],
-            'type': 'undo' if operation['undo'] else 'message',
+            'userMessageId': operation['id'],
+            'type': 'message',
             'request': next((m['text'] for m in reversed(session['threads'][operation['phaseId']]['messages'])
                              if m['id'] == operation['id']), None),
         }
@@ -139,19 +136,19 @@ class PhaseEditManager(ScriptJobManager):
             session = {'id': session_id, 'projectId': request.projectId, 'rootSnapshotId': request.snapshotId,
                        'snapshotIds': [request.snapshotId], 'snapshot': snapshot, 'revision': 0,
                        'status': 'idle', 'stage': 'idle', 'error': None, 'createdAt': now(), 'updatedAt': now(),
-                       'threads': {p['id']: {'messages': [], 'history': []} for p in snapshot['phases']},
+                       'threads': {p['id']: {'messages': []} for p in snapshot['phases']},
                        'requests': {}, 'operation': None, 'tokenUsage': {}}
             (self.root / session_id).mkdir()
             self.write(session_id, session)
             return session
 
-    def submit(self, session_id, phase_id, request, *, undo=False):
+    def submit(self, session_id, phase_id, request):
         with self.lock:
             session = self.read(checked_id(session_id))
             if phase_id not in session['threads']:
                 raise FileNotFoundError(phase_id)
             body = request.model_dump()
-            key = hashlib.sha256(json.dumps([phase_id, undo, body], sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([phase_id, body], sort_keys=True).encode()).hexdigest()
             previous = session['requests'].get(request.requestId)
             if previous:
                 if previous != key:
@@ -162,21 +159,17 @@ class PhaseEditManager(ScriptJobManager):
             if request.revision != session['revision']:
                 raise EditConflict('Phiên sửa đã thay đổi. Đã tải lại bản mới nhất, hãy gửi lại yêu cầu.')
             thread = session['threads'][phase_id]
-            if undo and not thread['history']:
-                raise EditConflict('Phase này chưa có lần sửa để hoàn tác.')
-            if not undo and not request.text.strip():
+            if not request.text.strip():
                 raise ValueError('Nhập yêu cầu sửa phase.')
             phase = next(p for p in session['snapshot']['phases'] if p['id'] == phase_id)
-            if not undo and request.time > phase['duration']:
+            if request.time > phase['duration']:
                 raise ValueError('Thời điểm preview nằm ngoài phase.')
-            if not undo:
-                thread['messages'].append({'id': request.requestId, 'role': 'user', 'text': request.text.strip(),
-                                           'time': request.time})
+            thread['messages'].append({'id': request.requestId, 'role': 'user', 'text': request.text.strip(),
+                                       'time': request.time})
             session['requests'][request.requestId] = key
             session.update(revision=session['revision'] + 1, status='queued', stage='queued', error=None,
-                           operation={'id': request.requestId, 'phaseId': phase_id, 'undo': undo,
-                                      'baseSnapshotId': session['snapshot']['id'],
-                                      **({'restoreSnapshotId': thread['history'][-1]} if undo else {})})
+                           operation={'id': request.requestId, 'phaseId': phase_id,
+                                      'baseSnapshotId': session['snapshot']['id']})
             self.record_operation(session, status='queued')
             self.write(session_id, session)
             self.submit_job(session_id)
@@ -243,10 +236,6 @@ class PhaseEditManager(ScriptJobManager):
                 snapshot = result['snapshot']
                 if snapshot['projectId'] != session['projectId'] or snapshot.get('editSessionId') != session_id:
                     raise ValueError('Snapshot không thuộc phiên sửa hiện tại.')
-                if operation['undo']:
-                    thread['history'].pop()
-                else:
-                    thread['history'].append(operation['baseSnapshotId'])
                 session['snapshot'] = snapshot
                 session['snapshotIds'].append(snapshot['id'])
             message_id = uuid.uuid4().hex
@@ -255,7 +244,7 @@ class PhaseEditManager(ScriptJobManager):
             session.update(status='succeeded', stage='completed', error=None, updatedAt=now())
             self.record_operation(session, status='succeeded', assistantMessageId=message_id,
                                   resultSnapshotId=result.get('snapshot', {}).get('id'),
-                                  type='undo' if operation['undo'] else 'edit' if result.get('snapshot') else 'answer')
+                                  type='edit' if result.get('snapshot') else 'answer')
             self.write(session_id, session)
             return session
 

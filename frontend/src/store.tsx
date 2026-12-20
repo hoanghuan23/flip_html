@@ -37,7 +37,7 @@ export function restoreProject(p: ProjectDraft): ProjectDraft {
       validId(p.pendingScriptRevision.requestId) && typeof p.pendingScriptRevision.instruction === "string" &&
       typeof p.pendingScriptRevision.sourceSignature === "string" &&
       ["all", "scene"].includes(p.pendingScriptRevision.scope) &&
-      ["edit", "undo"].includes(p.pendingScriptRevision.operation)
+      p.pendingScriptRevision.operation === "edit"
       ? { ...p.pendingScriptRevision, jobId: validId(p.pendingScriptRevision.jobId) } : undefined,
     snapshot: p.snapshot && validId(p.snapshot.id) && Array.isArray(p.snapshot.phases) ? {
       ...p.snapshot,

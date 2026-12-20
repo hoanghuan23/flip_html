@@ -237,16 +237,13 @@ def publish(storage, output, session, script, context, changed_index, code, emit
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index
-    # Edits already prepared the exact images used for placement. Undo restores older cues.
-    if code is None:
-        refresh_media(output, script, context)
     assets = mc.load_assets(output)
     fingerprint = mc.scene_fingerprint(script, context, assets)
     write_json(output / 'kich_ban.json', script)
     write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': mc.VERSION})
     # All original bundles remain immutable. Only the edited phase is compiled.
     for index, phase in enumerate(script['phases'], 1):
-        if index == changed_index and code is not None:
+        if index == changed_index:
             from png_assets import embedded_assets
             from character_media import load_media
             from render_style import code_only_script
@@ -306,102 +303,90 @@ def execute(directory, emit, request=None):
     work = directory / 'operations' / operation['id']
     work.mkdir(parents=True, exist_ok=True)
     plan = None
-    if not operation['undo']:
-        emit(stage='analyzing')
-        screenshot = work / 'current.png'
-        last = next(message for message in reversed(thread['messages']) if message['role'] == 'user')
-        mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
-            'html': (source / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(source.resolve()),
-            'duration': phase['duration'], 'screenshot': str(screenshot.resolve()), 'screenshotTime': last['time']})
-        attachments = ['data:image/png;base64,' + base64.b64encode(screenshot.read_bytes()).decode()]
-        visual_context = {'phase': phase, 'assets': mc.load_assets(source),
-                          'screenplayAssets': script['assets'], 'style': context,
-                          'source': (source / f'phase_{index}.tsx').read_text(encoding='utf-8'),
-                          'conversation': conversation,
-                          'attachedImageOrder': ['current-preview']}
-        prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
-        from character_media import script_prompt
-        prompt += script_prompt(last['text'], context['id'])
-        from character_media import mentions, plain
-        named_kits = mentions(last['text'], context['id'])
-        feedback = ''
-        for attempt in range(3):
-            try:
-                plan = EditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
-                if any(plain(change.name) in named_kits for change in plan.assets):
-                    raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
-                if plan.intent == 'edit':
-                    candidate, asset_ids = prepare_edit(script, index, plan, last['text'], context['id'],
-                                                        visual_context['assets'])
-                break
-            except ValueError as error:
-                if attempt == 2:
-                    raise ValueError('Không lập được kế hoạch sửa hợp lệ sau 3 lần: ' + str(error)) from error
-                feedback = ('\nPREVIOUS PLAN:\n' + plan.model_dump_json() if plan else '')
-                feedback += ('\nREPAIR PLAN ERROR:\n' + str(error)
-                             + '\nUse sceneChanges for source/node edits; actions are only valid screenplay motion. '
-                               'Return the complete corrected plan as JSON.')
-        write_json(work / 'plan.json', plan.model_dump(mode='json'))
-        if plan.intent == 'answer':
-            write_json(work / 'result.json', {'message': plan.message})
-            return
+    emit(stage='analyzing')
+    screenshot = work / 'current.png'
+    last = next(message for message in reversed(thread['messages']) if message['role'] == 'user')
+    mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
+        'html': (source / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(source.resolve()),
+        'duration': phase['duration'], 'screenshot': str(screenshot.resolve()), 'screenshotTime': last['time']})
+    attachments = ['data:image/png;base64,' + base64.b64encode(screenshot.read_bytes()).decode()]
+    visual_context = {'phase': phase, 'assets': mc.load_assets(source),
+                      'screenplayAssets': script['assets'], 'style': context,
+                      'source': (source / f'phase_{index}.tsx').read_text(encoding='utf-8'),
+                      'conversation': conversation,
+                      'attachedImageOrder': ['current-preview']}
+    prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
+    from character_media import script_prompt
+    prompt += script_prompt(last['text'], context['id'])
+    from character_media import mentions, plain
+    named_kits = mentions(last['text'], context['id'])
+    feedback = ''
+    for attempt in range(3):
+        try:
+            plan = EditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
+            if any(plain(change.name) in named_kits for change in plan.assets):
+                raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
+            if plan.intent == 'edit':
+                candidate, asset_ids = prepare_edit(script, index, plan, last['text'], context['id'],
+                                                    visual_context['assets'])
+            break
+        except ValueError as error:
+            if attempt == 2:
+                raise ValueError('Không lập được kế hoạch sửa hợp lệ sau 3 lần: ' + str(error)) from error
+            feedback = ('\nPREVIOUS PLAN:\n' + plan.model_dump_json() if plan else '')
+            feedback += ('\nREPAIR PLAN ERROR:\n' + str(error)
+                         + '\nUse sceneChanges for source/node edits; actions are only valid screenplay motion. '
+                           'Return the complete corrected plan as JSON.')
+    write_json(work / 'plan.json', plan.model_dump(mode='json'))
+    if plan.intent == 'answer':
+        write_json(work / 'result.json', {'message': plan.message})
+        return
     output = named_output(storage / 'previews', uuid.uuid4().hex, script['title'])
     try:
         shutil.copytree(source, output, ignore=shutil.ignore_patterns('snapshot.json', 'preview.json', 'prompts', '*.log', '*.bak'))
-        if operation['undo']:
-            old = resolve_output(storage / 'previews', thread['history'][-1])
-            old_script = read_json(old / 'kich_ban.json')
-            script['phases'][index - 1] = copy.deepcopy(old_script['phases'][index - 1])
-            # Assets are append-only across revisions, so earlier phase bundles remain resolvable.
-            saved = read_json(old / f'phase_{index}.scene.json')
-            write_json(output / f'phase_{index}.scene.json', saved)
-            (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
-            snapshot = publish(storage, output, session, script, context, index, None, emit)
-            message = 'Đã hoàn tác lần sửa gần nhất của phase này.'
-        else:
-            script = candidate
-            phase = script['phases'][index - 1]
-            emit(stage='images')
-            added = add_assets(output, script, plan, asset_ids)
-            refresh_media(output, script, context)
-            from character_media import load_media
-            assets = mc.load_assets(output)
-            media = load_media(output, script, assets)
-            contact_plan = contacts.prepare(output, phase, index, assets, media, request)
-            if contact_plan:
-                attachments = contact_plan['images'] + attachments
-            prompt = (mc.scene_prompt(script, index, context, None, assets, media)
-                      + contacts.instructions(contact_plan)
-                      + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
-                      + '\nUSER CONVERSATION:\n' + json.dumps(conversation, ensure_ascii=False)
-                      + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)
-                      + '\nUse allocated IDs for new assets. Keep original kit character identity and reuse existing artwork unless requested.'
-                      + '\nApply EVERY sceneChanges instruction directly to the current source, including code-only nodes. '
-                        'Targets may be literal text or source refs, not just asset IDs. Make the smallest source changes '
-                        'that fulfill the latest request; preserve unrelated geometry, motion and timing. '
-                        'Do not restore content removed by prior successful edits. The latest request supersedes '
-                        'conflicting earlier requests. Return the complete TSX module. Satisfy all textChecks.')
-            feedback = ''
-            for attempt in range(3):
-                emit(stage='generating')
-                raw = request(prompt + feedback, reference_images=attachments)
-                try:
-                    result = planner.extract_json(raw)
-                    if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
-                        raise ValueError('Cần JSON chỉ chứa chuỗi code TSX.')
-                    snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
-                                       contact_plan=contact_plan, request=request, attempt=attempt + 1,
-                                       text_checks=[check.model_dump(mode='json') for check in plan.textChecks])
-                    break
-                except (ValueError, KeyError) as error:
-                    (output / 'snapshot.json').unlink(missing_ok=True)
-                    if attempt == 2:
-                        raise ValueError('Không dựng được phase sau 3 lần thử: ' + str(error)) from error
-                    feedback = '\nPREVIOUS CODE:\n' + raw[-200000:] + '\nREPAIR ERROR:\n' + str(error)
-                    if isinstance(error, contacts.ContactMismatch):
-                        attachments = contact_plan['images'] + [error.preview]
-                        feedback += '\nThe last attached image shows the failed composite. Correct its layout.'
-            message = plan.message
+        script = candidate
+        phase = script['phases'][index - 1]
+        emit(stage='images')
+        added = add_assets(output, script, plan, asset_ids)
+        refresh_media(output, script, context)
+        from character_media import load_media
+        assets = mc.load_assets(output)
+        media = load_media(output, script, assets)
+        contact_plan = contacts.prepare(output, phase, index, assets, media, request)
+        if contact_plan:
+            attachments = contact_plan['images'] + attachments
+        prompt = (mc.scene_prompt(script, index, context, None, assets, media)
+                  + contacts.instructions(contact_plan)
+                  + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
+                  + '\nUSER CONVERSATION:\n' + json.dumps(conversation, ensure_ascii=False)
+                  + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)
+                  + '\nUse allocated IDs for new assets. Keep original kit character identity and reuse existing artwork unless requested.'
+                  + '\nApply EVERY sceneChanges instruction directly to the current source, including code-only nodes. '
+                    'Targets may be literal text or source refs, not just asset IDs. Make the smallest source changes '
+                    'that fulfill the latest request; preserve unrelated geometry, motion and timing. '
+                    'Do not restore content removed by prior successful edits. The latest request supersedes '
+                    'conflicting earlier requests. Return the complete TSX module. Satisfy all textChecks.')
+        feedback = ''
+        for attempt in range(3):
+            emit(stage='generating')
+            raw = request(prompt + feedback, reference_images=attachments)
+            try:
+                result = planner.extract_json(raw)
+                if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
+                    raise ValueError('Cần JSON chỉ chứa chuỗi code TSX.')
+                snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
+                                   contact_plan=contact_plan, request=request, attempt=attempt + 1,
+                                   text_checks=[check.model_dump(mode='json') for check in plan.textChecks])
+                break
+            except (ValueError, KeyError) as error:
+                (output / 'snapshot.json').unlink(missing_ok=True)
+                if attempt == 2:
+                    raise ValueError('Không dựng được phase sau 3 lần thử: ' + str(error)) from error
+                feedback = '\nPREVIOUS CODE:\n' + raw[-200000:] + '\nREPAIR ERROR:\n' + str(error)
+                if isinstance(error, contacts.ContactMismatch):
+                    attachments = contact_plan['images'] + [error.preview]
+                    feedback += '\nThe last attached image shows the failed composite. Correct its layout.'
+        message = plan.message
         write_json(work / 'result.json', {'message': message, 'snapshot': snapshot})
     except BaseException:
         shutil.rmtree(output, ignore_errors=True)

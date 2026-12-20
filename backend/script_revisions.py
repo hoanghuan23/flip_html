@@ -61,13 +61,6 @@ def create_revision(manager, request):
         if any(job.get('projectId') == request.projectId and job['status'] in ACTIVE for job in jobs):
             raise RevisionConflict('Chờ tác vụ kịch bản hiện tại hoàn tất trước khi sửa.')
         source_id = base['id']
-        if request.operation == 'undo':
-            source_id = base.get('baseScriptId')
-            if not source_id:
-                raise RevisionConflict('Không có lần sửa kịch bản để hoàn tác.')
-            parent = manager.read(source_id)
-            if parent['projectId'] != request.projectId or parent['status'] != 'succeeded':
-                raise RevisionConflict('Không tìm thấy phiên bản kịch bản để hoàn tác.')
         source = manager.directory(source_id)
         raw = screenplay_bytes(manager.root.parent, source_id)
         script = json.loads(raw)

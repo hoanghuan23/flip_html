@@ -36,8 +36,7 @@ Sửa một cảnh giữ nguyên các cảnh khác và các asset gốc; phần 
 asset mới để không làm đổi nhân vật dùng chung. Hiện chưa hỗ trợ thêm/xóa cảnh.
 
 Mỗi lần sửa tạo một `scriptId` mới trong `storage/scripts/`, lưu `baseScriptId`,
-yêu cầu và bản nguồn để truy vết. **Hoàn tác lần sửa gần nhất** tạo một phiên bản
-khôi phục từ bản trước, không gọi AI. Bản gốc và các MP4 cũ được giữ nguyên.
+yêu cầu và bản nguồn để truy vết. Bản gốc và các MP4 cũ được giữ nguyên.
 Tải lại trang hoặc chuyển dự án vẫn tiếp tục theo dõi tác vụ. Yêu cầu có
 `requestId` chống gửi trùng và `baseScriptId` để từ chối sửa trên phiên bản cũ.
 
@@ -48,7 +47,7 @@ nút Tạo sẽ tạo kịch bản từ đầu vào mới. Preview/MP4 cũ vẫn
 được đánh dấu thuộc phiên bản trước trong lúc chờ bản mới.
 
 API `POST /api/script-revisions` nhận `{projectId, baseScriptId, requestId,
-instruction, scope: "all" | "scene", sceneId?, operation: "edit" | "undo"}`,
+instruction, scope: "all" | "scene", sceneId?, operation: "edit"}`,
 trả tác vụ theo dõi qua `GET /api/scripts/<id>`. `POST /api/videos` nhận thêm
 `scriptId` tùy chọn để dựng từ kịch bản đã lưu thuộc đúng dự án.
 
@@ -74,7 +73,7 @@ Chỉnh sửa giữ nguyên lời đọc, audio, thời lượng và thứ tự 
 được áp dụng sau khi biên dịch và kiểm tra trình duyệt thành công; lỗi có tối đa
 ba lần sửa code. Mỗi bản sửa tạo snapshot mới, chỉ biên dịch phase mục tiêu và
 kiểm tra lại các phase với fingerprint mới. Bundle và audio của các phase khác
-được giữ nguyên. **Hoàn tác lần sửa gần nhất** chỉ khôi phục phase đang chọn.
+được giữ nguyên.
 Kịch bản gốc và các MP4 đã xuất không bị ghi đè.
 
 Sau khi chỉnh xong, bấm **Xuất video** để lấy MP4 mới. Bản MP4 thành công gần
@@ -111,9 +110,8 @@ chỉ xử lý một yêu cầu và dùng revision cùng `requestId` để chố
 API: `POST /api/phase-edits` nhận `{projectId, snapshotId}` để mở phiên;
 `GET /api/phase-edits/<id>` lấy trạng thái, snapshot và hội thoại;
 `POST /api/phase-edits/<id>/phases/<phaseId>/messages` nhận
-`{revision, requestId, text, time}` với `text` bắt buộc có chữ;
-`POST .../undo` nhận `{revision, requestId}`. Backend kiểm tra dự án sở hữu
-snapshot và lần xuất thành công trước khi mở phiên. Token chỉnh sửa được ghi
+`{revision, requestId, text, time}` với `text` bắt buộc có chữ.
+Backend kiểm tra dự án sở hữu snapshot và lần xuất thành công trước khi mở phiên. Token chỉnh sửa được ghi
 riêng ở giai đoạn `phase_edits`, có phân bổ theo phase và tính cả lượt gọi lỗi.
 
 Kiểm thử bằng AI giả lập, có biên dịch/Chrome thật và không tốn token:

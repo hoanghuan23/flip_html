@@ -1,6 +1,6 @@
 """Phase chat API; only complete preview revisions are served by preview routes."""
 from fastapi import HTTPException
-from .phase_edits import OpenEdit, EditMessage, EditRevision, EditConflict, checked_id
+from .phase_edits import OpenEdit, EditMessage, EditConflict, checked_id
 
 
 def install_phase_edit_routes(app):
@@ -27,7 +27,3 @@ def install_phase_edit_routes(app):
     @app.post('/api/phase-edits/{session_id}/phases/{phase_id}/messages', status_code=202)
     def send(session_id: str, phase_id: str, request: EditMessage):
         return perform(lambda: app.state.phase_edits.submit(session_id, phase_id, request))
-
-    @app.post('/api/phase-edits/{session_id}/phases/{phase_id}/undo', status_code=202)
-    def undo(session_id: str, phase_id: str, request: EditRevision):
-        return perform(lambda: app.state.phase_edits.submit(session_id, phase_id, request, undo=True))

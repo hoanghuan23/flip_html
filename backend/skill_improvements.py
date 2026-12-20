@@ -182,7 +182,7 @@ def gather_evidence(storage, session):
     root_id = edit['rootSnapshotId'] if edit else snapshot.get('rootSnapshotId', snapshot['id'])
     evidence = {'snapshotId': snapshot['id'], 'editRevision': edit['revision'] if edit else None,
                 'rootSnapshotId': root_id, 'phases': [], 'warnings': [], 'originalStyle': None}
-    if not edit or not any(t.get('messages') or t.get('history') for t in edit['threads'].values()):
+    if not edit or not any(t.get('messages') for t in edit['threads'].values()):
         evidence['notice'] = 'Video hiện tại chưa có lịch sử chỉnh sửa HTML Animation. Chưa phát hiện thay đổi nào để cải tiến Skill.'
         return evidence
     original = resolve_output(storage / 'previews', checked_id(root_id))

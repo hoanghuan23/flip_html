@@ -136,15 +136,13 @@ class ScriptRevisionRequest(BaseModel):
     instruction: str = Field(default='', max_length=10000)
     scope: Literal['all', 'scene'] = 'all'
     sceneId: str | None = Field(default=None, min_length=1, max_length=100)
-    operation: Literal['edit', 'undo'] = 'edit'
+    operation: Literal['edit'] = 'edit'
 
     @model_validator(mode='after')
     def valid_revision(self):
         self.instruction = self.instruction.strip()
-        if self.operation == 'edit' and not self.instruction:
+        if not self.instruction:
             raise ValueError('Hãy mô tả nội dung cần sửa.')
         if (self.scope == 'scene') != (self.sceneId is not None):
             raise ValueError('Sửa một cảnh cần sceneId; sửa toàn bộ không nhận sceneId.')
-        if self.operation == 'undo' and self.scope != 'all':
-            raise ValueError('Hoàn tác áp dụng cho phiên bản kịch bản.')
         return self

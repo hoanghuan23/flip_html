@@ -160,7 +160,7 @@ class RevisionApiTests(unittest.TestCase):
             time.sleep(.02)
         self.fail('Revision job timed out')
 
-    def test_durable_revision_idempotency_undo_and_recovery_keep_old_video(self):
+    def test_durable_revision_idempotency_and_recovery_keep_old_video(self):
         old = self.root / 'scripts' / self.base_id / 'kich_ban.json'
         old_bytes = old.read_bytes()
         assets = old.parent / 'assets/illustrations'
@@ -193,18 +193,18 @@ class RevisionApiTests(unittest.TestCase):
         self.assertIn('Mèo', project['scenes'][0]['voiceover'])
         self.assertIn('scriptRevision', project)
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(requestId='d' * 32)).status_code, 409)
-        undo = self.client.post('/api/script-revisions', json=self.request(
+        rejected = self.client.post('/api/script-revisions', json=self.request(
             baseScriptId=result['id'], requestId='e' * 32, operation='undo'))
-        restored = self.finish(undo.json()['id'])
-        self.assertEqual(restored['result']['scenes'], project_script(self.original)['scenes'])
-        self.assertEqual(len(self.prompts), 1, 'Undo must not call AI')
-        self.assertEqual(json.loads((resolve_output(self.root / 'scripts', restored['id']) / 'kich_ban.json').read_text()), self.original)
+        self.assertEqual(rejected.status_code, 422)
+        self.assertEqual(len(self.prompts), 1)
+        project, = list_projects(self.root)
+        self.assertEqual(project['scriptId'], result['id'])
 
     def test_validation_ownership_and_busy_pipeline(self):
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(instruction=' ')).status_code, 422)
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(projectId='another')).status_code, 409)
         self.assertEqual(self.client.post('/api/script-revisions', json=self.request(scope='scene', sceneId='99')).status_code, 422)
-        self.assertEqual(self.client.post('/api/script-revisions', json=self.request(operation='undo')).status_code, 409)
+        self.assertEqual(self.client.post('/api/script-revisions', json=self.request(operation='undo')).status_code, 422)
         directory = self.root / 'videos' / ('f' * 32)
         directory.mkdir(parents=True)
         (directory / 'job.json').write_text(json.dumps({'id': 'f' * 32, 'projectId': 'revision-project', 'status': 'running'}))

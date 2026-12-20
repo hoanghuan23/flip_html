@@ -120,17 +120,14 @@ def run(directory):
             request = json.loads((directory / 'revision.json').read_text(encoding='utf-8'))
             original = json.loads((directory / 'base_script.json').read_text(encoding='utf-8'))
             content = (directory / 'input.txt').read_text(encoding='utf-8')
-            if request['operation'] == 'undo':
-                script, updated = original, content
-            else:
-                if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
-                    raise ValueError('Thiếu cấu hình dịch vụ AI văn bản trên máy chủ.')
-                path = directory / 'references.json'
-                references = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else []
-                context_path = directory / 'render_config.json'
-                context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.is_file() else None
-                emit(stage='generating')
-                script, updated = revise(original, content, request, references, context)
+            if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+                raise ValueError('Thiếu cấu hình dịch vụ AI văn bản trên máy chủ.')
+            path = directory / 'references.json'
+            references = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else []
+            context_path = directory / 'render_config.json'
+            context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.is_file() else None
+            emit(stage='generating')
+            script, updated = revise(original, content, request, references, context)
             emit(stage='saving')
             temporary = directory / 'kich_ban.tmp'
             temporary.write_text(json.dumps(script, ensure_ascii=False, allow_nan=False, indent=2), encoding='utf-8')

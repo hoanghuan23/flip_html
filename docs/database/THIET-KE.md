@@ -6,7 +6,7 @@
 
 Frontend giữ bản nháp nội dung, thiết lập giao diện và danh sách dự án đã ẩn trong `localStorage`. Khi người dùng gửi nội dung hoặc ảnh, API tạo dự án theo mã frontend và chủ sở hữu. Mỗi lần tạo video liên kết với các job kịch bản, đồ họa và MP4 thực tế, kể cả khi dùng lại kịch bản đã có. Các API lấy danh sách dự án, lấy trạng thái và SSE cùng đọc dữ liệu đã ghi nhận từ PostgreSQL.
 
-Kịch bản giữ dữ liệu đầu vào, metadata tham chiếu ảnh, bản phân tích dùng lại và JSON kịch bản đầy đủ. Sửa và hoàn tác tạo phiên bản mới. Đồ họa có thể dừng ở bước duyệt PNG, sau đó tạo preview từng phần và cuối cùng công bố bundle HTML hoàn chỉnh. Preview hoàn chỉnh ghi các ảnh và cảnh đã dùng. Khi sửa cảnh, bản mới liên kết với preview trước đó. Hoàn tác liên kết thêm bản cung cấp nội dung cần khôi phục. Mỗi lần xuất MP4 trỏ đến preview đã công bố cụ thể.
+Kịch bản giữ dữ liệu đầu vào, metadata tham chiếu ảnh, bản phân tích dùng lại và JSON kịch bản đầy đủ. Sửa kịch bản tạo phiên bản mới. Đồ họa có thể dừng ở bước duyệt PNG, sau đó tạo preview từng phần và cuối cùng công bố bundle HTML hoàn chỉnh. Preview hoàn chỉnh ghi các ảnh và cảnh đã dùng. Khi sửa cảnh, bản mới liên kết với preview trước đó. Mỗi lần xuất MP4 trỏ đến preview đã công bố cụ thể.
 
 Trong PostgreSQL, selection là con trỏ đến phiên bản đang dùng của từng bước hoặc phần. Bản hoàn thành cũ đến muộn có thể vào lịch sử nhưng không đẩy lùi selection. Một bản sửa dựa trên preview không còn được chọn có thể tạo phiên bản lịch sử. Khi vừa tạo kịch bản mới, preview và MP4 cũ vẫn truy xuất được theo ID của chúng. API chọn bản xuất thành công gần nhất còn file để người dùng có thể phát khi lần xuất mới thất bại. Backend dùng thời gian tạo và ID để so thứ tự, không dùng thời gian sửa thư mục.
 

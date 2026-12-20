@@ -348,13 +348,9 @@ class PgState:
         script = json.loads((directory / 'kich_ban.json').read_text(encoding='utf-8'))
         parent = data.get('baseScriptId')
         inputs = list(self.used.get(job_id, ()))
-        if data.get('operation') == 'undo' and parent:
-            source = db.execute('SELECT parent_id FROM versions WHERE id=%s', (uuid.UUID(parent),)).fetchone()
-            if source and source['parent_id']:
-                inputs.append(source['parent_id'])
         self.version(db, project, 'script', script, key=key, parent=parent, job=key, inputs=inputs,
                      select=self.may_select(db, project, 'script', key, expected=parent),
-                     note='Hoàn tác lần sửa gần nhất' if data.get('operation') == 'undo' else data.get('instruction') or '')
+                     note=data.get('instruction') or '')
 
     def script_is_selected(self, db, project, script_id):
         current = self.selection(db, project, 'script')
@@ -366,7 +362,7 @@ class PgState:
         return self.version(db, project, 'assets', manifest, job=key, inputs=[script_id],
                             input_hash=digest, select=select, approve=approve)
 
-    def publish_snapshot(self, db, project, job, snapshot, *, parent=None, changed=None, note='', source=None):
+    def publish_snapshot(self, db, project, job, snapshot, *, parent=None, changed=None, note=''):
         key = uuid.UUID(snapshot['id'])
         if db.execute('SELECT 1 FROM versions WHERE id=%s AND project_id=%s', (key, project)).fetchone():
             return
@@ -375,7 +371,7 @@ class PgState:
         script_id = snapshot.get('scriptId')
         select = self.script_is_selected(db, project, script_id) and self.may_select(
             db, project, 'preview', job, expected=parent)
-        inputs = [script_id, source]
+        inputs = [script_id]
         manifest = load(output / 'png_assets.json')
         assets = None
         if manifest and manifest.get('assets'):
@@ -433,9 +429,7 @@ class PgState:
         part = operation.get('phaseId')
         request = next((message['text'] for message in (data.get('threads') or {}).get(part, {}).get('messages', [])
                         if message.get('id') == operation.get('id')), '')
-        source = operation.get('restoreSnapshotId')
-        self.publish_snapshot(db, project, key, data['snapshot'], parent=ids[-2], changed=part, source=source,
-                              note='Hoàn tác lần sửa gần nhất' if operation.get('undo') else request)
+        self.publish_snapshot(db, project, key, data['snapshot'], parent=ids[-2], changed=part, note=request)
 
     def publish_exports(self, db, project, key, job_id, data):
         if data.get('status') == 'succeeded':

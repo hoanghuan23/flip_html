@@ -481,7 +481,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(client.get(url).json()['chat'], data['chat'])
 
     @unittest.skipUnless(os.getenv('AGENT_TEST_REAL_RENDER'), 'Cần công cụ render và AGENT_TEST_REAL_RENDER=1')
-    def test_real_video_render_phase_edit_undo_and_restart(self):
+    def test_real_video_render_phase_edit_and_restart(self):
         # Use a short deterministic waveform so the real audio path and mux run
         # without downloading a speech model or contacting a production service.
         stub = self.root / 'python-fixture'
@@ -586,21 +586,17 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(skill['analysis']['snapshotId'], edited['snapshot']['id'])
                 sent = client.post(edit_url + '/phases/1/undo', headers=headers, json={
                     'revision': edited['revision'], 'requestId': uuid.uuid4().hex})
-                self.assertEqual(sent.status_code, 202, sent.text)
-                undo = poll(client, edit_url)['snapshot']['id']
-                edges = self.rows('SELECT input_version_id FROM version_inputs WHERE version_id=%s', uuid.UUID(undo))
-                self.assertIn(uuid.UUID(preview_id), [row['input_version_id'] for row in edges])
+                self.assertEqual(sent.status_code, 404)
                 edited_id = uuid.UUID(edited['snapshot']['id'])
-                self.assertEqual(self.rows('SELECT parent_id,attempt FROM versions WHERE id=ANY(%s) ORDER BY attempt',
-                                           [edited_id, uuid.UUID(undo)]),
-                                 [{'parent_id': uuid.UUID(preview_id), 'attempt': 2}, {'parent_id': edited_id, 'attempt': 3}])
+                self.assertEqual(self.rows('SELECT parent_id,attempt FROM versions WHERE id=%s', edited_id),
+                                 [{'parent_id': uuid.UUID(preview_id), 'attempt': 2}])
                 self.assertEqual(self.rows('SELECT status FROM job_attempts WHERE job_id=%s ORDER BY number', uuid.UUID(edit_id)),
-                                 [{'status': 'failed'}, {'status': 'completed'}, {'status': 'completed'}])
+                                 [{'status': 'failed'}, {'status': 'completed'}])
             with patch('backend.state._owners', {}), self.start() as client:
                 state = client.get('/api/projects/real-render/state', headers=headers).json()
                 restored = client.get('/api/projects', headers=headers).json()['projects'][0]
                 self.assertEqual(restored['referenceImages'][0]['serverId'], uploaded.json()['id'])
-                self.assertEqual(state['preview']['id'], undo)
+                self.assertEqual(state['preview']['id'], edited['snapshot']['id'])
                 self.assertEqual(state['lastSuccessfulExport']['id'], job['export']['id'])
                 self.assertEqual(client.get(mp4, headers=headers).content, downloaded.read_bytes())
 

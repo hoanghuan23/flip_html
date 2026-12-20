@@ -72,12 +72,12 @@ export function useScriptRevisions(notify: (text: string, error?: boolean) => vo
     return () => { stopped = true; clearTimeout(timer); };
   }, [pendingKey, dispatch, notify]);
 
-  function send(instruction: string, sceneId?: string, operation: "edit" | "undo" = "edit") {
+  function send(instruction: string, sceneId?: string) {
     const project = stateRef.current.projects.find(p => p.id === stateRef.current.activeId)!;
     if (!project.scriptId || project.pendingScriptRevision || submitting.current.has(project.id)) return;
     submitting.current.add(project.id);
     const request: ScriptRevisionRequest = { projectId: project.id, baseScriptId: project.scriptId,
-      requestId: crypto.randomUUID().replaceAll("-", ""), instruction, operation,
+      requestId: crypto.randomUUID().replaceAll("-", ""), instruction, operation: "edit",
       scope: sceneId ? "scene" : "all", ...(sceneId ? { sceneId } : {}) };
     setErrors(values => ({ ...values, [project.id]: "" }));
     dispatch({ type: "patch", id: project.id, patch: {
@@ -107,5 +107,5 @@ export function useScriptRevisions(notify: (text: string, error?: boolean) => vo
   }
   const current = state.projects.find(p => p.id === state.activeId)!;
   return { busy: !!current.pendingScriptRevision, error: errors[current.id] || "",
-    send, reloadLatest, undo: () => send("Hoàn tác lần sửa gần nhất", undefined, "undo") };
+    send, reloadLatest };
 }
