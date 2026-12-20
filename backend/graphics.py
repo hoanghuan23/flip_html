@@ -336,10 +336,13 @@ class GraphicsJobManager(ScriptJobManager):
                                 self.storage, self.read(job_id), metadata['fingerprint'],
                                 completed=event['completed'])
                         current = self.read(job_id)
+                        if event['stage'] == 'images':
+                            result['previews'] = event['previews']
+                        elif event['stage'] in ('stills', 'phases'):
+                            result['previews'] = load_stills(output)
                         self.update(job_id, stage=event['stage'], completed=event.get('completed', current.get('completed', 0)),
                                     total=event.get('total', current.get('total', 0)),
-                                    **result,
-                                    **({'previews': load_stills(output)} if event['stage'] in ('stills', 'phases') else {}))
+                                    **result)
                     if event.get('status') in ('succeeded', 'failed'):
                         outcome = event
                 code = process.wait()

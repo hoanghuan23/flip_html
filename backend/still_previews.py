@@ -1,8 +1,7 @@
 """Review the actual animation PNG assets, grouped by phase, without a scene render."""
 import json
 
-from asset_review import MANIFEST, load_review_images, phase_images
-from image_asset_generator import atomic_write
+from asset_review import load_review_images, phase_images
 from .output_paths import output_id
 
 
@@ -46,14 +45,11 @@ def build_stills(script, output, context, on_progress):
     from character_composition import prepare_composition
     script = prepare_composition(script, output)
     (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False), encoding='utf-8')
-    rows = []
+    ready = set()
 
     def asset_ready(metadata):
-        rows[:] = [r for r in rows if r['id'] != metadata['id']]
-        rows.append({key: metadata[key] for key in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')})
-        atomic_write(output / MANIFEST, json.dumps(
-            {'version': 1, 'assets': rows}, ensure_ascii=False, indent=2).encode('utf-8'))
-        on_progress('stills', len(rows), total)
+        ready.add(metadata['id'])
+        on_progress('stills', len(ready), total)
 
     total = sum(1 + len(asset['poses']) for asset in image_specs(script))
     # Prepare the same library used after confirmation, without HTML, animation or TTS.

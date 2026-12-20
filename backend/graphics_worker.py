@@ -28,12 +28,19 @@ def run(output, mode='complete'):
         emit(stage='preparing')
         script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
         context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-        progress = lambda stage, completed, total: emit(stage=stage, completed=completed, total=total)
+        from .still_previews import build_stills, load_stills
+
+        def progress(stage, completed, total):
+            event = {'stage': stage, 'completed': completed, 'total': total}
+            # Read the manifest in its writer process, before the next PNG can
+            # replace an image or change the list of completed assets.
+            if stage == 'images':
+                event['previews'] = load_stills(output)
+            emit(**event)
         with collect_usage(output, 'images' if mode == 'stills' else 'animation', emit,
                            phase_ids=[phase['id'] for phase in script['phases']]), \
                 (output / 'render.log').open('a', encoding='utf-8') as log, redirect_stdout(log):
             if mode == 'stills':
-                from .still_previews import build_stills
                 build_stills(script, output, context, progress)
                 emit(status='succeeded')
                 return

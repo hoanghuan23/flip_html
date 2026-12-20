@@ -614,6 +614,20 @@ class PNGAssetLibrary:
         same_recipes = {row['id']: row.get('recipe') for row in saved_rows} == recipes
         reviewed = (load_review_images(self.output, self.script, complete=True)
                     if specs and not changed_images and same_recipes and on_asset is None and review_path.exists() else {})
+        review_rows = {}
+
+        def save_review():
+            atomic_write(review_path, json.dumps(
+                {'version': 1, 'assets': list(review_rows.values())}, ensure_ascii=False, indent=2).encode())
+
+        def publish_review(row):
+            review_rows[row['id']] = {k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')}
+            save_review()
+            if on_asset:
+                on_asset(row)
+
+        # Publish only assets verified by this run, even when resuming from cache.
+        save_review()
         if specs:
             migrate_asset_image_cache(self.output / 'generated_images')
         visual_references = uploaded_references(self.output) if specs else []
@@ -675,11 +689,13 @@ class PNGAssetLibrary:
                        'assetId': asset['source_id'], 'transparent': asset['transparent'],
                        'asset_ids': asset['asset_ids'], 'phase_ids': asset['phase_ids']}
                 rows[aid] = row
-                self.progress('images', len(rows), total)
-                if review_layers and asset.get('separate_layer'):
+                # The confirmation workflow waits for semantic review. The video
+                # pipeline can display valid PNGs while that review continues.
+                if on_asset and review_layers and asset.get('separate_layer'):
                     pending_review.add(aid)
-                elif on_asset:
-                    on_asset(row)
+                else:
+                    publish_review(row)
+                self.progress('images', len(rows), total)
 
         _render_images(specs, workers, render, publish)
         # Completion order must never determine paint order or the scene fingerprint.
@@ -716,12 +732,13 @@ class PNGAssetLibrary:
                 for alias in metadata:
                     if alias['file'] == row['file']:
                         alias.update(info, sha256=sha)
-                        if on_asset and alias['id'] not in pending_review:
-                            on_asset(alias)
-        if on_asset:
-            for row in metadata:
-                if row['id'] in pending_review:
-                    on_asset(row)
+                        if alias['id'] not in pending_review:
+                            publish_review(alias)
+                self.progress('images', len(rows), total)
+        for row in metadata:
+            if row['id'] in pending_review:
+                publish_review(row)
+                self.progress('images', len(rows), total)
         self.metadata = metadata + media_rows
         atomic_write(self.output / MANIFEST, json.dumps(
             {'version': 1,

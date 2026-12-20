@@ -20,6 +20,24 @@ it('loads the Data Visualization thumbnail', () => {
   expect(getStyle('data-visualization').previewUrl).toBeTruthy();
 });
 
+it('displays completed PNGs in section two while other images are generating', () => {
+  const scenes = [{id: '1', name: 'Cảnh 1', narration: '', description: '', duration: 2},
+    {id: '2', name: 'Cảnh 2', narration: '', description: '', duration: 2}];
+  const url = `/api/graphics/${'a'.repeat(32)}/previews/${'b'.repeat(64)}.png`;
+  const html = renderToStaticMarkup(<StylePicker {...props} busy scenes={scenes} graphicsJob={{
+    id: 'a'.repeat(32), projectId: props.projectId, status: 'running', stage: 'images',
+    completed: 1, total: 2, error: null, result: null, previews: [
+      {id: '1', name: 'Cảnh 1', complete: true, assets: [{id: 'cloud', assetId: 'cloud', name: 'Mây',
+        category: 'object', pose: 'default', transparent: true, width: 100, height: 100, sha256: 'b'.repeat(64), url}]},
+      {id: '2', name: 'Cảnh 2', complete: false, assets: []},
+    ],
+  }}/>);
+  expect(html).toContain('Ảnh PNG theo phase');
+  expect(html).toContain('aria-label="Thu gọn ảnh PNG theo phase"');
+  expect(html).toContain(`src="${url}"`);
+  expect(html).toContain('Các PNG sẽ xuất hiện khi tạo xong');
+});
+
 it.each(['art-svg', 'data-visualization'])('%s supports PNG assets', (style) => {
   const html = renderToStaticMarkup(<StylePicker {...props} value={style}/>);
   expect(html).not.toContain('Hãy bỏ ảnh đính kèm');

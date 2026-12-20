@@ -85,7 +85,17 @@ def atomic_write(path, data):
         temporary = Path(stream.name)
         stream.write(data)
     try:
-        temporary.replace(path)
+        # On Windows, a concurrent preview request can briefly hold the target
+        # open without sharing deletion. Keep the temporary file until it closes.
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError as error:
+                if getattr(error, 'winerror', None) not in (5, 32) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
     finally:
         temporary.unlink(missing_ok=True)
 

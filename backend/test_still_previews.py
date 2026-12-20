@@ -38,6 +38,32 @@ def review_script():
 
 
 class StillGenerationTests(unittest.TestCase):
+    def test_complete_worker_reports_each_png_before_animation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            script = review_script()
+            (output / 'kich_ban.json').write_text(json.dumps(script), encoding='utf-8')
+            (output / 'render_config.json').write_text(json.dumps(load_render_style('character-cartoon')), encoding='utf-8')
+            protocol = io.StringIO()
+
+            def build(script, output, request, *, style_context, on_progress, **kwargs):
+                PNGAssetLibrary(script, output, style_context=style_context, on_progress=on_progress).prepare()
+                return 'fixture'
+
+            with patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(png_response())) as generate, \
+                    patch('backend.graphics_worker.build_preview', side_effect=build), \
+                    patch.multiple('plant_kurzge', API_URL='fixture', API_KEY='fixture', MODEL='fixture'), \
+                    contextlib.redirect_stdout(protocol):
+                run_worker(output)
+            events = [json.loads(line) for line in protocol.getvalue().splitlines()]
+            image_events = [event for event in events if event.get('stage') == 'images']
+            self.assertEqual(generate.call_count, 3)
+            self.assertEqual([event['completed'] for event in image_events], [0, 1, 2, 3])
+            for event in image_events:
+                ready = {asset['id'] for phase in event['previews'] for asset in phase['assets']}
+                self.assertEqual(len(ready), event['completed'])
+            self.assertEqual(events[-1], {'status': 'succeeded', 'fingerprint': 'fixture'})
+
     def test_progressive_component_images_resume_without_composed_stills_or_narration(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
