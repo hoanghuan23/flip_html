@@ -161,6 +161,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
                 'width': 1920, 'height': 1080, 'phases': rows,
                 'styleRevision': context.get('style_revision', 1),
                 'assetMode': 'code' if code_only_script(script) else 'mixed',
+                **job.get('snapshotFields', {}),
                 **({'tokenUsage': usage} if usage is not None else {})}
     target = output / ('preview.json' if partial else 'snapshot.json')
     temporary = target.with_suffix('.tmp')

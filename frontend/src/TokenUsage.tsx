@@ -6,7 +6,7 @@ const stages = [
   ["graphics", "Preview phong cách đồ họa (cũ)"],
   ["images", "Sinh ảnh (PNG)"],
   ["animation", "Preview HTML animation"],
-  ["phase_edits", "Chỉnh sửa phase"],
+  ["phase_edits", "Chỉnh sửa animation"],
 ] as const;
 const number = (value: number) => value.toLocaleString("vi-VN");
 

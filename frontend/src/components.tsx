@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { X, CircleCheck, Plus, Sparkles, Square, Image as ImageIcon, Expand, ChevronUp, ChevronDown } from "lucide-react";
+import { X, CircleCheck, Plus, Sparkles, Square, Expand, ChevronUp, ChevronDown } from "lucide-react";
 import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./types";
 import { StageUsage } from "./TokenUsage";
 import type { TokenUsage } from "./types";
@@ -14,7 +14,7 @@ import { categories, useStyleCatalog } from "./styleConfig";
 import StyleStudio from "./StyleStudio";
 import CharacterKitPanel from "./CharacterKitPanel";
 import type { ReferenceImage } from "./referenceImages";
-import { phaseGalleryImages } from "./phaseImages";
+import { galleryImages } from "./phaseImages";
 import s from "./Studio.module.css";
 
 export function SectionHeading({
@@ -101,39 +101,29 @@ export function Modal({
   );
 }
 
-function PhaseStillPreviews({ scenes, job, referenceImages }: {
-  scenes: Scene[]; job?: GraphicsJob; referenceImages: ReferenceImage[];
+function ImageGallery({ scenes, job, imagePreviews, referenceImages }: {
+  scenes: Scene[]; job?: GraphicsJob; imagePreviews?: GraphicsJob["previews"]; referenceImages: ReferenceImage[];
 }) {
   const [expanded, setExpanded] = useState(true);
   const contentId = useId();
-  const [openedId, setOpenedId] = useState<string>();
-  const previews = job?.previews ?? [];
-  const galleries = scenes.map((scene) => {
-    const preview = previews.find((phase) => phase.id === scene.id);
-    return { ...scene, complete: preview?.complete,
-      assets: phaseGalleryImages(scene, preview?.assets ?? [], referenceImages) };
-  });
-  const opened = galleries.flatMap((phase) => phase.assets.map((asset) => ({ phase, asset })))
-    .find(({ phase, asset }) => JSON.stringify([phase.id, asset.id]) === openedId);
-  const generating = job?.status === "running" && ["stills", "images"].includes(job.stage);
-  const completed = previews.filter((phase) => phase.complete).length;
+  const [openedUrl, setOpenedUrl] = useState<string>();
+  const images = galleryImages(scenes, (imagePreviews ?? job?.previews)?.flatMap((phase) => phase.assets) ?? [], referenceImages);
+  const opened = images.find((image) => image.url === openedUrl);
+  const generating = job?.status === "running" && ["stills", "images"].includes(job.stage) && job.completed < job.total;
   const categories: Record<string, string> = {
     background: "Background", character: "Nhân vật", prop: "Đồ vật", object: "Đồ vật", effect: "Hiệu ứng",
     illustration: "Chú giải",
   };
-  useEffect(() => setOpenedId(undefined), [job?.id]);
-  if (!galleries.some(phase => phase.assets.length) && !(generating && job.total > 0)) return null;
-  return <div className={s.phaseStills}>
-    <div className={s.phaseStillsHeading}>
-      <div>
-        <h3>Ảnh PNG theo phase</h3>
-        <p>Ảnh sẽ tự hiển thị ngay khi tạo xong. Bấm vào ảnh để xem kích thước lớn.</p>
-      </div>
-      <div className={s.phaseStillsActions}>
-        <span role="status">{completed}/{scenes.length} phase đủ ảnh</span>
+  useEffect(() => setOpenedUrl(undefined), [job?.id, imagePreviews]);
+  if (!images.length && !generating) return null;
+  return <div className={s.imageGallery}>
+    <div className={s.imageGalleryHeading}>
+      <h3>Ảnh thành phần</h3>
+      <div className={s.imageGalleryActions}>
+        <span role="status">{images.length} ảnh</span>
         <button type="button" className={s.scriptToggle}
-          aria-label={expanded ? "Thu gọn ảnh PNG theo phase" : "Mở rộng ảnh PNG theo phase"}
-          title={expanded ? "Thu gọn ảnh PNG theo phase" : "Mở rộng ảnh PNG theo phase"}
+          aria-label={expanded ? "Thu gọn ảnh thành phần" : "Mở rộng ảnh thành phần"}
+          title={expanded ? "Thu gọn ảnh thành phần" : "Mở rộng ảnh thành phần"}
           aria-expanded={expanded} aria-controls={contentId}
           onClick={() => setExpanded((value) => !value)}>
           {expanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
@@ -141,38 +131,32 @@ function PhaseStillPreviews({ scenes, job, referenceImages }: {
       </div>
     </div>
     <div id={contentId} hidden={!expanded}>
-      <div className={s.phaseAssetGroups} aria-label="Ảnh PNG thành phần theo phase">
-        {galleries.map((phase, index) => <section key={phase.id} className={s.phaseAssetGroup} aria-label={`Phase ${index + 1}: ${phase.name}`}>
-          <div className={s.phaseAssetHeading}>
-            <h4><strong>Phase {index + 1}</strong> · {phase.name}</h4>
-            <span>{phase.complete ? (phase.assets.length ? "Đủ ảnh" : "Không có ảnh PNG") : generating ? "Đang tạo ảnh…" : "Chưa đủ ảnh"}</span>
-          </div>
-          <div className={s.phaseStillsGrid}>
-            {phase.assets.map((asset) => <button key={asset.id} type="button" className={s.phaseStillCard}
-              onClick={() => setOpenedId(JSON.stringify([phase.id, asset.id]))}
-              aria-label={`Phóng to ${asset.name}${asset.pose === "default" ? "" : ` · ${asset.pose}`} · Phase ${index + 1}`}>
-              <span className={`${s.phaseStillImage} ${asset.transparent ? s.transparentImage : ""}`}>
-                <img src={asset.url} alt={`${asset.name}${asset.pose === "default" ? "" : ` · ${asset.pose}`}`} loading="lazy" />
-                <Expand size={16} className={s.phaseStillExpand} />
-              </span>
-              <span className={s.phaseStillCaption}>
-                <small>{categories[asset.category] ?? "Thành phần"} · {asset.uploaded ? "Ảnh tải lên" : "PNG"}</small>
-                <strong>{asset.name}</strong>
-                {asset.pose !== "default" && <span title={asset.pose}>{asset.pose}</span>}
-              </span>
-            </button>)}
-            {!phase.complete && <div className={s.phaseAssetPending}>
-              {generating ? <Sparkles size={22} className={s.spin} /> : <ImageIcon size={22} />}
-              <span>{generating ? "Các PNG sẽ xuất hiện khi tạo xong" : "Chưa có đủ ảnh PNG thành phần"}</span>
-            </div>}
-          </div>
-        </section>)}
+      <div className={s.imageGalleryGrid}>
+        {images.map((image) => {
+          const label = image.pose === "default" ? image.name : `${image.name} · ${image.pose}`;
+          return <button key={image.url} type="button" className={s.imageGalleryCard}
+            onClick={() => setOpenedUrl(image.url)} aria-label={`Phóng to ${label}`}>
+            <span className={`${s.imageGalleryThumbnail} ${image.transparent ? s.transparentImage : ""}`}>
+              <img src={image.url} alt={label} loading="lazy" />
+              <Expand size={16} className={s.imageGalleryExpand} aria-hidden="true" />
+            </span>
+            <span className={s.imageGalleryCaption}>
+              <small>{categories[image.category] ?? "Thành phần"} · {image.uploaded ? "Ảnh tải lên" : "PNG"}</small>
+              <strong>{image.name}</strong>
+              {image.pose !== "default" && <span title={image.pose}>{image.pose}</span>}
+            </span>
+          </button>;
+        })}
+        {generating && <div className={s.imageGalleryPending}>
+          <Sparkles size={22} className={s.spin} aria-hidden="true" />
+          <span>Đang tạo ảnh…</span>
+        </div>}
       </div>
-      {opened && <Modal wide title={`Phase ${scenes.findIndex((scene) => scene.id === opened.phase.id) + 1} · ${opened.asset.name}`} onClose={() => setOpenedId(undefined)}>
-        {opened.asset.pose !== "default" && <p>{opened.asset.pose}</p>}
-        <img className={`${s.phaseStillFull} ${opened.asset.transparent ? s.transparentImage : ""}`} src={opened.asset.url} alt={opened.asset.name} />
-      </Modal>}
     </div>
+    {opened && expanded && <Modal wide title={opened.name} onClose={() => setOpenedUrl(undefined)}>
+      {opened.pose !== "default" && <p>{opened.pose}</p>}
+      <img className={`${s.imageGalleryFull} ${opened.transparent ? s.transparentImage : ""}`} src={opened.url} alt={opened.name} />
+    </Modal>}
   </div>;
 }
 
@@ -190,6 +174,7 @@ export function StylePicker({
   statusError,
   scenes = [],
   graphicsJob,
+  imagePreviews,
   referenceImages = [],
   usage,
   stopping = false,
@@ -209,6 +194,7 @@ export function StylePicker({
   statusError?: boolean;
   scenes?: Scene[];
   graphicsJob?: GraphicsJob;
+  imagePreviews?: GraphicsJob["previews"];
   referenceImages?: ReferenceImage[];
   usage?: TokenUsage;
   stopping?: boolean;
@@ -289,7 +275,8 @@ export function StylePicker({
       {studioOpen && <StyleStudio projectId={projectId} categoryId={categoryId} sourceStyleId={editingStyleId}
         onClose={() => setStudioOpen(false)}
         onSave={(styleId) => { onChange(styleId); setStudioOpen(false); }} />}
-      {hasScript && scenes.length > 0 && <PhaseStillPreviews scenes={scenes} job={graphicsJob} referenceImages={referenceImages} />}
+      {hasScript && scenes.length > 0 && <ImageGallery scenes={scenes} job={graphicsJob}
+        imagePreviews={imagePreviews} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
       <StageUsage label="Ảnh PNG thành phần" usage={usage} />

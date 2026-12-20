@@ -94,6 +94,10 @@ export interface ChatMessage {
   text: string;
 }
 export interface PreviewSnapshot {
+  animationEditId?: string;
+  baseSnapshotId?: string;
+  scriptTitleChanged?: boolean;
+  imagePreviews?: GraphicsJob["previews"];
   editSessionId?: string;
   rootSnapshotId?: string;
   styleRevision?: number;
@@ -175,11 +179,20 @@ export interface VideoJob {
 }
 export interface ProjectTask {
   id: string;
-  type: "video" | "script" | "graphics" | "export" | "phase_edit";
+  type: "video" | "script" | "graphics" | "export" | "phase_edit" | "animation_edit";
   status: string;
   stage: string | null;
   progress: number | null;
   error: string | null;
+}
+export interface AnimationEditJob {
+  id: string;
+  baseSnapshotId: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  stage: string;
+  error: string | null;
+  message: string | null;
+  resultSnapshotId: string | null;
 }
 export interface ProjectState {
   projectId: string;
@@ -200,6 +213,7 @@ export interface ProjectState {
     operation: { id: string; phaseId: string; baseSnapshotId: string } | null;
     tokenUsage: PipelineUsage | null;
   } | null;
+  animationEdit?: AnimationEditJob | null;
   error: string | null;
 }
 export interface ProjectDraft {

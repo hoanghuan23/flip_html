@@ -556,7 +556,7 @@ def validate_generated(script):
     """Kiểm tra bản mới, giữ validate() tương thích với kịch bản cũ."""
     if isinstance(script, dict) and 'schema_version' in script:
         return validate(script)
-    errors = validate(script)
+    errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if not isinstance(script, dict):
         return errors
     if not isinstance(script.get('title'), str) or not script['title'].strip():

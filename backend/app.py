@@ -13,12 +13,18 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import State
 
 from . import database
+from .api_docs import (
+    API_DESCRIPTION, EXPORTS, GRAPHICS, LEGACY, OPENAPI_TAGS, PREVIEWS, PROJECTS, SCRIPTS, SYSTEM, VIDEOS,
+    install_request_docs,
+)
 from .output_paths import resolve_output
 from .jobs import JobManager, PreviewNotFoundError, ROOT
 from .models import ExportRequest, ScriptRequest, GraphicsRequest, VideoRequest, ScriptRevisionRequest
 from .script_revisions import RevisionConflict, create_revision
 from .scripts import ScriptJobManager
 from .image_store import ImageUpload, save_image
+from .animation_edits import AnimationEditManager, AnimationEditRequest
+from .phase_edits import EditConflict
 from .graphics import GraphicsInputError, GraphicsJobManager
 from .videos import VideoJobManager
 from .projects import list_projects
@@ -65,11 +71,12 @@ class Managers:
         self.skill_improvements = SkillImprovementManager(storage, self.phase_edits, shared=shared)
         self.jobs = JobManager(storage, event_sink=events.publish)
         self.scripts = ScriptJobManager(storage, event_sink=events.publish)
+        self.animation_edits = AnimationEditManager(storage, self.scripts, event_sink=events.publish)
         self.graphics = GraphicsJobManager(storage, event_sink=events.publish)
         self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs, event_sink=events.publish)
 
     def close(self):
-        for manager in (self.character_kits, self.videos, self.skill_improvements, self.phase_edits,
+        for manager in (self.character_kits, self.videos, self.animation_edits, self.skill_improvements, self.phase_edits,
                         self.graphics, self.scripts, self.jobs, self.styles):
             manager.close()
 
@@ -124,7 +131,13 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
                 workspaces.close()
                 database.close()
 
-    app = FastAPI(title='AI Video Studio', lifespan=lifespan)
+    app = FastAPI(
+        title='AI Video Studio',
+        description=API_DESCRIPTION,
+        openapi_tags=OPENAPI_TAGS,
+        swagger_ui_parameters={'docExpansion': 'none', 'filter': True},
+        lifespan=lifespan,
+    )
     app.state = UserState({'workspaces': workspaces})
     app.add_middleware(UserMiddleware)
     install_style_routes(app)
@@ -159,18 +172,23 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ xuất video.')
 
-    @app.get('/api/health')
+    @app.get('/api/health', tags=[SYSTEM], summary='Kiểm tra điều kiện dựng video trên máy chủ',
+             description='Xem công cụ nào đã có trên máy chủ và chế độ lưu trữ đang dùng.')
     def health():
         dependencies = {name: bool(shutil.which(name)) for name in ('node', 'npx', 'ffmpeg', 'ffprobe')}
         dependencies['chrome'] = chrome_available()
         return {'ready': all(dependencies.values()), 'dependencies': dependencies,
                 'storage': 'postgres' if database.enabled() else 'file'}
 
-    @app.get('/api/projects')
+    @app.get('/api/projects', tags=[PROJECTS], summary='Lấy danh sách dự án đã lưu',
+             description='Dùng ID dự án từ danh sách để đọc trạng thái hoặc mở lại công việc đang làm.')
     def projects():
         return {'projects': list_projects(user_storage())}
 
-    @app.get('/api/projects/{project_id}/state', response_model=ProjectState)
+    @app.get('/api/projects/{project_id}/state', response_model=ProjectState, tags=[PROJECTS],
+             summary='Xem tiến độ và kết quả hiện tại của dự án',
+             description='Dùng cùng ID đã gửi trong `projectId` khi tạo kịch bản hoặc video. '
+                         'Phản hồi tổng hợp các tác vụ và kết quả hiện có của dự án.')
     def project_state(project_id: str):
         try:
             return get_project_state(user_storage(), project_id)
@@ -180,6 +198,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(503, 'Không thể đọc trạng thái dự án. Hãy thử lại.')
 
     @app.get('/api/projects/{project_id}/events', response_class=StreamingResponse,
+             tags=[PROJECTS], summary='Theo dõi thay đổi của dự án qua sự kiện SSE',
+             description='Luồng `text/event-stream` gửi trạng thái hiện tại rồi cập nhật khi có thay đổi. '
+                         'Dùng API `/state` nếu chỉ cần đọc một lần.',
              responses={200: {'content': {'text/event-stream': {'schema': {'type': 'string'}}}}})
     async def project_events(project_id: str):
         try:
@@ -192,18 +213,27 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
                                  media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
-    @app.post('/api/previews', status_code=202, deprecated=True)
-    @app.post('/api/graphics', status_code=202)
+    @app.post('/api/previews', status_code=202, deprecated=True, tags=[LEGACY],
+              summary='Tạo đồ họa qua đường dẫn cũ', description='Dùng `POST /api/graphics` cho luồng hiện tại.')
+    @app.post('/api/graphics', status_code=202, tags=[GRAPHICS], summary='Tạo đồ họa từ kịch bản đã hoàn tất',
+              description='Gửi `scriptId` của tác vụ kịch bản thành công. `previewOnly: true` tạo PNG để duyệt '
+                          'trước khi dựng animation. Dùng `previewOnly: false` để dựng luôn.')
     def graphics(request: GraphicsRequest):
         try:
-            return app.state.graphics.create(request)
+            with app.state.animation_edits.lock:
+                app.state.animation_edits.block_conflict(request.projectId)
+                return app.state.graphics.create(request)
+        except EditConflict as error:
+            raise HTTPException(409, str(error))
         except GraphicsInputError as error:
             raise HTTPException(409, str(error))
         except (OSError, ValueError, RuntimeError) as error:
             message = str(error) if isinstance(error, ValueError) else 'Không thể tạo tác vụ đồ họa trên máy chủ.'
             raise HTTPException(503, message)
 
-    @app.get('/api/graphics/{graphics_id}')
+    @app.get('/api/graphics/{graphics_id}', tags=[GRAPHICS], summary='Theo dõi đồ họa và lấy kết quả animation',
+             description='Dùng `id` trả về khi tạo đồ họa. Xem ảnh thành phần trong `previews`. '
+                         'Khi animation hoàn tất, lấy `snapshotId` dùng để xuất MP4 từ `result.id`.')
     def get_graphics(graphics_id: str):
         checked_id(graphics_id)
         try:
@@ -211,7 +241,10 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ đồ họa. Hãy tạo lại ở bước 2.')
 
-    @app.post('/api/graphics/{graphics_id}/confirm', status_code=202)
+    @app.post('/api/graphics/{graphics_id}/confirm', status_code=202, tags=[GRAPHICS],
+              summary='Xác nhận ảnh thành phần và bắt đầu dựng animation',
+              description='Gọi sau khi đã duyệt ảnh và tác vụ ở trạng thái `awaiting_confirmation`. '
+                          'Tiếp tục theo dõi bằng `GET /api/graphics/{graphics_id}`.')
     def confirm_graphics(graphics_id: str):
         checked_id(graphics_id)
         try:
@@ -223,7 +256,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể bắt đầu dựng animation. Hãy thử lại.')
 
-    @app.get('/api/graphics/{graphics_id}/previews/{filename}')
+    @app.get('/api/graphics/{graphics_id}/previews/{filename}', tags=[GRAPHICS],
+             summary='Mở ảnh PNG thành phần để duyệt',
+             description='Dùng URL ảnh từ `previews[].assets[].url` của tác vụ đồ họa.')
     def graphics_still(graphics_id: str, filename: str):
         checked_id(graphics_id)
         match = re.fullmatch(r'([a-f0-9]{64})\.png', filename)
@@ -243,20 +278,30 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'PNG thành phần chưa sẵn sàng hoặc đã thay đổi.')
         return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
-    @app.post('/api/scripts', status_code=202)
+    @app.post('/api/scripts', status_code=202, tags=[SCRIPTS], summary='Tạo kịch bản từ nội dung đầu vào',
+              description='Gửi `projectId`, `content` và ảnh đầu vào nếu có. '
+                          'Dùng `id` trả về để đọc tiến độ và kết quả kịch bản.')
     def script(request: ScriptRequest):
         try:
-            return app.state.scripts.create(request)
+            with app.state.animation_edits.lock:
+                app.state.animation_edits.block_conflict(request.projectId)
+                return app.state.scripts.create(request)
+        except EditConflict as error:
+            raise HTTPException(409, str(error))
         except ValueError as error:
             raise HTTPException(422, str(error))
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể tạo tác vụ kịch bản. Hãy kiểm tra máy chủ và thử lại.')
 
-    @app.post('/api/videos', status_code=202)
+    @app.post('/api/videos', status_code=202, tags=[VIDEOS], summary='Tạo video tự động từ nội dung',
+              description='Studio tự chạy các bước từ kịch bản đến MP4. Có thể gửi `scriptId` '
+                          'để dùng kịch bản đã hoàn tất của cùng dự án. Dùng `id` trả về để theo dõi hoặc dừng.')
     def video(request: VideoRequest):
         try:
-            return app.state.videos.view(app.state.videos.create(request)['id'])
-        except RevisionConflict as error:
+            with app.state.animation_edits.lock:
+                app.state.animation_edits.block_conflict(request.projectId)
+                return app.state.videos.view(app.state.videos.create(request)['id'])
+        except (RevisionConflict, EditConflict) as error:
             raise HTTPException(409, str(error))
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy kịch bản đã lưu.')
@@ -265,12 +310,16 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể bắt đầu tạo video. Hãy thử lại.')
 
-    @app.post('/api/script-revisions', status_code=202)
+    @app.post('/api/script-revisions', status_code=202, tags=[SCRIPTS], summary='Tạo bản sửa của kịch bản đã lưu',
+              description='Gửi `baseScriptId` của bản hoàn tất mới nhất và nội dung cần sửa trong `instruction`. '
+                          'AI đọc toàn bộ kịch bản và tự xác định các cảnh bị ảnh hưởng theo mô tả. '
+                          'Theo dõi bản sửa qua `GET /api/scripts/{script_id}` bằng `id` trả về.')
     def revise_script(request: ScriptRevisionRequest):
         # Same lock order as video creation/child submission; no new pipeline can
         # start between checking activity and reserving the script revision job.
-        with app.state.videos.lock, app.state.scripts.lock:
+        with app.state.animation_edits.lock, app.state.videos.lock, app.state.scripts.lock:
             try:
+                app.state.animation_edits.block_conflict(request.projectId)
                 active = ('queued', 'running')
                 for job in job_state(user_storage(), 'videos').list():
                     if job.get('projectId') == request.projectId and job['status'] in active:
@@ -279,7 +328,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
                     if session.get('projectId') == request.projectId and session.get('status') in active:
                         raise RevisionConflict('Chờ sửa phase hoàn tất trước khi sửa kịch bản.')
                 return create_revision(app.state.scripts, request)
-            except RevisionConflict as error:
+            except (RevisionConflict, EditConflict) as error:
                 raise HTTPException(409, str(error))
             except FileNotFoundError:
                 raise HTTPException(404, 'Không tìm thấy kịch bản gốc để sửa.')
@@ -288,7 +337,24 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             except (OSError, RuntimeError):
                 raise HTTPException(503, 'Không thể bắt đầu sửa kịch bản. Hãy thử lại.')
 
-    @app.get('/api/videos/{video_id}')
+    @app.post('/api/animation-edits', status_code=202, tags=[GRAPHICS], summary='Chỉnh sửa HTML animation của video',
+              description='Gửi yêu cầu sửa cho cả video, ID preview hiện tại và các ID ảnh tham chiếu tùy chọn. '
+                          'Theo dõi kết quả qua `animationEdit` trong trạng thái dự án.')
+    def edit_animation(request: AnimationEditRequest):
+        try:
+            return app.state.animation_edits.create(request)
+        except EditConflict as error:
+            raise HTTPException(409, str(error))
+        except FileNotFoundError:
+            raise HTTPException(404, 'Không tìm thấy preview hoặc ảnh tham chiếu của dự án.')
+        except ValueError as error:
+            raise HTTPException(422, str(error))
+        except (OSError, RuntimeError):
+            raise HTTPException(503, 'Không thể bắt đầu chỉnh sửa animation. Hãy thử lại.')
+
+    @app.get('/api/videos/{video_id}', tags=[VIDEOS], summary='Theo dõi tiến độ tạo video và lấy link MP4',
+             description='Đọc `status`, `stage` và các tác vụ con đã được tạo. Khi `status` là `succeeded`, '
+                         'dùng `export.result.videoUrl` để phát hoặc `export.result.downloadUrl` để tải MP4.')
     def get_video(video_id: str):
         checked_id(video_id)
         try:
@@ -296,7 +362,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ video. Bấm Tạo để thử lại.')
 
-    @app.get('/api/scripts/{script_id}')
+    @app.get('/api/scripts/{script_id}', tags=[SCRIPTS], summary='Đọc tiến độ và kết quả kịch bản',
+             description='Dùng `id` trả về khi tạo hoặc sửa kịch bản. '
+                         'Khi `status` là `succeeded`, dùng ID này để tiếp tục tạo đồ họa hoặc video.')
     def get_script(script_id: str):
         checked_id(script_id)
         try:
@@ -304,7 +372,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ kịch bản trên máy chủ. Hãy tạo lại.')
 
-    @app.post('/api/videos/{video_id}/cancel')
+    @app.post('/api/videos/{video_id}/cancel', tags=[VIDEOS], summary='Dừng tác vụ tạo video',
+              description='Gửi yêu cầu dừng bằng ID tác vụ trả về khi gọi `POST /api/videos`.')
     def cancel_video(video_id: str):
         checked_id(video_id)
         try:
@@ -312,7 +381,10 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except FileNotFoundError:
             raise HTTPException(404, 'Không tìm thấy tác vụ video. Bấm Tạo để thử lại.')
 
-    @app.post('/api/images', status_code=201)
+    @app.post('/api/images', status_code=201, tags=[PROJECTS], summary='Tải ảnh minh họa hoặc ảnh tham chiếu',
+              description='Lưu ảnh đầu vào của dự án. Dùng `kind: illustration` cho ảnh minh họa hoặc '
+                          '`kind: reference` cho ảnh tham chiếu. Điền `id` trả về vào `images[].imageId` '
+                          'khi tạo kịch bản hoặc video.')
     def upload_image(request: ImageUpload):
         try:
             return save_image(user_storage(), request)
@@ -321,11 +393,14 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except OSError:
             raise HTTPException(503, 'Không thể lưu ảnh trên máy chủ.')
 
-    @app.get('/api/previews/{snapshot_id}')
+    @app.get('/api/previews/{snapshot_id}', tags=[PREVIEWS], summary='Đọc thông tin bản xem trước animation',
+             description='Xem thời lượng, kích thước và danh sách đoạn đã sẵn sàng trong `phases`.')
     def get_preview(snapshot_id: str):
         return snapshot_record(snapshot_id)[1]
 
-    @app.get('/api/previews/{snapshot_id}/index.html')
+    @app.get('/api/previews/{snapshot_id}/index.html', tags=[PREVIEWS],
+             summary='Mở trình phát HTML của bản xem trước hoàn chỉnh',
+             description='Mở URL trong trình duyệt để phát các đoạn animation theo thứ tự.')
     def preview_playlist(snapshot_id: str):
         directory, _ = snapshot_record(snapshot_id, partial=False)
         path = directory / 'index.html'
@@ -333,7 +408,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy trình phát preview.')
         return FileResponse(path, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
-    @app.get('/api/previews/{snapshot_id}/{filename}')
+    @app.get('/api/previews/{snapshot_id}/{filename}', tags=[PREVIEWS],
+             summary='Mở bản HTML của một đoạn animation',
+             description='Dùng URL từ `phases[].url` trong thông tin bản xem trước.')
     def phase(snapshot_id: str, filename: str):
         path, snapshot = snapshot_record(snapshot_id)
         published = {phase['url'] for phase in snapshot['phases']}
@@ -342,7 +419,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy phase.')
         return FileResponse(path / filename, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
-    @app.get('/api/previews/{snapshot_id}/assets/{asset_path:path}')
+    @app.get('/api/previews/{snapshot_id}/assets/{asset_path:path}', tags=[PREVIEWS],
+             summary='Lấy tệp tài nguyên của bản xem trước',
+             description='Trình phát HTML dùng endpoint này để tải các tệp như ảnh, âm thanh, CSS hoặc JavaScript.')
     def preview_asset(snapshot_id: str, asset_path: str):
         directory, _ = snapshot_record(snapshot_id)
         root = directory / 'assets'
@@ -352,10 +431,21 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy tài nguyên preview.')
         return FileResponse(path, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
 
-    @app.post('/api/exports', status_code=202)
+    @app.post('/api/exports', status_code=202, tags=[EXPORTS], summary='Bắt đầu xuất MP4 từ bản xem trước',
+              description='Gửi `snapshotId` của bản xem trước hoàn chỉnh và `config`. '
+                          'Giữ `id` trả về để theo dõi và tải tệp khi xuất xong.')
     def export(request: ExportRequest):
         try:
-            return app.state.jobs.create(request)
+            with app.state.animation_edits.lock:
+                try:
+                    _, snapshot = preview_record(user_storage(), request.snapshotId)
+                except FileNotFoundError as error:
+                    raise PreviewNotFoundError(request.snapshotId) from error
+                if snapshot.get('projectId'):
+                    app.state.animation_edits.block_conflict(snapshot['projectId'])
+                return app.state.jobs.create(request)
+        except EditConflict as error:
+            raise HTTPException(409, str(error))
         except PreviewNotFoundError:
             raise HTTPException(404, 'Preview không còn trên máy chủ. Hãy tạo lại animation.')
         except (ValueError, KeyError) as error:
@@ -363,7 +453,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể tạo hoặc lưu tác vụ xuất video. Hãy kiểm tra thư mục lưu trữ trên máy chủ và thử lại.')
 
-    @app.get('/api/exports/{job_id}')
+    @app.get('/api/exports/{job_id}', tags=[EXPORTS], summary='Theo dõi tiến độ xuất MP4',
+             description='Khi trạng thái là `succeeded`, phản hồi có `result.videoUrl` và `result.downloadUrl`.')
     def job(job_id: str):
         return read_job(job_id)
 
@@ -378,6 +469,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
                             content_disposition_type='attachment' if download else 'inline')
 
     @app.get('/api/exports/{job_id}/file', response_class=FileResponse,
+             tags=[EXPORTS], summary='Phát hoặc tải tệp MP4 đã xuất',
+             description='Mở URL để phát MP4 hoặc thêm `?download=true` để tải xuống. '
+                         'Hỗ trợ HTTP Range để tua video.',
              responses={200: {'content': {'video/mp4': {'schema': {'type': 'string', 'format': 'binary'}}}},
                         206: {'description': 'Partial MP4 content for HTTP Range requests.'},
                         404: {'description': 'Export or MP4 file not found.'},
@@ -385,16 +479,18 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     def export_file(job_id: str, download: bool = False):
         return video_response(job_id, download)
 
-    @app.get('/api/exports/{job_id}/video', deprecated=True)
+    @app.get('/api/exports/{job_id}/video', deprecated=True, tags=[LEGACY],
+             summary='Phát MP4 qua đường dẫn cũ', description='Dùng `GET /api/exports/{job_id}/file`.')
     def video(job_id: str):
         return video_response(job_id, False)
 
-    @app.get('/api/exports/{job_id}/download', deprecated=True)
+    @app.get('/api/exports/{job_id}/download', deprecated=True, tags=[LEGACY],
+             summary='Tải MP4 qua đường dẫn cũ', description='Dùng `GET /api/exports/{job_id}/file?download=true`.')
     def download(job_id: str):
         return video_response(job_id, True)
 
     # API routes precede static files, so missing API paths never return index.html.
-    @app.api_route('/api/{path:path}', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    @app.api_route('/api/{path:path}', methods=['GET', 'POST', 'PUT', 'DELETE'], include_in_schema=False)
     def missing_api(path: str):
         raise HTTPException(404, 'API không tồn tại.')
 
@@ -402,9 +498,10 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     if dist.is_dir():
         app.mount('/', StaticFiles(directory=dist, html=True), name='frontend')
     else:
-        @app.get('/')
+        @app.get('/', include_in_schema=False)
         def setup():
             return {'message': 'Chạy npm install && npm run build trong frontend/, hoặc dùng Vite ở cổng 5173.'}
+    install_request_docs(app)
     return app
 
 

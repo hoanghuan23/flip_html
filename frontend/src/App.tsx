@@ -33,6 +33,9 @@ import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
 import { useSavedPhaseEdits } from "./usePhaseEdits";
 import { useScriptRevisions } from "./useScriptRevisions";
+import { useAnimationEdits } from "./useAnimationEdits";
+import AnimationEditControl from "./AnimationEditControl";
+import { previewNeedsUpdate } from "./previewState";
 
 export default function App() {
   useStyleCatalog();
@@ -57,7 +60,11 @@ export default function App() {
   const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
   const video = useVideoJobs(notify);
   const revisions = useScriptRevisions(notify);
-  const exporting = useExportJobs(video.busy || revisions.busy || !!project.phaseEditBusy, video.exporting.job);
+  const animationEdit = useAnimationEdits(project);
+  const editing = animationEdit.busy || !!project.phaseEditBusy;
+  const exporting = useExportJobs(video.busy || revisions.busy || editing, video.exporting.job);
+  const canEditAnimation = !!project.snapshot?.renderer?.startsWith("motion-canvas-") &&
+    project.snapshot.complete !== false && !!project.snapshot.phases.length;
   useSavedPhaseEdits(project);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
@@ -205,7 +212,7 @@ export default function App() {
           project={project}
           patch={patch}
           notify={notify}
-          busy={video.busy || revisions.busy}
+          busy={video.busy || revisions.busy || editing}
           onReadingChange={(reading) => setReadingFiles((values) => ({ ...values, [project.id]: reading }))}
         >
           <StageUsage label="Tạo kịch bản" usage={video.tokenUsage?.script} />
@@ -215,7 +222,7 @@ export default function App() {
               project={project}
               selectedId={selectedId}
               onSelect={setSelectedId}
-              locked={video.busy || !!project.phaseEditBusy || exporting.busy || !!readingFiles[project.id]}
+              locked={video.busy || editing || exporting.busy || !!readingFiles[project.id]}
               revisionBusy={revisions.busy}
               revisionError={revisions.error}
               onRevise={revisions.send}
@@ -239,13 +246,14 @@ export default function App() {
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
           stopping={video.stopping}
-          locked={revisions.busy || !!project.phaseEditBusy || (exporting.busy && !video.busy)}
-          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !project.phaseEditBusy && !exporting.busy}
+          locked={revisions.busy || editing || (exporting.busy && !video.busy)}
+          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !editing && !exporting.busy}
           hasScript={!!project.scriptId}
           status={video.status}
           statusError={video.error}
           scenes={project.scenes}
           graphicsJob={video.graphics}
+          imagePreviews={video.busy ? undefined : project.snapshot?.imagePreviews}
           referenceImages={project.referenceImages}
           usage={video.tokenUsage?.images ?? video.tokenUsage?.graphics}
           onGenerate={() => void video.toggle()}
@@ -253,7 +261,11 @@ export default function App() {
         <PreviewPanel
           project={{ ...project, tokenUsage: video.tokenUsage }}
           exporting={exporting}
-          onExport={() => !project.phaseEditBusy && void exporting.create({
+          animationEditing={animationEdit.busy}
+          animationEditControl={canEditAnimation && <AnimationEditControl key={project.id} edit={animationEdit}
+            disabled={video.busy || revisions.busy || exporting.busy || !!project.phaseEditBusy ||
+              !!readingFiles[project.id] || previewNeedsUpdate(project)} />}
+          onExport={() => !editing && void exporting.create({
             ...defaultConfig,
             filename: project.title.replace(/[/\\\u0000\r\n]/g, "-").trim().slice(0, 116).replace(/^\.+$/, "") || defaultConfig.filename,
           })}

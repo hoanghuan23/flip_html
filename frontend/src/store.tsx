@@ -19,7 +19,7 @@ export interface State {
 }
 type Action =
   | { type: "patch"; id: string; patch: Partial<ProjectDraft>;
-      guard?: { videoJobId?: string; scriptId?: string; requestId?: string; sourceSignature?: string } }
+      guard?: { videoJobId?: string; scriptId?: string; snapshotId?: string; requestId?: string; sourceSignature?: string } }
   | { type: "add"; project: ProjectDraft }
   | { type: "recover"; projects: ProjectDraft[] }
   | { type: "open" | "delete"; id: string };
@@ -110,6 +110,7 @@ export function reducer(state: State, action: Action): State {
         p.id === action.id && (!action.guard ||
           ((action.guard.videoJobId === undefined || p.videoJobId === action.guard.videoJobId) &&
            (action.guard.scriptId === undefined || p.scriptId === action.guard.scriptId) &&
+           (action.guard.snapshotId === undefined || p.snapshot?.id === action.guard.snapshotId) &&
            (action.guard.requestId === undefined || p.pendingScriptRevision?.requestId === action.guard.requestId) &&
            (action.guard.sourceSignature === undefined || scriptSourceSignature(p) === action.guard.sourceSignature)))
           ? { ...p, ...action.patch, updatedAt: new Date().toISOString() }

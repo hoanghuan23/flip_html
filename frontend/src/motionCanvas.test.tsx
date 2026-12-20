@@ -20,22 +20,28 @@ it('loads the Data Visualization thumbnail', () => {
   expect(getStyle('data-visualization').previewUrl).toBeTruthy();
 });
 
-it('displays completed PNGs in section two while other images are generating', () => {
+it('displays completed PNGs together in section two while other images are generating', () => {
   const scenes = [{id: '1', name: 'Cảnh 1', narration: '', description: '', duration: 2},
     {id: '2', name: 'Cảnh 2', narration: '', description: '', duration: 2}];
   const url = `/api/graphics/${'a'.repeat(32)}/previews/${'b'.repeat(64)}.png`;
+  const alternateUrl = `/api/graphics/${'a'.repeat(32)}/previews/${'c'.repeat(64)}.png`;
+  const cloud = {id: 'cloud', assetId: 'cloud', name: 'Mây', category: 'object', pose: 'default',
+    transparent: true, width: 100, height: 100, sha256: 'b'.repeat(64), url};
   const html = renderToStaticMarkup(<StylePicker {...props} busy scenes={scenes} graphicsJob={{
     id: 'a'.repeat(32), projectId: props.projectId, status: 'running', stage: 'images',
-    completed: 1, total: 2, error: null, result: null, previews: [
-      {id: '1', name: 'Cảnh 1', complete: true, assets: [{id: 'cloud', assetId: 'cloud', name: 'Mây',
-        category: 'object', pose: 'default', transparent: true, width: 100, height: 100, sha256: 'b'.repeat(64), url}]},
-      {id: '2', name: 'Cảnh 2', complete: false, assets: []},
+    completed: 2, total: 3, error: null, result: null, previews: [
+      {id: '1', name: 'Cảnh 1', complete: true, assets: [cloud]},
+      {id: '2', name: 'Cảnh 2', complete: false, assets: [cloud,
+        { ...cloud, id: 'cloud--pose-1', pose: 'Góc nhìn bên', sha256: 'c'.repeat(64), url: alternateUrl }]},
     ],
   }}/>);
-  expect(html).toContain('Ảnh PNG theo phase');
-  expect(html).toContain('aria-label="Thu gọn ảnh PNG theo phase"');
-  expect(html).toContain(`src="${url}"`);
-  expect(html).toContain('Các PNG sẽ xuất hiện khi tạo xong');
+  expect(html).toContain('aria-label="Thu gọn ảnh thành phần"');
+  expect(html.split(`src="${url}"`)).toHaveLength(2);
+  expect(html).toContain(`src="${alternateUrl}"`);
+  expect(html).toContain('>2 ảnh<');
+  expect(html).toContain('Đang tạo ảnh…');
+  expect(html).not.toContain('Cảnh 1');
+  expect(html).not.toContain('Cảnh 2');
 });
 
 it.each(['art-svg', 'data-visualization'])('%s supports PNG assets', (style) => {

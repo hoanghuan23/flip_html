@@ -1,6 +1,7 @@
 """The only public entry points for evidence-backed 2D style learning."""
 from fastapi import HTTPException
 
+from .api_docs import SKILL_IMPROVEMENTS
 from .phase_edits import EditConflict, checked_id
 from .skill_improvements import OpenImprovement, ImprovementMessage, ImprovementRevision
 
@@ -18,18 +19,29 @@ def install_skill_improvement_routes(app):
         except (OSError, RuntimeError):
             raise HTTPException(503, 'Không thể đọc hoặc lưu cải tiến Skill. Hãy thử lại.')
 
-    @app.post('/api/skill-improvements', status_code=202)
+    @app.post('/api/skill-improvements', status_code=202, tags=[SKILL_IMPROVEMENTS],
+              summary='Mở phiên phân tích để cải tiến Skill phong cách',
+              description='Gửi `projectId` và `snapshotId` của bản animation Motion Canvas 2D hoàn chỉnh '
+                          'thuộc phong cách được hỗ trợ. Dùng `id` trả về để đọc phiên.')
     def open_improvement(request: OpenImprovement):
         return perform(lambda: app.state.skill_improvements.open(request))
 
-    @app.get('/api/skill-improvements/{session_id}')
+    @app.get('/api/skill-improvements/{session_id}', tags=[SKILL_IMPROVEMENTS],
+             summary='Đọc tiến độ, phân tích và hội thoại cải tiến Skill',
+             description='Lấy `revision` và `analysis.id` mới nhất trước khi gửi yêu cầu. '
+                         'Nếu `outdated` là `true`, hãy phân tích lại.')
     def get_improvement(session_id: str):
         return perform(lambda: app.state.skill_improvements.view(checked_id(session_id)))
 
-    @app.post('/api/skill-improvements/{session_id}/messages', status_code=202)
+    @app.post('/api/skill-improvements/{session_id}/messages', status_code=202, tags=[SKILL_IMPROVEMENTS],
+              summary='Trao đổi với AI về kết quả phân tích phong cách',
+              description='Gửi `text`, `revision` và `analysisId` hiện tại cùng `requestId` cho lượt trao đổi. '
+                          'Đọc lại phiên để theo dõi kết quả.')
     def message(session_id: str, request: ImprovementMessage):
         return perform(lambda: app.state.skill_improvements.submit(checked_id(session_id), request))
 
-    @app.post('/api/skill-improvements/{session_id}/reanalyze', status_code=202)
+    @app.post('/api/skill-improvements/{session_id}/reanalyze', status_code=202, tags=[SKILL_IMPROVEMENTS],
+              summary='Phân tích lại bản xem trước mới nhất',
+              description='Gửi `revision` hiện tại và `requestId` mới khi bản phân tích đã cũ hoặc cần tạo lại.')
     def reanalyze(session_id: str, request: ImprovementRevision):
         return perform(lambda: app.state.skill_improvements.submit(checked_id(session_id), request, reanalyze=True))

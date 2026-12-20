@@ -100,7 +100,8 @@ def load_review_images(output, script, *, complete=False, digest=None):
         info = validate_png(data, transparent=asset['transparent'])
         if info['size'] != row['size']:
             raise ValueError('Kích thước PNG thành phần đã thay đổi.')
-        result[aid] = (source, {**info, 'resumed': True, 'file': row['file'], 'sha256': row['sha256']})
+        result[aid] = (source, {**info, 'resumed': True, 'file': row['file'], 'sha256': row['sha256'],
+                                'recipe': row.get('recipe')})
     if complete and result.keys() != expected.keys():
         raise ValueError('Cần đủ PNG thành phần của tất cả phase trước khi xác nhận.')
     return result

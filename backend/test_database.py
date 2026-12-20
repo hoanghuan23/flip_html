@@ -270,6 +270,51 @@ class DatabaseTests(unittest.TestCase):
         with patch('backend.state.owner', return_value='binh'):
             self.assertIsNone(published_artifact(self.root, export.hex, 'mp4'))
 
+    def test_animation_edit_selects_script_assets_and_preview_in_one_transaction(self):
+        from backend.state import PgState, selected_version
+        from backend.jobs import now
+        from backend.test_motion_canvas import short_script
+
+        database.migrate()
+        keys = [uuid.uuid4().hex for _ in range(4)]
+        base_script, base_preview, edited_script, edit_id = keys
+        for root, key, filename in (('scripts', base_script, 'kich_ban.json'), ('scripts', edited_script, 'kich_ban.json'),
+                                    ('previews', base_preview, 'snapshot.json'), ('previews', edit_id, 'snapshot.json')):
+            directory = self.root / root / key
+            directory.mkdir(parents=True)
+            (directory / filename).write_text(json.dumps(short_script()), encoding='utf-8')
+            if root == 'previews':
+                (directory / 'index.html').write_text('<html></html>', encoding='utf-8')
+                (directory / 'kich_ban.json').write_text(json.dumps(short_script()), encoding='utf-8')
+        (self.root / 'previews' / edit_id / 'png_assets.json').write_text('{"assets":[{"id":"CLOUD"}]}', encoding='utf-8')
+        def job(key, **fields):
+            return {'id': key, 'projectId': 'animation-edit', 'createdAt': now(), 'updatedAt': now(),
+                    'status': 'succeeded', 'stage': 'completed', **fields}
+        def snapshot(key, script_id):
+            return {'id': key, 'projectId': 'animation-edit', 'scriptId': script_id, 'complete': True}
+
+        scripts = PgState(self.root, 'scripts', 'an')
+        graphics = PgState(self.root, 'graphics', 'an')
+        edits = PgState(self.root, 'animation_edits', 'an')
+        scripts.write(base_script, job(base_script))
+        graphics.write(base_preview, job(base_preview, result=snapshot(base_preview, base_script)))
+        edits.write(edit_id, job(edit_id, status='running', stage='saving'))
+        edited = job(edit_id, baseSnapshotId=base_preview, baseScriptId=base_script, instruction='Sửa đám mây',
+                     snapshot=snapshot(edit_id, edited_script), scriptJob=job(edited_script, baseScriptId=base_script))
+        with patch.object(edits, 'publish_snapshot', side_effect=ValueError('fixture failure')):
+            with self.assertRaisesRegex(ValueError, 'fixture failure'):
+                edits.write(edit_id, edited)
+        with patch('backend.state.owner', return_value='an'):
+            self.assertEqual(selected_version(self.root, 'animation-edit', 'script')['id'].hex, base_script)
+            self.assertEqual(selected_version(self.root, 'animation-edit', 'preview')['id'].hex, base_preview)
+            self.assertEqual(edits.read(edit_id)['status'], 'running')
+            with self.assertRaises(FileNotFoundError):
+                scripts.read(edited_script)
+            edits.write(edit_id, edited)
+            self.assertEqual(selected_version(self.root, 'animation-edit', 'script')['id'].hex, edited_script)
+            self.assertEqual(selected_version(self.root, 'animation-edit', 'preview')['id'].hex, edit_id)
+            self.assertEqual(selected_version(self.root, 'animation-edit', 'assets')['job_id'].hex, edit_id)
+
     def test_each_user_runs_with_own_key_and_sees_only_own_data(self):
         with self.start() as client:
             shown = self.save_key(client, 'an', 'key-cua-an-1111')

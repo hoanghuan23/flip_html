@@ -12,11 +12,12 @@ from .state import JOB_STATE_COLUMNS, artifact_path, job_state_from_row, owner, 
 from .projects import read_json, records
 
 ACTIVE_STATUSES = ('queued', 'running', 'awaiting_confirmation')
+PROJECT_JOB_KINDS = ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'animation_edits')
 
 
 class ProjectTask(BaseModel):
     id: str
-    type: Literal['video', 'script', 'graphics', 'export', 'phase_edit']
+    type: Literal['video', 'script', 'graphics', 'export', 'phase_edit', 'animation_edit']
     status: str
     stage: str | None = None
     progress: float | None = None
@@ -34,6 +35,7 @@ class ProjectState(BaseModel):
     export: dict[str, Any] | None = None
     lastSuccessfulExport: dict[str, Any] | None = None
     phaseEdit: dict[str, Any] | None = None
+    animationEdit: dict[str, Any] | None = None
     error: str | None = None
 
 
@@ -75,8 +77,14 @@ def get_project_state(storage: Path, project_id: str):
     if database.enabled():
         return postgres_project_state(storage, project_id)
 
+    edits = list(records(storage, 'animation_edits'))
+    committed = {job['id']: job['snapshot'] for job in edits
+                 if job['status'] == 'succeeded' and job.get('snapshot')}
     stored = {kind: list(records(storage, kind))
-              for kind in ('videos', 'scripts', 'graphics', 'phase_edits')}
+              for kind in PROJECT_JOB_KINDS if kind not in ('exports', 'animation_edits')}
+    stored['animation_edits'] = edits
+    stored['scripts'] = [job for job in stored['scripts'] if not job.get('animationEditId')
+                         or committed.get(job['animationEditId'], {}).get('scriptId') == job['id']]
     jobs = {kind: [row for row in rows if row.get('projectId') == project_id]
             for kind, rows in stored.items()}
     graphics_ids = {row['id'] for row in jobs['graphics']}
@@ -96,6 +104,8 @@ def get_project_state(storage: Path, project_id: str):
             snapshot_owners[snapshot['id']] = snapshot['projectId']
         if (snapshot_id is None or snapshot.get('id') != snapshot_id or
                 snapshot.get('projectId', project_id if snapshot_id in graphics_ids else None) != project_id):
+            continue
+        if snapshot.get('animationEditId') and committed.get(snapshot['animationEditId'], {}).get('id') != snapshot_id:
             continue
         snapshots[snapshot_id] = snapshot
         session = sessions.get(snapshot.get('editSessionId'))
@@ -133,13 +143,13 @@ def postgres_project_data(storage, project_id=None):
             "SELECT p.id,p.external_id,p.title,p.updated_at FROM projects p WHERE p.user_id=%s AND p.scope='video'"
             " AND (%s::text IS NULL OR p.external_id=%s) ORDER BY p.updated_at DESC,p.id",
             (owner(storage), project_id, project_id)).fetchall()
-        grouped = {row['id']: {'project': row, 'jobs': {kind: [] for kind in
-                   ('scripts', 'graphics', 'videos', 'exports', 'phase_edits')}, 'selections': {}} for row in projects}
+        grouped = {row['id']: {'project': row, 'jobs': {kind: [] for kind in PROJECT_JOB_KINDS},
+                               'selections': {}} for row in projects}
         if not grouped:
             return []
         for row in db.execute(f'SELECT project_id,kind,{JOB_STATE_COLUMNS} FROM jobs WHERE project_id=ANY(%s)'
                               ' AND kind=ANY(%s) ORDER BY created_at,id',
-                              (list(grouped), ['scripts', 'graphics', 'videos', 'exports', 'phase_edits'])):
+                              (list(grouped), list(PROJECT_JOB_KINDS))):
             grouped[row['project_id']]['jobs'][row['kind']].append(job_state_from_row(row))
         for row in db.execute(
             "SELECT project_id,step_key,id,data,storage_key FROM versions"
@@ -197,6 +207,8 @@ def state_view(storage, project_id, jobs, exports, preview, phase_edit):
                     max(parent.get('updatedAt', '') for parent in parents))):
                 tasks.append((kind, row))
     tasks += [('phase_edit', row) for row in jobs['phase_edits']]
+    edits = jobs.get('animation_edits', [])
+    tasks += [('animation_edit', row) for row in edits]
     tasks.sort(key=lambda item: (item[1].get('updatedAt') or item[1].get('createdAt', ''), item[1]['id']), reverse=True)
 
     active = []
@@ -211,6 +223,9 @@ def state_view(storage, project_id, jobs, exports, preview, phase_edit):
     if phase_edit:
         edit_summary = {key: phase_edit.get(key) for key in
                         ('id', 'revision', 'status', 'stage', 'error', 'operation', 'tokenUsage')}
+    from .animation_edits import animation_edit_summary
+    edit = latest(edits)
     return ProjectState(projectId=project_id, activeTask=active[0] if active else None, activeTasks=active,
                         video=video, script=script, graphics=graphics, preview=preview, export=export,
-                        lastSuccessfulExport=last_successful, phaseEdit=edit_summary, error=error)
+                        lastSuccessfulExport=last_successful, phaseEdit=edit_summary,
+                        animationEdit=animation_edit_summary(edit) if edit else None, error=error)

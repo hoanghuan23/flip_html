@@ -16,6 +16,7 @@ from PIL import Image
 from pydantic import BaseModel, Field, field_validator
 
 from . import models
+from .api_docs import CHARACTER_KITS
 from .image_store import MAX_IMAGE_BYTES, MIME, decode_image
 from .jobs import now
 from .character_kit_studio import KitChat
@@ -129,7 +130,9 @@ def install_style_kit_routes(app, templates):
         except OSError:
             raise HTTPException(503, 'Không thể đọc hoặc lưu bộ kit trên máy chủ. Hãy thử lại.')
 
-    @app.get('/api/styles/{style_id}/kits')
+    @app.get('/api/styles/{style_id}/kits', tags=[CHARACTER_KITS], summary='Liệt kê bộ kit trong thư viện nhân vật',
+             description='Dùng `origin=upload` để xem kit tải lên hoặc `origin=ai` để xem kit do AI tạo. '
+                         'Các phong cách dùng chung thư viện nhân vật.')
     def list_kits(style_id: str, origin: Literal['upload', 'ai'] = 'upload'):
         def read():
             manager = getattr(app.state, 'character_kits', None)
@@ -149,7 +152,9 @@ def install_style_kit_routes(app, templates):
             return {'kits': items}
         return perform(read)
 
-    @app.get('/api/styles/{style_id}/characters')
+    @app.get('/api/styles/{style_id}/characters', tags=[CHARACTER_KITS],
+             summary='Lấy danh sách nhân vật có thể dùng trong kịch bản',
+             description='Trả `id` và `name` của nhân vật có trong danh mục dùng chung.')
     def list_characters(style_id: str):
         def read():
             directory(style_id)
@@ -160,7 +165,10 @@ def install_style_kit_routes(app, templates):
             return {'characters': [{'id': row['id'], 'name': row['name']} for row in rows]}
         return perform(read)
 
-    @app.post('/api/styles/{style_id}/kit-references', status_code=201)
+    @app.post('/api/styles/{style_id}/kit-references', status_code=201, tags=[CHARACTER_KITS],
+              summary='Tải ảnh tham chiếu để tạo tư thế hoặc chuyển động bằng AI',
+              description='Gửi `filename` và `dataUrl` của ảnh PNG, JPG hoặc WebP tĩnh. '
+                          'Dùng `id` trả về làm `kit_id` khi gửi yêu cầu qua `chat`.')
     def upload_reference(style_id: str, request: KitUpload):
         def save():
             directory(style_id)
@@ -170,7 +178,9 @@ def install_style_kit_routes(app, templates):
             return app.state.character_kits.create_reference(style_id, request.filename, raw)
         return perform(save)
 
-    @app.get('/api/styles/{style_id}/kit-sessions')
+    @app.get('/api/styles/{style_id}/kit-sessions', tags=[CHARACTER_KITS],
+             summary='Liệt kê phiên tạo bộ kit bằng AI',
+             description='Mở lại các phiên trong thư viện dùng chung. Phiên mới nhất được trả về trước.')
     def list_kit_sessions(style_id: str):
         def read():
             directory(style_id)
@@ -179,7 +189,9 @@ def install_style_kit_routes(app, templates):
             return {'sessions': sorted(items, key=lambda item: (item['createdAt'], item['id']), reverse=True)}
         return perform(read)
 
-    @app.post('/api/styles/{style_id}/kits', status_code=201)
+    @app.post('/api/styles/{style_id}/kits', status_code=201, tags=[CHARACTER_KITS],
+              summary='Thêm ảnh bộ kit có sẵn vào thư viện',
+              description='Gửi `filename` và `dataUrl` để lưu ảnh gốc vào danh sách kit tải lên.')
     def upload_kit(style_id: str, request: KitUpload):
         def save():
             directory(style_id)
@@ -202,7 +214,8 @@ def install_style_kit_routes(app, templates):
             return item
         return perform(save)
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/name')
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/name', tags=[CHARACTER_KITS], summary='Đổi tên bộ kit',
+              description='Cập nhật tên hiển thị của bộ kit trong thư viện.')
     def rename_kit(style_id: str, kit_id: str, request: KitName):
         def rename():
             manager = getattr(app.state, 'character_kits', None)
@@ -222,7 +235,9 @@ def install_style_kit_routes(app, templates):
                 return item
         return perform(rename)
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/delete')
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/delete', tags=[CHARACTER_KITS],
+              summary='Xóa bộ kit khỏi thư viện',
+              description='Xóa toàn bộ bộ kit cùng dữ liệu làm việc và cập nhật danh mục nhân vật.')
     def delete_kit(style_id: str, kit_id: str):
         def delete():
             manager = getattr(app.state, 'character_kits', None)
@@ -244,37 +259,53 @@ def install_style_kit_routes(app, templates):
                 return {'id': kit_id}
         return perform(delete)
 
-    @app.get('/api/styles/{style_id}/kits/{kit_id}')
+    @app.get('/api/styles/{style_id}/kits/{kit_id}', tags=[CHARACTER_KITS],
+             summary='Xem chi tiết và tiến độ tạo bộ kit',
+             description='Đọc ảnh tham chiếu, trạng thái, hội thoại, tư thế và chuyển động đã tạo. '
+                         'Dùng `canChat` và `canResume` để biết thao tác nào khả dụng.')
     def kit_detail(style_id: str, kit_id: str):
         return perform(lambda: studio(style_id, kit_id).view(style_id, kit_id))
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/name')
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/name', tags=[CHARACTER_KITS],
+              summary='Đổi tên một kết quả trong bộ kit',
+              description='Dùng `outputId` của tư thế hoặc chuyển động muốn đổi tên.')
     def rename_output(style_id: str, kit_id: str, output_id: str, request: KitName):
         return perform(lambda: studio(style_id, kit_id).update_output(style_id, kit_id, output_id, name=request.name))
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/delete')
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/outputs/{output_id}/delete', tags=[CHARACTER_KITS],
+              summary='Ẩn một kết quả khỏi bộ kit trong thư viện',
+              description='Loại tư thế hoặc chuyển động đã chọn khỏi danh sách hiển thị trong thư viện.')
     def delete_output(style_id: str, kit_id: str, output_id: str):
         def remove():
             studio(style_id, kit_id).update_output(style_id, kit_id, output_id, hidden=True)
             return {'id': kit_id, 'outputId': output_id}
         return perform(remove)
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/chat', status_code=202)
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/chat', status_code=202, tags=[CHARACTER_KITS],
+              summary='Yêu cầu AI tạo tư thế hoặc chuyển động cho nhân vật',
+              description='Mô tả kết quả cần tạo trong `text`. Có thể gửi `basePresetId` để dùng một tư thế '
+                          'đã có làm tham chiếu. Đọc lại chi tiết bộ kit để xem tiến độ.')
     def chat_kit(style_id: str, kit_id: str, request: KitChat):
         return perform(lambda: studio(style_id, kit_id).chat(style_id, kit_id, request))
 
-    @app.post('/api/styles/{style_id}/kits/{kit_id}/resume', status_code=202)
+    @app.post('/api/styles/{style_id}/kits/{kit_id}/resume', status_code=202, tags=[CHARACTER_KITS],
+              summary='Chạy lại lượt tạo bộ kit bị lỗi hoặc gián đoạn',
+              description='Dùng khi chi tiết bộ kit có `canResume: true`.')
     def resume_kit(style_id: str, kit_id: str):
         return perform(lambda: studio(style_id, kit_id).resume(style_id, kit_id))
 
-    @app.get('/api/styles/{style_id}/kits/{kit_id}/files/{relative:path}')
+    @app.get('/api/styles/{style_id}/kits/{kit_id}/files/{relative:path}', tags=[CHARACTER_KITS],
+             summary='Mở một tệp kết quả của bộ kit',
+             description='Dùng URL từ chi tiết bộ kit để mở tệp được trả về, ví dụ ảnh tư thế hoặc GIF chuyển động.')
     def kit_file(style_id: str, kit_id: str, relative: str):
         def serve():
             path = studio(style_id, kit_id).file(style_id, kit_id, relative)
             return FileResponse(path, headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
         return perform(serve)
 
-    @app.get('/api/styles/{style_id}/kits/{kit_id}/image')
+    @app.get('/api/styles/{style_id}/kits/{kit_id}/image', tags=[CHARACTER_KITS],
+             summary='Mở ảnh đại diện của bộ kit',
+             description='Trả ảnh tải lên, ảnh tham chiếu hoặc ảnh xem trước tùy theo nguồn của bộ kit.')
     def kit_image(style_id: str, kit_id: str):
         def image():
             metadata, item = read_item(style_id, kit_id)

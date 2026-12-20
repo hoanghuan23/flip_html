@@ -38,6 +38,41 @@ class ApiTests(unittest.TestCase):
         (directory / 'snapshot.json').write_text(json.dumps(snapshot))
         return snapshot
 
+    def test_swagger_groups_public_operations_by_workflow(self):
+        response = self.client.get('/openapi.json')
+        self.assertEqual(response.status_code, 200)
+        schema = response.json()
+        tags = {tag['name'] for tag in schema['tags']}
+        self.assertNotIn('/api/{path}', schema['paths'])
+        self.assertEqual(schema['paths']['/api/style-config']['get']['tags'], ['Phong cách đồ họa'])
+        self.assertEqual(schema['paths']['/api/style-drafts']['post']['tags'], ['Tạo và chỉnh sửa phong cách'])
+        self.assertEqual(schema['paths']['/api/videos']['post']['tags'], ['Tạo video tự động'])
+        visible_tags = set()
+        for path, methods in schema['paths'].items():
+            for method, operation in methods.items():
+                with self.subTest(path=path, method=method):
+                    self.assertEqual(len(operation.get('tags', [])), 1)
+                    self.assertTrue(operation.get('summary'))
+                    self.assertTrue(operation.get('description'))
+                    for parameter in operation.get('parameters', []):
+                        self.assertTrue(parameter.get('description'), parameter['name'])
+                    if 'requestBody' in operation:
+                        body = operation['requestBody']['content']['application/json']
+                        self.assertTrue(body['examples'])
+                        model_name = body['schema']['$ref'].rsplit('/', 1)[-1]
+                        fields = schema['components']['schemas'][model_name]['properties']
+                        for name, field in fields.items():
+                            self.assertTrue(field.get('description'), name)
+                    visible_tags.update(operation['tags'])
+        self.assertEqual(visible_tags, tags)
+        video_body = schema['paths']['/api/videos']['post']['requestBody']['content']['application/json']
+        self.assertNotIn('scriptId', video_body['examples']['text']['value'])
+        self.assertIn('@image_1', video_body['examples']['image']['value']['content'])
+        self.assertIn('scriptId', video_body['examples']['script']['value'])
+        revision_body = schema['paths']['/api/script-revisions']['post']['requestBody']['content']['application/json']
+        self.assertEqual(set(revision_body['examples']['edit']['value']),
+                         {'projectId', 'baseScriptId', 'requestId', 'instruction'})
+
     def test_graphics_validation_keeps_existing_preview_and_export_routes(self):
         snapshot = self.preview()
         self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)

@@ -7,7 +7,7 @@ import re
 from . import database
 from .scripts import project_script
 from .output_paths import output_id, resolve_output
-from .state import job_state
+from .state import animation_edit_published, job_state
 
 
 def read_json(path):
@@ -86,7 +86,8 @@ def list_projects(storage: Path):
             manifest = directory / 'preview.json'
         snapshot = read_json(manifest)
         snapshot_id = output_id(directory)
-        if snapshot.get('id') != snapshot_id or not snapshot.get('phases'):
+        if (snapshot.get('id') != snapshot_id or not snapshot.get('phases')
+                or not animation_edit_published(storage, snapshot, artifact='id')):
             continue
         project_id = snapshot.get('projectId') or graphics.get(snapshot_id, {}).get('projectId')
         updated_at = datetime.fromtimestamp(manifest.stat().st_mtime, timezone.utc).isoformat()

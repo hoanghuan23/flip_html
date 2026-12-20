@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Play, Pause, Film, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
 import { type ProjectDraft } from "./types";
@@ -12,13 +12,16 @@ import SkillImprovementChat from "./SkillImprovementChat";
 import { getStyle } from "./styleCatalog";
 import { improvementStyles } from "./useSkillImprovements";
 
-export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false }: {
+export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false,
+  animationEditControl, animationEditing = false }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
   exporting: ExportState;
   onExport?: () => void;
   queued?: boolean;
+  animationEditControl?: ReactNode;
+  animationEditing?: boolean;
 }) {
   useStyleCatalog();
   const snapshot = project.snapshot;
@@ -42,7 +45,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
     ? "Cần có bản HTML animation hoàn chỉnh để cải tiến Skill."
     : previewBusy ? "Chờ quá trình tạo video hoàn tất."
-    : project.phaseEditBusy ? "Chờ chỉnh sửa phase hoàn tất." : undefined;
+    : project.phaseEditBusy || animationEditing ? "Chờ chỉnh sửa animation hoàn tất." : undefined;
 
   useEffect(() => {
     setPlaying(false); setTime(0); setPhaseIndex(0);
@@ -128,6 +131,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bản preview này thuộc phiên bản trước. Bấm “Tạo” ở mục 2 để cập nhật.</span>
       </div>}
+      {animationEditControl && <div className={s.animationEditToolbar}>{animationEditControl}</div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>
         <h3>Sân khấu đang chờ câu chuyện của bạn</h3>
@@ -183,7 +187,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           title={skillBlocked} aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
           <Sparkles size={16} />Cải tiến Skill
         </button>}
-        disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại." : exportBlockReason(project)} />
+        disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại."
+          : animationEditing ? "Chờ chỉnh sửa animation hoàn tất trước khi xuất video." : exportBlockReason(project)} />
       {skillChatOpen && supportsImprovement && snapshot && <SkillImprovementChat key={`${project.id}-${snapshot.rootSnapshotId ?? snapshot.id}`}
         projectId={project.id} snapshotId={snapshot.id}
         styleName={getStyle(snapshot.styleId ?? project.styleId).name} disabledReason={skillBlocked}

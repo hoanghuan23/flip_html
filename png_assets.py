@@ -592,7 +592,7 @@ class PNGAssetLibrary:
         self.context = style_context or {}
         self.progress = on_progress or (lambda *args: None)
 
-    def prepare(self, *, on_asset=None):
+    def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None):
         from asset_review import MANIFEST, load_review_images
         self.output.mkdir(parents=True, exist_ok=True)
         from character_composition import prepare_composition
@@ -613,7 +613,12 @@ class PNGAssetLibrary:
                       if specs and review_path.exists() else [])
         same_recipes = {row['id']: row.get('recipe') for row in saved_rows} == recipes
         reviewed = (load_review_images(self.output, self.script, complete=True)
-                    if specs and not changed_images and same_recipes and on_asset is None and review_path.exists() else {})
+                    if reuse_reviewed is None and specs and not changed_images and same_recipes
+                    and on_asset is None and review_path.exists() else {})
+        reused = {} if reuse_reviewed is None else {
+            aid: reuse_reviewed[aid] for aid in recipes
+            if aid in reuse_reviewed and recipes[aid] == reuse_reviewed[aid][1]['recipe']}
+        edit_references = edit_references or {}
         review_rows = {}
 
         def save_review():
@@ -643,8 +648,15 @@ class PNGAssetLibrary:
         total = len(recipes)
         self.progress('images', 0, total)
         generator = None
-        if not reviewed and any('illustration_number' not in asset for asset in specs):
+        if not reviewed and any('illustration_number' not in asset and (
+                set(asset['asset_ids']).intersection(redraw)
+                or any(aid not in reused for aid in [asset['id'], *(pose['id'] for pose in asset['poses'])]))
+                for asset in specs):
             generator = _preview_generator(self.output)
+
+        def references_for(asset, identity=None):
+            requested = [path for aid in asset['asset_ids'] for path in edit_references.get(aid, [])]
+            return list(dict.fromkeys([*requested, *([identity] if identity else []), *visual_references]))[:5]
 
         def render(asset, pose, aid, identity):
             if 'illustration_number' in asset:
@@ -656,10 +668,12 @@ class PNGAssetLibrary:
                 return path, info
             if reviewed:
                 return reviewed[aid]
+            if aid in reused and not set(asset['asset_ids']).intersection(redraw):
+                return reused[aid]
 
             prompt = asset_prompt(self.script, asset, pose, self.context)
             try:
-                refs = ([identity] if identity else []) + visual_references
+                refs = references_for(asset, identity)
                 # Older character recipes allowed contact props to be painted in.
                 legacy = []
                 if (asset['category'] != 'character' and not asset.get('separate_layer')
@@ -667,7 +681,7 @@ class PNGAssetLibrary:
                     legacy.append(legacy_asset_prompt(self.script, asset, pose, self.context))
                 return generator.generate(prompt, transparent=asset['transparent'],
                                           requested_size=[asset['width'], asset['height']],
-                                          reference_images=refs[:5], legacy_prompts=legacy)
+                                          reference_images=refs, legacy_prompts=legacy)
             except ImageServiceError:
                 raise
             except ValueError as error:
@@ -725,7 +739,8 @@ class PNGAssetLibrary:
                                                or 'Remove occupants and independently supplied objects from this layer.')
                 generator = generator or _preview_generator(self.output)
                 path, _ = generator.generate(prompt, transparent=spec['transparent'],
-                                              requested_size=row['display_size'], reference_images=[])
+                                              requested_size=row['display_size'],
+                                              reference_images=references_for(spec) if edit_references else [])
                 data = path.read_bytes()
                 info = validate_png(data, transparent=spec['transparent'])
                 sha = hashlib.sha256(data).hexdigest()

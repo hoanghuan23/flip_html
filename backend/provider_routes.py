@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from . import database
+from .api_docs import PROVIDERS
 from .state import default_user
 from .users import PROVIDER, current_user, endpoints, seal
 
@@ -34,7 +35,8 @@ def install_provider_routes(app):
             raise HTTPException(409, 'Cần đặt AGENT_DATABASE_URL để lưu cấu hình provider theo user.')
         return current_user.get() or default_user()
 
-    @app.get('/api/provider-configs')
+    @app.get('/api/provider-configs', tags=[PROVIDERS], summary='Xem cấu hình AI và danh sách máy chủ cho phép',
+             description='Xem các model đã lưu, endpoint có thể chọn và bốn ký tự cuối của API key.')
     def list_configs():
         owner = user()
         with database.pool().connection() as db:
@@ -43,7 +45,10 @@ def install_provider_routes(app):
         # Danh sách gồm cả cấu hình user lưu ở agent khác trong cùng database.
         return {'configs': [show(row) for row in rows], 'provider': PROVIDER, 'endpoints': sorted(endpoints())}
 
-    @app.post('/api/provider-configs', status_code=201)
+    @app.post('/api/provider-configs', status_code=201, tags=[PROVIDERS],
+              summary='Lưu cấu hình model và API key',
+              description='Chọn `endpointId` từ danh sách máy chủ cho phép. Đặt `agentId` là `video`, `style` '
+                          'hoặc `character` để áp dụng cho một agent, hoặc để trống để dùng chung.')
     def create_config(request: ProviderConfigRequest):
         owner, key = user(), request.apiKey.get_secret_value().strip()
         if request.endpointId not in endpoints():
@@ -69,7 +74,8 @@ def install_provider_routes(app):
                 (config_id, owner, request.agentId, PROVIDER, request.name, request.model, request.endpointId, sealed, key[-4:],
                  request.isDefault)).fetchone())
 
-    @app.delete('/api/provider-configs/{config_id}', status_code=204)
+    @app.delete('/api/provider-configs/{config_id}', status_code=204, tags=[PROVIDERS],
+                summary='Xóa cấu hình AI đã lưu', description='Dùng `id` lấy từ danh sách cấu hình.')
     def delete_config(config_id: uuid.UUID):
         owner = user()
         with database.pool().connection() as db:

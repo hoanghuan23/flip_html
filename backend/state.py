@@ -1,4 +1,5 @@
 """Persistent job state, version publication, and disk artifact lookup."""
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -9,7 +10,8 @@ import uuid
 from . import database
 from .output_paths import output_id, resolve_output
 
-KINDS = {kind: 'video' for kind in ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements')}
+KINDS = {kind: 'video' for kind in ('scripts', 'graphics', 'videos', 'exports', 'phase_edits',
+                                   'animation_edits', 'skill_improvements')}
 KINDS.update(style_drafts='style', character_kits='character')
 STATUS = {'queued': 'queued', 'running': 'running', 'awaiting_confirmation': 'waiting_for_user',
           'idle': 'idle', 'uploaded': 'idle', 'succeeded': 'completed', 'rejected': 'rejected',
@@ -54,6 +56,17 @@ def load(path):
         return None
 
 
+def animation_edit_published(storage, data, *, artifact):
+    edit_id = data.get('animationEditId')
+    if not edit_id:
+        return True
+    if not output_id(edit_id):
+        return False
+    job = load(Path(storage) / 'animation_edits' / edit_id / 'job.json') or {}
+    result = job.get('snapshot') or {}
+    return job.get('status') == 'succeeded' and result.get(artifact) == data.get('id')
+
+
 class FileState:
     def __init__(self, storage, kind):
         self.root = Path(storage) / kind
@@ -62,27 +75,38 @@ class FileState:
         return resolve_output(self.root, job_id) / 'job.json'
 
     def read(self, job_id):
-        return json.loads(self.path(job_id).read_text(encoding='utf-8'))
+        data = json.loads(self.path(job_id).read_text(encoding='utf-8'))
+        if self.root.name == 'scripts' and not animation_edit_published(self.root.parent, data, artifact='scriptId'):
+            raise FileNotFoundError(job_id)
+        return data
 
     def write(self, job_id, data):
         path = self.path(job_id)
+        payload = json.dumps({key: value for key, value in data.items() if key != 'storageStatus'},
+                             ensure_ascii=False, indent=2)
+        if self.root.name == 'animation_edits':
+            from image_asset_generator import atomic_write
+            atomic_write(path, payload.encode('utf-8'))
+            return
         temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps({key: value for key, value in data.items() if key != 'storageStatus'},
-                                        ensure_ascii=False, indent=2), encoding='utf-8')
+        temporary.write_text(payload, encoding='utf-8')
         temporary.replace(path)
 
     def exists(self, job_id):
         return self.path(job_id).is_file()
 
     def list(self):
-        return [json.loads(path.read_text(encoding='utf-8')) for path in self.root.glob('*/job.json')]
+        rows = (json.loads(path.read_text(encoding='utf-8')) for path in self.root.glob('*/job.json'))
+        return [data for data in rows if self.root.name != 'scripts'
+                or animation_edit_published(self.root.parent, data, artifact='scriptId')]
 
     def records(self):
         """Như list, nhưng bỏ qua thư mục hỏng hoặc sai tên."""
         for path in self.root.glob('*/job.json'):
             data = load(path) if output_id(path.parent) else None
             if isinstance(data, dict) and data.get('id') == output_id(path.parent):
-                yield data
+                if self.root.name != 'scripts' or animation_edit_published(self.root.parent, data, artifact='scriptId'):
+                    yield data
 
     def hand_off(self, job_id, directory):
         """Tiến trình con đọc thẳng job.json."""
@@ -169,7 +193,7 @@ class PgState:
 
     records = list
 
-    def write(self, job_id, data):
+    def write(self, job_id, data, *, connection=None):
         from psycopg.types.json import Json, Jsonb
         key = uuid.UUID(job_id)
         status = data.get('storageStatus') or STATUS[data.get('status', 'idle')]
@@ -177,7 +201,7 @@ class PgState:
         progress = data.get('progress')
         progress = progress if type(progress) in (int, float) and 0 <= progress <= 100 else None
         updated = moment(data.get('updatedAt'))
-        with database.pool().connection() as db:
+        with (nullcontext(connection) if connection is not None else database.pool().connection()) as db:
             current = db.execute('SELECT project_id, user_id, kind FROM jobs WHERE id = %s', (key,)).fetchone()
             if current and (current['user_id'], current['kind']) != (self.user, self.kind):
                 raise FileNotFoundError(job_id)
@@ -394,6 +418,17 @@ class PgState:
                         if message.get('id') == operation.get('id')), '')
         self.publish_snapshot(db, project, key, data['snapshot'], expected=ids[-2], note=request)
 
+    def publish_animation_edits(self, db, project, key, job_id, data):
+        snapshot = data.get('snapshot')
+        if data.get('status') != 'succeeded' or not snapshot:
+            return
+        if (not self.script_is_selected(db, project, data['baseScriptId']) or
+                not self.may_select(db, project, 'preview', key, expected=data['baseSnapshotId'])):
+            raise ValueError('Kịch bản hoặc preview đã thay đổi trong lúc chỉnh sửa.')
+        script = data['scriptJob']
+        PgState(self.storage, 'scripts', self.user).write(script['id'], script, connection=db)
+        self.publish_snapshot(db, project, key, snapshot, expected=data['baseSnapshotId'], note=data['instruction'])
+
     def publish_exports(self, db, project, key, job_id, data):
         if data.get('status') == 'succeeded':
             self.version(db, project, 'export', {name: data.get(name) for name in ('config', 'duration', 'width', 'height')},
@@ -536,7 +571,10 @@ def preview_record(storage, snapshot_id, *, partial=False):
     manifest = root / 'snapshot.json'
     if partial and not manifest.is_file():
         manifest = root / 'preview.json'
-    return root, json.loads(manifest.read_text(encoding='utf-8'))
+    snapshot = json.loads(manifest.read_text(encoding='utf-8'))
+    if not animation_edit_published(storage, snapshot, artifact='id'):
+        raise FileNotFoundError(snapshot_id)
+    return root, snapshot
 
 
 def published_artifact(storage, version_id, role):
@@ -557,7 +595,10 @@ def published_artifact(storage, version_id, role):
 
 def screenplay_bytes(storage, script_id):
     if not database.enabled():
-        return (resolve_output(Path(storage) / 'scripts', script_id) / 'kich_ban.json').read_bytes()
+        directory = resolve_output(Path(storage) / 'scripts', script_id)
+        if not animation_edit_published(storage, load(directory / 'job.json') or {}, artifact='scriptId'):
+            raise FileNotFoundError(script_id)
+        return (directory / 'kich_ban.json').read_bytes()
     if not output_id(script_id):
         raise FileNotFoundError(script_id)
     with database.pool().connection() as db:

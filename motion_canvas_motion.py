@@ -371,7 +371,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     from image_asset_generator import atomic_write
     from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
     output = Path(output)
-    errors = validate(script)
+    errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if errors:
         raise ValueError('Kịch bản không hợp lệ: ' + '; '.join(errors))
     if not style_context:
