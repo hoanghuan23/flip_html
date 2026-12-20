@@ -1,14 +1,14 @@
 # Thiết kế PostgreSQL của Agent Video
 
-[DDL](schema.sql) ghi các migration theo thứ tự áp dụng. [ERD](ERD.drawio) thể hiện schema 13 bảng sau khi [gộp liên kết vào `jobs`](../../backend/migrations/video/0002_merge_job_links.sql). [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, thay schema và cấu hình kết nối.
+[DDL](schema.sql) ghi các migration theo thứ tự áp dụng. [ERD](ERD.drawio) thể hiện schema 10 bảng sau khi [tinh giản lưu phiên bản](../../backend/migrations/video/0003_simplify_versions.sql). [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, thay schema và cấu hình kết nối.
 
 ## Luồng dữ liệu
 
 Frontend giữ bản nháp nội dung, thiết lập giao diện và danh sách dự án đã ẩn trong `localStorage`. Khi người dùng gửi nội dung hoặc ảnh, API tạo dự án theo mã frontend và chủ sở hữu. Mỗi lần tạo video liên kết với các job kịch bản, đồ họa và MP4 thực tế, kể cả khi dùng lại kịch bản đã có. Các API lấy danh sách dự án, lấy trạng thái và SSE cùng đọc dữ liệu đã ghi nhận từ PostgreSQL.
 
-Kịch bản giữ dữ liệu đầu vào, metadata tham chiếu ảnh, bản phân tích dùng lại và JSON kịch bản đầy đủ. Sửa kịch bản tạo phiên bản mới. Đồ họa có thể dừng ở bước duyệt PNG, sau đó tạo preview từng phần và cuối cùng công bố bundle HTML hoàn chỉnh. Preview hoàn chỉnh ghi các ảnh và cảnh đã dùng. Khi sửa cảnh, bản mới liên kết với preview trước đó. Mỗi lần xuất MP4 trỏ đến preview đã công bố cụ thể.
+Kịch bản giữ dữ liệu đầu vào, metadata tham chiếu ảnh, bản phân tích dùng lại và JSON kịch bản đầy đủ. Sửa kịch bản tạo phiên bản mới. Đồ họa có thể dừng ở bước duyệt PNG, sau đó tạo preview từng phần và cuối cùng công bố bundle HTML hoàn chỉnh. Nội dung từng cảnh nằm trong bundle preview. Phiên sửa giữ ID preview gốc, các ID preview đã tạo và hội thoại. Mỗi job xuất MP4 giữ ID preview đã công bố cụ thể.
 
-Trong PostgreSQL, selection là con trỏ đến phiên bản đang dùng của từng bước hoặc phần. Bản hoàn thành cũ đến muộn có thể vào lịch sử nhưng không đẩy lùi selection. Một bản sửa dựa trên preview không còn được chọn có thể tạo phiên bản lịch sử. Khi vừa tạo kịch bản mới, preview và MP4 cũ vẫn truy xuất được theo ID của chúng. API chọn bản xuất thành công gần nhất còn file để người dùng có thể phát khi lần xuất mới thất bại. Backend dùng thời gian tạo và ID để so thứ tự, không dùng thời gian sửa thư mục.
+Trong PostgreSQL, `versions.is_current` đánh dấu phiên bản đang dùng của từng bước hoặc phần. Chỉ mục unique có điều kiện giới hạn mỗi nhóm còn một phiên bản hiện tại. Backend khóa dòng dự án, đổi bản đang dùng và công bố kết quả trong cùng giao dịch. Bản hoàn thành cũ đến muộn có thể vào lịch sử và giữ nguyên lựa chọn hiện tại. Một bản sửa dựa trên preview đã bị thay thế có thể tạo phiên bản lịch sử. Khi vừa tạo kịch bản mới, preview và MP4 cũ vẫn truy xuất được theo ID của chúng. API chọn bản xuất thành công gần nhất còn file để người dùng có thể phát khi lần xuất mới thất bại. Backend dùng thời gian tạo và ID để so thứ tự công bố.
 
 Job có trạng thái và các lần chạy tách biệt. Chờ duyệt thuộc cùng lần chạy. Hủy, từ chối, lỗi, hết hạn và gián đoạn lưu kết quả riêng. Sau restart, job đang chạy hoặc đang chờ hàng đợi được đánh dấu gián đoạn. Tác vụ chờ duyệt giữ trạng thái. Hội thoại nhân vật cập nhật cùng ID tin nhắn phản hồi khi bắt đầu, xong hoặc lỗi. Có thể tiếp tục lượt nhân vật bị gián đoạn bằng thao tác hiện có. Lượt gọi AI trong nhật ký worker của job bị gián đoạn được ghi lại theo UUID và số lần chạy, tránh tính hai lần khi phát lại.
 
@@ -20,8 +20,8 @@ Style Studio lưu job, chat và các bản xem thử ở PostgreSQL. Catalog pho
 
 | Lưu ở đâu | Dữ liệu |
 |---|---|
-| PostgreSQL | Chủ sở hữu, cấu hình provider đã mã hóa, lịch sử job và event, các lượt chat, phân tích, kịch bản, phiên bản cảnh, selection, metadata media công bố, usage. |
-| Thư mục dữ liệu theo user | Ảnh upload, PNG/GIF, WAV, HTML/JS, MP4, manifest render, file giao việc, báo cáo render, cache và log. `artifacts.storage_key` tính từ gốc lưu trữ chung, kể cả thư mục phân vùng user. |
+| PostgreSQL | Chủ sở hữu, cấu hình provider đã mã hóa, lịch sử job và event, các lượt chat, phân tích, kịch bản, metadata kết quả, bản đang dùng, mốc duyệt và usage. |
+| Thư mục dữ liệu theo user | Ảnh upload, PNG/GIF, WAV, HTML/JS, MP4, nội dung và source từng cảnh, manifest render, file giao việc, báo cáo render, cache và log. `versions.storage_key` tính từ gốc lưu trữ chung, kể cả thư mục phân vùng user. |
 | Catalog và cache trên đĩa | Gói phong cách, preset, thư viện nhân vật đã công bố, tệp kỹ thuật của Motion Canvas, âm thanh đã tổng hợp, file chứng cứ và patch của Skill. |
 | Trình duyệt | Nội dung đang nhập, thumbnail cục bộ, dự án đang mở và tùy chọn hiển thị. |
 
@@ -42,15 +42,12 @@ Worker nhận JSON giao việc và trả event qua stdout. Ứng dụng tạo ho
 | `job_events` | `job_id`, `seq` khóa ghép thứ tự. `attempt` FK tới lần chạy, có thể NULL cho trạng thái idle. `type` trạng thái hoặc tiến độ. `data` trạng thái API, stage, lỗi, tiến độ hoặc mốc duyệt. `created_at` thời điểm ghi. |
 | `messages` | `job_id` chủ thread. `part_key` ID cảnh hoặc chuỗi rỗng cho hội thoại chung. `message_key` định danh ổn định để ghi hoặc cập nhật. `position` thứ tự duy nhất trong thread. `role`, `content` người gửi và nội dung. `data` thời điểm timeline, tham chiếu file, trạng thái hoặc metadata phản hồi. `created_at` mốc tạo. |
 
-### Kết quả, nguồn đầu vào và file
+### Kết quả và file
 
 | Bảng | Các cột và mục đích |
 |---|---|
-| `versions` | `id` UUID của kết quả. `project_id` dự án sở hữu. `step_key` là analysis, script, assets, scene, preview, export hoặc style. `part_key` tên bước phân tích, ID cảnh hoặc ID nháp phong cách nếu có. `number` số dương tăng trong phạm vi dự án, bước và phần. `parent_id` bản cha trong cùng chuỗi. `job_id`, `attempt` job và lần chạy công bố. `note` ghi chú sửa. `data` nội dung bất biến. `input_hash` định danh cache hoặc bản phong cách. `created_at` mốc công bố. |
-| `version_inputs` | `project_id` dự án chung. `version_id` bản dẫn xuất. `input_version_id` bản nguồn. Cặp bản dẫn xuất–nguồn là khóa chính. |
-| `selections` | `project_id`, `step_key`, `part_key` khóa ghép của lựa chọn hiện tại. `version_id` trỏ đến bản trong chính phạm vi khóa này. `approved_at` mốc duyệt PNG nếu có. `updated_at` mốc đổi lựa chọn. |
+| `versions` | `id` UUID của kết quả. `project_id` dự án sở hữu. `step_key` là analysis, script, assets, preview, export hoặc style. `part_key` tên bước phân tích hoặc ID nháp phong cách nếu có. `job_id`, `attempt` job và lần chạy công bố. `note` ghi chú sửa. `data` nội dung bất biến. `input_hash` định danh cache hoặc bản phong cách. `created_at` mốc công bố. `is_current`, `selected_at`, `approved_at` lưu lựa chọn hiện tại và mốc duyệt. `storage_key`, `mime`, `bytes`, `sha256` lưu đường dẫn tương đối tính từ gốc storage chung, loại media và metadata kiểm tra file đầu ra nếu có. Bundle preview có `index.html` và manifest, kích thước để trống. |
 | `project_images` | `id` mã upload. `project_id` chủ ảnh. `number` số trong `@image_N`, `kind` ảnh tham chiếu hoặc minh họa. `filename`, `extension` tên hiển thị và định dạng đã xác minh. `bytes` kích thước. `sha256` kiểm tra nội dung. `created_at` mốc nhận. Tên file lưu được suy ra từ dự án, ID và phần mở rộng. |
-| `artifacts` | `version_id`, `role` khóa ghép của file hoặc bundle. `storage_key` đường dẫn tương đối duy nhất. `mime` loại media khớp vai trò. `bytes`, `sha256` thuộc tính file đơn. Bundle preview dùng `index.html` và manifest của renderer. |
 
 ### Thống kê và migration
 
@@ -63,4 +60,4 @@ View `token_usage` nhóm theo ngày UTC, chủ sở hữu, loại job, provider 
 
 ## Đối chiếu với schema trước
 
-Migration dùng chung giữ được các ý tưởng cần thiết như FK theo phạm vi, event có thứ tự, bảng version riêng và selection. Nó còn yêu cầu danh mục đa agent, sequence UID workspace, thông tin lưu trữ tổng quát và thuộc tính không có luồng dùng trong Agent Video. Bản mới dùng các index và ràng buộc của ứng dụng thực tế, đồng thời đọc selections trực tiếp khi khôi phục dự án. Bộ 16 bảng cũ được nhận diện bằng manifest kiểm kê. Migration shared được giữ nguyên để nhận diện các môi trường đã áp bộ schema đó.
+Migration dùng chung có bộ 16 bảng được nhận diện bằng manifest kiểm kê. Migration video đầu tiên định nghĩa schema 14 bảng, sau đó gộp `job_links` vào `jobs`. Migration 0003 chuyển dữ liệu lựa chọn và metadata file vào `versions`, giữ nguyên ID và dữ liệu kết quả còn sử dụng, rồi bỏ `selections`, `artifacts`, `version_inputs`, các cột phiên bản cha, số thứ tự và dòng dữ liệu cảnh trùng với bundle preview. Các job, lần chạy, tin nhắn, usage, ảnh upload và media trên đĩa được giữ.

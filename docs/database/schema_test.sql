@@ -17,9 +17,9 @@ BEGIN
       VALUES (j, p, 'an', 'graphics', '{}', 'queued', 1, now(), now());
     INSERT INTO job_attempts (job_id, number, user_id, status, queued_at)
       VALUES (j, 1, 'an', 'waiting_for_user', now());
-    INSERT INTO versions (id, project_id, step_key, number, job_id, attempt, data)
-      VALUES (v, p, 'preview', 1, j, 1, '{}');
-    INSERT INTO selections (project_id, step_key, version_id) VALUES (p, 'preview', v);
+    INSERT INTO versions (id, project_id, step_key, job_id, attempt, data, is_current, selected_at,
+                          storage_key, mime)
+      VALUES (v, p, 'preview', j, 1, '{}', true, now(), 'previews/test', 'text/html');
     INSERT INTO usage_calls (id, job_id, attempt, stage, operation, outcome, input_tokens, created_at)
       VALUES (gen_random_uuid(), j, 1, 'animation', 'text', 'completed', 17, now()),
              (gen_random_uuid(), j, 1, 'animation', 'text', 'failed', NULL, now());
@@ -39,9 +39,16 @@ BEGIN
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO selections (project_id, step_key, version_id) VALUES (other, 'preview', v);
-        RAISE EXCEPTION 'cross-project selection accepted';
+        INSERT INTO versions (project_id,step_key,job_id,data,is_current,selected_at)
+          VALUES (other,'preview',j,'{}',true,now());
+        RAISE EXCEPTION 'cross-project version accepted';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO versions (project_id,step_key,job_id,data,is_current,selected_at)
+          VALUES (p,'preview',j,'{}',true,now());
+        RAISE EXCEPTION 'multiple current versions accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
     END;
     BEGIN
         INSERT INTO usage_calls (id, job_id, attempt, stage, operation, outcome, input_tokens, cached_tokens, created_at)
@@ -50,9 +57,13 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO artifacts (version_id, role, storage_key, mime)
-          VALUES (v, 'preview_bundle', 'previews/../../elsewhere', 'text/html');
+        UPDATE versions SET storage_key='previews/../../elsewhere' WHERE id=v;
         RAISE EXCEPTION 'unsafe path accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE versions SET mime='video/mp4' WHERE id=v;
+        RAISE EXCEPTION 'incorrect media type accepted';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
 END

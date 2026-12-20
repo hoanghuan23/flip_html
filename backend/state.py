@@ -132,7 +132,6 @@ class PgState:
         self.storage = Path(storage).resolve()
         self.kind, self.user = kind, user_id
         self.agent = KINDS[kind]
-        self.used = {}
 
     def read(self, job_id):
         if not output_id(str(job_id)):
@@ -234,8 +233,6 @@ class PgState:
             publish = getattr(self, 'publish_' + self.kind, None)
             if publish:
                 publish(db, project, key, job_id, data)
-        if self.kind == 'scripts' and status not in ACTIVE_STATUSES:
-            self.used.pop(job_id, None)
 
     def project(self, db, job_id, data, current=None):
         scope = 'character' if self.kind == 'character_kits' else 'video'
@@ -277,8 +274,8 @@ class PgState:
                             Jsonb(clean(extra)), moment(message.get('createdAt') or data.get('createdAt'))))
 
     def selection(self, db, project, step, part=''):
-        return db.execute('SELECT v.id, v.job_id FROM selections s JOIN versions v ON v.id=s.version_id'
-                          ' WHERE s.project_id=%s AND s.step_key=%s AND s.part_key=%s',
+        return db.execute('SELECT id, job_id FROM versions'
+                          ' WHERE project_id=%s AND step_key=%s AND part_key=%s AND is_current',
                           (project, step, part)).fetchone()
 
     def may_select(self, db, project, step, job, *, expected=None):
@@ -291,8 +288,8 @@ class PgState:
                           ' FROM jobs incoming, jobs current WHERE incoming.id=%s AND current.id=%s',
                           (job, current['job_id'])).fetchone()['newer']
 
-    def version(self, db, project, step, data, *, job, key=None, part='', parent=None, inputs=(), note='',
-                input_hash=None, files=(), select=True, approve=False):
+    def version(self, db, project, step, data, *, job, key=None, part='', note='',
+                input_hash=None, file=None, select=True, approve=False):
         from psycopg.types.json import Json
         found = db.execute('SELECT id FROM versions WHERE project_id=%s AND step_key=%s AND part_key=%s'
                            ' AND (id=%s OR input_hash=%s)', (project, step, part, key, input_hash)).fetchone()
@@ -300,56 +297,50 @@ class PgState:
             version_id = found['id']
         else:
             version_id = key or uuid.uuid4()
+            media = self.artifact_metadata(step, file) if file is not None else (None, None, None, None)
             db.execute(
-                'INSERT INTO versions (id,project_id,step_key,part_key,number,parent_id,job_id,attempt,note,data,input_hash)'
-                ' VALUES (%s,%s,%s,%s,(SELECT coalesce(max(number),0)+1 FROM versions WHERE project_id=%s AND step_key=%s'
-                ' AND part_key=%s),%s,%s,(SELECT nullif(attempt,0) FROM jobs WHERE id=%s),%s,%s,%s)',
-                (version_id, project, step, part, project, step, part, uuid.UUID(parent) if isinstance(parent, str) else parent,
-                 job, job, clean(note), Json(data), input_hash))
-            for source in set(filter(None, inputs)) - {version_id, version_id.hex}:
-                db.execute('INSERT INTO version_inputs (project_id,version_id,input_version_id) VALUES (%s,%s,%s)',
-                           (project, version_id, uuid.UUID(source) if isinstance(source, str) else source))
-            for role, path in files:
-                self.artifact(db, version_id, role, path)
+                'INSERT INTO versions (id,project_id,step_key,part_key,job_id,attempt,note,data,input_hash,'
+                ' storage_key,mime,bytes,sha256)'
+                ' VALUES (%s,%s,%s,%s,%s,(SELECT nullif(attempt,0) FROM jobs WHERE id=%s),%s,%s,%s,%s,%s,%s,%s)',
+                (version_id, project, step, part, job, job, clean(note), Json(data), input_hash, *media))
         if select:
             self.select_version(db, project, step, part, version_id, approve=approve)
         return version_id
 
     @staticmethod
     def select_version(db, project, step, part, version_id, *, approve=False):
+        # The project row is locked by write() or save_step() for this transaction.
         db.execute(
-            'INSERT INTO selections (project_id,step_key,part_key,version_id,approved_at)'
-            ' VALUES (%s,%s,%s,%s,CASE WHEN %s THEN now() END)'
-            ' ON CONFLICT (project_id,step_key,part_key) DO UPDATE SET version_id=excluded.version_id,'
-            ' approved_at=coalesce(excluded.approved_at, CASE WHEN selections.version_id=excluded.version_id'
-            ' THEN selections.approved_at END), updated_at=now()'
-            ' WHERE selections.version_id<>excluded.version_id OR'
-            ' (selections.approved_at IS NULL AND excluded.approved_at IS NOT NULL)',
-            (project, step, part, version_id, approve))
+            'UPDATE versions SET is_current=false, approved_at=NULL, selected_at=NULL'
+            ' WHERE project_id=%s AND step_key=%s AND part_key=%s AND is_current AND id<>%s',
+            (project, step, part, version_id))
+        db.execute(
+            'UPDATE versions SET is_current=true, selected_at=now(),'
+            ' approved_at=coalesce(approved_at, CASE WHEN %s THEN now() END)'
+            ' WHERE id=%s AND project_id=%s AND step_key=%s AND part_key=%s'
+            ' AND (NOT is_current OR (approved_at IS NULL AND %s))',
+            (approve, version_id, project, step, part, approve))
 
-    def artifact(self, db, version_id, role, path):
+    def artifact_metadata(self, step, path):
         storage_key = path.resolve().relative_to(shared_root(self.storage)).as_posix()
-        if role == 'preview_bundle':
-            if not (path / 'index.html').is_file() or not (path / 'snapshot.json').is_file():
+        if step == 'preview':
+            if not all((path / name).is_file() for name in ('index.html', 'snapshot.json', 'kich_ban.json')):
                 raise FileNotFoundError(path)
             mime, size, digest = 'text/html', None, None
         else:
-            mime = {'mp4': 'video/mp4', 'style_preview': 'image/png'}[role]
+            mime = {'export': 'video/mp4', 'style': 'image/png'}[step]
             with path.open('rb') as stream:
                 size = path.stat().st_size
                 digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        db.execute('INSERT INTO artifacts (version_id,role,storage_key,mime,bytes,sha256) VALUES (%s,%s,%s,%s,%s,%s)',
-                   (version_id, role, storage_key, mime, size, digest))
+        return storage_key, mime, size, digest
 
     def publish_scripts(self, db, project, key, job_id, data):
         if data.get('status') != 'succeeded':
             return
         directory = resolve_output(self.storage / 'scripts', job_id)
         script = json.loads((directory / 'kich_ban.json').read_text(encoding='utf-8'))
-        parent = data.get('baseScriptId')
-        inputs = list(self.used.get(job_id, ()))
-        self.version(db, project, 'script', script, key=key, parent=parent, job=key, inputs=inputs,
-                     select=self.may_select(db, project, 'script', key, expected=parent),
+        self.version(db, project, 'script', script, key=key, job=key,
+                     select=self.may_select(db, project, 'script', key, expected=data.get('baseScriptId')),
                      note=data.get('instruction') or '')
 
     def script_is_selected(self, db, project, script_id):
@@ -359,53 +350,25 @@ class PgState:
     def publish_assets(self, db, project, key, script_id, manifest, *, select, approve=False):
         identity = [script_id, manifest]
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-        return self.version(db, project, 'assets', manifest, job=key, inputs=[script_id],
+        return self.version(db, project, 'assets', manifest, job=key,
                             input_hash=digest, select=select, approve=approve)
 
-    def publish_snapshot(self, db, project, job, snapshot, *, parent=None, changed=None, note=''):
+    def publish_snapshot(self, db, project, job, snapshot, *, expected=None, note=''):
         key = uuid.UUID(snapshot['id'])
         if db.execute('SELECT 1 FROM versions WHERE id=%s AND project_id=%s', (key, project)).fetchone():
             return
         output = resolve_output(self.storage / 'previews', snapshot['id'])
-        script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
         script_id = snapshot.get('scriptId')
         select = self.script_is_selected(db, project, script_id) and self.may_select(
-            db, project, 'preview', job, expected=parent)
-        inputs = [script_id]
+            db, project, 'preview', job, expected=expected)
         manifest = load(output / 'png_assets.json')
-        assets = None
         if manifest and manifest.get('assets'):
-            assets = self.publish_assets(db, project, job, script_id, manifest, select=select)
-            inputs.append(assets)
-        if select:
-            current_parts = [str(phase['id']) for phase in script['phases']]
-            db.execute("DELETE FROM selections WHERE project_id=%s AND step_key='scene' AND NOT (part_key=ANY(%s))",
-                       (project, current_parts))
-            if assets is None:
-                db.execute("DELETE FROM selections WHERE project_id=%s AND step_key='assets'", (project,))
-        for index, phase in enumerate(script['phases'], 1):
-            part = str(phase['id'])
-            scene = load(output / f'phase_{index}.scene.json') or {}
-            content = {'phase': phase, 'scene': {name: scene[name] for name in ('code', 'bundle') if name in scene}}
-            previous = None
-            if parent:
-                previous = db.execute(
-                    "SELECT v.id,v.data FROM version_inputs i JOIN versions v ON v.id=i.input_version_id"
-                    " WHERE i.version_id=%s AND v.step_key='scene' AND v.part_key=%s",
-                    (uuid.UUID(parent), part)).fetchone()
-            if previous and part != changed and previous['data'] == content:
-                scene_id = previous['id']
-                if select:
-                    self.select_version(db, project, 'scene', part, scene_id)
-            else:
-                identity = [script_id, str(assets), content, parent if part == changed else None]
-                digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-                scene_id = self.version(db, project, 'scene', content, part=part, job=job, inputs=[script_id, assets],
-                                        select=select, input_hash=digest, parent=previous['id'] if previous else None,
-                                        note=note if part == changed else '')
-            inputs.append(scene_id)
-        self.version(db, project, 'preview', snapshot, key=key, parent=parent, job=job, inputs=inputs,
-                     select=select, note=note, files=[('preview_bundle', output)])
+            self.publish_assets(db, project, job, script_id, manifest, select=select)
+        elif select:
+            db.execute("UPDATE versions SET is_current=false, approved_at=NULL, selected_at=NULL"
+                       " WHERE project_id=%s AND step_key='assets' AND is_current", (project,))
+        self.version(db, project, 'preview', snapshot, key=key, job=job,
+                     select=select, note=note, file=output)
 
     def publish_graphics(self, db, project, key, job_id, data):
         result = data.get('result')
@@ -429,23 +392,22 @@ class PgState:
         part = operation.get('phaseId')
         request = next((message['text'] for message in (data.get('threads') or {}).get(part, {}).get('messages', [])
                         if message.get('id') == operation.get('id')), '')
-        self.publish_snapshot(db, project, key, data['snapshot'], parent=ids[-2], changed=part, note=request)
+        self.publish_snapshot(db, project, key, data['snapshot'], expected=ids[-2], note=request)
 
     def publish_exports(self, db, project, key, job_id, data):
         if data.get('status') == 'succeeded':
             self.version(db, project, 'export', {name: data.get(name) for name in ('config', 'duration', 'width', 'height')},
-                         key=key, job=key, inputs=[data.get('snapshotId')],
+                         key=key, job=key,
                          select=self.may_select(db, project, 'export', key),
-                         files=[('mp4', self.storage / 'exports' / job_id / 'video.mp4')])
+                         file=self.storage / 'exports' / job_id / 'video.mp4')
 
     def publish_style_drafts(self, db, project, key, job_id, data):
         if data.get('status') != 'succeeded' or not data.get('design') or not data.get('preview'):
             return
         revision = str(data['preview']['revision'])
-        current = self.selection(db, project, 'style', job_id)
         self.version(db, project, 'style', data['design'], job=key, part=job_id,
-                     parent=current['id'] if current else None, input_hash='revision-' + revision,
-                     files=[('style_preview', self.storage / 'style_drafts' / job_id / 'versions' / revision / 'preview_style.png')])
+                     input_hash='revision-' + revision,
+                     file=self.storage / 'style_drafts' / job_id / 'versions' / revision / 'preview_style.png')
 
     def hand_off(self, job_id, directory):
         path = Path(directory) / 'worker_input.json'
@@ -508,8 +470,7 @@ class PgState:
             if not current:
                 raise FileNotFoundError(job_id)
             project = self.project(db, job_id, {}, current['project_id'])
-            version_id = self.version(db, project, 'analysis', data, part=name, job=key, input_hash=input_hash, select=False)
-        self.used.setdefault(job_id, set()).add(version_id)
+            self.version(db, project, 'analysis', data, part=name, job=key, input_hash=input_hash, select=False)
 
 
 def owner(storage):
@@ -539,9 +500,9 @@ def artifact_path(storage, key):
 def selected_version(storage, project_id, step):
     with database.pool().connection() as db:
         return db.execute(
-            "SELECT v.id, v.data, v.job_id FROM projects p JOIN selections s ON s.project_id=p.id"
-            " JOIN versions v ON v.id=s.version_id WHERE p.user_id=%s AND p.scope='video' AND p.external_id=%s"
-            " AND s.step_key=%s AND s.part_key=''", (owner(storage), project_id, step)).fetchone()
+            "SELECT v.id, v.data, v.job_id FROM projects p JOIN versions v ON v.project_id=p.id"
+            " WHERE p.user_id=%s AND p.scope='video' AND p.external_id=%s"
+            " AND v.step_key=%s AND v.part_key='' AND v.is_current", (owner(storage), project_id, step)).fetchone()
 
 
 def postgres_preview(storage, snapshot_id, *, partial=False):
@@ -550,9 +511,9 @@ def postgres_preview(storage, snapshot_id, *, partial=False):
     key = uuid.UUID(snapshot_id)
     with database.pool().connection() as db:
         row = db.execute(
-            "SELECT v.data, a.storage_key FROM versions v JOIN projects p ON p.id=v.project_id"
-            " JOIN artifacts a ON a.version_id=v.id AND a.role='preview_bundle'"
-            " WHERE v.id=%s AND v.step_key='preview' AND p.user_id=%s", (key, owner(storage))).fetchone()
+            "SELECT v.data, v.storage_key FROM versions v JOIN projects p ON p.id=v.project_id"
+            " WHERE v.id=%s AND v.step_key='preview' AND v.storage_key IS NOT NULL AND p.user_id=%s",
+            (key, owner(storage))).fetchone()
     if row:
         directory = artifact_path(storage, row['storage_key'])
         if (directory / 'snapshot.json').is_file():
@@ -587,9 +548,10 @@ def published_artifact(storage, version_id, role):
         return None
     with database.pool().connection() as db:
         row = db.execute(
-            'SELECT a.storage_key FROM artifacts a JOIN versions v ON v.id=a.version_id'
-            ' JOIN projects p ON p.id=v.project_id WHERE a.version_id=%s AND a.role=%s AND p.user_id=%s',
-            (uuid.UUID(version_id), role, owner(storage))).fetchone()
+            'SELECT v.storage_key FROM versions v JOIN projects p ON p.id=v.project_id'
+            ' WHERE v.id=%s AND v.step_key=%s AND v.storage_key IS NOT NULL AND p.user_id=%s',
+            (uuid.UUID(version_id), {'mp4': 'export', 'preview_bundle': 'preview', 'style_preview': 'style'}.get(role),
+             owner(storage))).fetchone()
     return artifact_path(storage, row['storage_key']) if row else None
 
 

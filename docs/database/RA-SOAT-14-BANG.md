@@ -1,5 +1,7 @@
 # Rà soát 14 bảng PostgreSQL của Agent Video
 
+Báo cáo ghi nhận cấu trúc trước khi gộp liên kết job và tinh giản phiên bản. Xem [thiết kế hiện hành](THIET-KE.md) để tra cứu schema 10 bảng.
+
 Ngày 19/12/2026, khoảng 08:58–08:59 giờ Việt Nam · `agent_gen_video_animation.public`
 
 **Đề xuất giữ 14 bảng nếu tiếp tục hỗ trợ đầy đủ các tính năng hiện tại.** Nếu muốn giảm số đầu mối ghi dữ liệu và chấp nhận cố định ba vai trò của job video, có thể đưa `job_links` vào `jobs` để còn 13 bảng. Chỉ cân nhắc xuống 12 bảng nếu cũng chấp nhận bỏ lịch sử chuyển trạng thái của `job_events` hoặc đã chuyển lịch sử sang hệ thống khác.

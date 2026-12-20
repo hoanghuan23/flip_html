@@ -25,6 +25,10 @@ python -m uvicorn backend.app:app --host 127.0.0.1 --port 8001
 
 `init` áp migration theo checksum và có thể chạy lại. Startup cũng áp cùng migration. `GET /api/health` trả `storage: postgres` khi đã cấu hình PostgreSQL. Bỏ `AGENT_DATABASE_URL` để dùng chế độ file. Hai chế độ đọc lịch sử riêng; việc đổi chế độ không có bước nhập job, preview hay ảnh tải lên cũ. File và catalog hiện có vẫn ở trên đĩa.
 
+## Nâng schema video lên 10 bảng
+
+Migration `0003_simplify_versions.sql` tự chạy qua `init` hoặc startup. Trước khi nâng, dừng API cũ và sao lưu PostgreSQL cùng storage. Migration chuyển các lựa chọn hiện tại, mốc duyệt và metadata file vào `versions` trong một giao dịch, sau đó bỏ ba bảng cũ và các bản ghi phiên bản cảnh trùng với preview. ID kịch bản, preview, MP4, thiết kế và cache được giữ nguyên. Dùng `python -m backend.database inspect` sau khi nâng để kiểm tra schema.
+
 ## Thay bộ 16 bảng cũ trong database hiện tại
 
 1. Dừng tiến trình ghi vào schema. Chạy `python -m backend.database inspect` bằng URL của database đích. Kiểm tra tên database, schema, tên bảng, cột, số dòng và các phụ thuộc. Báo cáo chỉ chứa metadata và số dòng, cùng mã xác nhận của lần kiểm kê.

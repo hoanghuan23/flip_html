@@ -9,9 +9,9 @@ Khi đặt `AGENT_DATABASE_URL`, PostgreSQL lưu lịch sử và trạng thái m
 | Dự án, chủ sở hữu `user_id`, mã dự án từ frontend, tên và mốc hoạt động | `projects` |
 | Yêu cầu, cấu hình, trạng thái, tiến độ và lỗi của job. Lịch sử từng lần chạy và liên kết từ job video tới job kịch bản, đồ họa, xuất MP4 | `jobs`, `job_attempts`, `job_events` |
 | Nội dung đầu vào khi tạo kịch bản, yêu cầu sửa kịch bản và hội thoại sửa cảnh, Style Studio, cải tiến Skill, kit nhân vật. Tin nhắn có thể kèm tham chiếu file đính kèm | `messages`, `jobs.state` |
-| Kết quả phân tích dùng lại, JSON kịch bản đầy đủ, manifest asset, dữ liệu phiên bản từng cảnh, metadata preview và MP4, thiết kế của bản xem thử phong cách. Quan hệ giữa các phiên bản, bản đang chọn và mốc duyệt PNG | `versions`, `version_inputs`, `selections` |
+| Kết quả phân tích dùng lại, JSON kịch bản đầy đủ, manifest asset, metadata preview và MP4, thiết kế của bản xem thử phong cách, bản đang dùng và mốc duyệt PNG | `versions` |
 | Metadata ảnh tải lên gồm dự án, số `@image_N`, loại ảnh, tên file, định dạng, kích thước và SHA-256 | `project_images` |
-| Tham chiếu đến bundle HTML preview hoàn chỉnh, file MP4 và ảnh preview phong cách. `storage_key` là đường dẫn tương đối tính từ gốc storage chung | `artifacts` |
+| Tham chiếu đến bundle HTML preview hoàn chỉnh, file MP4 và ảnh preview phong cách. `storage_key` là đường dẫn tương đối tính từ gốc storage chung | `versions` |
 | Cấu hình provider theo user, model, endpoint, cờ mặc định và API key đã mã hóa | `provider_configs` |
 | Thống kê từng lượt gọi AI theo lần chạy, model, token và chi phí nếu có | `usage_calls`, view `token_usage` |
 | Tên, checksum và thời điểm áp migration | `agent_migrations` |

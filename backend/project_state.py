@@ -142,9 +142,9 @@ def postgres_project_data(storage, project_id=None):
                               (list(grouped), ['scripts', 'graphics', 'videos', 'exports', 'phase_edits'])):
             grouped[row['project_id']]['jobs'][row['kind']].append(job_state_from_row(row))
         for row in db.execute(
-            "SELECT s.project_id,s.step_key,v.id,v.data,a.storage_key FROM selections s JOIN versions v ON v.id=s.version_id"
-            " LEFT JOIN artifacts a ON a.version_id=v.id AND a.role='preview_bundle'"
-            " WHERE s.project_id=ANY(%s) AND s.part_key='' AND s.step_key IN ('script','preview','export')", (list(grouped),)):
+            "SELECT project_id,step_key,id,data,storage_key FROM versions"
+            " WHERE project_id=ANY(%s) AND is_current AND part_key='' AND step_key IN ('script','preview','export')",
+            (list(grouped),)):
             grouped[row['project_id']]['selections'][row['step_key']] = row
     return list(grouped.values())
 

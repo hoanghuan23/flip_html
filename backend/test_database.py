@@ -174,7 +174,7 @@ class DatabaseTests(unittest.TestCase):
         database.migrate()
         database.migrate()
         self.assertEqual(self.rows("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()"
-                                   " AND table_type = 'BASE TABLE'"), [{'count': 13}])
+                                   " AND table_type = 'BASE TABLE'"), [{'count': 10}])
         self.assertEqual(self.rows('SELECT * FROM job_attempts ORDER BY job_id, number'), attempts)
         self.assertEqual(self.rows('SELECT * FROM job_events ORDER BY job_id, seq'), events)
 
@@ -209,6 +209,71 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(client.get('/api/projects', headers={'X-Service-Token': TOKEN}).status_code, 400)
             self.assertEqual(client.get('/api/projects', headers=self.user('../an')).status_code, 400)
             self.assertEqual(client.get('/api/projects', headers=self.user('an')).json(), {'projects': []})
+
+    def test_simplify_versions_migration_preserves_current_results_and_media(self):
+        from psycopg.types.json import Json
+        from backend.state import postgres_preview, published_artifact, screenplay_bytes, selected_version
+
+        with patch.object(database, 'migration_files', return_value=database.migration_files()[:2]):
+            database.migrate()
+        script, preview, edited, export, assets, scene, style, analysis = (uuid.uuid4() for _ in range(8))
+        project = self.rows("INSERT INTO projects (user_id, scope, external_id) VALUES ('an','video','versions')"
+                            " RETURNING id")[0]['id']
+        with database.pool().connection() as db:
+            for job, kind in ((script, 'scripts'), (preview, 'graphics'), (edited, 'phase_edits'),
+                              (export, 'exports'), (style, 'style_drafts')):
+                db.execute("INSERT INTO jobs (id,project_id,user_id,kind,state,status,created_at,updated_at)"
+                           " VALUES (%s,%s,'an',%s,'{}','completed',now(),now())", (job, project, kind))
+            for key, step, part, number, parent, job in (
+                (script, 'script', '', 1, None, script),
+                (analysis, 'analysis', 'research', 1, None, script),
+                (preview, 'preview', '', 1, None, preview),
+                (edited, 'preview', '', 2, preview, edited),
+                (assets, 'assets', '', 1, None, preview),
+                (scene, 'scene', '1', 1, None, preview),
+                (export, 'export', '', 1, None, export),
+                (style, 'style', style.hex, 1, None, style),
+            ):
+                db.execute('INSERT INTO versions (id,project_id,step_key,part_key,number,parent_id,job_id,data)'
+                           ' VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',
+                           (key, project, step, part, number, parent, job, Json({'id': key.hex, 'text': 'a\0b'})))
+            for key, step, part in ((script, 'script', ''), (edited, 'preview', ''), (assets, 'assets', ''),
+                                    (scene, 'scene', '1'), (export, 'export', ''), (style, 'style', style.hex)):
+                db.execute('INSERT INTO selections (project_id,step_key,part_key,version_id,approved_at)'
+                           " VALUES (%s,%s,%s,%s,CASE WHEN %s='assets' THEN now() END)",
+                           (project, step, part, key, step))
+            db.execute('INSERT INTO version_inputs VALUES (%s,%s,%s),(%s,%s,%s),(%s,%s,%s)',
+                       (project, script, analysis, project, preview, scene, project, export, preview))
+            for key, role, path, mime, size in (
+                (preview, 'preview_bundle', f'previews/{preview.hex}', 'text/html', None),
+                (edited, 'preview_bundle', f'previews/{edited.hex}', 'text/html', None),
+                (export, 'mp4', f'exports/{export.hex}/video.mp4', 'video/mp4', 5),
+                (style, 'style_preview', f'style_drafts/{style.hex}/preview.png', 'image/png', 5),
+            ):
+                db.execute('INSERT INTO artifacts VALUES (%s,%s,%s,%s,%s,%s)',
+                           (key, role, path, mime, size, 'a' * 64 if size else None))
+        old_versions = self.rows("SELECT id, data FROM versions WHERE step_key<>'scene' ORDER BY id")
+        old_selection = self.rows("SELECT version_id AS id, approved_at, updated_at AS selected_at FROM selections"
+                                  " WHERE step_key<>'scene' ORDER BY version_id")
+        old_artifacts = self.rows('SELECT version_id AS id, storage_key,mime,bytes,sha256 FROM artifacts ORDER BY version_id')
+        database.migrate()
+        database.migrate()
+        self.assertEqual(self.rows('SELECT id,data FROM versions ORDER BY id'), old_versions)
+        self.assertEqual(self.rows('SELECT id,approved_at,selected_at FROM versions WHERE is_current ORDER BY id'), old_selection)
+        self.assertEqual(self.rows('SELECT id,storage_key,mime,bytes,sha256 FROM versions'
+                                   ' WHERE storage_key IS NOT NULL ORDER BY id'), old_artifacts)
+        for key in (preview, edited):
+            directory = self.root / 'previews' / key.hex
+            directory.mkdir(parents=True)
+            (directory / 'snapshot.json').write_text('{}', encoding='utf-8')
+        with patch('backend.state.owner', return_value='an'):
+            self.assertEqual(selected_version(self.root, 'versions', 'preview')['id'], edited)
+            self.assertEqual(postgres_preview(self.root, preview.hex)[1]['id'], preview.hex)
+            self.assertEqual(json.loads(screenplay_bytes(self.root, script.hex))['text'], 'a\0b')
+            self.assertEqual(published_artifact(self.root, export.hex, 'mp4'),
+                             self.root / 'exports' / export.hex / 'video.mp4')
+        with patch('backend.state.owner', return_value='binh'):
+            self.assertIsNone(published_artifact(self.root, export.hex, 'mp4'))
 
     def test_each_user_runs_with_own_key_and_sees_only_own_data(self):
         with self.start() as client:
@@ -277,16 +342,16 @@ class DatabaseTests(unittest.TestCase):
             second = self.script(client, 'an')
             self.assertEqual(second['status'], 'succeeded', second)
             self.assertEqual([step for step, _ in FakeAI.calls][3:], ['script'], 'Không được phân loại và nghiên cứu lại')
-            self.script(client, 'an', content='Vì sao trời có gió?')
+            third = self.script(client, 'an', content='Vì sao trời có gió?')
             self.assertEqual([step for step, _ in FakeAI.calls][4:], ['classify', 'research', 'script'])
 
-            versions = self.rows("SELECT id, number, data FROM versions WHERE step_key = 'script' ORDER BY number")
-            self.assertEqual([row['number'] for row in versions], [1, 2, 3])
-            self.assertEqual([row['id'].hex for row in versions[:2]], [first['id'], second['id']])
+            versions = self.rows("SELECT id, data, is_current FROM versions WHERE step_key = 'script' ORDER BY created_at, id")
+            self.assertEqual([row['id'].hex for row in versions], [first['id'], second['id'], third['id']])
+            self.assertEqual([row['is_current'] for row in versions], [False, False, True])
             self.assertIn('assets', versions[0]['data'], 'Lưu JSON đầy đủ, không phải bản rút gọn cho giao diện')
-            inputs = self.rows('SELECT i.version_id, v.part_key FROM version_inputs i JOIN versions v ON v.id = i.input_version_id'
-                               ' WHERE i.version_id = %s ORDER BY v.part_key', versions[1]['id'])
-            self.assertEqual([row['part_key'] for row in inputs], ['classify', 'research'])
+            cache = self.rows("SELECT part_key, input_hash FROM versions WHERE step_key='analysis' ORDER BY part_key")
+            self.assertEqual([row['part_key'] for row in cache], ['classify', 'classify', 'research', 'research'])
+            self.assertTrue(all(row['input_hash'] for row in cache))
             self.assertEqual(self.rows('SELECT m.content FROM messages m JOIN jobs j ON j.id=m.job_id ORDER BY j.created_at,m.position')[0]['content'], TOPIC)
             stages = [row['data']['stage'] for row in self.rows('SELECT data FROM job_events WHERE job_id = %s ORDER BY seq', versions[0]['id'])]
             self.assertEqual((stages[0], stages[-1]), ('queued', 'completed'))
@@ -398,7 +463,7 @@ class DatabaseTests(unittest.TestCase):
                 models = self.rows('SELECT requested_model,model,currency,cached_tokens FROM usage_calls ORDER BY model')
                 self.assertEqual([(r['requested_model'], r['model'], r['currency'], r['cached_tokens']) for r in models],
                                  [('image-alias', 'resolved-image', 'EUR', None), ('model-style', 'resolved-text', 'USD', 2)])
-                self.assertEqual(self.rows("SELECT step_key FROM selections"), [{'step_key': 'style'}])
+                self.assertEqual(self.rows("SELECT step_key FROM versions WHERE is_current"), [{'step_key': 'style'}])
             with self.start() as client:
                 self.assertEqual(client.get(url, headers=headers).json()['messages'], draft['messages'])
 
@@ -426,7 +491,7 @@ class DatabaseTests(unittest.TestCase):
             self.assertTrue(confirmed.json()['confirmed'])
             attempts = self.rows('SELECT number,status,finished_at FROM job_attempts WHERE job_id=%s', uuid.UUID(graphics))
             self.assertEqual(attempts, [{'number': 1, 'status': 'queued', 'finished_at': None}])
-            self.assertTrue(self.rows("SELECT approved_at FROM selections WHERE step_key='assets'")[0]['approved_at'])
+            self.assertTrue(self.rows("SELECT approved_at FROM versions WHERE step_key='assets' AND is_current")[0]['approved_at'])
 
             from backend.project_events import ProjectEventBroker, stream_project_states
 
@@ -588,8 +653,10 @@ class DatabaseTests(unittest.TestCase):
                     'revision': edited['revision'], 'requestId': uuid.uuid4().hex})
                 self.assertEqual(sent.status_code, 404)
                 edited_id = uuid.UUID(edited['snapshot']['id'])
-                self.assertEqual(self.rows('SELECT parent_id,attempt FROM versions WHERE id=%s', edited_id),
-                                 [{'parent_id': uuid.UUID(preview_id), 'attempt': 2}])
+                self.assertEqual(self.rows('SELECT id,attempt,is_current FROM versions WHERE id=ANY(%s) ORDER BY is_current',
+                                           [uuid.UUID(preview_id), edited_id]),
+                                 [{'id': uuid.UUID(preview_id), 'attempt': 1, 'is_current': False},
+                                  {'id': edited_id, 'attempt': 2, 'is_current': True}])
                 self.assertEqual(self.rows('SELECT status FROM job_attempts WHERE job_id=%s ORDER BY number', uuid.UUID(edit_id)),
                                  [{'status': 'failed'}, {'status': 'completed'}])
             with patch('backend.state._owners', {}), self.start() as client:
