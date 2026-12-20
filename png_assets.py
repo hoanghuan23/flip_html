@@ -709,7 +709,8 @@ class PNGAssetLibrary:
                 if review_layers:
                     _check_layers(self.output, specs, metadata)
                 if media_rows is None:
-                    media_rows, _ = prepare_media(self.script, self.context, self.output)
+                    media_rows, _ = prepare_media(self.script, self.context, self.output,
+                                                  emit=lambda message: print(message, flush=True))
                 break
             except InvalidSupport as error:
                 row = next(r for r in metadata if r['sha256'] == error.reference['sha256']

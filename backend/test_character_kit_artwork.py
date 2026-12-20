@@ -5,10 +5,32 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from backend.character_kit_artwork import artwork_framing
+from backend.character_kit_artwork import artwork_framing, align_seated_media
 
 
 class ArtworkFramingTests(unittest.TestCase):
+    def test_seated_pose_keeps_foot_contact_without_stretching_a_nod(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cues, saved, rows = [], {}, []
+            for i, (x, y, width, top) in enumerate([(90, 190, 40, 30), (100, 180, 44, 80)]):
+                name = str(i)
+                image = Image.new('RGBA', (200, 200))
+                ImageDraw.Draw(image).rectangle((x-width//2, top, x+width//2-1, y-1), fill='blue')
+                image.save(root / (name + '.png'))
+                rows.append(dict(id=name, file=name+'.png'))
+                saved[name] = dict(frames=[name])
+                cues.append(dict(assetId='actor', media_id=name, start=i, view='front',
+                                 continuity=dict(start='sitting', end='sitting'),
+                                 interactions=[dict(assetId='chair', owner='scene', relation='support',
+                                                    start=0, end=1)]))
+            script = dict(phases=[dict(id=1, camera=dict(motion='static'), character_media=cues)])
+            align_seated_media(script, {1: 'shot'}, {'actor': dict(cues=saved)}, rows, root)
+            scale, dx, dy = saved['1']['registration']
+            self.assertAlmostEqual(scale*44, 40)
+            self.assertAlmostEqual(100+dx*200, 90)
+            self.assertAlmostEqual(100+dy*200+80*scale, 190)
+
     def test_static_bounds_ignore_transparent_margins(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'static.png'

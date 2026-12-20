@@ -65,6 +65,54 @@ def static_fixture(support='HAMMOCK'):
 
 
 class CompositionTests(unittest.TestCase):
+    def test_seated_gestures_share_a_sheet_when_supports_stay_fixed(self):
+        from character_composition import separate_scene_assets
+        script, _ = fixture()
+        phase = script['phases'][0]
+        phase.update(camera={'motion': 'static'}, scene_design={'shot_id': 'desk'})
+        phase['actions'] = [dict(target='xeko', type='morph', motion='articulated', start=0, end=4)]
+        for cue in phase['character_media']:
+            cue.update(kind='motion', continuity=state(),
+                       interactions=[interval('BG_ROOM', 'scene', relation='support')])
+        joined, = separate_scene_assets(script)['phases'][0]['character_media']
+        self.assertEqual((joined['start'], joined['end']), (0, 4))
+        self.assertIn('Gãi đầu', joined['description'])
+        phase['character_media'][1]['interactions'].append(interval())
+        self.assertEqual(len(separate_scene_assets(script)['phases'][0]['character_media']), 2)
+
+    def test_scene_only_gaps_are_independent_and_ambiguous_gaps_fail(self):
+        script, plan = fixture()
+        plan['cues'][0]['interactions'] = [
+            interval('BG_ROOM', 'scene', .2, .4, 'support'),
+            interval('BG_ROOM', 'scene', .6, .8, 'support'),
+            interval('UI', 'scene', .45, 1, 'support')]
+        fixed = validate_plan(script, plan)
+        gaps = sorted((i['assetId'], i['start'], i['end']) for i in fixed['cues'][0]['interactions']
+                      if i['relation'] == 'independent')
+        self.assertEqual(gaps, [('BG_ROOM', 0, .2), ('BG_ROOM', .4, .6),
+                                ('BG_ROOM', .8, 1), ('UI', 0, .45)])
+        self.assertEqual(validate_plan(script, fixed), fixed)
+        self.assertEqual(len(plan['cues'][0]['interactions']), 3)
+        for bad in ([interval(start=.2)], [interval(end=.5), interval(owner='scene', start=.7)],
+                    [interval('UI', 'scene', 0, .7, 'support'), interval('UI', 'scene', .6, 1, 'support')]):
+            plan['cues'][0]['interactions'] = bad
+            with self.assertRaisesRegex(ValueError, 'Phase 1, cue 0'):
+                validate_plan(script, plan)
+
+    def test_morph_gets_motion_while_expression_and_rigid_poses_stay_static(self):
+        from character_composition import separate_scene_assets
+        script, _ = fixture()
+        phase = script['phases'][0]
+        phase['duration'] = 4.01
+        phase['actions'] = [dict(target='xeko', type='morph', start=.4, end=1.6, note='Gập cổ.')]
+        for mode, expected in [('expression', 'pose'), ('rigid', 'pose'), ('articulated', 'motion')]:
+            phase['actions'][0]['motion'] = mode
+            cues = separate_scene_assets(script)['phases'][0]['character_media']
+            self.assertEqual(cues[0]['kind'], expected)
+            self.assertEqual(cues[1]['end'], 4.01)
+        self.assertIn('Gập cổ.', cues[0]['description'])
+        self.assertEqual(phase['character_media'][0]['kind'], 'pose')
+
     def test_fixed_scenery_stays_separate_across_camera_phases_and_retime(self):
         from png_assets import image_specs
         for support in ('HAMMOCK', 'SOFA', 'DESK_CHAIR'):

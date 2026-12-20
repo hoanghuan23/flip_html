@@ -204,11 +204,15 @@ class CharacterKitStudio:
                             if not results:
                                 continue
                             item = self.generated_metadata(style_id, kit_id, directory, results[-1]['image'])
-                    outputs = self.output_items(style_id, kit_id)
+                    outputs = [row for row in self.output_items(style_id, kit_id)
+                               if row['status'] == 'review_passed']
                 except FileNotFoundError:
                     # An incomplete old kit must not hide newer, usable kits.
                     continue
                 if outputs:
+                    if item.get('status') == 'needs_revision':
+                        item = {**item, **{key: outputs[-1][key] for key in
+                                ('preview', 'imageUrl', 'format', 'size', 'filename', 'status')}}
                     items.append({**item, 'outputs': outputs})
             return sorted(items, key=lambda item: (item['createdAt'], item['id']))
 
@@ -260,7 +264,7 @@ class CharacterKitStudio:
                                 'name': saved.get('name') or character['name'] + ' - ảnh gốc',
                                 'createdAt': saved.get('createdAt') or character['createdAt'],
                                 'filename': 'source.png', 'format': 'png', 'size': original.stat().st_size,
-                                'framing': artwork_framing(original), 'preview': 'source.png',
+                                'framing': artwork_framing(original), 'preview': 'source.png', 'status': 'review_passed',
                                 'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/source.png'})
 
         def append(output_id, preset_id, relative, spec):
@@ -273,7 +277,7 @@ class CharacterKitStudio:
                             'name': saved.get('name') or spec.get('name') or result.get('name') or spec['description'][:80],
                             'createdAt': saved.get('createdAt') or result.get('createdAt') or character['createdAt'],
                             'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
-                            'framing': artwork_framing(path),
+                            'framing': artwork_framing(path), 'status': spec.get('status', 'review_passed'),
                             'preview': relative,
                             'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/{relative}'})
 

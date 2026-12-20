@@ -276,6 +276,9 @@ class CharacterKitStudioTests(unittest.TestCase):
             config = self.client.get(view['configUrl']).json()
             turn = view['chat'][-1]['turnId']
             self.assertEqual(config['animations'][turn]['status'], expected)
+            library = self.manager.generated_items('shared')
+            self.assertEqual(any(row['outputId'] == turn for item in library for row in item['outputs']),
+                             not revision)
             self.assertTrue(config['animations'][turn]['gif'].endswith('/animation.gif'))
             for frame, spec in zip(animation['frames'], plan['pose_set']):
                 saved = config['presets'][frame['presetId']]

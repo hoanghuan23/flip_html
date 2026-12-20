@@ -42,6 +42,22 @@ def grouped_shot():
 
 
 class ShotPipelineTests(unittest.TestCase):
+    def test_motion_beats_are_relative_to_the_cue(self):
+        from backend.test_character_media import gif_bytes
+        script = kit_shot()
+        phase = script['phases'][0]
+        phase['duration'] = 4
+        phase['character_media'][0].update(kind='motion', start=1, end=3)
+        phase['actions'] = [dict(target='actor', start=.9, end=1.5, note='Lift'),
+                            dict(target='actor', start=2, end=4, note='Lower')]
+        (self.public / 'move.gif').write_bytes(gif_bytes())
+        with patch('character_media._generate', return_value=dict(status='review_passed',
+                   kind='motion', gif='move.gif', description='Stretch')) as generate:
+            prepare_media(script, self.context, self.output)
+        self.assertEqual(generate.call_args.args[2]['performance'], {
+            'duration': 2, 'beats': [{'start': 0, 'end': .5, 'action': 'Lift'},
+                                     {'start': 1, 'end': 2, 'action': 'Lower'}]})
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -224,7 +240,7 @@ class ShotPipelineTests(unittest.TestCase):
             path = self.root / (color + '.png')
             path.write_bytes(png(color))
             files.append((path, {}))
-        def resolve(script, context, output):
+        def resolve(script, context, output, **kwargs):
             rows = json.loads((output / 'scene_reference_assets.json').read_text())
             bg = next(r for r in rows if r['assetId'] == 'room')
             if bg['sha256'] == hashlib.sha256(files[1][0].read_bytes()).hexdigest():
@@ -299,7 +315,7 @@ class ShotPipelineTests(unittest.TestCase):
             self.assertTrue(prompt.startswith('SINGLE LAYER.'))
             return (wrong if 'Draw only this pose: Closed.' in prompt and 'Correction:' not in prompt else corrected), {}
 
-        def resolve(script, context, output):
+        def resolve(script, context, output, **kwargs):
             self.assertFalse(published)
             rows = json.loads((output / 'scene_reference_assets.json').read_text())
             laptop = next(row for row in rows if row['assetId'] == 'support')

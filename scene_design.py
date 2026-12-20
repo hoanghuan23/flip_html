@@ -19,8 +19,10 @@ Order layers from far to near. Before grouping, trace lines of sight through
 each moving character over the entire take. Put fixed objects on opposite
 sides of a character in different layers, even if both are stationary. Use
 separate logical IDs for a seat behind the actor and a desk in front. Specify
-their sizes and screen positions, clear knee space and sole contacts on bare
-floor away from wheels. Preserve unobstructed silhouettes on each layer.
+their sizes and screen positions. Maintain plausible knee space and floor contacts
+when shown. When the user asks to see the upper body at a desk, frame the head,
+hands and surface and let the desk and framing hide the lower body. Preserve
+unobstructed silhouettes on each layer.
 For separate seated kit poses describe body contacts by anatomy and supporting
 surface. Give approximate framing and furniture footprints in layout. Do not
 prescribe exact joint coordinates in the cue, contacts or individual assets.
@@ -66,6 +68,10 @@ the camera angle actually reveals it beyond the lid. In a
 reverse angle from behind the user the display may be visible. Resolve the
 same geometry for screens, books, signs and other directional props. A frontal
 shot of the character does not imply a frontal product view of the prop.
+For a desktop workstation, give the monitor and keyboard separate IDs and
+layers when hands touch the keyboard. Position the keyboard under the hands,
+then place the monitor off the face sight line, with the screen facing the
+character. A laptop's screen and keyboard remain physically connected.
 Give every logical asset its own layer (one ID in asset_ids), including in still
 shots. Draw backgrounds and freestanding objects separately from the character.
 Keep uploaded images in their original form. Text and charts use editable code.

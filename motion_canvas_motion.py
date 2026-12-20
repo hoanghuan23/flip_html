@@ -52,8 +52,9 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
+               ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
-               ROOT / 'backend/character_kit/prompts.py',
+               ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
@@ -147,6 +148,10 @@ KitMedia root concurrently when the character travels; the supplied GIF provides
 the body movement. Use the existing GIF as one moving character layer; do not
 select PNG frames, slice a sprite sheet or animate individual body parts.
 GIF playback is tied to the scene timeline and seekable.
+For a locked shot preserve the preceding KitMedia height and root position for
+a seated actor. Registration is already applied to frames and contact boards.
+Do not compensate for a shorter silhouette during a nod or a raised hand during
+a stretch. Keep the chair, floor and desk at their previous screen coordinates.
 When a cue lists composition.external_assets, these objects are absent from
 the actor PNGs and must be supplied by the listed scene layers. Align body,
 hips, hands and feet with their actual supports/props in those assets; do not
@@ -514,7 +519,10 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 detail = str(error)
                 if isinstance(error, contacts.ContactMismatch):
                     references = contact_plan['images'] + [error.preview]
-                    detail += '\nThe last attached image shows the failed composite. Correct its layout.'
+                    detail += ('\nThe last attached image shows the failed composite. Correct actual '
+                               'positions or scales and keep the required KitMedia masks. Translate '
+                               'or uniformly scale the whole actor; never move a limb inside a kit GIF. '
+                               'Use the requested camera framing when a surface should hide the lower body.')
                 (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
                 if attempt == 3:
                     raise ValueError(f'Phase {index}: không dựng được Motion Canvas sau 3 lần thử. {detail}') from error

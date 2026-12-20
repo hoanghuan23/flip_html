@@ -114,7 +114,8 @@ def script_prompt(text, style_id, templates=None):
             'For separate kits include continuity {start,end,instruction} (posture: standing, '
             'sitting, supine, prone, side_lying, crouching, airborne or unspecified) and '
             'interactions [{assetId,relation,owner,start,end}] per cue, [] if none. '
-            'Cover each contact over fractions 0..1, splitting at transfers. Use relation '
+            'For each object cover the entire cue from 0 to 1 without gaps or overlaps. '
+            'Include scene/independent before and after support contact. Split at transfers. Use relation '
             'held/worn (actor), support/independent (scene), stored (hidden). '
             'Maintain posture, hand assignments and object design between '
             'adjacent cues; include a transition only when requested.\nMATCHED CHARACTERS:\n'
@@ -158,6 +159,10 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
                       {row['id'] for row in found.values()} for asset in script['assets']):
         raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
     validate_cues(script)
+    if strict:
+        # Return ambiguous handoffs to the script planner before any artwork is billed.
+        from character_composition import embedded_plan, separate_scene_assets
+        embedded_plan(separate_scene_assets(script))
     requested = {asset['id'] for asset in script['assets'] if asset.get('kit_id') in {row['id'] for row in found.values()}}
     if requested - {cue['assetId'] for phase in script['phases'] for cue in phase.get('character_media', [])}:
         raise ValueError('Kịch bản chưa mô tả tư thế/hành động cho nhân vật @.')
@@ -468,7 +473,9 @@ def _pending_motion_request(root, request):
     candidates = []
     for turn in (root / '_internal/chat').glob('*'):
         if (not re.fullmatch(r'[a-f0-9]{32}', turn.name) or (turn / 'result.json').exists()
-                or not (turn / 'motion_sheet.png').is_file() or not (turn / 'plan.json').is_file()):
+                or not (turn / 'plan.json').is_file()
+                or not ((turn / 'motion_sheet.png').is_file()
+                        or ((turn / 'request.json').is_file() and (turn / 'motion_sheet_retry.json').is_file()))):
             continue
         try:
             plan = json.loads((turn / 'plan.json').read_text(encoding='utf-8'))
@@ -526,6 +533,9 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         if shot:
             request['text'] += '. Hướng thân gần nhất trong kit: ' + cue['view']
             request['text'] += '. Góc máy thực tế: ' + json.dumps(shot['camera'], ensure_ascii=False)
+            if cue.get('performance'):
+                request['text'] += '\nNhịp diễn trong đoạn (giây): ' + json.dumps(
+                    cue['performance'], ensure_ascii=False)
         else:
             request['text'] += '. Góc nhìn: ' + cue['view']
         previous = _previous_failed_result(root, request['text'], request.get('composition'))
@@ -681,6 +691,15 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                                    'source_sha256': source_hashes[kit_id]}
             # Keep the screenplay cue unchanged; ownership belongs to the media request.
             media_cue = {**cue, **({'composition': composition} if composition else {})}
+            if cue['kind'] == 'motion' and (composition or {}).get('shot'):
+                media_cue['performance'] = {
+                    'duration': round(cue['end'] - cue['start'], 4),
+                    'beats': [{'start': round(max(a['start'], cue['start']) - cue['start'], 4),
+                               'end': round(min(a['end'], cue['end']) - cue['start'], 4),
+                               'action': a['note']}
+                              for a in phase.get('actions', [])
+                              if a['target'] == aid and a.get('note') and a['start'] < cue['end']
+                              and cue['start'] < a['end']]}
             if composition and composition.get('static_composite'):
                 media_cue['description'] = composition['static_composite']['description']
             # Only verified, locally generated scene PNGs may become references.
@@ -820,6 +839,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
         previous = {a: {**row, 'end': 0} for a, row in previous.items()
                     if abs(row['end'] - phase['duration']) < 1e-6}
     if definitions:
+        from backend.character_kit_artwork import align_seated_media
+        align_seated_media(script, shots, definitions, rows, output)
         atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
     return rows, definitions
 

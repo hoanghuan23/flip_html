@@ -238,6 +238,8 @@ MEASURE = """Measure actual visible contacts for compositing a separately render
 These are original images, NOT the final composite. Identify real body contact landmarks on
 the first actor tile and corresponding usable support surfaces in the scenery. Include every
 distinct required support (e.g. bottom of elbow, underside of seated hips, sole of each foot).
+For an upper-body shot, preserve the crop and measure the visible contacts.
+Do not force the feet into the frame when the desk or framing should hide them.
 Use the visible artwork, not screenplay guesses. Each blue outline bounds one complete image.
 actor=[x,y] in 0..1000 relative to that actor tile INCLUDING transparent margins, top left origin.
 target=[x,y] in 1920x1080 top-left scene pixels on the actual painted surface, not the front fascia.
@@ -284,7 +286,14 @@ def _measure(output, folder, phase, cue, actor, supports, request, rules, fit_id
         tiles = []
         for n in sorted({0, count//2, count-1}):
             image.seek(n)
-            tiles.append((f"Actor {cue['assetId']} frame {n+1}/{count}", image.convert('RGBA')))
+            frame = image.convert('RGBA')
+            if cue.get('registration'):
+                scale, x, y = cue['registration']
+                w, h = size
+                frame = frame.transform(size, Image.Transform.AFFINE,
+                    (1/scale, 0, w/2 - (w/2 + x*h)/scale, 0, 1/scale, h/2 - (h/2 + y*h)/scale),
+                    Image.Resampling.BICUBIC)
+            tiles.append((f"Actor {cue['assetId']} frame {n+1}/{count}", frame))
     actor_image = _board(tiles, len(tiles), (432, 576))
     pose = tiles[0][1]
     tiles = []
@@ -369,6 +378,8 @@ def prepare(output, phase, index, assets, media, request):
         if not supports:
             continue
         actor = by_id[saved.get('gif') or saved['frames'][0]]
+        if 'registration' in saved:
+            cue = {**cue, 'registration': saved['registration']}
         result, images = _measure(Path(output), folder, phase, cue, actor, supports, request, rules,
                                   composition.get('shot', {}).get('fit_to_pose', []))
         measurements.append(dict(result, cueId=cue['media_id']))
@@ -476,7 +487,12 @@ def _review_frames(output, folder, plan, report, request, times, name):
               'support, detached or displaced shins and implausible hip-to-knee alignment. '
               'Check separate secondary props rest on actual surfaces. Reject reversed '
               'depth, clipped visible limbs, cutout seams and feet resting on casters '
-              'where applicable. Only judge contacts active at that time. Allow intentional motion, '
+              'where applicable. Only judge contacts active and expected to be visible at that time. '
+              'For an upper-body shot the desk and framing can hide the legs; do not treat a fully '
+              'hidden contact as floating. Check that the actor face and acting hands stay readable '
+              'and that a separate monitor does not block them. For a complete kit GIF give only '
+              'whole-node placement, uniform scale, framing or mask corrections; do not suggest '
+              'moving or extending individual painted limbs. Allow intentional motion, '
               'perspective, and foot lift during a gait. '
               'Reject visible gaps, penetration, sliding or cropped required subjects. For errors '
               'give the timestamp, contact and concrete correction (direction, approximate pixel '

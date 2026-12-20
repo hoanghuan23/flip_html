@@ -43,6 +43,16 @@ class MotionGridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'không theo đúng lưới'):
             slice_motion_sheet(sheet, 6, 3, 2, (80, 100), loop=True)
 
+    def test_sparse_incorrect_grid_cannot_pass_just_because_cuts_are_clear(self):
+        sheet = Image.new('RGBA', (240, 400))
+        draw = ImageDraw.Draw(sheet)
+        for row in range(2):
+            for col in range(4):
+                x, y = 20 + 60 * col, 142 + 42 * row
+                draw.rectangle((x, y, x + 12, y + 25), fill='red')
+        with self.assertRaises(ValueError):
+            slice_motion_sheet(sheet, 10, 3, 4, (80, 100), loop=False)
+
     def packed_sheet(self, *, missing=None, extra=False, overlap=False):
         sheet = Image.new('RGBA', (240, 300))
         draw = ImageDraw.Draw(sheet)

@@ -6,6 +6,7 @@ import {gifAnimation} from './gif';
 
 interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
 interface Cue {size?: [number, number]; kind: 'pose'|'motion'; gif?: string; frames?: string[]; durations: number[]; loop: boolean;
+  registration?: [number, number, number];
   composition?: {version: number; interactions?: Interaction[]}}
 interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
 interface Occlusion {cue: string; image: string; polygon: [number, number][]}
@@ -67,6 +68,10 @@ export class KitMedia extends Node {
     this.frameIndex(0);
     this.image.opacity(cue.gif ? 0 : 1);
     this.gifImage.opacity(cue.gif ? 1 : 0);
+    const [scale, x, y] = cue.registration ?? [1, 0, 0];
+    const frame = cue.gif ? this.gifImage : this.image;
+    frame.scale(scale);
+    frame.position([x * this.displayHeight, y * this.displayHeight]);
     if (cue.gif) {
       const animation = gifAnimation(images[cue.gif]);
       this.gifImage.size([this.displayHeight * animation.width / animation.height, this.displayHeight]);

@@ -125,6 +125,9 @@ def scene_reference_prompt(references):
                    for i, path in enumerate(references, 1) if path.name.startswith('scene_reference_'))
     return scene + ''.join(f'\nCONTINUITY REFERENCE: Image {i} is the actual final frame of '
                           'the preceding cue. Start with this posture, support contact, object '
+                          'placement and identical character scale per cell. Keep skull size, '
+                          'limb lengths and planted feet stable. Let the silhouette shorten when '
+                          'bending. Never zoom a bent pose to fill the cell. Preserve costume '
                           'design and hand assignment. Preserve appearance except explicit edits. '
                           'It is not the ORIGINAL identity or a new MASTER.\n'
                           for i, path in enumerate(references, 1) if path.name == 'continuity_reference.png')
@@ -225,6 +228,14 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         planning += prompts.composition_prompt(request.get('composition'))
         planning += motion_reference_prompt(references)
         planning += scene_reference_prompt(references)
+        if request.get('sourceOnly') and request.get('composition', {}).get('shot') and explicitly_requests_motion(request['text']):
+            planning += (
+                '\nTIMED PERFORMANCE: For a non-repeating seated action lasting a second or more, '
+                'prefer 8-12 distinct poses unless the user specified a count. Use smaller steps '
+                'near holds and larger steps through the middle of each arc. Distribute poses in '
+                'time according to the supplied beats. Keep a slow bend or a startled recovery '
+                'one-shot. Loop only truly periodic movement with a seamless return. When feet '
+                'stay planted set lock_feet=true and align_ground=true.')
         shot_supports = request.get('sceneReferences') if request.get('composition', {}).get('shot') else []
         if shot_supports:
             for index, ref in enumerate(shot_supports[:2], 1):
@@ -480,11 +491,35 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
                     'margins and unused cells. Keep each character fully inside its cell; no opaque '
                     'background, checkerboard, blank sheet or text-only response.')
     retry_marker = turn / 'motion_sheet_retry.json'
+    def retry_sheet():
+        try:
+            return service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
+        except ImageServiceError as error:
+            if error.status != 502:
+                raise
+            # A provider can reject a large sheet before returning PNG bytes.
+            # Keep exactly the same phases/grid and request a smaller canvas.
+            from image_asset_generator import normalize_png
+            compact = (size[0] // 2, size[1] // 2)
+            marker = read_json(retry_marker) if retry_marker.exists() else {}
+            number = marker.get('compactAttempts', 0) + 1
+            write_json(retry_marker, {**marker, 'compactAttempts': number})
+            emit('2. Dịch vụ ảnh vẫn lỗi 502; tạo cùng lưới ở độ phân giải nhỏ hơn…')
+            compact_prompt = (retry_prompt.replace(json.dumps(list(CANVAS)),
+                                                    json.dumps([CANVAS[0]//2, CANVAS[1]//2]))
+                              + f'\nCOMPACT SHEET ATTEMPT {number}: Draw every requested pose '
+                              f'in the exact {columns} by {rows} grid on a {compact[0]}x{compact[1]} '
+                              'transparent canvas. Leave clean empty space around every character. '
+                              'Do not draw a checkerboard or an opaque background.')
+            raw = service.image('chat_cycle_sheet_compact_retry', compact_prompt, references, compact)
+            validate_png(raw, transparent=True, expected_size=compact)
+            return normalize_png(raw, size, transparent=True)
+
     if not author_path.exists():
         emit(f'2. Tạo sprite sheet {count} khung hình…')
         if retry_marker.exists():
             emit('2. Thử lại sprite sheet với yêu cầu nền trong suốt…')
-            raw = service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
+            raw = retry_sheet()
         else:
             try:
                 raw = service.image('chat_cycle_sheet', prompt, references, size)
@@ -493,7 +528,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
                     raise
                 write_json(retry_marker, {'reason': 'upstream HTTP 502'})
                 emit('2. Dịch vụ tạo ảnh gặp lỗi 502; thử tạo lại sprite sheet…')
-                raw = service.image('chat_cycle_sheet_retry', retry_prompt, references, size)
+                raw = retry_sheet()
         validate_png(raw, transparent=True, expected_size=size)
         write_bytes(author_path, raw)
     else:
@@ -501,22 +536,32 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     from .motion_grid import (align_ground_contacts, align_grounded_frames, align_stationary_feet,
                               locomotion_shape_review, normalize_character_scale, slice_motion_sheet)
     grid_retry_marker = turn / 'motion_sheet_grid_retry.json'
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             validate_png(author_path.read_bytes(), transparent=True, expected_size=size)
             with Image.open(author_path) as source:
                 authored = source.convert('RGBA')
             sliced, source_grid = slice_motion_sheet(authored, count, columns, rows, CANVAS, loop=loop)
+            if plan.get('lock_feet', False):
+                # A crop can be populated while the common foot alignment would clip it.
+                grounded, _ = align_grounded_frames(sliced)
+                align_stationary_feet(grounded)
             break
-        except ValueError:
-            if attempt:
+        except ValueError as error:
+            if attempt == 2:
                 raise
             retry_number = read_json(grid_retry_marker).get('attempt', 0) + 1 if grid_retry_marker.exists() else 1
             write_json(grid_retry_marker, {'attempt': retry_number})
             emit('2. Sprite sheet không đúng lưới; tạo lại ảnh theo các ô riêng biệt…')
             grid_prompt = (retry_prompt + f'\nGRID CORRECTION ATTEMPT {retry_number}: '
                            f'Use exactly {columns} columns and {rows} rows with {count} distinct frames. '
-                           'Leave transparent gutters between all cells; no character may cross a cell boundary.')
+                           f'Previous sheet failed: {error}. '
+                           f'Fill the first {count} cells in row-major order, leave only the remaining '
+                           f'{columns * rows - count} cells empty. Spread rows across the ENTIRE canvas. '
+                           'Keep silhouettes centered in their respective cells at the same scale, '
+                           'with room around both feet and the head. Do not omit or add poses. '
+                           'Leave transparent gutters between all cells; '
+                           'no character may cross a cell boundary.')
             raw = service.image('chat_cycle_sheet_grid_retry', grid_prompt, references, size)
             validate_png(raw, transparent=True, expected_size=size)
             write_bytes(author_path, raw)

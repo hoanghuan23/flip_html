@@ -806,9 +806,19 @@ class RunCycleTests(unittest.TestCase):
 
     def test_empty_cell_is_flagged_and_cannot_pass(self):
         self.service.empty = True
-        result = self.cycle()
-        self.assertEqual(result['status'], 'needs_revision')
-        self.assertTrue(any(issue['target'] == '3' for issue in result['report']['cycle_checks']))
+        original_image = self.service.image
+        retries = []
+
+        def image(label, prompt, references, canvas):
+            if label == 'chat_cycle_sheet_grid_retry':
+                retries.append(prompt)
+            return original_image('chat_cycle_sheet', prompt, references, canvas)
+
+        self.service.image = image
+        with self.assertRaises(ValueError):
+            self.cycle()
+        self.assertEqual(len(retries), 2)
+        self.assertTrue(all('Previous sheet failed' in prompt for prompt in retries))
 
     def test_rejected_loop_review_flags_all_frames(self):
         self.service.review = {'passed': True, 'summary': 'Vòng lặp giật.', 'issues': [

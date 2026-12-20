@@ -253,6 +253,26 @@ def _respect_design(script, plan):
                 raise ValueError('Đạo cụ trao đổi cần lớp riêng ngoài cụm tĩnh.')
 
 
+def _complete_intervals(row, grouped):
+    """A scene-owned support is still present while the actor isn't touching it."""
+    additions = []
+    for aid, intervals in grouped.items():
+        permanent = all(i['owner'] == 'scene' and i['relation'] in ('support', 'independent')
+                        for i in intervals)
+        end = 0
+        for interval in sorted(intervals, key=lambda i: i['start']) + [None]:
+            start = interval['start'] if interval else 1
+            if start - end > 1e-6 and permanent:
+                additions.append(dict(assetId=aid, owner='scene', relation='independent', start=end, end=start))
+            elif abs(start - end) > 1e-6:
+                raise ValueError(f"Phase {row['phaseId']}, cue {row['cueIndex']}, {aid}: "
+                                 f"quyền vẽ đồ vật không được chồng hoặc thiếu khoảng ({end:g} → {start:g}).")
+            if interval:
+                end = interval['end']
+    if additions:
+        row['interactions'] = sorted(row['interactions'] + additions, key=lambda i: i['start'])
+
+
 def validate_plan(script, raw, *, resolved=False, allow_static=True):
     plan = (CompositionPlan if allow_static else OwnershipPlan).model_validate(raw).model_dump()
     plan.setdefault('static_composites', [])
@@ -290,14 +310,7 @@ def validate_plan(script, raw, *, resolved=False, allow_static=True):
             if interaction['owner'] == 'actor' and assets[aid].get('category') in ('ui', 'effect'):
                 raise ValueError('Cần tách đồ vật vật lý khỏi lớp chữ, biểu tượng và hiệu ứng.')
             grouped.setdefault(aid, []).append(interaction)
-        for intervals in grouped.values():
-            end = 0
-            for interval in sorted(intervals, key=lambda item: item['start']):
-                if abs(interval['start'] - end) > 1e-6:
-                    raise ValueError('Quyền vẽ đồ vật phải liên tục, không chồng hoặc thiếu khoảng.')
-                end = interval['end']
-            if abs(end - 1) > 1e-6:
-                raise ValueError('Tương tác phải bao phủ hết cue.')
+        _complete_intervals(row, grouped)
     for phase in script['phases']:
         previous = {}
         support_owners = {}
@@ -425,6 +438,23 @@ def separate_scene_assets(script):
                                      'description': assets[aid].get('description', '')})
             design.update(layers=separate, layout='\n'.join(filter(None, layout)))
         for cue in phase.get('character_media', []):
+            # A still cannot perform an articulated action, even if another
+            # still at the end of the action shows the desired final pose.
+            if cue['kind'] == 'pose':
+                movements = [a for a in phase.get('actions', []) if a['target'] == cue['assetId']
+                             and a.get('start', 0) < cue['end']
+                             and a.get('end', 0) > cue['start']
+                             and (a.get('motion') == 'articulated'
+                                  or (not a.get('motion') and a.get('type') == 'morph'))]
+                if movements:
+                    cue['kind'] = 'motion'
+                    cue['description'] += ' ' + ' '.join(
+                        a.get('note') or f"{a.get('from')} → {a.get('to')}" for a in movements)
+            # Planner durations can be rounded to tenths before narration retiming.
+            if (0 < phase['duration'] - cue['end'] <= .011 and not any(
+                    other['assetId'] == cue['assetId'] and other['start'] >= cue['end']
+                    for other in phase['character_media'])):
+                cue['end'] = phase['duration']
             cue.pop('static_composite', None)
             continuity = cue.get('continuity', {})
             if (cue['assetId'] in grouped and cue.get('interactions') == []
@@ -435,9 +465,48 @@ def separate_scene_assets(script):
             for item in cue.get('interactions', []):
                 if item['owner'] == 'actor' and item['relation'] in ('support', 'independent'):
                     item['owner'] = 'scene'
+        _join_seated_motion(phase)
     result.pop('character_static_composites', None)
     result.pop('character_static_composite_inputs', None)
     return result
+
+
+def _join_seated_motion(phase):
+    """Keep continuous seated actions in one sheet when their supports never change."""
+    cues = phase.get('character_media', [])
+    if (len(cues) < 2 or phase.get('camera', {}).get('motion') != 'static'
+            or not phase.get('scene_design', {}).get('shot_id')):
+        return
+    ordered = sorted(cues, key=lambda cue: cue['start'])
+    first = ordered[0]
+    contacts = first.get('interactions', [])
+    if not contacts or any(row['owner'] != 'scene' or row['start'] != 0 or row['end'] != 1
+                           for row in contacts):
+        return
+    actions = [action for action in phase.get('actions', []) if action['target'] == first['assetId']]
+    if not actions or any(action['type'] != 'morph' or action.get('motion') != 'articulated'
+                          for action in actions):
+        return
+    for index, cue in enumerate(ordered):
+        state = cue.get('continuity', {})
+        if (cue['assetId'] != first['assetId'] or cue['view'] != first['view']
+                or cue['kind'] != 'motion' or state.get('start') != 'sitting'
+                or state.get('end') != 'sitting' or cue.get('interactions') != contacts
+                or (index and abs(ordered[index-1]['end'] - cue['start']) > 1e-6)):
+            return
+    phase['character_media'] = [{
+        **first, 'end': ordered[-1]['end'],
+        'description': ' '.join(dict.fromkeys(cue['description'] for cue in ordered)),
+    }]
+
+
+def embedded_plan(script):
+    cues = _cue_keys(script)
+    if cues and all('interactions' in cue and 'continuity' in cue for cue in cues.values()):
+        raw = {'objects': [], 'cues': [{'phaseId': pid, 'cueIndex': i,
+            'interactions': cue['interactions'], 'continuity': cue['continuity']}
+            for (pid, i), cue in cues.items()]}
+        return validate_plan(script, raw, resolved=True, allow_static=False)
 
 
 def prepare_composition(script, output, *, request=None):
@@ -452,11 +521,8 @@ def prepare_composition(script, output, *, request=None):
         for phase in script['phases']:
             phase['render_plan'] = phase_layers(script, phase)
         return script
-    if all('interactions' in cue and 'continuity' in cue for cue in cues.values()):
-        raw = {'objects': [], 'cues': [{'phaseId': pid, 'cueIndex': i,
-            'interactions': cue['interactions'], 'continuity': cue['continuity']}
-            for (pid, i), cue in cues.items()]}
-        plan = validate_plan(script, raw, resolved=True, allow_static=False)
+    plan = embedded_plan(script)
+    if plan:
         result = apply_plan(script, plan)
         result['composition_changed_assets'] = script.get('composition_changed_assets', [])
         return result

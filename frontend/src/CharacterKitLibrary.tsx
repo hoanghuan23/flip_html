@@ -4,6 +4,25 @@ import type { KitImage } from './characterKitApi';
 import k from './CharacterKitPanel.module.css';
 import s from './CharacterKitLibrary.module.css';
 
+// Frame poses before applying search filters so the same pose never changes size.
+export function framePoses(outputs: KitImage[]) {
+  const sizes = new Map<string, [number, number]>();
+  for (const {framing: f, format} of outputs) {
+    if (!f || format !== 'png') continue;
+    const key = f.width + 'x' + f.height;
+    const [w, h] = sizes.get(key) ?? [0, 0];
+    sizes.set(key, [Math.max(w, f.bounds[2]), Math.max(h, f.bounds[3])]);
+  }
+  return outputs.map(output => {
+    const f = output.framing;
+    if (!f || output.format !== 'png') return output;
+    const [x, y, w, h] = f.bounds;
+    const [width, height] = sizes.get(f.width + 'x' + f.height)!;
+    const bounds: typeof f.bounds = [x + (w - width) / 2, y + h - height, width, height];
+    return {...output, framing: {...f, bounds}};
+  });
+}
+
 const searchable = (value: string) => value.toLocaleLowerCase('vi').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 const types = [{ id: 'all', name: 'Tất cả' }, { id: 'pose', name: 'Tư thế PNG' },
@@ -17,7 +36,7 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
   const [query, setQuery] = useState('');
   const [character, setCharacter] = useState('all');
   const [type, setType] = useState<(typeof types)[number]['id']>('all');
-  const groups = characters.map(kit => ({ kit, outputs: kit.outputs ?? [kit] }))
+  const groups = characters.map(kit => ({ kit, outputs: framePoses(kit.outputs ?? [kit]) }))
     .filter(group => group.outputs.length);
   const count = groups.reduce((total, group) => total + group.outputs.length, 0);
   const selected = groups.some(group => group.kit.id === character) ? character : 'all';

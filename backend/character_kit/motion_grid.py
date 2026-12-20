@@ -69,7 +69,14 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
     x_edges = [round(sheet.width * i / columns) for i in range(columns + 1)]
     y_edges = [round(sheet.height * i / rows) for i in range(rows + 1)]
     recovered = False
-    if not (_clear_cuts(x_values, columns) and _clear_cuts(y_values, rows)):
+    def occupancy(xs, ys):
+        return [bool(alpha.crop((left, top, right, bottom)).getbbox())
+                for top, bottom in zip(ys, ys[1:])
+                for left, right in zip(xs, xs[1:])]
+
+    expected = [True] * count + [False] * (columns * rows - count)
+    if not (_clear_cuts(x_values, columns) and _clear_cuts(y_values, rows)
+            and occupancy(x_edges, y_edges) == expected):
         x_bands, y_bands = _bands(x_values), _bands(y_values)
         detected_columns, detected_rows = len(x_bands), len(y_bands)
         valid = (detected_columns > 0 and detected_rows > 0
@@ -79,6 +86,10 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
             valid = valid and all(start >= length * i / len(spans)
                                   and end <= length * (i + 1) / len(spans)
                                   for i, (start, end) in enumerate(spans))
+        if valid:
+            candidate_x = [round(sheet.width * i / detected_columns) for i in range(detected_columns + 1)]
+            candidate_y = [round(sheet.height * i / detected_rows) for i in range(detected_rows + 1)]
+            valid = all(occupancy(candidate_x, candidate_y))
         if not valid:
             # Some models keep the planned lattice but centre tightly packed
             # columns in the sheet. Projection bands with the old wide gap
@@ -116,12 +127,11 @@ def slice_motion_sheet(sheet, count, columns, rows, canvas, *, loop):
         images.append(image)
     if recovered:
         # Never silently accept missing/extra poses in a recovered planned grid.
-        occupied = []
-        for row in range(rows):
-            for col in range(columns):
-                occupied.append(bool(alpha.crop((x_edges[col], y_edges[row], x_edges[col + 1], y_edges[row + 1])).getbbox()))
-        if occupied != [True] * count + [False] * (columns * rows - count):
+        if occupancy(x_edges, y_edges) != expected:
             raise ValueError('Sprite sheet có ô thiếu hoặc ô thừa; không thể khôi phục đúng thứ tự khung.')
+    if any(not image.getchannel('A').point(lambda value: 255 if value >= 128 else 0).getbbox()
+           for image in images):
+        raise ValueError('Sprite sheet có khung nhân vật trống sau khi tách ảnh.')
     return images, {'columns': detected_columns, 'rows': detected_rows,
                     'sourceIndices': indices, 'adjusted': changed or recovered,
                     **({'recoveredGutters': True, 'sourceRects': source_rects} if recovered else {})}
