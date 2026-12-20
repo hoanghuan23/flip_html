@@ -57,7 +57,7 @@ Lệnh yêu cầu một đường dẫn sao lưu mới. Kiểm tra khả năng p
 python docs/database/make_erd.py
 AGENT_TEST_DATABASE_URL='postgresql://...' python -m unittest backend.test_database -v
 AGENT_TEST_DATABASE_URL='postgresql://...' AGENT_TEST_REAL_RENDER=1 python -m unittest \
-  backend.test_database.DatabaseTests.test_real_video_render_phase_edit_and_restart -v
+  backend.test_database.DatabaseTests.test_real_video_render_and_restart -v
 psql "$AGENT_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/database/schema_test.sql
 ```
 

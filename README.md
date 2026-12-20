@@ -144,6 +144,8 @@ font tiếng Việt, narration, preview và export. Ví dụ code-only nằm t�
 
 ## Chạy ứng dụng
 
+Để chạy riêng backend bằng Docker Compose, xem [hướng dẫn Docker và kiểm thử API](docs/DOCKER.md).
+
 Cần Python 3.10+, Node.js 22+, Chrome, FFmpeg/ffprobe để render.
 
 ```bash

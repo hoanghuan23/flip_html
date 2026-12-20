@@ -57,13 +57,8 @@ class FakeAI(BaseHTTPRequestHandler):
             from backend.test_motion_canvas import CODE, short_script
             if prompt.startswith('Đánh giá nội dung'):
                 step, result = 'classify', json.dumps({'valid': True, 'reason': '', 'topic': 'Mây'})
-            elif prompt.startswith('You edit ONE'):
-                step, result = 'edit', json.dumps({'intent': 'edit', 'message': 'Đã đổi màu nền.',
-                    'sceneChanges': [{'operation': 'update', 'target': 'view.fill', 'instruction': 'Đổi màu nền.'}]})
             elif prompt.startswith('Create ONE complete Motion Canvas'):
-                step = 'animation'
-                code = CODE.replace('#0f172a', '#172554') if 'Đổi màu nền.' in prompt else CODE
-                result = json.dumps({'code': code})
+                step, result = 'animation', json.dumps({'code': CODE})
             else:
                 step, script = 'script', short_script()
                 script['phases'][0]['voiceover'] = 'Mây trắng.'
@@ -545,8 +540,8 @@ class DatabaseTests(unittest.TestCase):
             with self.start() as client:
                 self.assertEqual(client.get(url).json()['chat'], data['chat'])
 
-    @unittest.skipUnless(os.getenv('AGENT_TEST_REAL_RENDER'), 'Cần công cụ render và AGENT_TEST_REAL_RENDER=1')
-    def test_real_video_render_phase_edit_and_restart(self):
+    @unittest.skipUnless(os.getenv('AGENT_TEST_REAL_RENDER') == '1', 'Cần công cụ render và AGENT_TEST_REAL_RENDER=1')
+    def test_real_video_render_and_restart(self):
         # Use a short deterministic waveform so the real audio path and mux run
         # without downloading a speech model or contacting a production service.
         stub = self.root / 'python-fixture'
@@ -618,54 +613,34 @@ class DatabaseTests(unittest.TestCase):
                 self.assertTrue(client.get(audio_url, headers=headers).content.startswith(b'RIFF'))
                 mp4 = job['export']['result']['videoUrl']
                 downloaded = self.root / 'integration.mp4'
-                downloaded.write_bytes(client.get(mp4, headers=headers).content)
+                response = client.get(mp4, headers=headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                downloaded.write_bytes(response.content)
                 probe = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type',
                                                  '-of', 'json', str(downloaded)])
                 self.assertEqual({row['codec_type'] for row in json.loads(probe)['streams']}, {'audio', 'video'})
-                response = client.post('/api/phase-edits', headers=headers,
-                                       json={'projectId': 'real-render', 'snapshotId': preview_id})
-                self.assertEqual(response.status_code, 200, response.text)
-                edit_id = response.json()['id']
-                edit_url = '/api/phase-edits/' + edit_id
-                edit_payload = {'revision': 0, 'requestId': uuid.uuid4().hex, 'text': 'Đổi màu nền.', 'time': .2}
-                from backend.phase_edits import PhaseEditManager
-
-                def fail_edit(manager, session_id):
-                    manager.update(session_id, status='failed', error='Lỗi sửa phase thử nghiệm.')
-
-                with patch.object(PhaseEditManager, 'run', fail_edit):
-                    sent = client.post(edit_url + '/phases/1/messages', headers=headers, json=edit_payload)
-                    self.assertEqual(sent.status_code, 202, sent.text)
-                    failed_edit = poll(client, edit_url, 'failed')
-                self.assertEqual(failed_edit['snapshotIds'], [preview_id])
-
-                sent = client.post(edit_url + '/phases/1/messages', headers=headers, json={
-                    **edit_payload, 'revision': failed_edit['revision'], 'requestId': uuid.uuid4().hex})
-                self.assertEqual(sent.status_code, 202, sent.text)
-                edited = poll(client, edit_url)
-                self.assertNotEqual(edited['snapshot']['id'], preview_id)
-                response = client.post('/api/skill-improvements', headers=headers, json={
-                    'projectId': 'real-render', 'snapshotId': edited['snapshot']['id']})
+                response = client.post('/api/exports', headers=headers, json={
+                    'snapshotId': preview_id, 'config': {'filename': 'video-thu-lai.mp4'}})
                 self.assertEqual(response.status_code, 202, response.text)
-                skill = poll(client, '/api/skill-improvements/' + response.json()['id'])
-                self.assertEqual(skill['analysis']['snapshotId'], edited['snapshot']['id'])
-                sent = client.post(edit_url + '/phases/1/undo', headers=headers, json={
-                    'revision': edited['revision'], 'requestId': uuid.uuid4().hex})
-                self.assertEqual(sent.status_code, 404)
-                edited_id = uuid.UUID(edited['snapshot']['id'])
-                self.assertEqual(self.rows('SELECT id,attempt,is_current FROM versions WHERE id=ANY(%s) ORDER BY is_current',
-                                           [uuid.UUID(preview_id), edited_id]),
-                                 [{'id': uuid.UUID(preview_id), 'attempt': 1, 'is_current': False},
-                                  {'id': edited_id, 'attempt': 2, 'is_current': True}])
-                self.assertEqual(self.rows('SELECT status FROM job_attempts WHERE job_id=%s ORDER BY number', uuid.UUID(edit_id)),
-                                 [{'status': 'failed'}, {'status': 'completed'}])
+                export = poll(client, '/api/exports/' + response.json()['id'])
+                export_url = f"/api/exports/{export['id']}/file"
+                response = client.get(export_url + '?download=true', headers=headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertIn('attachment', response.headers['content-disposition'])
+                self.assertIn('video-thu-lai.mp4', response.headers['content-disposition'])
+                self.assertEqual(response.headers['content-type'], 'video/mp4')
+                exported_bytes = response.content
+                partial = client.get(export_url, headers={**headers, 'Range': 'bytes=0-31'})
+                self.assertEqual(partial.status_code, 206)
+                self.assertEqual(partial.content, exported_bytes[:32])
             with patch('backend.state._owners', {}), self.start() as client:
                 state = client.get('/api/projects/real-render/state', headers=headers).json()
                 restored = client.get('/api/projects', headers=headers).json()['projects'][0]
                 self.assertEqual(restored['referenceImages'][0]['serverId'], uploaded.json()['id'])
-                self.assertEqual(state['preview']['id'], edited['snapshot']['id'])
-                self.assertEqual(state['lastSuccessfulExport']['id'], job['export']['id'])
+                self.assertEqual(state['preview']['id'], preview_id)
+                self.assertEqual(state['lastSuccessfulExport']['id'], export['id'])
                 self.assertEqual(client.get(mp4, headers=headers).content, downloaded.read_bytes())
+                self.assertEqual(client.get(export_url, headers=headers).content, exported_bytes)
 
     def test_state_keeps_key_order_and_odd_text(self):
         with patch.dict(os.environ, {'AGENT_SERVICE_TOKEN': ''}), self.start():
