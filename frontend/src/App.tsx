@@ -35,7 +35,7 @@ import { useSavedPhaseEdits } from "./usePhaseEdits";
 import { useScriptRevisions } from "./useScriptRevisions";
 import { useAnimationEdits } from "./useAnimationEdits";
 import AnimationEditControl from "./AnimationEditControl";
-import { previewNeedsUpdate } from "./previewState";
+import { isCompiledPreview, previewNeedsUpdate } from "./previewState";
 
 export default function App() {
   useStyleCatalog();
@@ -63,7 +63,7 @@ export default function App() {
   const animationEdit = useAnimationEdits(project);
   const editing = animationEdit.busy || !!project.phaseEditBusy;
   const exporting = useExportJobs(video.busy || revisions.busy || editing, video.exporting.job);
-  const canEditAnimation = !!project.snapshot?.renderer?.startsWith("motion-canvas-") &&
+  const canEditAnimation = !!project.snapshot && isCompiledPreview(project.snapshot.renderer) &&
     project.snapshot.complete !== false && !!project.snapshot.phases.length;
   useSavedPhaseEdits(project);
   const [selectedId, setSelectedId] = useState("");

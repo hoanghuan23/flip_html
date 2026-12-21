@@ -47,7 +47,7 @@ var phases=JSON.parse(document.getElementById("data").textContent);
 var total=phases.reduce(function(s,p){return s+p.duration},0);
 var stage=document.getElementById("stage"),btn=document.getElementById("play"),seek=document.getElementById("seek"),
 clock=document.getElementById("clock");
-var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox",/^motion-canvas-/.test(p.renderer||"")?"allow-scripts":"allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
+var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAttribute("sandbox",/^(motion-canvas|three-js)-/.test(p.renderer||"")?"allow-scripts":"allow-scripts allow-same-origin");f.title=p.title;stage.appendChild(f);return f});
 var t=0,playing=!phases.some(function(p){return p.audio}),last=performance.now(),shown=-1,shownStart=0,visible=-1;
 var audios=phases.map(function(p){if(!p.audio)return null;var a=new Audio(p.audio.src);a.preload="auto";return a});
 btn.textContent=playing?"Tạm dừng":"Phát";
@@ -56,10 +56,16 @@ function loadFrame(i){
   if(i<0||i>=frames.length||frames[i].dataset.loaded)return;
   frames[i].dataset.loaded="1";delete frames[i].dataset.ready;frames[i].src=phases[i].src;
 }
+function unloadFrame(f){
+  f.src="about:blank";delete f.dataset.loaded;delete f.dataset.ready;
+}
 function render(){
   var acc=0,i=0;
   while(i<phases.length-1&&t>=acc+phases[i].duration){acc+=phases[i].duration;i++}
-  if(i!==shown){audios.forEach(function(a){if(a)a.pause()});shown=i;shownStart=acc;loadFrame(i);if(audios[i])audios[i].currentTime=Math.min(t-acc,phases[i].audio.duration);playAudio()}
+  if(i!==shown){
+    frames.forEach(function(f,k){if(phases[k].renderer==="three-js-v1"&&k!==i&&k!==i-1&&f.dataset.loaded)unloadFrame(f)});
+    audios.forEach(function(a){if(a)a.pause()});shown=i;shownStart=acc;loadFrame(i);if(audios[i])audios[i].currentTime=Math.min(t-acc,phases[i].audio.duration);playAudio()
+  }
   var w=frames[i].contentWindow;if(w)w.postMessage({t:Math.min(t-acc,phases[i].duration)},"*");
   if(!phases[i].waitForReady||frames[i].dataset.ready){
     visible=i;frames.forEach(function(f,k){f.style.visibility=k===i?"visible":"hidden"});
@@ -69,9 +75,10 @@ function render(){
   }else if(visible!==i){
     visible=-1;frames.forEach(function(f){f.style.visibility="hidden"});
   }
-  frames.forEach(function(f,k){if(k!==visible&&f.dataset.loaded&&Math.abs(k-i)>1){f.src="about:blank";delete f.dataset.loaded;delete f.dataset.ready}});
+  frames.forEach(function(f,k){if(k!==visible&&f.dataset.loaded&&(Math.abs(k-i)>1||
+    (phases[k].renderer==="three-js-v1"&&k!==i&&k!==i+1)))unloadFrame(f)});
   // Warm the next scene at its initial camera, while the current scene plays.
-  loadFrame(i+1);
+  if(phases[i+1]?.renderer!=="three-js-v1"||visible===i)loadFrame(i+1);
   seek.value=t;clock.textContent=t.toFixed(1)+" / "+total.toFixed(1)+" s";
 }
 function tick(now){var dt=(now-last)/1000;last=now;if(playing){var a=audios[shown];t=a&&!a.ended?shownStart+a.currentTime:t+dt;if(t>=total){t=total;playing=false;audios.forEach(function(a){if(a)a.pause()});btn.textContent="Phát"}}render();requestAnimationFrame(tick)}
@@ -101,7 +108,7 @@ def write_index(script, output, fingerprint=None):
             entries.append({"src": f"phase_{index}.html", "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
                             **next(({'renderer': kind, 'waitForReady': True} for kind in
-                                    ('motion-canvas-v1', 'map-motion-v1')
+                                    ('motion-canvas-v1', 'three-js-v1', 'map-motion-v1')
                                     if f'data-renderer="{kind}"' in page_source), {}),
                             **({'audio': phase['audio']} if phase.get('audio') else {})})
     if not entries:
@@ -119,12 +126,12 @@ def write_index(script, output, fingerprint=None):
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, renderer="auto"):
     """Dispatch using the captured style, including old snapshot contexts."""
-    from render_engines import engine_for_context
+    from render_engines import ENGINE_NAMES, engine_for_context
     from render_style import load_render_context
-    if renderer not in ('auto', 'ai', 'motion-canvas'):
+    if renderer not in ('auto', 'ai', *ENGINE_NAMES):
         raise ValueError('Renderer không hỗ trợ.')
     context = style_context or load_render_context('character-cartoon')
-    if renderer == 'motion-canvas' and renderer != context.get('render_engine', 'motion-canvas'):
+    if renderer in ENGINE_NAMES and renderer != context.get('render_engine', 'motion-canvas'):
         raise ValueError('Renderer không khớp phong cách đã chọn.')
     return engine_for_context(context).build_preview(script, Path(output), request, style_context=context,
                               on_progress=on_progress, resume=resume, redo=redo,
@@ -137,8 +144,9 @@ def main(argv=None):
     sources.add_argument("--script", type=Path, help="File kịch bản JSON đã lưu.")
     sources.add_argument("--input", type=Path,
                          help="File nội dung: gọi AI sinh kịch bản và tự chọn thời lượng, sau đó dựng preview.")
-    parser.add_argument("--renderer", choices=("auto", "ai", "motion-canvas"), default="auto",
-                        help="PNG + Motion Canvas: sinh ảnh và diễn hoạt bằng TypeScript.")
+    from render_engines import ENGINE_NAMES
+    parser.add_argument("--renderer", choices=("auto", "ai", *ENGINE_NAMES), default="auto",
+                        help="Chọn engine theo phong cách hoặc chỉ định engine tương ứng.")
     parser.add_argument("--style", help="ID lựa chọn trong config/style_config.json; bỏ qua để giữ cách chạy hiện có.")
     parser.add_argument("--plan-only", action="store_true", help="Chỉ lưu prompt ảnh và dàn cảnh, chưa gọi API.")
     sources.add_argument("--resume", action="store_true", help="Tiếp tục: dùng kịch bản và các phase đã vẽ trong output.")

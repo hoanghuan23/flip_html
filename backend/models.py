@@ -20,8 +20,9 @@ def load_style_config():
     styles = {row['id'] for row in config['styles']}
     if len(styles) != len(config['styles']) or not styles:
         raise ValueError('Danh sách phong cách rỗng hoặc có ID trùng nhau.')
-    if any(row.get('render_engine', 'motion-canvas') != 'motion-canvas' for row in config['styles']):
-        raise ValueError('Chỉ hỗ trợ render_engine motion-canvas.')
+    from render_engines import ENGINE_NAMES
+    if any(row.get('render_engine', 'motion-canvas') not in ENGINE_NAMES for row in config['styles']):
+        raise ValueError('Danh mục chứa render_engine chưa được hỗ trợ.')
     categories = {row['id'] for row in config['categories']}
     if len(categories) != len(config['categories']) or not categories:
         raise ValueError('Danh sách nhóm chủ đề rỗng hoặc có ID trùng nhau.')

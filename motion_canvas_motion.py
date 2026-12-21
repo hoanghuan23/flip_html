@@ -59,10 +59,10 @@ def runtime_fingerprint():
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
 
-def scene_fingerprint(script, context, assets=()):
+def scene_fingerprint(script, context, assets=(), *, runtime=None, version=VERSION):
     from png_assets import normalize_assets
     script = normalize_assets(script, context)
-    data = {'script': script, 'context': context, 'runtime': runtime_fingerprint(), 'version': VERSION,
+    data = {'script': script, 'context': context, 'runtime': runtime or runtime_fingerprint(), 'version': version,
             'reference_options': reference_options()}
     if assets:
         data['assets'] = assets
@@ -130,6 +130,8 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
             + context['skill'] + '\n' + context.get('engine_skill', '')
             + '\n'.join(context['references'].values())
+            + (('\nIMPLEMENTATION EXAMPLES (adapt the technique to this screenplay):\n'
+                + '\n'.join(context['examples'].values())) if context.get('examples') else '')
             + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
             + '\nASSET METHOD PRIORITY: Follow each screenplay asset render_mode, regardless of '
@@ -223,7 +225,7 @@ AVAILABLE CHARACTER MEDIA:\n'''
             + '\nDraw the actual subjects and articulate their scripted actions. Return the complete JSON only.\n')
 
 
-def scene_page(phase, bundle, fingerprint):
+def scene_page(phase, bundle, fingerprint, *, version=VERSION):
     fonts = []
     for subset in ('vietnamese', 'latin'):
         data = base64.b64encode((ROOT / f'frontend/public/fonts/inter-{subset}.woff2').read_bytes()).decode()
@@ -231,14 +233,14 @@ def scene_page(phase, bundle, fingerprint):
                      + data + ") format('woff2');}")
     # Vietnamese font includes all glyphs used by the local title; load both explicitly before scene setup.
     fonts[0] = fonts[0].replace(';}', ';unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB;}')
-    data = json.dumps({'phase': phase, 'renderer': VERSION, 'fingerprint': fingerprint}, ensure_ascii=False).replace('<', '\\u003c')
+    data = json.dumps({'phase': phase, 'renderer': version, 'fingerprint': fingerprint}, ensure_ascii=False).replace('<', '\\u003c')
     return ('<!doctype html><html lang="vi"><head><meta charset="utf-8">'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; '
             'style-src \'unsafe-inline\'; font-src data:; connect-src \'none\'; img-src data:; media-src \'none\';">'
             '<title>' + html.escape(phase['name']) + '</title><style>' + ''.join(fonts)
             + 'html,body,#stage{margin:0;width:100%;height:100%;overflow:hidden;background:#f8fafc}</style>'
             '<script type="application/json" id="scene-data">' + data + '</script>'
-            '</head><body><div id="stage" data-renderer="' + VERSION + '" data-fingerprint="' + fingerprint + '"></div>'
+            '</head><body><div id="stage" data-renderer="' + version + '" data-fingerprint="' + fingerprint + '"></div>'
             '<script>window.previewReady=new Promise((resolve,reject)=>{window.__motionResolve=resolve;window.__motionReject=reject});'
             'window.renderAt=function(t){return window.previewReady.then(()=>window.renderAt(t))};'
             'window.configureRender=function(c){return window.previewReady.then(()=>window.configureRender(c))};'
@@ -248,22 +250,23 @@ def scene_page(phase, bundle, fingerprint):
 
 
 def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
-               contact_plan=None, request=None):
+               contact_plan=None, request=None, screenshot_time=None, renderer=VERSION):
     masked = sorted({'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', [])
                      if m['occlusions']})
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
+                               'renderer': renderer,
                                'motionChecks': motion or [],
                                'textChecks': list(text_checks),
                                **({'contactTimes': contact_plan['times']} if contact_plan else {}),
                                **({'inspectionTargets': masked} if masked else {}),
                                **({'reviewDir': str(review_dir)} if review_dir else {}),
-                               **({'screenshot': str(screenshot)} if screenshot else {})}, timeout=120)
+                               **({'screenshot': str(screenshot), 'screenshotTime': screenshot_time} if screenshot else {})}, timeout=120)
     if not result.get('passed'):
         if review_dir:
             Path(review_dir).mkdir(parents=True, exist_ok=True)
             (Path(review_dir) / 'failed.check.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
-        raise ValueError('Motion Canvas: ' + '; '.join(result.get('errors', ['Browser check failed'])))
+        raise ValueError(renderer + ': ' + '; '.join(result.get('errors', ['Browser check failed'])))
     if contact_plan:
         contacts.review(output, Path(review_dir), contact_plan, result, request)
     return result
@@ -331,39 +334,46 @@ def artifact_hash(output, page, code, bundle):
     return digest({'page': page, 'code': code, 'bundle': hashlib.sha256((output / bundle).read_bytes()).hexdigest()})
 
 
-def validate_phase(output, index, phase, fingerprint):
+def validate_phase(output, index, phase, fingerprint, *, version=VERSION):
     saved = json.loads((output / f'phase_{index}.scene.json').read_text(encoding='utf-8'))
     report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
     page = (output / f'phase_{index}.html').read_text(encoding='utf-8')
     source = (output / f'phase_{index}.tsx').read_text(encoding='utf-8')
     if not isinstance(saved, dict) or not isinstance(report, dict):
-        raise ValueError('Motion Canvas: metadata của phase không hợp lệ.')
+        raise ValueError('Metadata của phase không hợp lệ.')
     bundle = saved['bundle']
-    if not isinstance(bundle, str) or not re.fullmatch(r'assets/motion-canvas-[a-f0-9]{24}\.js', bundle):
-        raise ValueError('Đường dẫn bundle Motion Canvas không hợp lệ.')
+    if not valid_bundle(bundle, version):
+        raise ValueError('Đường dẫn bundle animation không hợp lệ.')
     if (saved['fingerprint'] != fingerprint or not report.get('passed') or saved['code'] != source
             or saved.get('phase') != phase or report.get('fingerprint') != fingerprint
-            or page != scene_page(phase, bundle, fingerprint)
+            or page != scene_page(phase, bundle, fingerprint, version=version)
             or report.get('artifact') != artifact_hash(output, page, source, bundle)):
-        raise ValueError('Motion Canvas: phase/source/bundle không khớp lần dựng đã kiểm tra.')
+        raise ValueError('Phase/source/bundle không khớp lần dựng đã kiểm tra.')
     return source
 
 
-def validate_published(output, script, fingerprint, context, completed=None):
+def valid_bundle(bundle, version=VERSION):
+    return isinstance(bundle, str) and bool(re.fullmatch(
+        'assets/' + re.escape(version.rsplit('-', 1)[0]) + r'-[a-f0-9]{24}\.js', bundle))
+
+
+def validate_published(output, script, fingerprint, context, completed=None, *, engine=None):
     from png_assets import embedded_assets, normalize_assets
     script = normalize_assets(script, context)
     assets = load_assets(output)
     embedded_assets(output, assets)
     from character_media import load_media
     load_media(output, script, assets)
-    if fingerprint != scene_fingerprint(script, context, assets):
-        raise ValueError('Motion Canvas: kịch bản hoặc runtime đã thay đổi.')
+    fingerprint_for = engine.scene_fingerprint if engine else scene_fingerprint
+    check_phase = engine.validate_phase if engine else validate_phase
+    if fingerprint != fingerprint_for(script, context, assets):
+        raise ValueError('Kịch bản hoặc runtime đã thay đổi.')
     for index, phase in enumerate(script['phases'][:completed], 1):
-        validate_phase(output, index, phase, fingerprint)
+        check_phase(output, index, phase, fingerprint)
 
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
-                  resume=True, redo=False, phase_number=None, plan_only=False, **kwargs):
+                  resume=True, redo=False, phase_number=None, plan_only=False, engine=None):
     from plant_kurzge import validate, extract_json
     from render_style import code_only_script
     from token_usage import phase_usage
@@ -377,6 +387,14 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
+    version = engine.VERSION if engine else VERSION
+    fingerprint_for = engine.scene_fingerprint if engine else scene_fingerprint
+    check_phase = engine.validate_phase if engine else validate_phase
+    make_prompt = engine.scene_prompt if engine else scene_prompt
+    compile_phase = engine.compile_scene if engine else compile_scene
+    make_page = engine.scene_page if engine else scene_page
+    verify_page = engine.check_page if engine else check_page
+    contact_prompt = engine.contact_instructions if engine else contacts.instructions
     if plan_only:
         from character_composition import separate_scene_assets
         script = separate_scene_assets(script)
@@ -386,8 +404,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         from character_composition import prepare_composition
         script = prepare_composition(script, output, request=request)
         script = normalize_assets(script, context)
-    if not plan_only and not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
-        raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
+    if not plan_only:
+        if engine:
+            engine.check_toolchain()
+        elif not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
+            raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):
         from backend.narration import prepare_narration
         cache_root = output.parent.parent if output.parent.name == 'previews' else output.parent
@@ -407,8 +428,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         media = load_media(output, script, assets)
         atomic_write(output / 'kich_ban.json', json.dumps(script, ensure_ascii=False, indent=2).encode('utf-8'))
     images = embedded_assets(output, assets)
-    fingerprint = scene_fingerprint(script, context, assets)
-    (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': VERSION}), encoding='utf-8')
+    fingerprint = fingerprint_for(script, context, assets)
+    (output / 'assets.meta.json').write_text(json.dumps({'fingerprint': fingerprint, 'renderer': version}), encoding='utf-8')
     prompts = output / 'prompts'
     prompts.mkdir(exist_ok=True)
     selected = [phase_number] if phase_number else list(range(1, len(script['phases']) + 1))
@@ -418,7 +439,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     completed = 0
     for index in range(1, min(selected)):
         try:
-            previous = validate_phase(output, index, script['phases'][index - 1], fingerprint)
+            previous = check_phase(output, index, script['phases'][index - 1], fingerprint)
         except (OSError, ValueError, KeyError):
             previous = None
     for index in selected:
@@ -426,20 +447,20 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         reference_index = phase.get('branch_from')
         if reference_index:
             try:
-                previous = validate_phase(output, reference_index, script['phases'][reference_index - 1], fingerprint)
+                previous = check_phase(output, reference_index, script['phases'][reference_index - 1], fingerprint)
             except (OSError, ValueError, KeyError):
                 previous = None
         prompt_assets = assets if not plan_only else [
             {'id': aid, 'pose': pose, 'display_size': [asset['width'], asset['height']]}
             for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
                 *((p['id'], p['description']) for p in asset['poses'])]]
-        prompt = scene_prompt(script, index, context, previous, prompt_assets, media)
+        prompt = make_prompt(script, index, context, previous, prompt_assets, media)
         (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
         if plan_only:
             continue
         if resume and not redo:
             try:
-                previous = validate_phase(output, index, phase, fingerprint)
+                previous = check_phase(output, index, phase, fingerprint)
                 completed = index
                 if on_progress:
                     on_progress('phases', completed, len(script['phases']))
@@ -459,7 +480,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         if contact_plan:
             references = contact_plan['images'] + references
             reference_status = 'measured contact references'
-            prompt += contacts.instructions(contact_plan)
+            prompt += contact_prompt(contact_plan)
         elif references:
             prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
         if references:
@@ -485,18 +506,18 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                     on_progress('compiling', index - 1, len(script['phases']))
                 overlays = illustration_overlays(output, phase)
                 if images or overlays or media:
-                    compiled = compile_scene(code, phase['duration'], output, assets=images, overlays=overlays,
+                    compiled = compile_phase(code, phase['duration'], output, assets=images, overlays=overlays,
                                              media=media)
                 else:
-                    compiled = compile_scene(code, phase['duration'], output,
+                    compiled = compile_phase(code, phase['duration'], output,
                                              code_only=code_only_script(script))
                 (output / f'phase_{index}.compile.json').write_text(json.dumps(compiled), encoding='utf-8')
                 bundle = compiled['bundle']
-                page = scene_page(phase, bundle, fingerprint)
+                page = make_page(phase, bundle, fingerprint)
                 if on_progress:
                     on_progress('checking', index - 1, len(script['phases']))
                 with phase_usage(phase['id']):
-                    report = check_page(page, phase, output, motion=motion_checks(script, index),
+                    report = verify_page(page, phase, output, motion=motion_checks(script, index),
                                         review_dir=output / 'checks' / f'phase_{index}' / f'attempt_{attempt}',
                                         contact_plan=contact_plan, request=request)
                 if contact_plan:
@@ -525,7 +546,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                                'Use the requested camera framing when a surface should hide the lower body.')
                 (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
                 if attempt == 3:
-                    raise ValueError(f'Phase {index}: không dựng được Motion Canvas sau 3 lần thử. {detail}') from error
+                    raise ValueError(f'Phase {index}: không dựng được {version} sau 3 lần thử. {detail}') from error
                 feedback = '\nPREVIOUS RESPONSE:\n' + raw[-200000:] + '\nREPAIR THIS ERROR AND RETURN COMPLETE JSON:\n' + detail
         completed = index
         if on_progress:
@@ -536,7 +557,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     prefix = 0
     for index, phase in enumerate(script['phases'], 1):
         try:
-            validate_phase(output, index, phase, fingerprint)
+            check_phase(output, index, phase, fingerprint)
             prefix = index
         except (OSError, ValueError, KeyError):
             break

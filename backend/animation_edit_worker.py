@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import contact_alignment as contacts
 import motion_canvas_motion as mc
+from render_engines import engine_for_context
 import plant_kurzge as planner
 from asset_review import load_review_images
 from character_media import load_media, validate_cues
@@ -66,7 +67,7 @@ PHASE_FIELDS = {'name', 'description', 'narration', 'voiceover', 'caption', 'ini
                 'illustration_events'}
 PLAN_RULES = '''Edit an entire existing animation from the Vietnamese request. Return JSON matching the schema.
 Use intent clarify with one Vietnamese question when the target is ambiguous. Otherwise describe the changes in Vietnamese.
-Each phases entry carries an instruction for its TSX and only changed screenplay fields. Include every direct and indirect
+Each phases entry carries an instruction for its scene source and only changed screenplay fields. Include every direct and indirect
 phase, including phases sharing a changed subject, intentional shot continuity and branch_from links. Preserve phase IDs and
 order. Preserve title, unrelated narration/audio, timing, actions, composition and style unless explicitly affected.
 Update the detailed visual description before generating replacement artwork. Describe the model's appearance, proportions
@@ -158,7 +159,7 @@ def prepare_candidate(original, plan, attachment_ids, context):
 
 def plan_edit(job, original, context, sources, assets, attachments, request):
     max_source = min(16000, 120000 // len(sources))
-    prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
+    prompt = PLAN_RULES + engine_for_context(context).SCRIPT_RULES + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
         'instruction': job['instruction'], 'script': original,
         'style': context['preset'], 'attachmentOrder': list(attachments),
         'renderedAssets': [{k: row[k] for k in ('id', 'assetId', 'phase_ids', 'pose', 'display_size') if k in row}
@@ -207,7 +208,7 @@ def affected_phases(original, script, plan, sources, before, after, old_media, m
     return affected
 
 
-def review_transitions(output, script, affected, request):
+def review_transitions(output, script, affected, request, *, engine=mc):
     if not mc.reference_options()['supported']:
         return
     phases = script['phases']
@@ -224,10 +225,8 @@ def review_transitions(output, script, affected, request):
             beat = phases[index - 1]
             review_path = output / 'checks' / f'continuity_{start}_{end}_{index}.png'
             review_path.parent.mkdir(exist_ok=True)
-            mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
-                'html': (output / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(output.resolve()),
-                'duration': beat['duration'], 'screenshot': str(review_path.resolve()),
-                'screenshotTime': beat['duration'] if at_end else 0})
+            engine.check_page((output / f'phase_{index}.html').read_text(encoding='utf-8'), beat, output,
+                              screenshot=review_path.resolve(), screenshot_time=beat['duration'] if at_end else 0)
             frames.append(data_url(review_path))
         prompt = ('Review two frames, last of the first beat then first of the next beat in a continuous shot. '
                   'Accept intended motion, visibility changes or time jumps described by the screenplay. Flag only '
@@ -242,10 +241,11 @@ def review_transitions(output, script, affected, request):
 
 
 def build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit):
+    engine = engine_for_context(context)
     images = embedded_assets(output, assets)
-    fingerprint = mc.scene_fingerprint(script, context, assets)
+    fingerprint = engine.scene_fingerprint(script, context, assets)
     write_json(output / 'kich_ban.json', script)
-    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': mc.VERSION})
+    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': engine.VERSION})
     previous = None
     for index, phase in enumerate(script['phases'], 1):
         saved = read_json(output / f'phase_{index}.scene.json')
@@ -254,13 +254,13 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
         if phase['id'] in affected:
             with phase_usage(phase['id']):
                 contact = contacts.prepare(output, phase, index, assets, media, request)
-                refs, _ = mc.scene_reference_sheet(output, phase['id'], assets, request)
+                refs, _ = engine.scene_reference_sheet(output, phase['id'], assets, request)
                 if contact:
                     refs = contact['images'] + refs
                 parent = phase.get('branch_from')
                 related_source = read_json(output / f'phase_{parent}.scene.json')['code'] if parent else previous
-                prompt = (mc.scene_prompt(script, index, context, related_source, assets, media)
-                          + contacts.instructions(contact)
+                prompt = (engine.scene_prompt(script, index, context, related_source, assets, media)
+                          + getattr(engine, 'contact_instructions', contacts.instructions)(contact)
                           + '\nEDIT EXISTING SOURCE, preserve everything outside the request.\n' + sources[index - 1]
                           + '\nVIDEO EDIT PLAN:\n' + plan.model_dump_json()
                           + '\nTARGET INSTRUCTION:\n' + (edit.instruction if edit else
@@ -274,13 +274,13 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                     try:
                         result = planner.extract_json(raw)
                         if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
-                            raise ValueError('Cần JSON chứa mã TSX của đoạn.')
+                            raise ValueError('Cần JSON chứa mã animation của đoạn.')
                         code = result['code']
-                        compiled = mc.compile_scene(code, phase['duration'], output, assets=images,
-                            overlays=mc.illustration_overlays(output, phase), media=media, code_only=code_only_script(script))
-                        page = mc.scene_page(phase, compiled['bundle'], fingerprint)
+                        compiled = engine.compile_scene(code, phase['duration'], output, assets=images,
+                            overlays=engine.illustration_overlays(output, phase), media=media, code_only=code_only_script(script))
+                        page = engine.scene_page(phase, compiled['bundle'], fingerprint)
                         emit(stage='checking')
-                        report = mc.check_page(page, phase, output, motion=motion_checks(script, index),
+                        report = engine.check_page(page, phase, output, motion=motion_checks(script, index),
                             text_checks=[c.model_dump() for c in edit.textChecks] if edit else (),
                             review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}',
                             contact_plan=contact, request=request)
@@ -293,8 +293,8 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                         if isinstance(error, contacts.ContactMismatch):
                             refs = contact['images'] + [error.preview]
                         prompt += '\nREPAIR ERROR:\n' + str(error) + '\nPREVIOUS OUTPUT:\n' + raw[-30000:]
-        page = mc.scene_page(phase, saved['bundle'], fingerprint)
-        report.update(fingerprint=fingerprint, artifact=mc.artifact_hash(output, page, saved['code'], saved['bundle']))
+        page = engine.scene_page(phase, saved['bundle'], fingerprint)
+        report.update(fingerprint=fingerprint, artifact=engine.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
         write_json(output / f'phase_{index}.scene.json', saved)
@@ -332,9 +332,10 @@ def execute(directory, emit, request=None):
     validate_edit_source(source, snapshot)
     original = read_json(source / 'kich_ban.json')
     context = read_json(source / 'render_config.json')
+    engine = engine_for_context(context)
     sources = [(source / f'phase_{i}.tsx').read_text(encoding='utf-8') for i in range(1, len(original['phases']) + 1)]
     attachments = png_attachments(directory, job['attachments'])
-    old_assets = mc.load_assets(source)
+    old_assets = engine.load_assets(source)
     plan, script, edits = plan_edit(job, original, context, sources, old_assets, attachments, request)
     write_json(directory / 'plan.json', plan.model_dump(mode='json'))
     if plan.intent == 'clarify':
@@ -364,7 +365,7 @@ def execute(directory, emit, request=None):
         fingerprint = build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit)
         if affected:
             emit(stage='checking')
-            review_transitions(output, script, affected, request)
+            review_transitions(output, script, affected, request, engine=engine)
         emit(stage='saving')
         config = {**{key: snapshot[key] for key in ('projectId', 'categoryId', 'styleId')}, 'scriptId': job['editedScriptId']}
         usage_path = directory / 'token_usage.json'

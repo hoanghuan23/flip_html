@@ -18,6 +18,7 @@ from .script_revisions import copy_references, latest_script
 from .scripts import ACTIVE, ScriptJobManager, project_script
 from .state import PgState, preview_record
 from .users import worker_env
+from render_engines import COMPILED_RENDERERS
 
 
 class AnimationEditRequest(BaseModel):
@@ -52,7 +53,7 @@ class AnimationEditManager(ScriptJobManager):
         script = latest_script(self.scripts, project_id)
         if (not state.preview or state.preview['id'] != snapshot_id or not script
                 or script['id'] != snapshot.get('scriptId') or snapshot.get('complete') is False
-                or not (snapshot.get('renderer') or '').startswith('motion-canvas-')):
+                or snapshot.get('renderer') not in COMPILED_RENDERERS):
             raise EditConflict('Cần bản HTML animation hoàn chỉnh và khớp kịch bản hiện hành.')
         if any(task.id != own_job for task in state.activeTasks):
             raise EditConflict('Chờ tác vụ hiện tại của dự án hoàn tất trước khi sửa animation.')

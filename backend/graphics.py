@@ -34,7 +34,7 @@ def retry_after_runtime_fix(storage, job, identity):
     matching project or script ID alone is insufficient to reuse this job.
     """
     try:
-        old=json.loads((resolve_output(storage / 'previews', job['id'])/'render_config.json').read_text())
+        old=json.loads((resolve_output(storage / 'previews', job['id'])/'render_config.json').read_text(encoding='utf-8'))
         current=identity['style']
         if old.get('runtime_revision')==current.get('runtime_revision'):
             return False
@@ -47,10 +47,12 @@ def retry_after_runtime_fix(storage, job, identity):
         return False
 
 
-def restore_motion_canvas_pages(output, script, fingerprint, context, completed=None):
+def restore_scene_pages(output, script, fingerprint, context, completed=None):
     """Rebuild edited HTML wrappers only from artifacts already checked together."""
-    from motion_canvas_motion import artifact_hash, scene_fingerprint, load_assets, scene_page
-    if fingerprint != scene_fingerprint(script, context, load_assets(output)):
+    from motion_canvas_motion import valid_bundle
+    from render_engines import engine_for_context
+    engine = engine_for_context(context)
+    if fingerprint != engine.scene_fingerprint(script, context, engine.load_assets(output)):
         return []
     restored = []
     for index, phase in enumerate(script['phases'][:completed], 1):
@@ -61,15 +63,15 @@ def restore_motion_canvas_pages(output, script, fingerprint, context, completed=
             source = (output / f'phase_{index}.tsx').read_text(encoding='utf-8')
             original = page_path.read_bytes()
             bundle = saved['bundle']
-            if not isinstance(bundle, str) or not re.fullmatch(r'assets/motion-canvas-[a-f0-9]{24}\.js', bundle):
+            if not valid_bundle(bundle, engine.VERSION):
                 continue
-            canonical = scene_page(phase, bundle, fingerprint)
+            canonical = engine.scene_page(phase, bundle, fingerprint)
             if original == canonical.encode('utf-8'):
                 continue
             if (not report.get('passed') or saved['fingerprint'] != fingerprint
                     or report.get('fingerprint') != fingerprint or saved.get('phase') != phase
                     or saved['code'] != source
-                    or report.get('artifact') != artifact_hash(output, canonical, source, bundle)):
+                    or report.get('artifact') != engine.artifact_hash(output, canonical, source, bundle)):
                 continue
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -82,6 +84,9 @@ def restore_motion_canvas_pages(output, script, fingerprint, context, completed=
         temporary.replace(page_path)
         restored.append(index)
     return restored
+
+
+restore_motion_canvas_pages = restore_scene_pages
 
 
 def completed_snapshot(storage, job, fingerprint, *, completed=None):
@@ -101,7 +106,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))
     if metadata.get('renderer') != VERSION:
         raise ValueError('Preview không khớp engine đã chọn. Hãy tạo lại đồ họa.')
-    restore_motion_canvas_pages(output, script, fingerprint, context, completed)
+    restore_scene_pages(output, script, fingerprint, context, completed)
     validate_published(output, script, fingerprint, context, completed)
     partial = completed is not None
     if partial and not 1 <= completed <= len(script['phases']):

@@ -1,4 +1,4 @@
-"""Edit a single Motion Canvas source, then publish a checked immutable snapshot."""
+"""Edit a single scene source, then publish a checked immutable snapshot."""
 import base64
 import contextlib
 import copy
@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 import motion_canvas_motion as mc
+from render_engines import engine_for_context
 import contact_alignment as contacts
 import plant_kurzge as planner
 from .output_paths import named_output, output_id, resolve_output
@@ -237,10 +238,11 @@ def publish(storage, output, session, script, context, changed_index, code, emit
     from motion_policy import motion_checks
     from .graphics import completed_snapshot
     from generate_kurzge import write_index
-    assets = mc.load_assets(output)
-    fingerprint = mc.scene_fingerprint(script, context, assets)
+    engine = engine_for_context(context)
+    assets = engine.load_assets(output)
+    fingerprint = engine.scene_fingerprint(script, context, assets)
     write_json(output / 'kich_ban.json', script)
-    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': mc.VERSION})
+    write_json(output / 'assets.meta.json', {'fingerprint': fingerprint, 'renderer': engine.VERSION})
     # All original bundles remain immutable. Only the edited phase is compiled.
     for index, phase in enumerate(script['phases'], 1):
         if index == changed_index:
@@ -248,21 +250,21 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             from character_media import load_media
             from render_style import code_only_script
             emit(stage='compiling')
-            compiled = mc.compile_scene(code, phase['duration'], output,
-                assets=embedded_assets(output, assets), overlays=mc.illustration_overlays(output, phase),
+            compiled = engine.compile_scene(code, phase['duration'], output,
+                assets=embedded_assets(output, assets), overlays=engine.illustration_overlays(output, phase),
                 media=load_media(output, script, assets),
                 code_only=code_only_script(script))
             write_json(output / f'phase_{index}.compile.json', compiled)
             saved = {'code': code, 'bundle': compiled['bundle']}
         else:
             saved = read_json(output / f'phase_{index}.scene.json')
-        page = mc.scene_page(phase, saved['bundle'], fingerprint)
+        page = engine.scene_page(phase, saved['bundle'], fingerprint)
         emit(stage='checking')
         review = {}
         if contact_plan and index == changed_index:
             review = dict(contact_plan=contact_plan, request=request,
                           review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}')
-        report = mc.check_page(page, phase, output, motion=motion_checks(script, index), **review,
+        report = engine.check_page(page, phase, output, motion=motion_checks(script, index), **review,
                                text_checks=text_checks if index == changed_index else ())
         if review:
             decisions_path = output / f'phase_{index}.decisions.json'
@@ -270,7 +272,7 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             decisions.update(contactAlignment=contact_plan['measurements'], visualReview='contacts_passed')
             write_json(decisions_path, decisions)
             report['renderDecisions'] = decisions
-        report.update(fingerprint=fingerprint, artifact=mc.artifact_hash(output, page, saved['code'], saved['bundle']))
+        report.update(fingerprint=fingerprint, artifact=engine.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
         write_json(output / f'phase_{index}.scene.json', saved)
@@ -294,6 +296,7 @@ def execute(directory, emit, request=None):
     source = resolve_output(storage / 'previews', operation['baseSnapshotId'])
     script = read_json(source / 'kich_ban.json')
     context = read_json(source / 'render_config.json')
+    engine = engine_for_context(context)
     validate_edit_source(source, session['snapshot'])
     index = next(i for i, phase in enumerate(script['phases'], 1) if str(phase['id']) == operation['phaseId'])
     phase = script['phases'][index - 1]
@@ -308,7 +311,8 @@ def execute(directory, emit, request=None):
     last = next(message for message in reversed(thread['messages']) if message['role'] == 'user')
     mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
         'html': (source / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(source.resolve()),
-        'duration': phase['duration'], 'screenshot': str(screenshot.resolve()), 'screenshotTime': last['time']})
+        'renderer': engine.VERSION, 'duration': phase['duration'],
+        'screenshot': str(screenshot.resolve()), 'screenshotTime': last['time']})
     attachments = ['data:image/png;base64,' + base64.b64encode(screenshot.read_bytes()).decode()]
     visual_context = {'phase': phase, 'assets': mc.load_assets(source),
                       'screenplayAssets': script['assets'], 'style': context,
@@ -350,13 +354,13 @@ def execute(directory, emit, request=None):
         added = add_assets(output, script, plan, asset_ids)
         refresh_media(output, script, context)
         from character_media import load_media
-        assets = mc.load_assets(output)
+        assets = engine.load_assets(output)
         media = load_media(output, script, assets)
         contact_plan = contacts.prepare(output, phase, index, assets, media, request)
         if contact_plan:
             attachments = contact_plan['images'] + attachments
-        prompt = (mc.scene_prompt(script, index, context, None, assets, media)
-                  + contacts.instructions(contact_plan)
+        prompt = (engine.scene_prompt(script, index, context, None, assets, media)
+                  + getattr(engine, 'contact_instructions', contacts.instructions)(contact_plan)
                   + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                   + '\nUSER CONVERSATION:\n' + json.dumps(conversation, ensure_ascii=False)
                   + '\nEDIT PLAN:\n' + plan.model_dump_json() + '\nALLOCATED NEW ASSETS:\n' + json.dumps(added)
@@ -365,7 +369,7 @@ def execute(directory, emit, request=None):
                     'Targets may be literal text or source refs, not just asset IDs. Make the smallest source changes '
                     'that fulfill the latest request; preserve unrelated geometry, motion and timing. '
                     'Do not restore content removed by prior successful edits. The latest request supersedes '
-                    'conflicting earlier requests. Return the complete TSX module. Satisfy all textChecks.')
+                    'conflicting earlier requests. Return the complete scene module. Satisfy all textChecks.')
         feedback = ''
         for attempt in range(3):
             emit(stage='generating')
@@ -373,7 +377,7 @@ def execute(directory, emit, request=None):
             try:
                 result = planner.extract_json(raw)
                 if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
-                    raise ValueError('Cần JSON chỉ chứa chuỗi code TSX.')
+                    raise ValueError('Cần JSON chỉ chứa chuỗi code animation.')
                 snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
                                    contact_plan=contact_plan, request=request, attempt=attempt + 1,
                                    text_checks=[check.model_dump(mode='json') for check in plan.textChecks])

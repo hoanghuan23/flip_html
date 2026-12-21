@@ -10,7 +10,7 @@ const graphicsStages: Record<string, string> = {
   awaiting_confirmation: "Đang chuyển sang dựng animation…",
   narration: "Đang tạo thuyết minh…", synchronizing: "Đang đồng bộ lời đọc…",
   phases: "AI đang dựng HTML animation…", checking: "Đang kiểm tra animation…",
-  compiling: "Đang biên dịch đồ họa Motion Canvas…",
+  compiling: "Đang biên dịch đồ họa…",
 };
 
 export function useVideoJobs(notify: (message: string, error?: boolean) => void) {

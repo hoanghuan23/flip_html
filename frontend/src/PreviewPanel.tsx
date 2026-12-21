@@ -6,7 +6,7 @@ import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
 import { useStyleCatalog } from "./styleConfig";
-import { previewNeedsUpdate } from "./previewState";
+import { isCompiledPreview, previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
 import SkillImprovementChat from "./SkillImprovementChat";
 import { getStyle } from "./styleCatalog";
@@ -37,7 +37,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [audioReady, setAudioReady] = useState(false);
   const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
-  const motionPreview = snapshot?.renderer?.startsWith("motion-canvas-");
+  const motionPreview = isCompiledPreview(snapshot?.renderer);
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview;
   const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
@@ -158,7 +158,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
                 }}
                 onError={() => setFrameError("Không tải được animation. Hãy tạo lại đồ họa ở mục 2.")} />}
               {frameError && <div className={s.playerError}>{frameError}</div>}
-              <span className={s.playerBadge}>{motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
+              <span className={s.playerBadge}>{snapshot.renderer === "three-js-v1" ? "THREE.JS" :
+                motionPreview ? "MOTION CANVAS" : "PREVIEW ĐÃ LƯU"}</span>
             </div>
             {phase?.audio && <audio key={phase.url} ref={audioRef} src={phase.audio.url} preload="auto"
               onCanPlay={() => setAudioReady(true)} onError={() => {

@@ -26,26 +26,26 @@ def render_engine_for_style(style_id):
 
 
 def script_planning_rules(style_id):
-    context = style_id if isinstance(style_id, dict) else None
-    if (context or {}).get('render_engine') == 'motion-canvas' or (context is None and render_engine_for_style(style_id) == 'motion-canvas'):
-        from motion_canvas_motion import SCRIPT_RULES
-        from motion_policy import MOTION_RULES
-        context = context or load_render_style(style_id)
-        if context.get('id') not in LEARNABLE_2D_STYLES:
-            return context.get('planning_rules', '') + SCRIPT_RULES + MOTION_RULES
-        # Feed reusable visual/motion defaults to planning as well as scene
-        # generation. In particular Character Cartoon has no planning.md.
-        # Never copy SKILL's renderer-output instructions into a screenplay prompt.
-        preset = context.get('preset', {})
-        defaults = {key: preset[key] for key in ('background', 'visual', 'palette', 'composition', 'animation')
-                    if key in preset}
-        style_defaults = ('\nSELECTED 2D STYLE DEFAULTS (appearance, composition and motion only):\n'
-                          + json.dumps(defaults, ensure_ascii=False)
-                          + '\nApply these defaults when the user has not given an explicit requirement. '
-                            'Keep source data, speech and character-kit identity. Rendering methods and '
-                            'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
-        return context.get('planning_rules', '') + style_defaults + SCRIPT_RULES + MOTION_RULES
-    return ''
+    if not style_id:
+        return ''
+    if not isinstance(style_id, dict) and render_engine_for_style(style_id) == style_id:
+        return ''
+    from render_engines import engine_for_context
+    from motion_policy import MOTION_RULES
+    context = style_id if isinstance(style_id, dict) else load_render_style(style_id)
+    rules = engine_for_context(context).SCRIPT_RULES
+    if context.get('id') not in LEARNABLE_2D_STYLES and 'examples' not in context:
+        return context.get('planning_rules', '') + rules + MOTION_RULES
+    preset = context.get('preset', {})
+    defaults = {key: preset[key] for key in ('background', 'visual', 'palette', 'composition', 'animation')
+                if key in preset}
+    heading = '2D STYLE' if context.get('render_engine', 'motion-canvas') == 'motion-canvas' else '3D STYLE'
+    style_defaults = ('\nSELECTED ' + heading + ' DEFAULTS (appearance, composition and motion only):\n'
+                      + json.dumps(defaults, ensure_ascii=False)
+                      + '\nApply these defaults when the user has not given an explicit requirement. '
+                        'Keep source data, speech and character-kit identity. Rendering methods and '
+                        'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
+    return context.get('planning_rules', '') + style_defaults + rules + MOTION_RULES
 
 
 def load_render_style(style_id):
@@ -82,20 +82,33 @@ def _load_render_style(style_id):
         if preview.is_file():
             context['style_reference'] = {'file': preview.relative_to(root).as_posix(),
                                           'sha256': hashlib.sha256(preview.read_bytes()).hexdigest()}
-    if entry.get('render_engine', 'motion-canvas') == 'motion-canvas':
-        from motion_canvas_motion import runtime_fingerprint
-        context['render_engine'] = 'motion-canvas'
-        context['runtime_revision'] = runtime_fingerprint()
-        context['engine_skill'] = (ENGINES_ROOT / 'motion-canvas/SKILL.md').read_text(encoding='utf-8')
-        context['references'] = {'contract.md': (ENGINES_ROOT / 'motion-canvas/references/contract.md').read_text(encoding='utf-8')}
-    if style_id == 'data-visualization':
-        context['references']['charts.md'] = (STYLES_ROOT / style_id / 'references/charts.md').read_text(encoding='utf-8')
-        context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')
-    if style_id == 'art-svg':
-        context['references'].update({
-            name: (STYLES_ROOT / style_id / 'references' / name).read_text(encoding='utf-8')
-            for name in ('matching.md', 'style.md', 'figures.md', 'scenes.md', 'verify.md')})
-        context['planning_rules'] = (STYLES_ROOT / style_id / 'references/planning.md').read_text(encoding='utf-8')
+    from render_engines import engine_for_context
+    engine_id = context['render_engine'] = entry.get('render_engine', 'motion-canvas')
+    engine_dir = ENGINES_ROOT / engine_id
+    context['runtime_revision'] = engine_for_context(context).runtime_fingerprint()
+    context['engine_skill'] = (engine_dir / 'SKILL.md').read_text(encoding='utf-8')
+    context['references'] = {'contract.md': (engine_dir / 'references/contract.md').read_text(encoding='utf-8')}
+    folder = (root / entry['skill_path']).resolve().parent
+    # Preserve prompt order for the existing presets. Other styles declare their own inputs.
+    legacy = {'art-svg': ('matching.md', 'style.md', 'figures.md', 'scenes.md', 'verify.md', 'planning.md'),
+              'data-visualization': ('charts.md', 'planning.md')}
+    def read_local(directory, name, suffix):
+        if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != suffix:
+            raise ValueError(f'Tài liệu phong cách không hợp lệ: {name!r}.')
+        path = (folder / directory / name).resolve()
+        if not path.is_relative_to(folder):
+            raise ValueError('Tài liệu nằm ngoài thư mục phong cách.')
+        return path.read_text(encoding='utf-8')
+
+    for name in preset.get('references', legacy.get(style_id, ())):
+        source = read_local('references', name, '.md')
+        if name == 'planning.md':
+            context['planning_rules'] = source
+        else:
+            context['references'][name] = source
+    if preset.get('examples'):
+        suffix = '.tsx' if engine_id == 'motion-canvas' else '.js'
+        context['examples'] = {name: read_local('examples', name, suffix) for name in preset['examples']}
     return context
 
 

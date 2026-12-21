@@ -1,6 +1,6 @@
 # Chạy backend bằng Docker
 
-Dùng Docker ở chế độ Linux containers và Docker Compose v2. Image chạy FastAPI, Motion Canvas, Chromium, HyperFrames, FFmpeg và VieNeu trên CPU. Backend phục vụ API, Swagger và tài nguyên media do API tạo.
+Dùng Docker ở chế độ Linux containers và Docker Compose v2. Image chạy FastAPI, Motion Canvas, Three.js, Chromium, HyperFrames, FFmpeg và VieNeu. Chromium hỗ trợ dựng WebGL bằng SwiftShader trong container CPU. Backend phục vụ API, Swagger và tài nguyên media do API tạo.
 
 ## Build và chạy với PostgreSQL đã có
 
@@ -20,6 +20,8 @@ Backend tự áp migration lúc khởi động. Với schema đã có dữ liệ
 
 Để xem lỗi khởi động, dùng `docker compose logs backend`. Để dừng backend và giữ dữ liệu, dùng `docker compose down`.
 
+Image đặt `VIDEO_SOFTWARE_WEBGL=1` để HyperFrames dùng SwiftShader cho dự án có cảnh Three.js.
+
 ## Chạy với PostgreSQL trong Docker
 
 Sao chép `.env.docker.example` thành `.env.docker` bằng `cp` trên Bash hoặc `Copy-Item` trên PowerShell. Đổi `POSTGRES_PASSWORD` trước khi chạy stack sử dụng thực tế. Dùng chữ cái, chữ số, dấu gạch ngang hoặc gạch dưới để Compose ghép URL. Điền biến `CODEX_*` và `IMAGE_*` nếu cần tạo nội dung bằng provider thật.
@@ -28,7 +30,7 @@ Sao chép `.env.docker.example` thành `.env.docker` bằng `cp` trên Bash ho�
 docker compose --env-file .env.docker -f compose.yaml -f compose.postgres.yaml up -d --build --wait
 ```
 
-File `compose.postgres.yaml` cho backend dùng dịch vụ `postgres` trên mạng nội bộ của Compose. Các volume giữ PostgreSQL, media, cache model, catalog phong cách và thư viện nhân vật của user mặc định qua các lần tạo lại container. Catalog trong volume được khởi tạo từ image ở lần đầu. Khi nâng phiên bản, hợp nhất các thay đổi catalog do bản phát hành cung cấp với dữ liệu đã lưu nếu cần. PostgreSQL 18 dùng volume tại `/var/lib/postgresql`. [Tài liệu image PostgreSQL](https://hub.docker.com/_/postgres)
+File `compose.postgres.yaml` cho backend dùng dịch vụ `postgres` trên mạng nội bộ của Compose. Các volume giữ PostgreSQL, media, cache model, catalog phong cách và thư viện nhân vật của user mặc định qua các lần tạo lại container. Catalog trong volume được khởi tạo từ image ở lần đầu. Khi nâng cấp, ứng dụng thêm các mục còn thiếu từ gói sáu phong cách Explainer Video và giữ các mục hiện có. PostgreSQL 18 dùng volume tại `/var/lib/postgresql`. [Tài liệu image PostgreSQL](https://hub.docker.com/_/postgres)
 
 Để xem log hoặc dừng stack, giữ nguyên các tham số `--env-file` và `-f` rồi thay `up -d --build --wait` bằng `logs backend postgres` hoặc `down`.
 

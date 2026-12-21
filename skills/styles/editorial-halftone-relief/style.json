@@ -1,0 +1,42 @@
+{
+  "id": "editorial-halftone-relief",
+  "version": "2",
+  "background": "#F8EAD1",
+  "palette": [
+    "#F8EAD1",
+    "#242725",
+    "#527F88",
+    "#85947B",
+    "#8B7F6C",
+    "#FFD743"
+  ],
+  "visual": {
+    "rendering": "Dùng bố cục bản in với lề rộng, nền giấy ấm, đường đồng mức và chú thích neo đúng địa điểm hoặc chi tiết kiến trúc.",
+    "color": "Mực đậm cho chữ, xanh xám cho nước, xanh rêu cho địa hình, đỏ đất cho mốc và vàng cho dải chú thích. Dùng serif cho tiêu đề, Inter cho nhãn và giảm hạt in dưới chữ.",
+    "lighting": "Phối giấy ngà, mực đen, nước xanh xám và màu vàng sáng dùng tiết chế. Dùng Georgia nghiêng cho địa danh và sans-serif đậm cho chú thích."
+  },
+  "composition": {
+    "direction": "Xếp nhóm lớp có độ sâu để tạo parallax 2.5D. Giữ mốc nhận biết khi chuyển từ bản đồ vùng đến chi tiết. Dùng mẫu chấm có seed và vẽ nhãn sau các lớp địa hình.",
+    "shot_design": "Tách nước, bờ, relief, lưới bản đồ, đơn vị in và lớp chú thích. Cho camera từ góc nhìn chéo đến cận cảnh chi tiết. Dùng dấu in, lưới tọa độ và chấm hạt nhẹ để hình có chất bản đồ biên tập. Dấu vàng đi theo điểm địa lý hoặc vùng đang giải thích."
+  },
+  "animation": {
+    "direction": "Xếp nhóm lớp có độ sâu để tạo parallax 2.5D. Giữ mốc nhận biết khi chuyển từ bản đồ vùng đến chi tiết. Dùng mẫu chấm có seed và vẽ nhãn sau các lớp địa hình."
+  },
+  "prompt": {
+    "positive": "Dùng bố cục bản in với lề rộng, nền giấy ấm, đường đồng mức và chú thích neo đúng địa điểm hoặc chi tiết kiến trúc.",
+    "negative": "Tránh tạo bờ biển và ranh giới chính trị giả, đặt chấm in lên chữ và để đường chú thích trượt khỏi điểm neo."
+  },
+  "references": [
+    "planning.md",
+    "technique.md"
+  ],
+  "examples": [
+    "primary.tsx"
+  ],
+  "upstream": {
+    "id": "vox-halftone",
+    "revision": "54a75ec",
+    "guide": "references/upstream/STYLE.md",
+    "metadata": "references/upstream/style.json"
+  }
+}

@@ -125,6 +125,8 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             try:
                 if database.enabled():
                     database.migrate()
+                from .bundled_styles import seed_bundled_styles
+                seed_bundled_styles()
                 workspaces.open()
                 yield
             finally:

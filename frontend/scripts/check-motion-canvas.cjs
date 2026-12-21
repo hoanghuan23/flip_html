@@ -8,13 +8,15 @@ const {reviewTextLayout, reviewTextChecks} = require('./text-layout.cjs');
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const root = path.resolve(input.root);
-  const source = input.html.replace(/<script src="(assets\/motion-canvas-[a-f0-9]{24}\.js)"><\/script>/g, (_, name) => {
+  const three = input.renderer === 'three-js-v1';
+  const source = input.html.replace(/<script src="(assets\/(?:motion-canvas|three-js)-[a-f0-9]{24}\.js)"><\/script>/g, (_, name) => {
     const file = path.resolve(root, name);
     if (!file.startsWith(root + path.sep)) throw Error('Invalid bundle path');
     return '<script>' + fs.readFileSync(file, 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>';
   });
   const browser = await puppeteer.launch({executablePath: chromePath(), headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage']});
+    args: ['--no-sandbox', '--disable-dev-shm-usage', ...(three ?
+      ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])]});
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(45000);
@@ -84,6 +86,16 @@ async function main() {
         samples.push({t, fps, hash: sample.hash, different: sample.different,
           ...(input.inspectionTargets ? {media: sample.media, subjects: sample.subjects} : {})});
         const layoutErrors = reviewTextLayout(sample.texts);
+        if (three) {
+          for (const [i, a] of (sample.texts ?? []).entries()) {
+            const [l, t, r, b] = a.bounds;
+            for (const other of sample.texts.slice(0, i)) {
+              const [ol, ot, or, ob] = other.bounds;
+              const area = Math.max(0, Math.min(r, or) - Math.max(l, ol)) * Math.max(0, Math.min(b, ob) - Math.max(t, ot));
+              if (area > .32 * Math.min((r-l)*(b-t), (or-ol)*(ob-ot))) layoutErrors.push(`Overlapping labels: "${a.text}", "${other.text}"`);
+            }
+          }
+        }
         textLayoutReports.push({t, fps, checked: sample.texts?.length ?? 0, errors: layoutErrors,
           ...(input.includeTextBounds ? {texts: sample.texts} : {})});
         errors.push(...layoutErrors.map(error => `${t.toFixed(2)}s: ${error}`));

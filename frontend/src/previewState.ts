@@ -32,3 +32,6 @@ export function previewNeedsUpdate(project: ProjectDraft): boolean {
   if (!previewMatchesSource(project, snapshot)) return true;
   return (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId);
 }
+export function isCompiledPreview(renderer?: string) {
+  return !!renderer && (renderer.startsWith("motion-canvas-") || renderer === "three-js-v1");
+}

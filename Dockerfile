@@ -11,6 +11,8 @@ ENV PYTHONUNBUFFERED=1 \
     HYPERFRAMES_COMMAND="env CI=1 /opt/hyperframes/node_modules/.bin/hyperframes" \
     HYPERFRAMES_CACHE_DIR=/app/storage/tools/hyperframes-cache \
     HF_HOME=/app/storage/tools/hf-cache \
+    VIDEO_STYLE_PACK_ROOT=/opt/flip-bundled \
+    VIDEO_SOFTWARE_WEBGL=1 \
     VIDEO_STORAGE_DIR=/app/storage
 
 RUN apt-get update \
@@ -42,6 +44,8 @@ COPY backend/ ./backend/
 COPY frontend/public/ ./frontend/public/
 COPY frontend/scripts/ ./frontend/scripts/
 COPY skills/styles/ ./skills/styles/
+COPY skills/styles/ /opt/flip-bundled/styles/
+COPY config/style_config.json /opt/flip-bundled/style_config.json
 COPY skills/render-engine/ ./skills/render-engine/
 COPY config/ ./config/
 

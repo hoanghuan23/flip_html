@@ -63,7 +63,7 @@ def validate_edit_source(output, snapshot):
     script = read_json(output / 'kich_ban.json')
     engine = engine_for_context(context)
     if snapshot.get('renderer') != engine.VERSION or snapshot.get('complete') is False:
-        raise ValueError('Preview không phải bản Motion Canvas hoàn chỉnh.')
+        raise ValueError('Preview chưa hoàn tất hoặc không khớp engine đã lưu.')
     phases = script['phases']
     published = snapshot['phases']
     if not phases or len(phases) != len(published):
@@ -98,8 +98,9 @@ class PhaseEditManager(ScriptJobManager):
                     self.record_operation(session, status='failed', error=session.get('error'))
 
     def record_operation(self, session, **changes):
-        """Append operation evidence for 2D only; old conversations remain readable."""
-        if not session['snapshot'].get('renderer', '').startswith('motion-canvas-'):
+        """Record operation evidence for compiled previews."""
+        from render_engines import COMPILED_RENDERERS
+        if session['snapshot'].get('renderer') not in COMPILED_RENDERERS:
             return
         operation = session['operation']
         path = self.root / session['id'] / 'operations' / operation['id'] / 'operation.json'

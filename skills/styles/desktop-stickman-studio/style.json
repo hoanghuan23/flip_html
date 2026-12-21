@@ -1,0 +1,43 @@
+{
+  "id": "desktop-stickman-studio",
+  "version": "2",
+  "background": "#10192C",
+  "palette": [
+    "#10192C",
+    "#292A49",
+    "#E78E83",
+    "#FF9850",
+    "#54D6C9",
+    "#61D3F2",
+    "#DBF7FB"
+  ],
+  "visual": {
+    "rendering": "Dựng giao diện và công cụ nguyên bản với các lớp cửa sổ, phông nền và bàn làm việc. Giữ tỷ lệ thân và chiều dài chi qua các cảnh.",
+    "color": "Dùng nét đậm và khớp tròn nhỏ. Indigo đánh dấu vùng đang chọn, xanh ngọc cho phản hồi, hổ phách cho điểm chạm. Chữ Inter gọn, mã và phím dùng monospace.",
+    "lighting": "Dùng nền editor xanh đen, chủ thể cam ấm và cyan cho thao tác. Đặt vùng sáng quanh điểm tương tác và cho phần còn lại giảm tương phản."
+  },
+  "composition": {
+    "direction": "Dựng tay và chân bằng hai đoạn có neo ở vai hoặc hông. Giữ cổ tay vào điểm cầm khi thao tác, thêm bóng tiếp xúc và parallax nhẹ. Dừng ở kết quả trước khi cắt.",
+    "shot_design": "Đặt cửa sổ tối trên nền phong cảnh có từ ba lớp. Chia chuyển động thành chuẩn bị, chạy hoặc vươn tay, kéo và chạm đích. Giữ đầu nét tròn có khối, scarf hoặc chi tiết phụ có độ trễ, đường chọn phát sáng và bốn góc có thể đọc rõ. Dành vùng timeline làm mặt sàn để chân trụ có mốc tiếp xúc."
+  },
+  "animation": {
+    "direction": "Dựng tay và chân bằng hai đoạn có neo ở vai hoặc hông. Giữ cổ tay vào điểm cầm khi thao tác, thêm bóng tiếp xúc và parallax nhẹ. Dừng ở kết quả trước khi cắt."
+  },
+  "prompt": {
+    "positive": "Dựng giao diện và công cụ nguyên bản với các lớp cửa sổ, phông nền và bàn làm việc. Giữ tỷ lệ thân và chiều dài chi qua các cảnh.",
+    "negative": "Tránh chi đổi độ dài, tay xuyên đạo cụ, nút nhấp nháy liên tục và giao diện trùng với phần mềm bên thứ ba."
+  },
+  "references": [
+    "planning.md",
+    "technique.md"
+  ],
+  "examples": [
+    "primary.tsx"
+  ],
+  "upstream": {
+    "id": "desktop-stickman-studio",
+    "revision": "54a75ec",
+    "guide": "references/upstream/STYLE.md",
+    "metadata": "references/upstream/style.json"
+  }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ghép preview Motion Canvas/PNG hiện có thành một project HyperFrames và video MP4.
+"""Ghép preview HTML thành một project HyperFrames và video MP4.
 
 python3 render_hyperframes.py --input preview_samset --output videos/samset.mp4
 python3 render_hyperframes.py --input preview_samset/phase_2.html \
@@ -17,6 +17,7 @@ from html import escape
 from html.parser import HTMLParser
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shlex
@@ -128,7 +129,8 @@ def read_scene(path: Path, entry=None) -> Scene:
     meta = MetadataParser(source)
     data = meta.data("scene-data")
     has_metadata = isinstance(data, dict) and isinstance(data.get("phase"), dict)
-    kind = ('motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
+    kind = ('three-js' if has_metadata and data.get('renderer') == 'three-js-v1'
+            else 'motion-canvas' if has_metadata and data.get('renderer', '').startswith('motion-canvas-')
             else 'html' if has_metadata and data.get('renderer', '')
             else 'png' if has_metadata else 'html')
     is_png = kind == 'png'
@@ -218,28 +220,76 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
     (() => {{
       const iframe = document.getElementById("{scene_id}-preview");
       const duration = {number(scene.duration)};
-      const motionCanvas = {str(scene.kind == 'motion-canvas').lower()};
+      const compiled = {str(scene.kind in ('motion-canvas', 'three-js')).lower()};
+      const webgl = {str(scene.kind == 'three-js').lower()};
+      const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
+      const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
+      let active;
+      let signalReady;
       let requestId = 0;
       const requests = new Map();
-      if (motionCanvas) window.addEventListener("message", event => {{
-        if (event.source !== iframe.contentWindow || event.data?.type !== "motion-rendered") return;
-        const request = requests.get(event.data.id);
-        if (!request) return;
-        requests.delete(event.data.id);
-        event.data.error ? request.reject(new Error(event.data.error)) : request.resolve();
-      }});
+      if (compiled) {{
+        iframe.setAttribute("sandbox", "allow-scripts");
+        window.addEventListener("message", event => {{
+          if (event.source !== iframe.contentWindow) return;
+          if (event.data?.type === "preview-ready") signalReady?.(null);
+          if (event.data?.type === "preview-error") signalReady?.(new Error(event.data.message));
+          if (event.data?.type !== "motion-rendered") return;
+          const request = requests.get(event.data.id);
+          if (!request) return;
+          requests.delete(event.data.id);
+          event.data.error ? request.reject(new Error(event.data.error)) : request.resolve();
+        }});
+      }}
+      function loadCompiled() {{
+        return active ??= new Promise((resolve, reject) => {{
+          const timer = setTimer(() => signalReady?.(new Error("Không tải được cảnh animation sau 60 giây")), 60000);
+          signalReady = error => {{
+            clearTimer(timer);
+            signalReady = undefined;
+            error ? reject(error) : resolve();
+          }};
+          iframe.src = {script_json(src)};
+        }});
+      }}
+      function renderWebGL(time) {{
+        const pool = window.__flipWebGLFrames ??= {{scenes: new Map(), queue: Promise.resolve()}};
+        const acquire = pool.queue.then(async () => {{
+          pool.scenes.delete(iframe);
+          if (pool.scenes.size >= 2) {{
+            const [old, release] = pool.scenes.entries().next().value;
+            pool.scenes.delete(old);
+            await release();
+          }}
+          pool.scenes.set(iframe, () => {{
+            active = undefined;
+            return new Promise(resolve => {{
+              const done = () => {{ clearTimer(timer); iframe.removeEventListener("load", done); resolve(); }};
+              const timer = setTimer(done, 1000);
+              iframe.addEventListener("load", done);
+              iframe.src = "about:blank";
+            }});
+          }});
+          await loadCompiled();
+          await renderMotion(time);
+        }});
+        pool.queue = acquire.catch(() => {{}});
+        return acquire;
+      }}
       function renderMotion(time) {{
         return new Promise((resolve, reject) => {{
           const id = ++requestId;
-          const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
-          const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
-          const timer = setTimer(() => {{requests.delete(id); reject(new Error("Motion Canvas frame timeout"));}}, 60000);
+          const timer = setTimer(() => {{requests.delete(id); reject(new Error("Animation frame timeout"));}}, 60000);
           requests.set(id, {{resolve: () => {{clearTimer(timer); resolve();}}, reject: error => {{clearTimer(timer); reject(error);}}}});
           iframe.contentWindow.postMessage({{type:"motion-render", id, t:time, fps:{fps}}}, "*");
         }});
       }}
       async function renderFrame(time) {{
-        if (motionCanvas) return renderMotion(time);
+        if (compiled) {{
+          if (webgl) return renderWebGL(time);
+          await loadCompiled();
+          return renderMotion(time);
+        }}
         const win = iframe.contentWindow;
         const frameResult = win.renderAt(time);
         if (frameResult && typeof frameResult.then === "function") await frameResult;
@@ -270,21 +320,12 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
           if (!img.naturalWidth) throw new Error("Ảnh bị thiếu: " + source);
         }}
       }}
-      const ready = new Promise((resolve, reject) => {{
+      // HyperFrames waits on every registered buildReady promise before its first seek.
+      // Start 3D iframes only when a requested frame actually uses the clip.
+      const ready = webgl ? Promise.resolve() : compiled ? loadCompiled().then(() => renderFrame(0)) : new Promise((resolve, reject) => {{
         iframe.addEventListener("error", () => reject(new Error("Không tải được preview")), {{once:true}});
-        if (motionCanvas) {{
-          iframe.setAttribute("sandbox", "allow-scripts");
-          window.addEventListener("message", async event => {{
-            if (event.source !== iframe.contentWindow) return;
-            if (event.data?.type === "preview-error") reject(new Error(event.data.message));
-            if (event.data?.type === "preview-ready") {{
-              try {{await renderFrame(0); resolve();}} catch (error) {{reject(error);}}
-            }}
-          }});
-        }}
         iframe.addEventListener("load", async () => {{
           try {{
-            if (motionCanvas) return;
             const win = iframe.contentWindow;
             if (typeof win.renderAt !== "function") throw new Error("Preview thiếu renderAt(time)");
             if (win.previewReady && await win.previewReady === false) throw new Error("Preview không tải được asset PNG");
@@ -318,7 +359,8 @@ def export_source(source: str) -> str:
     """Chỉ thay bố cục bản sao xuất video, giữ runtime và preview gốc."""
     metadata = MetadataParser(source)
     data = metadata.data('scene-data')
-    if isinstance(data, dict) and data.get('renderer', '').startswith('motion-canvas-'):
+    if isinstance(data, dict) and (data.get('renderer', '').startswith('motion-canvas-')
+                                   or data.get('renderer') == 'three-js-v1'):
         # Motion Canvas measures shapes/text in an off-screen DOM tree outside #stage.
         # Hiding those nodes collapses every filled shape and text to zero size.
         # Its trusted page is already a full-frame canvas without playback UI.
@@ -536,15 +578,17 @@ def main(argv=None) -> int:
         command = shlex.split(args.hyperframes_command)
         if not command:
             raise PreviewError("--hyperframes-command không được rỗng.")
-        run(command + ["check", "--json"], project)
+        gpu_options = (["--no-browser-gpu"] if any(scene.kind == "three-js" for scene in scenes)
+                       and os.getenv("VIDEO_SOFTWARE_WEBGL", "").lower() in ("1", "true") else [])
+        run(command + ["check", "--json", *gpu_options], project)
         midpoints = ",".join(number(s["start"] + s["duration"] / 2) for s in manifest["scenes"])
-        run(command + ["snapshot", "--at", midpoints], project)
+        run(command + ["snapshot", "--at", midpoints, *gpu_options], project)
         output.parent.mkdir(parents=True, exist_ok=True)
         # Each capture worker owns a Chrome instance and loads the full preview.
         # One worker also lets HyperFrames stream frames to the encoder instead
         # of retaining parallel captures, reducing peak RAM for every scene type.
         run(command + ["render", "--fps", str(EXPORT_FPS), "--quality", EXPORT_QUALITY,
-                       "--workers", "1", "--output", str(output)], project)
+                       "--workers", "1", "--output", str(output), *gpu_options], project)
         print("Xác minh MP4…", flush=True)
         verify_video(output, manifest["duration"], EXPORT_FPS, manifest["width"], manifest["height"],
                      expected_audio=manifest['audio'] == 'voiceover')
