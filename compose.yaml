@@ -5,16 +5,16 @@ services:
     restart: unless-stopped
     ports:
       - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8001}:8001"
+    env_file:
+      - path: ${BACKEND_ENV_FILE:-.env.docker}
+        required: false
     environment:
       AGENT_DATABASE_URL: "${AGENT_DATABASE_URL:-}"
       AGENT_SERVICE_TOKEN: "${AGENT_SERVICE_TOKEN:-}"
       AGENT_KEY_SECRET: "${AGENT_KEY_SECRET:-}"
       VIDEO_AI_ENDPOINTS: "${VIDEO_AI_ENDPOINTS:-}"
-      CODEX_API_URL: "${CODEX_API_URL:-}"
       CODEX_API_TOKEN: "${CODEX_API_TOKEN:-}"
       CODEX_MODEL: "${CODEX_MODEL:-}"
-      CODEX_IMAGE_API_URL: "${CODEX_IMAGE_API_URL:-}"
-      IMAGE_API_BASE_URL: "${IMAGE_API_BASE_URL:-}"
       IMAGE_API_KEY: "${IMAGE_API_KEY:-}"
       IMAGE_MODEL: "${IMAGE_MODEL:-}"
       IMAGE_QUALITY: "${IMAGE_QUALITY:-medium}"

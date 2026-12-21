@@ -1,16 +1,18 @@
 # 10 bảng trong cơ sở dữ liệu `agent_gen_video_animation`
 
-Schema hiện tại có **10 bảng**. Mỗi job tạo video lưu trực tiếp ba liên kết đến job kịch bản, đồ họa và xuất MP4. Bảng `versions` lưu cả phiên bản đang dùng, mốc duyệt và thông tin tệp đầu ra. View `token_usage` tổng hợp số liệu từ `usage_calls`. [Schema khởi tạo](backend/migrations/video/0001_video_schema.sql)
+Schema hiện tại có **10 bảng**, gồm cả `agent_migrations`. Các liên kết giữa job video và job con nằm trong `jobs`. Bảng `versions` lưu bản đang dùng, mốc duyệt và thông tin tệp đầu ra. [Schema PostgreSQL](docs/database/schema.sql)
 
-| STT | Tên bảng | Mục đích | Dữ liệu lưu | Lý do nên giữ |
+| STT | Tên bảng | Mục đích | Dữ liệu lưu trữ | Lý do nên giữ |
 | --- | --- | --- | --- | --- |
-| 1 | `projects` | Quản lý dự án theo người dùng. | ID, tên, chủ sở hữu, loại dự án và thời gian cập nhật. | Để người dùng tìm và mở lại dự án của mình. |
-| 2 | `provider_configs` | Lưu cấu hình dịch vụ AI. | Nhà cung cấp, model, địa chỉ API, khóa API đã mã hóa và lựa chọn mặc định. | Để mỗi người dùng chọn model và dùng khóa API của mình. |
-| 3 | `jobs` | Theo dõi công việc đang xử lý. | Đầu vào, loại công việc, trạng thái, tiến độ và lỗi. Job video có thêm `script_job_id`, `graphics_job_id` và `export_job_id`. | Để biết video đang làm đến đâu và đang dùng kết quả của những job nào. |
-| 4 | `job_attempts` | Lưu từng lần chạy của một job. | Số lần chạy, thời gian, cấu hình AI, trạng thái và lỗi của từng lần. | Khi chạy lại thành công, vẫn xem được lần trước lỗi vì sao. |
-| 5 | `job_events` | Ghi lại diễn biến trong mỗi lần chạy. | Thứ tự, thời điểm và các thay đổi về trạng thái hoặc tiến độ. | Để biết job đã qua bước nào và dừng ở đâu. |
-| 6 | `messages` | Lưu hội thoại với AI. | Nội dung, người gửi, thứ tự tin nhắn và phase liên quan nếu có. | Để mở lại và tiếp tục cuộc trò chuyện cũ. |
-| 7 | `versions` | Lưu từng phiên bản kết quả và bản đang dùng. | Bản phân tích, kịch bản, dữ liệu đồ họa, preview, bản xuất MP4 và bản xem thử phong cách. `is_current`, `selected_at` và `approved_at` lưu lựa chọn và mốc duyệt. `storage_key`, `mime`, `bytes` và `sha256` lưu thông tin tệp đầu ra nếu có. | Để mở lại đúng bản đang dùng và tìm đúng tệp khi xem, phát hoặc tải xuống. |
-| 8 | `project_images` | Quản lý ảnh người dùng tải lên. | ID ảnh, mã `@image_N`, loại ảnh, tên file, định dạng và dung lượng. | Để tìm đúng ảnh theo mã và dùng lại ảnh trong dự án. |
-| 9 | `usage_calls` | Ghi mức sử dụng AI theo từng lượt gọi. | Job, lần chạy, công đoạn, model, số token, kết quả và chi phí nếu có. | Để biết công đoạn nào dùng nhiều token và tốn bao nhiêu. |
-| 10 | `agent_migrations` | Theo dõi cập nhật schema. | Tên migration, mã kiểm tra nội dung và thời điểm áp dụng. | Để backend biết migration nào đã chạy khi nâng cấp. |
+| 1 | `projects` | Quản lý dự án theo người dùng. | ID, mã dự án trên ứng dụng, tên, chủ sở hữu, loại dự án và thời điểm tạo, cập nhật. | Cho phép người dùng tìm và mở lại dự án của mình. |
+| 2 | `provider_configs` | Quản lý cấu hình dịch vụ AI. | Nhà cung cấp, model, mã endpoint, khóa API đã mã hóa và cấu hình mặc định. | Cho phép từng người dùng chọn model và dùng khóa API riêng. |
+| 3 | `jobs` | Quản lý công việc xử lý. | Dự án, loại job, đầu vào, trạng thái, bước xử lý, tiến độ và lỗi. Job video lưu thêm ID các job kịch bản, đồ họa và xuất MP4. | Theo dõi tiến độ và truy xuất kết quả của từng công đoạn tạo video. |
+| 4 | `job_attempts` | Lưu lịch sử các lần chạy của job. | Số thứ tự lần chạy, mốc vào hàng đợi, bắt đầu và kết thúc, ID cấu hình AI, trạng thái và lỗi. | Tra cứu kết quả và nguyên nhân lỗi của từng lần chạy, kể cả sau khi chạy lại. |
+| 5 | `job_events` | Ghi lại diễn biến của job. | Số thứ tự sự kiện, thời điểm, lần chạy liên quan nếu có và dữ liệu thay đổi trạng thái hoặc tiến độ. | Xác định job đã đi qua những bước nào và dừng ở đâu. |
+| 6 | `messages` | Lưu hội thoại giữa người dùng và trợ lý. | Job, phần hoặc cảnh liên quan nếu có, người gửi, nội dung, thứ tự và thời điểm tạo tin nhắn. | Khôi phục lịch sử để người dùng tiếp tục cuộc trò chuyện. |
+| 7 | `versions` | Quản lý các phiên bản kết quả theo công đoạn. | Bản phân tích, kịch bản, dữ liệu đồ họa và thông tin tệp của bản xem trước, bản xuất MP4, bản thử phong cách. Có cờ bản đang dùng và thời điểm chọn, duyệt. | Mở lại đúng phiên bản và tìm đúng tệp khi xem hoặc tải xuống. |
+| 8 | `project_images` | Quản lý thông tin ảnh tải lên. | Dự án, ID ảnh, số dùng trong mã `@image_N`, loại ảnh, tên tệp, định dạng, dung lượng và mã kiểm tra nội dung. | Tra cứu và dùng lại ảnh tham chiếu hoặc ảnh minh họa trong dự án. |
+| 9 | `usage_calls` | Ghi mức sử dụng AI theo từng lượt gọi. | Job, lần chạy, công đoạn, nhà cung cấp, model, kết quả, số token và chi phí nếu có. | Thống kê mức dùng token, tỷ lệ lỗi và chi phí theo công đoạn. |
+| 10 | `agent_migrations` | Theo dõi các bản cập nhật schema. | Tên tệp migration, mã kiểm tra nội dung và thời điểm áp dụng. | Giúp backend xác định migration đã chạy và kiểm tra nội dung tệp khi khởi động. |
+
+View `token_usage` tổng hợp lượt gọi, token và chi phí từ `usage_calls` theo ngày UTC. Tổng số 10 bảng được tính theo các khai báo `CREATE TABLE` trong schema.
