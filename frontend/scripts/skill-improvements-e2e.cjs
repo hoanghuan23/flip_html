@@ -42,7 +42,14 @@ const server = http.createServer(async (req, res) => {
         return json({detail:'Hãy phân tích lại.'},409);
       session.revision++; session.updatedAt=stamp();
       session.messages.push({id:body.requestId,role:'user',analysisId:body.analysisId,text:body.text});
-      if (body.text.startsWith('Giải thích')) {
+      if (body.text === 'Chỉ lưu tư thế tĩnh' || body.text === 'Không lưu') {
+        assert.equal(body.mediaReviewId, session.mediaReview.id);
+        const savePose = body.text === 'Chỉ lưu tư thế tĩnh';
+        session.mediaReview.items = savePose ? session.mediaReview.items.filter(item=>item.kind==='motion') : [];
+        session.mediaReview.id = (savePose ? '6' : '7').repeat(32);
+        session.messages.push({id:body.requestId+'-reply',role:'assistant',analysisId:null,
+          text:savePose ? 'Đã lưu 1 tư thế tĩnh vào kit nhân vật.' : 'Đã xóa 1 GIF khỏi danh sách chờ lưu.'});
+      } else if (body.text.startsWith('Giải thích')) {
         session.messages.push({id:'explanation',role:'assistant',analysisId:body.analysisId,text:'Quy tắc giúp nét vẽ dễ đọc hơn.'});
       } else {
         session.status='running'; session.stage='saving';
@@ -60,6 +67,14 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/projects') return json({projects:[]});
   if (pathname === `/api/skill-improvements/${sessionId}`) return json(session);
   if (pathname === `/api/previews/${rootId}`) return json(root);
+  if (pathname === `/api/previews/${rootId}/assets/pose.png`) {
+    res.writeHead(200, {'Content-Type':'image/png'});
+    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/WioAAAAASUVORK5CYII=', 'base64'));
+  }
+  if (pathname === `/api/previews/${rootId}/assets/motion.gif`) {
+    res.writeHead(200, {'Content-Type':'image/gif'});
+    return res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
+  }
   if (pathname.startsWith('/api/')) {res.writeHead(404);return res.end();}
   const file=path.resolve(dist,pathname==='/'?'index.html':pathname.slice(1));
   if (!file.startsWith(dist+path.sep)||!fs.existsSync(file)){res.writeHead(404);return res.end();}
@@ -75,7 +90,7 @@ const server = http.createServer(async (req, res) => {
     page.on('pageerror',error=>errors.push(error.message));
     await page.setViewport({width:1440,height:1000});
     await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'networkidle0'});
-    const trigger='#xem-truoc button[aria-haspopup="dialog"]';
+    const trigger='#xem-truoc button[aria-label="Cải tiến Skill"]';
     assert.equal(await page.$eval(trigger,b=>b.disabled),true);
     const project=await page.evaluate(()=>JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0]);
     Object.assign(project,{scriptId:'f'.repeat(32),categoryId:'all_styles',styleId:'data-visualization'});
@@ -93,7 +108,7 @@ const server = http.createServer(async (req, res) => {
       await page.click(trigger);await page.waitForSelector('dialog[open]');
     };
     await open();
-    await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('AI đang đối chiếu'));
+    await page.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('AI đang đối chiếu'));
     assert.ok(await page.$eval('dialog',node=>node.textContent.includes('Art Line')));
     finishAnalysis();
     await page.waitForSelector('[aria-label="Các thay đổi có thể đồng bộ"]');
@@ -129,6 +144,32 @@ const server = http.createServer(async (req, res) => {
     finishAnalysis();
     await page.waitForFunction(()=>!document.querySelector('textarea[aria-label="Nội dung chat cải tiến Skill"]').disabled);
     assert.equal(analyses,2);
+    session.mediaReview = {id:'5'.repeat(32), snapshotId:rootId, items:[
+      {id:'pose', kind:'pose', number:1, name:'Đứng thẳng', characterName:'Lan',
+        previewUrl:`/api/previews/${rootId}/assets/pose.png`},
+      {id:'motion', kind:'motion', number:1, name:'Vẫy tay', characterName:'Lan',
+        previewUrl:`/api/previews/${rootId}/assets/motion.gif`},
+    ]};
+    session.updatedAt=stamp();
+    const previews = '[aria-label="Tư thế và GIF chờ lưu"]';
+    await page.waitForFunction(selector=>document.querySelectorAll(selector+' img').length===2, {}, previews);
+    await page.click('button[aria-label="Xem trước Vẫy tay"]');
+    await page.waitForSelector('dialog[open][aria-label="Vẫy tay"]');
+    await page.click('button[aria-label="Đóng ảnh"]');
+    await page.keyboard.press('Escape');
+    await open();
+    await page.waitForFunction(selector=>document.querySelectorAll(selector+' img').length===2, {}, previews);
+    assert.equal(await page.$eval(previews, node=>node.querySelectorAll('img').length),2);
+    const sendText=async text=>{
+      await page.type('textarea[aria-label="Nội dung chat cải tiến Skill"]',text);
+      await page.click('button[aria-label="Gửi tin nhắn cải tiến Skill"]');
+    };
+    await sendText('Chỉ lưu tư thế tĩnh');
+    await page.waitForFunction(selector=>document.querySelectorAll(selector+' img').length===1, {}, previews);
+    assert.equal(await page.$eval(previews+' img', node=>node.alt),'Vẫy tay');
+    await sendText('Không lưu');
+    await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('Đã xóa 1 GIF'));
+    assert.equal(await page.$eval(previews, node=>node.querySelectorAll('img').length),0);
     await page.setViewport({width:390,height:844});
     const fits=await page.$eval('dialog',node=>{const r=node.getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844&&node.scrollWidth<=node.clientWidth;});
     assert.ok(fits,'Mobile dialog fits viewport');
@@ -143,6 +184,6 @@ const server = http.createServer(async (req, res) => {
     await page.reload({waitUntil:'networkidle0'});await page.removeScriptToEvaluateOnNewDocument(unsupported.identifier);
     assert.equal(await page.$(trigger),null,'Unsupported style must not expose the improvement action');
     assert.deepEqual(errors,[]);
-    console.log('PASS: 2D gating, actual snapshot style, initial analysis, explanations, explicit update, close/reopen/reload, stale analysis and reanalysis, mobile layout, no browser errors.');
+    console.log('PASS: style updates, paired PNG/GIF previews, partial consent, refusal, close/reopen/reload, stale analysis and reanalysis, mobile layout, no browser errors.');
   } finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

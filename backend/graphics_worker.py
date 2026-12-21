@@ -47,7 +47,7 @@ def run(output, mode='complete'):
             if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
                 raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL.')
             fingerprint = build_preview(script, output, planner.request_text,
-                                        style_context=context, on_progress=progress, resume=True)
+                                        style_context=context, on_progress=progress, resume=True, defer_kit_media=True)
         emit(stage='checking')
         emit(status='succeeded', fingerprint=fingerprint)
     except HTTPError as error:

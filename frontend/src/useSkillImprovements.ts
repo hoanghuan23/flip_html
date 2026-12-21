@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./services";
 import { refreshStyleConfig } from "./styleConfig";
+import { CHARACTER_LIBRARY_UPDATED } from "./characterKitApi";
 import type { TokenCounts } from "./types";
 
 export const improvementStyles = new Set(["character-cartoon", "art-svg", "data-visualization"]);
@@ -9,12 +10,19 @@ export interface ImprovementItem {
   phaseIds: string[]; evidence: string[]; verification: "source" | "limited";
   applied: boolean; appliedRevision?: number;
 }
+export interface MediaReviewItem {
+  id: string; number: number; kind: "pose" | "motion"; name: string;
+  characterName: string; previewUrl: string;
+}
 export interface ImprovementSession {
   id: string; projectId: string; snapshotId: string; rootSnapshotId: string;
   styleId: string; styleName: string; styleRevision: number; revision: number;
   status: "idle" | "queued" | "running" | "succeeded" | "failed"; stage: string;
   error: string | null; outdated?: boolean; publication?: string;
+  mediaPublication?: string;
+  mediaReview?: {id: string; snapshotId: string; items: MediaReviewItem[]};
   updatedAt: string;
+  operation?: {mediaReview?: {id: string}};
   analysis: {id: string; snapshotId: string; items: ImprovementItem[]; warnings: string[]} | null;
   messages: {id: string; role: "user" | "assistant"; text: string; analysisId: string | null}[];
   tokenUsage: {skill_improvements?: TokenCounts};
@@ -23,6 +31,7 @@ export const improvementStages: Record<string, string> = {
   queued: "Đang chờ xử lý…", analyzing: "AI đang đối chiếu các thay đổi…",
   summarizing: "Đang tổng hợp quy tắc có thể tái sử dụng…", preparing: "Đang chuẩn bị cập nhật Skill…",
   saving: "Đang kiểm tra và lưu Skill…",
+  saving_media: "Đang xử lý các mục bạn đã chọn…",
 };
 const active = (session?: ImprovementSession) => session?.status === "queued" || session?.status === "running";
 
@@ -35,6 +44,7 @@ export function useSkillImprovements(projectId: string, snapshotId: string) {
   const mounted = useRef(false);
   const inFlight = useRef(false);
   const publication = useRef<string | undefined>(undefined);
+  const mediaPublication = useRef<string | undefined>(undefined);
   const retry = useRef<{key: string; requestId: string; revision: number} | undefined>(undefined);
 
   function accept(value: ImprovementSession) {
@@ -43,6 +53,10 @@ export function useSkillImprovements(projectId: string, snapshotId: string) {
     if (previous?.id === value.id && value.revision < previous.revision) return;
     if (previous?.id === value.id && previous.revision === value.revision && value.updatedAt < previous.updatedAt) return;
     sessionRef.current = value; setSession(value);
+    if (value.mediaPublication && value.mediaPublication !== mediaPublication.current) {
+      mediaPublication.current = value.mediaPublication;
+      window.dispatchEvent(new Event(CHARACTER_LIBRARY_UPDATED));
+    }
     if (value.publication && value.publication !== publication.current) {
       publication.current = value.publication;
       void refreshStyleConfig().catch(() => {
@@ -88,7 +102,8 @@ export function useSkillImprovements(projectId: string, snapshotId: string) {
     const current = sessionRef.current;
     if (!current || inFlight.current || active(current)) return false;
     inFlight.current = true; setSubmitting(true); setError("");
-    const key = JSON.stringify([current.id, current.analysis?.id, text]);
+    const mediaReviewId = current.mediaReview?.items.length ? current.mediaReview.id : undefined;
+    const key = JSON.stringify([current.id, current.analysis?.id, mediaReviewId, text]);
     const pending = retry.current?.key === key ? retry.current : {
       key, requestId: crypto.randomUUID().replaceAll("-", ""), revision: current.revision,
     };
@@ -96,7 +111,7 @@ export function useSkillImprovements(projectId: string, snapshotId: string) {
     try {
       const value = await api<ImprovementSession>(`/api/skill-improvements/${current.id}/${text === undefined ? "reanalyze" : "messages"}`,
         {revision: pending.revision, requestId: pending.requestId,
-          ...(text === undefined ? {} : {text, analysisId: current.analysis?.id})});
+          ...(text === undefined ? {} : {text, analysisId: current.analysis?.id, mediaReviewId})});
       accept(value); retry.current = undefined;
       return true;
     } catch (reason) {

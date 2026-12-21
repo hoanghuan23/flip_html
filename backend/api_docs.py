@@ -60,7 +60,8 @@ OPENAPI_TAGS = [
         'Gửi `snapshotId` của bản xem trước hoàn chỉnh → theo dõi tác vụ xuất bằng `job_id` '
         '→ phát hoặc tải MP4 khi `status` là `succeeded`.')},
     {'name': SKILL_IMPROVEMENTS, 'description': (
-        'Mở phiên từ một bản xem trước đủ điều kiện, đọc kết quả phân tích rồi trao đổi với AI. '
+        'Mở phiên từ một bản xem trước đủ điều kiện để duyệt tư thế PNG, GIF mới và trao đổi về phong cách. '
+        'Dùng `mediaReview.id` khi quyết định lưu hoặc bỏ kết quả nhân vật. '
         'Phân tích lại khi bản xem trước hoặc lịch sử chỉnh sửa đã thay đổi.')},
     {'name': PROVIDERS, 'description': (
         'Xem, thêm hoặc xóa cấu hình model và API key. Nhóm này cần cấu hình PostgreSQL.')},
@@ -237,8 +238,9 @@ FIELD_DESCRIPTIONS = {
         'imageId': 'Dùng `id` từ `POST /api/images` của cùng dự án.',
     },
     'ImprovementMessage': {
-        'analysisId': 'Điền `analysis.id` từ `GET /api/skill-improvements/{session_id}` để gửi tin nhắn.',
-        'text': 'Câu hỏi hoặc yêu cầu chỉnh Skill dựa trên kết quả phân tích hiện tại.',
+        'analysisId': 'Điền `analysis.id` từ `GET /api/skill-improvements/{session_id}` khi trao đổi về phong cách.',
+        'mediaReviewId': 'Điền `mediaReview.id` của danh sách tư thế và GIF đang xem khi quyết định lưu hoặc bỏ.',
+        'text': 'Câu hỏi, yêu cầu cập nhật Skill hoặc quyết định lưu/bỏ tư thế và GIF đang chờ.',
     },
     'KitChat': {
         'text': 'Mô tả tư thế hoặc chuyển động bạn muốn tạo cho nhân vật.',

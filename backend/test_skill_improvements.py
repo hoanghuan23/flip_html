@@ -106,6 +106,151 @@ class ImprovementTests(unittest.TestCase):
             revision=self.session['revision'], requestId=uuid.uuid4().hex,
             analysisId=self.session['analysis']['id'], text=text))
 
+    def prepare_character_review(self):
+        from backend.character_kit.test_chat import run_plan
+        from backend.character_kit.test_pipeline import fixture_image
+        from backend.character_kit_studio import CharacterKitStudio
+        from backend.test_character_kit_studio import DESCRIPTION, offline_motion, offline_pose
+        from character_media import prepare_media
+
+        templates = self.repo / 'templates'
+        kits = CharacterKitStudio(templates, storage=self.storage)
+        self.addCleanup(kits.close)
+        self.manager.character_kits = kits
+        reference = kits.create_reference('shared', 'Lan.png', fixture_image('master'))
+        output = self.storage / 'previews' / self.current_id
+        script = read_json(output / 'kich_ban.json')
+        script['assets'] = [{'id': 'LAN', 'name': 'Lan', 'category': 'character',
+                             'kit_id': reference['id'], 'animation_mode': 'kit_media'}]
+        motion = run_plan()
+        script['phases'][0].update(duration=2, character_media=[
+            {'assetId': 'LAN', 'kind': 'pose', 'description': DESCRIPTION, 'view': 'front', 'start': 0, 'end': 0.5},
+            {'assetId': 'LAN', 'kind': 'pose', 'description': DESCRIPTION, 'view': 'front', 'start': 0.5, 'end': 1},
+            {'assetId': 'LAN', 'kind': 'motion', 'description': motion['description'], 'view': motion.get('view', 'front'),
+             'start': 1, 'end': 2},
+        ])
+
+        def generate(root, request, **kwargs):
+            runner = offline_motion if request['text'].startswith('Tạo GIF') else offline_pose
+            return runner(root, request, **kwargs)
+
+        with patch('backend.character_kit_studio.run_direct_chat', side_effect=generate) as generate:
+            rows, _ = prepare_media(script, {'id': 'data-visualization'}, output, templates=templates,
+                                    request=lambda _: '{"id": null}', defer_kit_media=True)
+        self.assertEqual(generate.call_count, 2, 'The same pending pose may be used twice in the video')
+        write_json(output / 'kich_ban.json', script)
+        write_json(output / 'png_assets.json', {'assets': rows})
+        return kits, reference, output
+
+    def submit_media(self, text):
+        request = ImprovementMessage(revision=self.session['revision'], requestId=uuid.uuid4().hex,
+            analysisId=self.session['analysis']['id'], mediaReviewId=self.session['mediaReview']['id'], text=text)
+        self.session = self.manager.submit(self.session['id'], request)
+        return request
+
+    def test_review_saves_only_selected_png_and_discards_gif_without_changing_preview(self):
+        from backend.kit_media_review import staged_kit
+        from character_media import load_media, prepare_media
+
+        kits, reference, output = self.prepare_character_review()
+        before = kits.generated_items('shared')[0]['outputs']
+        self.assertEqual([row['outputId'] for row in before], ['original'])
+        self.analyze()
+        review = self.session['mediaReview']
+        self.assertEqual([(row['kind'], row['number']) for row in review['items']], [('pose', 1), ('motion', 1)])
+        self.assertEqual(self.manager.open(OpenImprovement(projectId='project-one',
+            snapshotId=self.current_id))['mediaReview'], review)
+        self.submit_media('Có thể xem GIF trước khi lưu không?')
+        self.process([{'intent': 'answer', 'message': 'Bạn có thể xem ảnh GIF trong danh sách.'}])
+        self.assertEqual(self.session['mediaReview'], review)
+
+        request = self.submit_media('Chỉ lưu tư thế tĩnh')
+        self.process()
+        self.request.assert_not_called()
+        self.assertEqual(self.manager.submit(self.session['id'], request)['mediaReview'], self.session['mediaReview'])
+        self.assertEqual([row['format'] for row in kits.generated_items('shared')[0]['outputs']], ['png', 'png'])
+        motion, = self.session['mediaReview']['items']
+        asset = output / motion['previewUrl'].split(f"/{self.current_id}/", 1)[1]
+        before_gif = asset.read_bytes()
+        self.submit_media('Không lưu')
+        self.process()
+        self.assertEqual(self.session['mediaReview']['items'], [])
+        self.assertEqual(asset.read_bytes(), before_gif)
+        stage = staged_kit(self.storage, self.current_id, reference['id'])
+        self.assertFalse((stage / 'previews/animations' / motion['id']).exists())
+
+        script = read_json(output / 'kich_ban.json')
+        with patch('backend.character_kit_studio.run_direct_chat') as generate:
+            rows, _ = prepare_media(script, {'id': 'data-visualization'}, output, templates=kits.root.parent,
+                                    request=lambda _: '{"id": null}', defer_kit_media=True)
+        generate.assert_not_called()
+        self.assertTrue(load_media(output, script, rows))
+
+    def test_chat_consent_publishes_gif_and_leaves_style_update_available(self):
+        kits, reference, output = self.prepare_character_review()
+        item_id = self.analyze()
+        self.submit_media('Oke')
+        self.process()
+        published = kits.public_directory(reference['id']) / 'kit'
+        config = read_json(published / 'character_presets.json')
+        motion, = config['animations'].values()
+        self.assertTrue((published / motion['gif']).read_bytes().startswith(b'GIF'))
+        self.assertTrue(all((published / frame['image']).is_file() for frame in motion['frames']))
+        self.assertEqual(self.session['mediaReview']['items'], [])
+        self.submit()
+        self.process([self.turn(item_id), self.patches_for(item_id)])
+        self.assertTrue(self.session['analysis']['items'][0]['applied'])
+        self.assertTrue((output / 'snapshot.json').is_file())
+
+    def test_media_consent_fails_when_snapshot_changes_during_chat(self):
+        kits, _, _ = self.prepare_character_review()
+        self.analyze()
+        self.submit_media('Đồng ý')
+        queued = self.manager.read(self.session['id'])
+        self.edit['snapshot'] = read_json(self.storage / 'previews' / self.root_id / 'snapshot.json')
+        self.edit['revision'] += 1
+        self.save_edit()
+        with self.assertRaisesRegex(EditConflict, 'Preview đã thay đổi'):
+            self.manager.accept_result(queued['id'], queued['operation'], {
+                'kind': 'save_media', 'mediaIds': [row['id'] for row in self.session['mediaReview']['items']]})
+        self.assertEqual([row['outputId'] for row in kits.generated_items('shared')[0]['outputs']], ['original'])
+
+    def test_edited_snapshot_keeps_pending_pose_and_excludes_removed_motion(self):
+        from backend.kit_media_review import pending_review
+        from character_media import prepare_media
+
+        kits, reference, original = self.prepare_character_review()
+        self.analyze()
+        original_review = self.session['mediaReview']
+        pose = next(item for item in original_review['items'] if item['kind'] == 'pose')
+        edited_id = uuid.uuid4().hex
+        output = original.parent / edited_id
+        shutil.copytree(original, output)
+        script = read_json(output / 'kich_ban.json')
+        script['phases'][0]['character_media'] = script['phases'][0]['character_media'][:1]
+        script['phases'][0]['character_media'][0]['end'] = 2
+        with patch('backend.character_kit_studio.run_direct_chat') as generate:
+            rows, _ = prepare_media(script, {'id': 'data-visualization'}, output, templates=kits.root.parent,
+                                    request=lambda _: '{"id": null}', defer_kit_media=True)
+        generate.assert_not_called()
+        snapshot = {**read_json(original / 'snapshot.json'), 'id': edited_id, 'rootSnapshotId': self.root_id}
+        write_json(output / 'snapshot.json', snapshot)
+        write_json(output / 'kich_ban.json', script)
+        write_json(output / 'png_assets.json', {'assets': rows})
+        review = pending_review(self.storage, snapshot)
+        self.assertEqual([item['id'] for item in review['items']], [pose['id']])
+        self.assertEqual(review['items'][0]['kitId'], reference['id'])
+        self.assertEqual(review['items'][0]['originSnapshotId'], self.current_id)
+        self.edit['snapshotIds'].append(edited_id)
+        self.edit['snapshot'] = snapshot
+        self.edit['revision'] += 1
+        self.save_edit()
+        self.session = self.manager.open(OpenImprovement(projectId='project-one', snapshotId=edited_id))
+        self.assertTrue(self.session['outdated'])
+        self.submit_media('Đồng ý')
+        self.process()
+        self.assertEqual([row['format'] for row in kits.generated_items('shared')[0]['outputs']], ['png', 'png'])
+
     def turn(self, item_id, **kwargs):
         return {'intent': 'apply', 'explicitUpdate': True, 'message': 'Cập nhật mục đã chọn.',
                 'itemIds': [item_id], 'rules': {}, **kwargs}

@@ -380,7 +380,8 @@ def _choose(cue, entries, request):
     return next((row for row in choices if row['id'] == selected), None)
 
 
-def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, known_config=None):
+def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, known_config=None,
+              review_snapshot_id=None):
     migrate_character_storage(templates, storage)
     style_id = SHARED_LIBRARY
     with kit_lock(storage, style_id, kit_id):
@@ -403,7 +404,14 @@ def _generate(style_id, kit_id, cue, storage, templates, emit, *, request=None, 
                      and plain(row['description']) == plain(cue['description'])]
             if exact and _entry_files_available(public, exact[0]):
                 return exact[0]
-        return _generate_locked(style_id, kit_id, cue, storage, templates, emit)
+        if review_snapshot_id and not cue.get('revision_notes'):
+            from backend.kit_media_review import staged_entries, staged_kit
+            staged = staged_kit(storage, review_snapshot_id, kit_id)
+            entries = [row for row in staged_entries(staged) if _entry_files_available(staged, row)]
+            if request is not None and (selected := _choose(cue, entries, request)):
+                return selected
+        return _generate_locked(style_id, kit_id, cue, storage, templates, emit,
+                                review_snapshot_id=review_snapshot_id)
 
 
 REVIEW_CORRECTION = '\nCORRECTION AFTER REVIEW:\n'
@@ -515,7 +523,7 @@ def _pending_motion_request(root, request):
     return max(candidates, key=lambda row: row[0])[1] if candidates else request
 
 
-def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
+def _generate_locked(style_id, kit_id, cue, storage, templates, emit, *, review_snapshot_id=None):
     from backend.character_kit_studio import CharacterKitStudio, read_json, run_direct_chat
     manager = CharacterKitStudio(templates, storage=storage)
     try:
@@ -523,6 +531,14 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         root = directory / 'kit'
         if not (root / 'source.png').is_file():
             raise ValueError(f'Kit {kit_id} thiếu ảnh gốc. Hãy tải lại ảnh gốc cho nhân vật trước khi dựng.')
+        manager.prepare_source(directory, read_json(directory / 'image.json'))
+        if review_snapshot_id:
+            from backend.kit_media_review import stage_source, stage_reference, staged_kit
+            staged = staged_kit(storage, review_snapshot_id, kit_id)
+            stage_source(staged, root)
+            root = staged
+            if cue.get('motionReferenceId'):
+                stage_reference(root, manager.public_directory(kit_id) / 'kit', cue['motionReferenceId'])
         request = {'id': uuid.uuid4().hex,
                    'text': ('Tạo GIF hành động: ' if cue['kind'] == 'motion' else 'Tạo ảnh tư thế tĩnh: ')
                            + cue['description'],
@@ -570,19 +586,27 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             request = _pending_pose_request(root, request)
         atomic_write(root / '_internal/chat' / request['id'] / 'request.json',
                      json.dumps(request, ensure_ascii=False).encode())
-        manager.prepare_source(directory, read_json(directory / 'image.json'))
         result = run_direct_chat(root, request, emit=emit)
+        if review_snapshot_id:
+            from backend.kit_media_review import cache_identity
+            cache_identity(root, directory / 'kit')
         if result.get('operation') != 'create' or bool(result.get('animation')) != (cue['kind'] == 'motion'):
             raise ValueError('AI chưa tạo đúng loại ảnh/GIF được yêu cầu.')
-        manager.publish(style_id, kit_id, result)
-        manager.rebuild_index(style_id)
+        proposal = None
+        if review_snapshot_id:
+            if result['status'] == 'review_passed':
+                from backend.kit_media_review import record_candidate
+                proposal = record_candidate(root, review_snapshot_id, kit_id, result)
+        else:
+            manager.publish(style_id, kit_id, result)
+            manager.rebuild_index(style_id)
         config = read_json(root / 'character_presets.json')
         selected = next(row for row in _entries(config) if row['id'] ==
                         (result['turnId'] if cue['kind'] == 'motion' else result['presetId']))
         report = result['report']
         review = {**report.get('visual_review', {}),
                   'technical_issues': report.get('cycle_checks', report.get('image_checks', []))}
-        return {**selected, 'review': review}
+        return {**selected, 'review': review, **({'proposal': proposal} if proposal else {})}
     finally:
         manager.close()
 
@@ -631,19 +655,47 @@ def _motion_reference_available(root, entry):
         return False
 
 
-def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None):
+def _reuse_rendered_cue(output, saved, media, cue_id, cue, kit_id):
+    """Keep an inherited render asset when the cue still asks for the same artwork."""
+    from backend.kit_media_review import rendered_file
+
+    if saved.get('kitId') != kit_id or cue_id not in saved['cues']:
+        return None
+    definition = saved['cues'][cue_id]
+    try:
+        rows = [media[aid] for aid in ([definition['gif']] if definition.get('gif') else definition['frames'])]
+        paths = [rendered_file(output, row) for row in rows]
+    except (OSError, KeyError, ValueError):
+        return None
+    definition = {**definition, 'start': cue['start'], 'end': cue['end']}
+    definition.pop('registration', None)
+    return definition, rows, paths[-1]
+
+
+def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None,
+                  defer_kit_media=False):
     """Resolve and snapshot media; called before scenes are compiled."""
     from plant_kurzge import request_text
     request = request or request_text
     output = Path(output).resolve()
+    from backend.kit_media_review import BINDINGS, cue_signature, read_bindings, review_snapshot, staged_kit
+    from backend.character_kit_studio import read_json
+    from backend.character_kit.pipeline import write_json
+    review_snapshot_id = review_snapshot(output, context, defer_kit_media)
     assets = {a['id']: a for a in script['assets'] if a.get('animation_mode') == 'kit_media'}
     if not assets:
+        if review_snapshot_id:
+            (output / BINDINGS).unlink(missing_ok=True)
         return [], {}
     templates = Path(templates or TEMPLATES)
     migrate_character_storage(templates, output.parent.parent)
     validate_cues(script)
     style_id = context['id']
     definitions, rows = {}, []
+    bindings = {}
+    old_bindings = read_bindings(output) if review_snapshot_id else {}
+    old_definitions = read_json(output / MANIFEST, {}) if old_bindings else {}
+    old_media = {row['id']: row for row in read_json(output / 'png_assets.json', {}).get('assets', [])} if old_bindings else {}
     from scene_design import kit_layer, shot_keys
     shots = shot_keys(script)
     previous, last_shot = {}, None
@@ -739,6 +791,20 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             kit_id = assets[aid]['kit_id']
             library_id = SHARED_LIBRARY
             public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
+            cue_id = f'p{phase["id"]}_{index}'
+            signature = cue_signature(media_cue) if review_snapshot_id else None
+            binding = old_bindings.get(cue_id)
+            if binding and binding['signature'] == signature and binding['kitId'] == kit_id:
+                inherited = _reuse_rendered_cue(output, old_definitions.get(aid, {}), old_media, cue_id, cue, kit_id)
+                if inherited:
+                    saved, media_rows, path = inherited
+                    target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
+                    target['cues'][cue_id] = saved
+                    rows.extend(row for row in media_rows if not any(existing['id'] == row['id'] for existing in rows))
+                    previous[aid] = {'end': cue['end'], 'path': str(path), 'sha256': media_rows[-1]['sha256']}
+                    cue['media_id'] = cue_id
+                    bindings[cue_id] = binding
+                    continue
             config_file = public / 'character_presets.json'
             if not config_file.is_file():
                 raise ValueError(f'Kit {kit_id} không có cấu hình đã xuất bản.')
@@ -756,8 +822,9 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                              and _motion_reference_available(public, row)], request)
                     if reference:
                         media_cue['motionReferenceId'] = reference['id']
+                options = {'review_snapshot_id': review_snapshot_id} if review_snapshot_id else {}
                 entry = _generate(library_id, kit_id, media_cue, output.parent.parent, templates, emit,
-                                  request=request, known_config=config)
+                                  request=request, known_config=config, **options)
                 if (entry.get('status') == 'needs_revision'
                         and (cue['kind'] == 'pose' or (composition and composition.get('version') == 2))):
                     review = entry.get('review', {})
@@ -773,23 +840,25 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
                     entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
-                                      request=request, known_config=config)
+                                      request=request, known_config=config, **options)
                 if entry.get('status') != 'review_passed':
                     review = entry.get('review', {})
                     detail = review_failure_detail(review)
                     raise ValueError(f'Phase {phase["id"]}: kết quả mới cho kit {config["character"]["name"]} '
                                      f'cần chỉnh sửa trước khi dùng cho video. {detail}'.strip())
-                config = json.loads(config_file.read_text(encoding='utf-8'))
-            cue_id = f'p{phase["id"]}_{index}'
+            source_root = public
+            if proposal := entry.get('proposal'):
+                source_root = staged_kit(output.parent.parent, proposal['originSnapshotId'], kit_id)
+                bindings[cue_id] = {**proposal, 'signature': signature}
             target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
             if cue['kind'] == 'motion':
                 from backend.character_kit_gif import export_motion_gif, validate_motion_gif
                 relative = _gif_relative(entry)
-                source = safe_file(public, relative)
+                source = safe_file(source_root, relative)
                 if not source.is_file():
                     # Older kits only saved reviewed PNGs. Encode once locally,
                     # then use the same GIF path as newly published kits.
-                    export_motion_gif(public, {**entry, 'manifest':
+                    export_motion_gif(source_root, {**entry, 'manifest':
                         (Path(relative).parent / 'animation.json').as_posix()})
                 raw = source.read_bytes()
                 info = validate_motion_gif(raw)
@@ -811,9 +880,9 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 cue['media_id'] = cue_id
                 continue
             frame_ids = []
-            paths, durations = _frames(public, entry)
+            paths, durations = _frames(source_root, entry)
             for relative in paths:
-                source = safe_file(public, relative)
+                source = safe_file(source_root, relative)
                 raw = source.read_bytes()
                 info = validate_png(raw, transparent=True) if source.suffix == '.png' else None
                 if info is None:
@@ -827,8 +896,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     rows.append({**info, 'id': frame_id, 'assetId': aid, 'file': destination.relative_to(output).as_posix(),
                                  'sha256': digest, 'display_size': info['size'], 'transparent': True,
                                  'role': 'kit_media_frame', 'pose': entry['description']})
-            previous[aid] = {'end': cue['end'], 'path': str(safe_file(public, paths[-1])),
-                             'sha256': hashlib.sha256(safe_file(public, paths[-1]).read_bytes()).hexdigest()}
+            previous[aid] = {'end': cue['end'], 'path': str(destination), 'sha256': digest}
             target['cues'][cue_id] = {'kind': cue['kind'], 'description': entry['description'],
                                        'frames': frame_ids, 'durations': durations,
                                        'loop': bool(entry.get('loop', False))}
@@ -842,6 +910,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
         from backend.character_kit_artwork import align_seated_media
         align_seated_media(script, shots, definitions, rows, output)
         atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
+    if review_snapshot_id:
+        write_json(output / BINDINGS, bindings)
     return rows, definitions
 
 

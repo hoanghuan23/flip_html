@@ -621,10 +621,11 @@ def _render_images(specs, workers, render, publish):
 
 
 class PNGAssetLibrary:
-    def __init__(self, script, output, *, style_context=None, on_progress=None):
+    def __init__(self, script, output, *, style_context=None, on_progress=None, defer_kit_media=False):
         self.script = normalize_assets(script, style_context or {})
         self.output = Path(output)
         self.context = style_context or {}
+        self.defer_kit_media = defer_kit_media
         self.progress = on_progress or (lambda *args: None)
 
     def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None):
@@ -687,7 +688,8 @@ class PNGAssetLibrary:
         # Mixed takes and fixed groups still need their verified support PNGs first.
         media_rows = None
         if beats and review_layers and all(pose_furniture(self.script, p) for p in beats):
-            media_rows, _ = prepare_media(self.script, self.context, self.output)
+            media_rows, _ = prepare_media(self.script, self.context, self.output,
+                                          defer_kit_media=self.defer_kit_media)
         total = len(recipes)
         self.progress('images', 0, total)
         generator = None
@@ -778,6 +780,7 @@ class PNGAssetLibrary:
                                   on_passed=publish_passed if publish_batches else None)
                 if media_rows is None:
                     media_rows, _ = prepare_media(self.script, self.context, self.output,
+                                                  defer_kit_media=self.defer_kit_media,
                                                   emit=lambda message: print(message, flush=True))
                 break
             except InvalidSupport as error:

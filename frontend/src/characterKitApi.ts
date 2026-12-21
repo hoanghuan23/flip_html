@@ -1,4 +1,5 @@
 export const CHARACTER_LIBRARY_ID = "shared";
+export const CHARACTER_LIBRARY_UPDATED = "character-library-updated";
 
 import { api } from "./services";
 

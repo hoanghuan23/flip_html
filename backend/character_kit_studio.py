@@ -381,7 +381,6 @@ class CharacterKitStudio:
         for animation in visible.get('animations', {}).values():
             animation['gif'] = export_motion_gif(source, animation)
         paths = published_preview_paths(visible)
-        write_json(public_kit / 'character_presets.json', visible)
         published_reference = public_kit / 'source.png'
         if reference.is_file() and not metadata.get('original', {}).get('hidden'):
             if reference != published_reference:
@@ -403,6 +402,7 @@ class CharacterKitStudio:
                     if 'composition' in animation:
                         content['composition'] = animation['composition']
                     write_json(path, content)
+        write_json(public_kit / 'character_presets.json', visible)
         previews = public_kit / 'previews'
         if previews.is_dir():
             for path in previews.rglob('*'):

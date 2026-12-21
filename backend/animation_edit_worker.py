@@ -355,7 +355,7 @@ def execute(directory, emit, request=None):
             any(p.get('character_media', []) != old.get('character_media', []) for p, old in zip(script['phases'], original['phases'])))
         assets = old_assets
         if needs_assets:
-            library = PNGAssetLibrary(script, output, style_context=context).prepare(
+            library = PNGAssetLibrary(script, output, style_context=context, defer_kit_media=True).prepare(
                 reuse_reviewed=load_review_images(source, original), redraw=redraw,
                 edit_references={row.id: [attachments[key] for key in row.referenceImageIds] for row in plan.assets})
             script, assets = library.script, library.metadata

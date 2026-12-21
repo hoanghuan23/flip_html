@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CloudUpload, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
-import { CHARACTER_LIBRARY_ID, deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, uploadReference, validateReference, type KitImage, type KitSession } from "./characterKitApi";
+import { CHARACTER_LIBRARY_ID, CHARACTER_LIBRARY_UPDATED, deleteKit, getKit, listKits, listKitSessions, renameKit, uploadKit, uploadReference, validateReference, type KitImage, type KitSession } from "./characterKitApi";
 import CharacterKitChat from "./CharacterKitChat";
 import CharacterKitLibrary from "./CharacterKitLibrary";
 import KitThumbnail from "./KitThumbnail";
@@ -71,6 +71,20 @@ export default function CharacterKitPanel() {
     openSession(kit);
     listKits(styleId, "ai").then(result => setAiKits(result.kits)).catch(error => setError(errorText(error)));
   }, [styleId, openSession]);
+
+  useEffect(() => {
+    let active = true;
+    function refresh() {
+      listKits(styleId, "ai").then(result => {
+        if (active) setAiKits(result.kits);
+      }).catch(error => { if (active) setError(errorText(error)); });
+    }
+    window.addEventListener(CHARACTER_LIBRARY_UPDATED, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(CHARACTER_LIBRARY_UPDATED, refresh);
+    };
+  }, [styleId]);
 
   useEffect(() => {
     let active = true;

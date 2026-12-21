@@ -224,7 +224,7 @@ def refresh_media(output, script, context):
     existing = [row for row in mc.load_assets(output)
                 if row.get('role') not in ('kit_media_frame', 'kit_media_gif') or row.get('reviewed_layer')]
     existing = refresh_kit_layers(script, context, output, existing)
-    rows, definitions = prepare_media(script, context, output)
+    rows, definitions = prepare_media(script, context, output, defer_kit_media=True)
     write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})
     return definitions
 

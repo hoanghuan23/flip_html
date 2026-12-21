@@ -27,15 +27,16 @@ def install_skill_improvement_routes(app):
         return perform(lambda: app.state.skill_improvements.open(request))
 
     @app.get('/api/skill-improvements/{session_id}', tags=[SKILL_IMPROVEMENTS],
-             summary='Đọc tiến độ, phân tích và hội thoại cải tiến Skill',
+             summary='Đọc tiến độ, phân tích phong cách và tư thế, GIF chờ duyệt',
              description='Lấy `revision` và `analysis.id` mới nhất trước khi gửi yêu cầu. '
+                         'Dùng `mediaReview.id` khi trả lời về tư thế và GIF đang chờ. '
                          'Nếu `outdated` là `true`, hãy phân tích lại.')
     def get_improvement(session_id: str):
         return perform(lambda: app.state.skill_improvements.view(checked_id(session_id)))
 
     @app.post('/api/skill-improvements/{session_id}/messages', status_code=202, tags=[SKILL_IMPROVEMENTS],
-              summary='Trao đổi với AI về kết quả phân tích phong cách',
-              description='Gửi `text`, `revision` và `analysisId` hiện tại cùng `requestId` cho lượt trao đổi. '
+              summary='Trao đổi với AI về phong cách hoặc quyết định lưu tư thế và GIF',
+              description='Gửi `text`, `revision` và `requestId` cùng `analysisId` hoặc `mediaReviewId` hiện tại. '
                           'Đọc lại phiên để theo dõi kết quả.')
     def message(session_id: str, request: ImprovementMessage):
         return perform(lambda: app.state.skill_improvements.submit(checked_id(session_id), request))

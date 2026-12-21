@@ -184,7 +184,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
       </details>}
       <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
         beforeExportAction={supportsImprovement && <button type="button" className={s.secondary} disabled={!!skillBlocked}
-          title={skillBlocked} aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
+          title={skillBlocked} aria-label="Cải tiến Skill" aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
           <Sparkles size={16} />Cải tiến Skill
         </button>}
         disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại."

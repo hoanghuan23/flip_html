@@ -363,7 +363,7 @@ def validate_published(output, script, fingerprint, context, completed=None):
 
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
-                  resume=True, redo=False, phase_number=None, plan_only=False, **kwargs):
+                  resume=True, redo=False, phase_number=None, plan_only=False, defer_kit_media=False, **kwargs):
     from plant_kurzge import validate, extract_json
     from render_style import code_only_script
     from token_usage import phase_usage
@@ -401,7 +401,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         assets = []
         media = {}
     else:
-        library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare()
+        library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress,
+                                  defer_kit_media=defer_kit_media).prepare()
         script, assets = library.script, library.metadata
         from character_media import load_media
         media = load_media(output, script, assets)

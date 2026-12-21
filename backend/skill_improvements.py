@@ -16,6 +16,7 @@ from render_style import LEARNABLE_2D_STYLES
 
 from . import models
 from .jobs import JobManager, ROOT, now
+from .kit_media_review import decide as decide_media, pending_review, record_path, staged_kit
 from .output_paths import resolve_output
 from .phase_edits import ID, EditConflict, checked_id, read_json, write_json
 from .scripts import ACTIVE, ScriptJobManager
@@ -48,6 +49,7 @@ class ImprovementRevision(BaseModel):
 
 class ImprovementMessage(ImprovementRevision):
     analysisId: str | None = Field(default=None, pattern=ID)
+    mediaReviewId: str | None = Field(default=None, pattern=ID)
     text: str = Field(min_length=1, max_length=4000)
 
 
@@ -71,10 +73,12 @@ class AnalysisReply(StrictModel):
 
 
 class ChatReply(StrictModel):
-    intent: str = Field(pattern=r'^(answer|reanalyze|apply)$')
+    intent: str = Field(pattern=r'^(answer|reanalyze|apply|save_media|discard_media)$')
     explicitUpdate: bool = False
+    explicitMediaDecision: bool = False
     message: str = Field(min_length=1, max_length=4000)
     itemIds: list[str] = Field(default_factory=list, max_length=100)
+    mediaIds: list[str] = Field(default_factory=list)
     # Only rule wording changes, keyed by stable item ID; never new findings.
     rules: dict[str, str] = Field(default_factory=dict)
 
@@ -148,21 +152,38 @@ def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
         for job in job_state(storage, kind).list():
             if job.get('projectId') == project_id and job.get('status') in ACTIVE:
                 raise EditConflict('Chờ quá trình tạo video hoàn tất.')
+    animation_edits = [row for row in job_state(storage, 'animation_edits').list()
+                       if row.get('projectId') == project_id]
+    if not allow_busy and any(row['status'] in ACTIVE for row in animation_edits):
+        raise EditConflict('Chờ chỉnh sửa animation hoàn tất.')
+    phase_edits = [row for row in job_state(storage, 'phase_edits').list() if row.get('projectId') == project_id]
     edit = None
-    for row in job_state(storage, 'phase_edits').list():
-        if row.get('projectId') == project_id and snapshot_id in row.get('snapshotIds', []):
-            edit = row
-            break
-    if edit:
-        if edit['status'] in ACTIVE and not allow_busy:
-            raise EditConflict('Chờ chỉnh sửa phase hoàn tất.')
-        current = edit['snapshot']
-        if (current.get('projectId') != project_id or current.get('styleId') != snapshot['styleId']
-                or not current.get('renderer', '').startswith('motion-canvas-')
-                or current.get('complete') is False or not current.get('phases')):
+    visited = set()
+    while snapshot['id'] not in visited:
+        visited.add(snapshot['id'])
+        edit = next((row for row in phase_edits if snapshot['id'] in row.get('snapshotIds', [])), None)
+        if edit:
+            snapshot = phase_snapshot(edit, snapshot, project_id, allow_busy)
+        candidates = [row for row in animation_edits if row.get('baseSnapshotId') == snapshot['id']
+                      and row['status'] == 'succeeded' and row.get('resultSnapshotId')]
+        if not candidates:
+            return snapshot, edit
+        latest = max(candidates, key=lambda row: (row.get('updatedAt', ''), row['id']))
+        _, snapshot = preview_record(storage, latest['resultSnapshotId'])
+        if snapshot.get('projectId') != project_id:
             raise EditConflict('Phiên sửa không khớp preview.')
-        snapshot = current
-    return snapshot, edit
+    raise EditConflict('Lịch sử preview không hợp lệ.')
+
+
+def phase_snapshot(edit, snapshot, project_id, allow_busy):
+    if edit['status'] in ACTIVE and not allow_busy:
+        raise EditConflict('Chờ chỉnh sửa phase hoàn tất.')
+    current = edit['snapshot']
+    if (current.get('projectId') != project_id or current.get('styleId') != snapshot['styleId']
+            or not current.get('renderer', '').startswith('motion-canvas-')
+            or current.get('complete') is False or not current.get('phases')):
+        raise EditConflict('Phiên sửa không khớp preview.')
+    return current
 
 
 def source_state(output, phase, index):
@@ -314,11 +335,12 @@ def apply_patches(style_id, documents, reply, selected):
 
 
 class SkillImprovementManager(ScriptJobManager):
-    def __init__(self, storage, phase_edits=None, *, shared=None):
+    def __init__(self, storage, phase_edits=None, *, shared=None, character_kits=None):
         self.storage = storage
         # Danh mục phong cách dùng chung, nên bản lưu để khôi phục cũng phải ở chỗ chung.
         self.versions = (shared or storage) / 'style_versions'
         self.phase_edits = phase_edits
+        self.character_kits = character_kits
         with catalog_lock():
             self.recover_publication()
         super().__init__(storage, kind='skill_improvements', label='cải tiến Skill')
@@ -391,6 +413,7 @@ class SkillImprovementManager(ScriptJobManager):
                     snapshot['id'] != session['analysis']['snapshotId'] or (edit and (
                         edit['status'] in ACTIVE or edit['revision'] != session['analysis']['editRevision']))))
                 session['latestSnapshotId'] = snapshot['id']
+                session['mediaReview'] = pending_review(self.storage, snapshot)
             except (OSError, ValueError):
                 session['outdated'] = True
             return session
@@ -415,9 +438,10 @@ class SkillImprovementManager(ScriptJobManager):
             self.write(session_id, session)
             return self.queue(session, 'analyze', uuid.uuid4().hex)
 
-    def queue(self, session, kind, request_id, text=None, analysis_id=None):
+    def queue(self, session, kind, request_id, text=None, analysis_id=None, media_review=None):
         session.update(revision=session['revision'] + 1, status='queued', stage='queued', error=None,
-                       operation={'id': request_id, 'kind': kind, 'text': text, 'analysisId': analysis_id}, updatedAt=now())
+                       operation={'id': request_id, 'kind': kind, 'text': text, 'analysisId': analysis_id,
+                                  **({'mediaReview': media_review} if media_review else {})}, updatedAt=now())
         if text:
             session['messages'].append({'id': request_id, 'role': 'user', 'text': text, 'analysisId': analysis_id})
         self.write(session['id'], session)
@@ -427,7 +451,10 @@ class SkillImprovementManager(ScriptJobManager):
     def submit(self, session_id, request, *, reanalyze=False):
         with self.lock, self.phase_lock():
             session = self.read(checked_id(session_id))
-            key = digest([reanalyze, request.model_dump()])
+            payload = request.model_dump()
+            if payload.get('mediaReviewId') is None:
+                payload.pop('mediaReviewId', None)
+            key = digest([reanalyze, payload])
             if request.requestId in session['requests']:
                 if session['requests'][request.requestId] != key:
                     raise EditConflict('Mã yêu cầu đã được dùng với nội dung khác.')
@@ -436,20 +463,25 @@ class SkillImprovementManager(ScriptJobManager):
                 raise EditConflict('Đang xử lý cải tiến Skill. Hãy chờ hoàn tất.')
             if request.revision != session['revision']:
                 raise EditConflict('Phiên đã thay đổi. Hãy tải lại bản mới nhất.')
-            snapshot, _ = snapshot_context(self.storage, session['projectId'], session['snapshotId'])
+            snapshot, edit = snapshot_context(self.storage, session['projectId'], session['snapshotId'])
+            media_review, analysis_id = None, None
             if not reanalyze:
                 if not request.text.strip():
                     raise ValueError('Nhập nội dung trao đổi.')
-                if not session['analysis'] or request.analysisId != session['analysis']['id']:
+                if request.mediaReviewId:
+                    media_review = pending_review(self.storage, snapshot)
+                    if media_review['id'] != request.mediaReviewId or not media_review['items']:
+                        raise EditConflict('Danh sách tư thế và GIF đã thay đổi. Hãy chọn lại.')
+                analysis = session.get('analysis')
+                if (analysis and request.analysisId == analysis['id'] and snapshot['id'] == analysis['snapshotId']
+                        and (not edit or edit['revision'] == analysis['editRevision'])):
+                    analysis_id = analysis['id']
+                elif not media_review:
                     raise EditConflict('Danh sách phân tích không còn hợp lệ. Hãy phân tích lại.')
-                if snapshot['id'] != session['analysis']['snapshotId']:
-                    raise EditConflict('Video đã chỉnh sửa thêm. Hãy phân tích lại trước khi tiếp tục.')
-                if self.view(session_id)['outdated']:
-                    raise EditConflict('Lịch sử chỉnh sửa đã thay đổi. Hãy phân tích lại trước khi tiếp tục.')
             session['snapshotId'] = snapshot['id']
             session['requests'][request.requestId] = key
             return self.queue(session, 'analyze' if reanalyze else 'chat', request.requestId,
-                              None if reanalyze else request.text.strip(), None if reanalyze else request.analysisId)
+                              None if reanalyze else request.text.strip(), analysis_id, media_review)
 
     def publish(self, session, result):
         from render_style import STYLES_ROOT
@@ -508,6 +540,37 @@ class SkillImprovementManager(ScriptJobManager):
         if snapshot['id'] != session['analysis']['snapshotId'] or (edit and edit['revision'] != session['analysis']['editRevision']):
             raise EditConflict('Video đã chỉnh sửa thêm. Hãy phân tích lại trước khi cập nhật Skill.')
 
+    def apply_media_decision(self, session, operation, result):
+        review = operation.get('mediaReview')
+        if not review:
+            raise EditConflict('Chưa có danh sách tư thế và GIF để duyệt.')
+        snapshot, _ = snapshot_context(self.storage, session['projectId'], session['snapshotId'])
+        if snapshot['id'] != review['snapshotId']:
+            raise EditConflict('Preview đã thay đổi. Hãy xem lại tư thế và GIF trước khi quyết định.')
+        from .project_state import get_project_state
+        project = get_project_state(self.storage, session['projectId'])
+        if project.preview and project.preview['id'] != snapshot['id']:
+            raise EditConflict('Preview đã thay đổi. Hãy mở Cải tiến Skill từ video hiện tại.')
+        current = {item['id'] for item in pending_review(self.storage, snapshot)['items']}
+        offered = {item['id']: item for item in review['items']}
+        ids = list(dict.fromkeys(result['mediaIds']))
+        decision = {'save_media': 'saved', 'discard_media': 'discarded'}[result['kind']]
+        if not ids or not set(ids) <= offered.keys() or current - offered.keys():
+            raise EditConflict('Danh sách tư thế và GIF đã thay đổi. Hãy chọn lại.')
+        selected = [offered[item_id] for item_id in ids]
+        for item in selected:
+            if item['id'] not in current:
+                record = read_json(record_path(staged_kit(self.storage, item['originSnapshotId'], item['kitId']), item['id']))
+                if record.get('requestId') != operation['id'] or record['status'] != decision:
+                    raise EditConflict('Danh sách tư thế và GIF đã thay đổi. Hãy chọn lại.')
+        decide_media(self.storage, self.character_kits, selected, decision, operation['id'])
+        poses = sum(item['kind'] == 'pose' for item in selected)
+        motions = len(selected) - poses
+        names = ([f'{poses} tư thế tĩnh'] if poses else []) + ([f'{motions} GIF'] if motions else [])
+        if decision == 'saved':
+            return f'Đã lưu {" và ".join(names)} vào kit nhân vật.'
+        return f'Đã xóa {" và ".join(names)} khỏi danh sách chờ lưu.'
+
     def accept_result(self, session_id, operation, result):
         with self.lock, self.phase_lock():
             session = self.read(session_id)
@@ -518,6 +581,14 @@ class SkillImprovementManager(ScriptJobManager):
                     receipt = self.publish(session, result)
                     self.finish_receipt(session, receipt)
             else:
+                is_media_decision = result['kind'] in ('save_media', 'discard_media')
+                if is_media_decision:
+                    if operation['id'] in session['receipts']:
+                        return self.view(session_id)
+                    result = {**result, 'message': self.apply_media_decision(session, operation, result)}
+                    if result['kind'] == 'save_media':
+                        session['mediaPublication'] = operation['id']
+                    session['receipts'].append(operation['id'])
                 if result['kind'] == 'analysis':
                     session['analysis'] = result['analysis']
                     session['snapshotId'] = result['analysis']['snapshotId']
@@ -527,7 +598,8 @@ class SkillImprovementManager(ScriptJobManager):
                     self.write(session_id, session)
                     return self.queue(session, 'analyze', uuid.uuid4().hex)
                 session['messages'].append({'id': uuid.uuid4().hex, 'role': 'assistant', 'text': result['message'],
-                                            'analysisId': session['analysis']['id'] if session['analysis'] else None})
+                                            'analysisId': session['analysis']['id']
+                                            if session['analysis'] and not is_media_decision else None})
                 session.update(status='succeeded', stage='completed', error=None, updatedAt=now())
             self.write(session_id, session)
             return self.view(session_id)

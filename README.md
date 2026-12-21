@@ -83,7 +83,14 @@ npm run test:exports
 ### Cải tiến Skill từ chỉnh sửa 2D
 
 Nút **Cải tiến Skill** bên cạnh **Xuất video** hỗ trợ Character Cartoon,
-Art Line và Data Visualization. Mở khung chat để AI đối chiếu snapshot gốc với
+Art Line và Data Visualization. Khi mở, trợ lý hiển thị số lượng, tên nhân vật
+và ảnh xem trước của tư thế PNG và chuyển động GIF mới đã qua kiểm tra trong
+video. Gửi “Đồng ý”, “Lưu đi”, “Chỉ lưu tư thế tĩnh” hoặc chọn GIF theo số
+để lưu vào kit. Gửi “Không lưu” hoặc chọn mục muốn bỏ để xóa bản chờ tương ứng.
+Đóng hội thoại giữ các đề xuất đang chờ. Tài nguyên đã dùng trong video tiếp tục
+được lưu cùng snapshot để phát và xuất MP4.
+
+Trong cùng khung chat, AI đối chiếu snapshot gốc với
 source TSX, kịch bản và tài nguyên đang sử dụng của bản hiện tại. Chọn nội dung
 bằng chat, ví dụ “Cập nhật mục 1 và 2” hoặc “Cập nhật tất cả trừ mục 3”. Câu hỏi
 giải thích không ghi Skill. Nếu video tiếp tục được sửa, bấm **Phân tích lại**
@@ -494,8 +501,12 @@ tiếp. Chuyển động hỗ trợ phát/dừng, phát lại và lặp theo yê
 thư viện **Kit do AI tạo** lưu ảnh gốc cùng `ai.json` và cấu hình nhân vật trong
 thư mục nhân vật, đồng thời thêm tên vào danh sách gợi ý `@`. Nhân vật chỉ có ảnh gốc
 vẫn gọi được bằng `@`; tư thế/hành động đầu tiên được tạo khi cần dựng video.
-Các kết quả AI đã hoàn tất kiểm tra, gồm cả bản `needs_revision`, được bổ sung
-vào cùng nhân vật. Nếu metadata thư viện bị thiếu, máy chủ khôi phục từ dữ liệu
+Kết quả tạo trực tiếp trong chat kit được lưu theo lượt tạo, gồm cả bản
+`needs_revision` để chỉnh tiếp. Thư viện hiển thị các kết quả `review_passed`.
+Với video hỗ trợ **Cải tiến Skill**, các tư thế PNG và chuyển động GIF mới nằm
+trong `VIDEO_STORAGE_DIR/kit_media_reviews/<snapshotId>/<kitId>/` cho đến khi
+người dùng quyết định lưu hoặc bỏ. Các kết quả đã có trong thư viện được tái
+sử dụng ngay. Nếu metadata thư viện bị thiếu, máy chủ khôi phục từ dữ liệu
 tham chiếu và kết quả còn lưu trong thư mục xử lý.
 
 Dữ liệu phục vụ xử lý/chạy tiếp (ảnh tham chiếu, cache, `job.json`, `chat.json`,

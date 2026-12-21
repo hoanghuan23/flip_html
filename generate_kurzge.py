@@ -117,7 +117,8 @@ def write_index(script, output, fingerprint=None):
 
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
-                  resume=True, redo=False, phase_number=None, plan_only=False, renderer="auto"):
+                  resume=True, redo=False, phase_number=None, plan_only=False, renderer="auto",
+                  defer_kit_media=False):
     """Dispatch using the captured style, including old snapshot contexts."""
     from render_engines import engine_for_context
     from render_style import load_render_context
@@ -128,7 +129,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         raise ValueError('Renderer không khớp phong cách đã chọn.')
     return engine_for_context(context).build_preview(script, Path(output), request, style_context=context,
                               on_progress=on_progress, resume=resume, redo=redo,
-                              phase_number=phase_number, plan_only=plan_only)
+                              phase_number=phase_number, plan_only=plan_only, defer_kit_media=defer_kit_media)
 
 
 def main(argv=None):

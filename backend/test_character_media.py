@@ -1154,6 +1154,64 @@ export default makeScene2D(function* (view) {
                          [sample['hash'] for sample in preview['samples']])
         self.assertEqual(next((exported / 'assets/characters/media').glob('*.gif')).read_bytes(), raw)
 
+    def test_new_motion_renders_and_exports_after_declining_library_save(self):
+        from backend.app import chrome_available
+        from backend.character_kit_studio import CharacterKitStudio
+        from backend.character_kit.test_pipeline import fixture_image
+        from backend.test_character_kit_studio import offline_motion
+        from backend.test_scripts import screenplay
+        from backend.kit_media_review import decide, pending_review
+        from backend.phase_edits import write_json
+        from generate_kurzge import build_preview
+        from motion_canvas_motion import ENGINE_ROOT, check_page, motion_checks
+        from render_hyperframes import collect_scenes, prepare_project
+        from render_style import load_render_context
+        if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
+            self.skipTest('Motion Canvas or Chrome is unavailable')
+        templates, storage = self.root / 'templates', self.root / 'storage'
+        manager = CharacterKitStudio(templates, storage=storage)
+        self.addCleanup(manager.close)
+        reference = manager.create_reference(self.style, 'Xeko.png', fixture_image('master'))
+        script = screenplay()
+        script['assets'] = self.script('motion', 'chạy sang phải')['assets']
+        script['assets'][0]['kit_id'] = reference['id']
+        phase = script['phases'][0]
+        phase['duration'] = script['total_duration'] = 1
+        phase['actions'][0].update(target='xeko', start=0, end=1,
+            **{'from': {'x': 960, 'y': 540}, 'to': {'x': 1160, 'y': 540}})
+        phase['character_media'] = [{**self.script('motion', 'chạy sang phải')['phases'][0]['character_media'][0],
+                                     'end': 1}]
+        code = '''import {makeScene2D} from '@motion-canvas/2d';
+import {all,createRef} from '@motion-canvas/core';
+import {KitMedia,characterMedia} from '@flip/media';
+export default makeScene2D(function* (view) {
+ const actor=createRef<KitMedia>();
+ view.add(<KitMedia ref={actor} media={characterMedia("xeko")} cue="p1_0"/>);
+ yield* all(actor().play("p1_0",1),actor().position.x(200,1));
+});'''
+        with patch('character_media.TEMPLATES', templates), \
+                patch('backend.character_kit_studio.run_direct_chat', side_effect=offline_motion):
+            build_preview(script, self.output, lambda _: json.dumps({'code': code}),
+                          style_context=load_render_context(self.style), resume=False, defer_kit_media=True)
+        snapshot = {'id': self.output.name, 'projectId': 'demo'}
+        write_json(self.output / 'snapshot.json', snapshot)
+        review = pending_review(storage, snapshot)
+        self.assertEqual(len(review['items']), 1)
+        self.assertEqual([row['outputId'] for row in manager.generated_items('shared')[0]['outputs']], ['original'])
+        decide(storage, manager, review['items'], 'discarded', 'c' * 32)
+        self.assertEqual(pending_review(storage, snapshot)['items'], [])
+        raw = next((self.output / 'assets/characters/media').glob('*.gif')).read_bytes()
+        preview = json.loads((self.output / 'phase_1.check.json').read_text())
+        export = self.root / 'export'
+        prepare_project(collect_scenes([self.output]), export, 30)
+        exported = export / 'assets/previews/source-001'
+        report = check_page((exported / 'phase_1.html').read_text(), phase, exported,
+                            motion=motion_checks(script, 1))
+        self.assertTrue(report['passed'], report)
+        self.assertEqual([sample['hash'] for sample in report['samples']],
+                         [sample['hash'] for sample in preview['samples']])
+        self.assertEqual(next((exported / 'assets/characters/media').glob('*.gif')).read_bytes(), raw)
+
 
 if __name__ == '__main__':
     unittest.main()

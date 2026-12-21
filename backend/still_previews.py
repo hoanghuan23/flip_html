@@ -54,4 +54,4 @@ def build_stills(script, output, context, on_progress):
     total = sum(1 + len(asset['poses']) for asset in image_specs(script))
     # Prepare the same library used after confirmation, without HTML, animation or TTS.
     on_progress('stills', 0, total)
-    PNGAssetLibrary(script, output, style_context=context).prepare(on_asset=asset_ready)
+    PNGAssetLibrary(script, output, style_context=context, defer_kit_media=True).prepare(on_asset=asset_ready)
