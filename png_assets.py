@@ -292,6 +292,7 @@ def _layer_prompt(asset, context, pose):
     from render_style import image_style_prompt
     members = asset.get('included_assets', [asset])
     has_actor = any(a['category'] == 'character' for a in members)
+    actor_cutout = asset.get('separate_layer') and has_actor and len(members) == 1
     style = image_style_prompt(context, scenery=not has_actor or bool(asset.get('kit_actor')))
     description = [{k: a.get(k) for k in ('id', 'name', 'description')} for a in members]
     view = (asset.get('camera_views') or [{}])[0]
@@ -329,6 +330,19 @@ def _layer_prompt(asset, context, pose):
                      'No cutouts shaped like the actor, no floor or backdrop.')
     if asset.get('kit_actor'):
         coverage += ' Reference 1 defines the sole actor identity, body proportions, linework and outfit.'
+    ownership = ''
+    pose_instruction = (f'\nDraw only this pose: {pose}. Keep the shared asset scale and anchor.'
+                        if asset['poses'] else '')
+    if actor_cutout:
+        ownership = ('CHARACTER CUTOUT: Draw only the character, clothing and worn accessories. '
+                     'Leave furniture, tools, utensils, food and any other separate objects fully '
+                     'transparent, even if the description, shot or reference shows them. '
+                     'Pose empty hands at the requested contact points so the separate objects can '
+                     'be added later. Keep the character complete with no painted background.\n')
+        pose_instruction += ('\nEXPRESSION: Match the requested pose, including gaze and eyelid position. '
+                             'Other poses mentioned in the description do not determine this expression. '
+                             'When the requested eyes are open, show clearly open eyelids and visible pupils '
+                             'on the eyes in view. Do not substitute a blink, squint or closed eyes.')
     orientation = ''
     if len(members) == 1 and asset['category'] in ('object', 'prop'):
         orientation = ('\nOBJECT VIEW: Follow visible_surfaces when specified. Otherwise resolve which face '
@@ -340,9 +354,9 @@ def _layer_prompt(asset, context, pose):
                        'over generic front-view wording in the asset design.')
     return (f'{role}. Render only this asset with exactly the following members. '
             'Other contact targets describe empty anchors. No captions or watermark.\n'
-            + json.dumps(description, ensure_ascii=False) + '\n' + style
+            + ownership + json.dumps(description, ensure_ascii=False) + '\n' + style
             + '\nSHOT: ' + json.dumps(shot, ensure_ascii=False) + orientation
-            + (f'\nDraw only this pose: {pose}. Keep the shared asset scale and anchor.' if asset['poses'] else '')
+            + pose_instruction
             + f"\nLogical local canvas: {asset['width']}x{asset['height']}. " + coverage)
 
 
@@ -490,7 +504,7 @@ def _check_layers(output, specs, rows):
             raise ValueError('Ảnh đạo cụ chưa đạt. ' + report['summary'])
 
 
-def _preview_generator(output):
+def _preview_generator(output, *, correction=False):
     scope = output_id(output)
     if not scope:
         # CLI previews have no job ID. Keep their scope stable across --resume.
@@ -498,7 +512,10 @@ def _preview_generator(output):
         if not marker.exists():
             atomic_write(marker, uuid4().hex.encode())
         scope = marker.read_text(encoding='ascii')
-    return ImageAssetGenerator(output / 'generated_images', resume=True, request_scope=digest(scope)[:32])
+    if correction:
+        # The image provider caches by request body, so a new PNG needs a fresh scope too.
+        scope = f'{scope}:{uuid4().hex}'
+    return ImageAssetGenerator(output / 'generated_images', resume=not correction, request_scope=digest(scope)[:32])
 
 
 def _image_workers():
@@ -717,6 +734,7 @@ class PNGAssetLibrary:
         from backend.character_kit.chat import InvalidSupport
         # Replace only the rejected layer, once per image. Never edit a contaminated PNG.
         replaced = set()
+        correction_generator = None
         while True:
             atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
             try:
@@ -731,16 +749,18 @@ class PNGAssetLibrary:
                            and (self.output / r['file']).resolve() == Path(error.reference['path']))
                 spec = next(a for a in specs if a['id'] == row['id'] or
                             any(p['id'] == row['id'] for p in a['poses']))
-                if 'illustration_number' in spec or row.get('role') or row['id'] in replaced:
+                if 'illustration_number' in spec or row.get('role') or row['file'] in replaced:
                     raise
-                replaced.add(row['id'])
+                replaced.add(row['file'])
                 prompt = asset_prompt(self.script, spec, row['pose'], self.context)
-                prompt += '\nCorrection: ' + (error.reference.get('detail')
-                                               or 'Remove occupants and independently supplied objects from this layer.')
-                generator = generator or _preview_generator(self.output)
-                path, _ = generator.generate(prompt, transparent=spec['transparent'],
-                                              requested_size=row['display_size'],
-                                              reference_images=references_for(spec) if edit_references else [])
+                prompt += ('\nCorrection: Regenerate this layer from scratch. Keep its requested pose and '
+                           'ownership. Fix the defects in this review feedback: '
+                           + (error.reference.get('detail')
+                              or 'Remove occupants and independently supplied objects from this layer.'))
+                correction_generator = correction_generator or _preview_generator(self.output, correction=True)
+                path, _ = correction_generator.generate(
+                    prompt, transparent=spec['transparent'], requested_size=row['display_size'],
+                    reference_images=references_for(spec) if edit_references else [])
                 data = path.read_bytes()
                 info = validate_png(data, transparent=spec['transparent'])
                 sha = hashlib.sha256(data).hexdigest()

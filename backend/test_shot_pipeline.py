@@ -1,11 +1,15 @@
 """Offline integration tests for a continuous performance and reviewed kit layers."""
+import base64
 import copy
 import hashlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from PIL import Image
 
 from backend.test_scene_design import designed_shot
 from backend.test_character_media import png
@@ -258,6 +262,56 @@ class ShotPipelineTests(unittest.TestCase):
             self.assertEqual(generator.return_value.generate.call_count, 3)
             self.assertEqual(generator.return_value.generate.call_args.kwargs['reference_images'], [])
             self.assertEqual((self.output / result.metadata[1]['file']).read_bytes(), png('green'))
+
+    def test_retry_draws_a_fresh_character_cutout_after_the_first_correction_is_rejected(self):
+        script = designed_shot()
+        actor = script['assets'][0]
+        actor['description'] = 'Cook beside a cutting board, gripping a knife. Poses include open eyes and squinting.'
+        for asset in script['assets']:
+            asset['image_size'] = [32, 32]
+        action = script['phases'][0]['actions'][0]
+        action['from'] = action['to'] = {'pose': 'Eyes open and focused'}
+        action['via'] = [{'pose': 'Squint in response to the onion'}]
+        defect = 'Remove the board, knife and onion. Show open, focused eyes.'
+        repairs = []
+
+        def render(request, **kwargs):
+            prompt = json.loads(request.data)['prompt']
+            color = 'blue'
+            if 'Draw only this pose: Eyes open and focused.' in prompt:
+                self.assertIn('CHARACTER CUTOUT: Draw only the character', prompt)
+                self.assertIn('Pose empty hands', prompt)
+                self.assertIn('open eyelids and visible pupils', prompt)
+                color = 'red'
+                if 'Correction:' in prompt:
+                    self.assertIn(defect, prompt)
+                    repairs.append(request.data)
+                    color = 'yellow' if len(repairs) == 1 else 'green'
+            encoded = base64.b64encode(png(color)).decode('ascii')
+            return io.BytesIO(json.dumps({'data': [{'b64_json': encoded}]}).encode())
+
+        def review(stage, prompt, paths, schema):
+            for (asset_id, _), path in zip(json.loads(prompt.splitlines()[-1]), paths):
+                with Image.open(path) as image:
+                    red = image.convert('RGB').getpixel((16, 16))[0]
+                if red:
+                    return {'passed': False, 'issues': [dict(target=asset_id, severity='error', detail=defect)]}
+            return {'passed': True, 'issues': []}
+
+        settings = {'url': 'http://localhost/generate-image', 'model': 'fixture',
+                    'key': 'test-only', 'quality': 'medium'}
+        with patch('image_asset_generator.image_config', return_value=settings), \
+                patch('image_asset_generator.urlopen', side_effect=render) as request, \
+                patch('backend.character_kit.pipeline.Service.vision', side_effect=review):
+            with self.assertRaisesRegex(InvalidSupport, 'Remove the board'):
+                PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+            initial_requests = request.call_count
+            result = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
+            self.assertEqual(request.call_count, initial_requests + 1)
+            self.assertEqual(len(repairs), 2)
+            self.assertNotEqual(*repairs)
+            row = next(row for row in result.metadata if row['id'] == 'actor')
+            self.assertEqual((self.output / row['file']).read_bytes(), png('green'))
 
     def test_seated_pose_precedes_separate_assets_and_only_bad_prop_is_rebuilt(self):
         script = kit_shot()
