@@ -3,23 +3,22 @@ services:
     build: .
     init: true
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     ports:
       - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8001}:8001"
     environment:
-      AGENT_DATABASE_URL: "${AGENT_DATABASE_URL-postgresql://flip:${POSTGRES_PASSWORD}@postgres:5432/agent_gen_video_animation}"
+      AGENT_DATABASE_URL: "${AGENT_DATABASE_URL:-}"
       AGENT_SERVICE_TOKEN: "${AGENT_SERVICE_TOKEN:-}"
       AGENT_KEY_SECRET: "${AGENT_KEY_SECRET:-}"
       VIDEO_AI_ENDPOINTS: "${VIDEO_AI_ENDPOINTS:-}"
       CODEX_API_URL: "${CODEX_API_URL:-}"
       CODEX_API_TOKEN: "${CODEX_API_TOKEN:-}"
       CODEX_MODEL: "${CODEX_MODEL:-}"
+      CODEX_IMAGE_API_URL: "${CODEX_IMAGE_API_URL:-}"
       IMAGE_API_BASE_URL: "${IMAGE_API_BASE_URL:-}"
       IMAGE_API_KEY: "${IMAGE_API_KEY:-}"
       IMAGE_MODEL: "${IMAGE_MODEL:-}"
       IMAGE_QUALITY: "${IMAGE_QUALITY:-medium}"
+      IMAGE_MAX_WORKERS: "${IMAGE_MAX_WORKERS:-3}"
       VIENEU_VOICE: "${VIENEU_VOICE:-Hải Đăng}"
     volumes:
       - media:/app/storage
@@ -29,24 +28,8 @@ services:
     shm_size: 1gb
     stop_grace_period: 30s
 
-  postgres:
-    image: postgres:18-bookworm
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: flip
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}"
-      POSTGRES_DB: agent_gen_video_animation
-    volumes:
-      - postgres_data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-
 volumes:
   media:
   catalog_config:
   catalog_styles:
   templates:
-  postgres_data:
