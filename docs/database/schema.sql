@@ -49,7 +49,8 @@ CREATE TABLE jobs (
     project_id uuid NOT NULL,
     user_id text NOT NULL,
     kind text NOT NULL CHECK (kind IN
-        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements', 'style_drafts', 'character_kits')),
+        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'animation_edits',
+         'skill_improvements', 'style_drafts', 'character_kits')),
     request_id text,
     request jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(request) = 'object'),
     state json NOT NULL CHECK (json_typeof(state) = 'object'),
@@ -62,10 +63,20 @@ CREATE TABLE jobs (
     event_seq bigint NOT NULL DEFAULT 0 CHECK (event_seq >= 0),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
+    script_job_id uuid,
+    graphics_job_id uuid,
+    export_job_id uuid,
     FOREIGN KEY (project_id, user_id) REFERENCES projects (id, user_id) ON DELETE CASCADE,
     UNIQUE (id, project_id),
     UNIQUE (id, user_id),
-    UNIQUE (project_id, kind, request_id)
+    UNIQUE (project_id, kind, request_id),
+    CONSTRAINT jobs_video_links CHECK (
+        (kind = 'videos' OR (script_job_id IS NULL AND graphics_job_id IS NULL AND export_job_id IS NULL))
+        AND script_job_id IS DISTINCT FROM id AND graphics_job_id IS DISTINCT FROM id AND export_job_id IS DISTINCT FROM id
+    ),
+    FOREIGN KEY (script_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (script_job_id),
+    FOREIGN KEY (graphics_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (graphics_job_id),
+    FOREIGN KEY (export_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (export_job_id)
 );
 CREATE INDEX jobs_project_history ON jobs (project_id, kind, created_at DESC, id DESC);
 CREATE INDEX jobs_owner_kind ON jobs (user_id, kind, created_at, id);
@@ -73,6 +84,11 @@ CREATE INDEX jobs_restart ON jobs (user_id) WHERE status IN ('queued', 'running'
 CREATE UNIQUE INDEX jobs_active_project_kind ON jobs (project_id, kind)
     WHERE kind IN ('scripts', 'graphics', 'videos', 'character_kits') AND status IN ('queued', 'running');
 CREATE UNIQUE INDEX jobs_character_session ON jobs (project_id) WHERE kind = 'character_kits';
+CREATE INDEX jobs_script_job ON jobs (script_job_id) WHERE script_job_id IS NOT NULL;
+CREATE INDEX jobs_graphics_job ON jobs (graphics_job_id) WHERE graphics_job_id IS NOT NULL;
+CREATE INDEX jobs_export_job ON jobs (export_job_id) WHERE export_job_id IS NOT NULL;
+CREATE UNIQUE INDEX jobs_active_animation_edit ON jobs (project_id)
+    WHERE kind = 'animation_edits' AND status IN ('queued', 'running');
 
 -- Ghi thời gian, cấu hình và kết quả của mỗi lần chạy tác vụ.
 CREATE TABLE job_attempts (
@@ -106,19 +122,6 @@ CREATE TABLE job_events (
     FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE
 );
 
--- Bảng liên kết của schema ban đầu, được gộp vào jobs ở migration kế tiếp.
-CREATE TABLE job_links (
-    project_id uuid NOT NULL,
-    video_job_id uuid NOT NULL,
-    child_job_id uuid NOT NULL,
-    role text NOT NULL CHECK (role IN ('script', 'graphics', 'export')),
-    PRIMARY KEY (video_job_id, role),
-    FOREIGN KEY (video_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (child_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
-    CHECK (video_job_id <> child_job_id)
-);
-CREATE INDEX job_links_child ON job_links (child_job_id);
-
 -- Lưu hội thoại giữa người dùng và trợ lý theo tác vụ hoặc theo cảnh.
 CREATE TABLE messages (
     job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
@@ -137,54 +140,47 @@ CREATE TABLE messages (
 CREATE TABLE versions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'scene', 'preview', 'export', 'style')),
+    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'preview', 'export', 'style')),
     part_key text NOT NULL DEFAULT '',
-    number integer NOT NULL CHECK (number > 0),
-    parent_id uuid,
     job_id uuid NOT NULL,
     attempt integer,
     note text NOT NULL DEFAULT '',
     data json NOT NULL CHECK (json_typeof(data) = 'object'),
     input_hash text,
     created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (project_id, step_key, part_key, number),
-    UNIQUE (id, project_id),
-    UNIQUE (id, project_id, step_key, part_key),
-    FOREIGN KEY (parent_id, project_id, step_key, part_key) REFERENCES versions (id, project_id, step_key, part_key),
+    is_current boolean NOT NULL DEFAULT false,
+    approved_at timestamptz,
+    selected_at timestamptz,
+    storage_key text,
+    mime text,
+    bytes bigint,
+    sha256 text,
     FOREIGN KEY (job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
     FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number),
-    CHECK (parent_id IS DISTINCT FROM id),
-    CHECK ((part_key <> '') = (step_key IN ('analysis', 'scene', 'style')))
+    CONSTRAINT versions_check1 CHECK ((part_key <> '') = (step_key IN ('analysis', 'style'))),
+    CONSTRAINT versions_current_metadata CHECK (
+        is_current = (selected_at IS NOT NULL) AND (approved_at IS NULL OR is_current)
+    ),
+    CONSTRAINT versions_storage_key_check CHECK (
+        storage_key IS NULL OR (
+            storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])'
+            AND position(chr(92) IN storage_key) = 0
+        )
+    ),
+    CONSTRAINT versions_media_check CHECK (
+        (storage_key IS NULL AND mime IS NULL AND bytes IS NULL AND sha256 IS NULL)
+        OR (storage_key IS NOT NULL AND mime IS NOT NULL
+            AND (step_key, mime) IN (('preview', 'text/html'), ('export', 'video/mp4'), ('style', 'image/png'))
+            AND ((step_key = 'preview' AND bytes IS NULL)
+                 OR (step_key IN ('export', 'style') AND bytes IS NOT NULL AND bytes > 0 AND sha256 IS NOT NULL))
+            AND (sha256 IS NULL OR sha256 ~ '^[a-f0-9]{64}$'))
+    )
 );
 CREATE UNIQUE INDEX version_cache ON versions (project_id, step_key, part_key, input_hash)
     WHERE input_hash IS NOT NULL;
 CREATE INDEX versions_job ON versions (job_id);
-CREATE INDEX versions_parent ON versions (parent_id) WHERE parent_id IS NOT NULL;
-
--- Ghi các phiên bản đầu vào dùng để tạo một phiên bản kết quả.
-CREATE TABLE version_inputs (
-    project_id uuid NOT NULL,
-    version_id uuid NOT NULL,
-    input_version_id uuid NOT NULL,
-    PRIMARY KEY (version_id, input_version_id),
-    FOREIGN KEY (version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (input_version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
-    CHECK (version_id <> input_version_id)
-);
-CREATE INDEX version_inputs_source ON version_inputs (input_version_id);
-
--- Lưu phiên bản đang chọn và thời điểm duyệt nếu có.
-CREATE TABLE selections (
-    project_id uuid NOT NULL,
-    step_key text NOT NULL,
-    part_key text NOT NULL DEFAULT '',
-    version_id uuid NOT NULL,
-    approved_at timestamptz,
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (project_id, step_key, part_key),
-    FOREIGN KEY (version_id, project_id, step_key, part_key)
-        REFERENCES versions (id, project_id, step_key, part_key) ON DELETE CASCADE
-);
+CREATE UNIQUE INDEX versions_current ON versions (project_id, step_key, part_key) WHERE is_current;
+CREATE UNIQUE INDEX versions_storage_key ON versions (storage_key) WHERE storage_key IS NOT NULL;
 
 -- Lưu thông tin ảnh tham chiếu và ảnh minh họa đã tải lên dự án.
 CREATE TABLE project_images (
@@ -199,22 +195,6 @@ CREATE TABLE project_images (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX project_images_owner ON project_images (project_id, number);
-
--- Lưu vị trí và thông tin các tệp đầu ra của từng phiên bản.
-CREATE TABLE artifacts (
-    version_id uuid NOT NULL REFERENCES versions ON DELETE CASCADE,
-    role text NOT NULL CHECK (role IN ('preview_bundle', 'mp4', 'style_preview')),
-    storage_key text NOT NULL UNIQUE CHECK (
-        storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])' AND position(chr(92) IN storage_key) = 0
-    ),
-    mime text NOT NULL CHECK (mime IN ('text/html', 'video/mp4', 'image/png')),
-    bytes bigint CHECK (bytes > 0),
-    sha256 text CHECK (sha256 ~ '^[a-f0-9]{64}$'),
-    PRIMARY KEY (version_id, role),
-    CHECK ((role = 'preview_bundle') = (bytes IS NULL)),
-    CHECK (bytes IS NULL OR sha256 IS NOT NULL),
-    CHECK ((role, mime) IN (('preview_bundle', 'text/html'), ('mp4', 'video/mp4'), ('style_preview', 'image/png')))
-);
 
 -- Ghi kết quả, số token và chi phí của từng lượt gọi trong một lần chạy tác vụ.
 CREATE TABLE usage_calls (
@@ -253,146 +233,3 @@ SELECT j.user_id, j.kind, a.provider_config_id, u.provider, u.endpoint_id,
 FROM usage_calls u JOIN job_attempts a ON (a.job_id, a.number) = (u.job_id, u.attempt)
 JOIN jobs j ON j.id = u.job_id
 GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11;
-
-ALTER TABLE jobs ADD COLUMN script_job_id uuid;
-ALTER TABLE jobs ADD COLUMN graphics_job_id uuid;
-ALTER TABLE jobs ADD COLUMN export_job_id uuid;
-
-DO $$
-DECLARE
-    -- The json type stores escaped NULs that PostgreSQL's JSON operators
-    -- cannot decode. Mask them just while reading and rebuilding the object.
-    nul_escape text := E'\\u0000';
-    masked_nul text := E'\\u0001' || gen_random_uuid()::text;
-    conflicting_link record;
-BEGIN
-    SELECT link.video_job_id, link.role INTO conflicting_link
-    FROM job_links link JOIN jobs video ON video.id = link.video_job_id
-    WHERE video.kind <> 'videos'
-       OR nullif(replace(video.state::text, nul_escape, masked_nul)::json ->> (link.role || 'JobId'), '')::uuid
-          <> link.child_job_id
-    LIMIT 1;
-    IF FOUND THEN
-        RAISE EXCEPTION 'Invalid or conflicting job_links entry for job % and role %',
-            conflicting_link.video_job_id, conflicting_link.role;
-    END IF;
-
-    WITH saved_links AS (
-        SELECT video.id, replace(video.state::text, nul_escape, masked_nul)::json AS state,
-               script.child_job_id AS script_id, graphics.child_job_id AS graphics_id, export.child_job_id AS export_id
-        FROM jobs video
-        LEFT JOIN job_links script ON script.video_job_id = video.id AND script.role = 'script'
-        LEFT JOIN job_links graphics ON graphics.video_job_id = video.id AND graphics.role = 'graphics'
-        LEFT JOIN job_links export ON export.video_job_id = video.id AND export.role = 'export'
-        WHERE video.kind = 'videos'
-    ), resolved_links AS (
-        SELECT saved.id, saved.state, script.id AS script_id, graphics.id AS graphics_id, export.id AS export_id
-        FROM saved_links saved
-        -- The old foreign keys could delete a link while leaving its JSON
-        -- reference behind. Only carry forward references to existing jobs.
-        LEFT JOIN jobs script ON script.id = coalesce(saved.script_id, nullif(saved.state ->> 'scriptJobId', '')::uuid)
-        LEFT JOIN jobs graphics ON graphics.id = coalesce(saved.graphics_id, nullif(saved.state ->> 'graphicsJobId', '')::uuid)
-        LEFT JOIN jobs export ON export.id = coalesce(saved.export_id, nullif(saved.state ->> 'exportJobId', '')::uuid)
-    )
-    UPDATE jobs video
-    SET script_job_id = links.script_id, graphics_job_id = links.graphics_id, export_job_id = links.export_id,
-        state = CASE WHEN links.state -> 'scriptJobId' IS NOT NULL OR links.state -> 'graphicsJobId' IS NOT NULL
-                          OR links.state -> 'exportJobId' IS NOT NULL
-            THEN (SELECT coalesce(replace(json_object_agg(key, value ORDER BY position)::text, masked_nul, nul_escape), '{}')::json
-                  FROM json_each(links.state) WITH ORDINALITY AS fields(key, value, position)
-                  WHERE key NOT IN ('scriptJobId', 'graphicsJobId', 'exportJobId'))
-            ELSE video.state END
-    FROM resolved_links links
-    WHERE video.id = links.id AND (
-        links.script_id IS NOT NULL OR links.graphics_id IS NOT NULL OR links.export_id IS NOT NULL
-        OR links.state -> 'scriptJobId' IS NOT NULL OR links.state -> 'graphicsJobId' IS NOT NULL
-        OR links.state -> 'exportJobId' IS NOT NULL
-    );
-
-    SELECT video.id AS video_job_id, expected.kind INTO conflicting_link
-    FROM jobs video
-    CROSS JOIN LATERAL (VALUES (video.script_job_id, 'scripts'), (video.graphics_job_id, 'graphics'),
-                              (video.export_job_id, 'exports')) AS expected(id, kind)
-    JOIN jobs child ON child.id = expected.id
-    WHERE child.kind <> expected.kind
-    LIMIT 1;
-    IF FOUND THEN
-        RAISE EXCEPTION 'Wrong child job kind for video %, expected %', conflicting_link.video_job_id, conflicting_link.kind;
-    END IF;
-END $$;
-
-ALTER TABLE jobs ADD CONSTRAINT jobs_video_links CHECK (
-    (kind = 'videos' OR (script_job_id IS NULL AND graphics_job_id IS NULL AND export_job_id IS NULL))
-    AND script_job_id IS DISTINCT FROM id AND graphics_job_id IS DISTINCT FROM id AND export_job_id IS DISTINCT FROM id
-);
-ALTER TABLE jobs ADD FOREIGN KEY (script_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (script_job_id);
-ALTER TABLE jobs ADD FOREIGN KEY (graphics_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (graphics_job_id);
-ALTER TABLE jobs ADD FOREIGN KEY (export_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (export_job_id);
-
-CREATE INDEX jobs_script_job ON jobs (script_job_id) WHERE script_job_id IS NOT NULL;
-CREATE INDEX jobs_graphics_job ON jobs (graphics_job_id) WHERE graphics_job_id IS NOT NULL;
-CREATE INDEX jobs_export_job ON jobs (export_job_id) WHERE export_job_id IS NOT NULL;
-
-DROP TABLE job_links;
-
-ALTER TABLE versions ADD COLUMN is_current boolean NOT NULL DEFAULT false;
-ALTER TABLE versions ADD COLUMN approved_at timestamptz;
-ALTER TABLE versions ADD COLUMN selected_at timestamptz;
-ALTER TABLE versions ADD COLUMN storage_key text;
-ALTER TABLE versions ADD COLUMN mime text;
-ALTER TABLE versions ADD COLUMN bytes bigint;
-ALTER TABLE versions ADD COLUMN sha256 text;
-
--- Each supported output has exactly one kind of artifact per version.
--- Refuse unexpected legacy combinations before discarding the old table.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM artifacts a JOIN versions v ON v.id = a.version_id
-        WHERE (v.step_key, a.role) NOT IN (
-            ('preview', 'preview_bundle'), ('export', 'mp4'), ('style', 'style_preview')
-        )
-    ) THEN
-        RAISE EXCEPTION 'Unexpected artifact role for version step';
-    END IF;
-END $$;
-
-UPDATE versions v SET is_current = true, approved_at = s.approved_at, selected_at = s.updated_at
-FROM selections s WHERE v.id = s.version_id;
-
-UPDATE versions v SET storage_key = a.storage_key, mime = a.mime, bytes = a.bytes, sha256 = a.sha256
-FROM artifacts a WHERE v.id = a.version_id;
-
-DROP TABLE selections;
-DROP TABLE version_inputs;
-DROP TABLE artifacts;
-
-ALTER TABLE versions DROP COLUMN parent_id;
-ALTER TABLE versions DROP COLUMN number;
--- Scene source and compiled bundles are already stored in every published preview.
-DELETE FROM versions WHERE step_key = 'scene';
-ALTER TABLE versions DROP CONSTRAINT versions_step_key_check;
-ALTER TABLE versions ADD CONSTRAINT versions_step_key_check
-    CHECK (step_key IN ('analysis', 'script', 'assets', 'preview', 'export', 'style'));
-ALTER TABLE versions DROP CONSTRAINT versions_id_project_id_key;
-ALTER TABLE versions DROP CONSTRAINT versions_id_project_id_step_key_part_key_key;
-
-CREATE UNIQUE INDEX versions_current ON versions (project_id, step_key, part_key) WHERE is_current;
-ALTER TABLE versions ADD CONSTRAINT versions_current_metadata CHECK (
-    is_current = (selected_at IS NOT NULL) AND (approved_at IS NULL OR is_current)
-);
-CREATE UNIQUE INDEX versions_storage_key ON versions (storage_key) WHERE storage_key IS NOT NULL;
-ALTER TABLE versions ADD CONSTRAINT versions_storage_key_check CHECK (
-    storage_key IS NULL OR (
-        storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])'
-        AND position(chr(92) IN storage_key) = 0
-    )
-);
-ALTER TABLE versions ADD CONSTRAINT versions_media_check CHECK (
-    (storage_key IS NULL AND mime IS NULL AND bytes IS NULL AND sha256 IS NULL)
-    OR (storage_key IS NOT NULL AND mime IS NOT NULL
-        AND (step_key, mime) IN (('preview', 'text/html'), ('export', 'video/mp4'), ('style', 'image/png'))
-        AND ((step_key = 'preview' AND bytes IS NULL)
-             OR (step_key IN ('export', 'style') AND bytes IS NOT NULL AND bytes > 0 AND sha256 IS NOT NULL))
-        AND (sha256 IS NULL OR sha256 ~ '^[a-f0-9]{64}$'))
-);

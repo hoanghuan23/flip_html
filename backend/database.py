@@ -9,7 +9,16 @@ import subprocess
 import threading
 
 MIGRATIONS = Path(__file__).with_name('migrations') / 'video'
-LEGACY = MIGRATIONS.parent / 'legacy_tables.json'
+LEGACY = Path(__file__).with_name('legacy_tables.json')
+VIDEO_BASELINE = '0001_video_schema.sql'
+VIDEO_BASELINE_SHA256 = 'a82722ac715200dda91a343879760d663880faa4e5c65732dfe7b943300eabbe'
+PREVIOUS_VIDEO_MIGRATIONS = {
+    '0001_video.sql': '42a3de31cc5dd0b1bd233166b2b2b810d1f8617da0f01ceef5b8cf46ef83dfe6',
+    '0002_merge_job_links.sql': 'a294befaa207a7a5337b22f1e5efccdd46d9dff8325b35e085414042f7df5097',
+    '0003_simplify_versions.sql': 'bc0022df920fa6e66574e12c13225fb52503d16000bfa79da6f706ef5af7b618',
+    '0004_animation_edits.sql': 'fd62300ff9285efd4cece091d6197ee56cfd39a6700454c5c03ef486288bd200',
+}
+RETIRED_VIDEO_TABLES = {'job_links', 'version_inputs', 'selections', 'artifacts'}
 TARGET_DATABASE = 'agent_gen_video_animation'
 LOCK = 727002
 LEDGER = """CREATE TABLE IF NOT EXISTS agent_migrations (
@@ -75,18 +84,26 @@ def apply_migrations(db):
     migrations = {path.name: path.read_bytes() for path in migration_files()}
     if 'agent_migrations' in objects:
         applied = {row['name']: row['sha256'] for row in db.execute('SELECT name, sha256 FROM agent_migrations')}
+        previous = {name: applied.pop(name) for name in PREVIOUS_VIDEO_MIGRATIONS if name in applied}
+        if previous:
+            if previous != PREVIOUS_VIDEO_MIGRATIONS:
+                raise RuntimeError('Ledger migration video cũ chưa đầy đủ hoặc checksum không khớp. '
+                                   'Hãy kiểm tra bằng phiên bản 4958968 trước khi nâng cấp.')
+            # The complete previous chain is equivalent to the baseline. Keep its ledger intact.
+            applied.setdefault(VIDEO_BASELINE, VIDEO_BASELINE_SHA256)
         if set(applied) - set(migrations):
             raise RuntimeError('Ledger chứa migration khác bộ migration video. Hãy kiểm kê database.')
     else:
         applied = {}
     if not applied:
-        expected = set(json.loads(LEGACY.read_text())) | SHARED_ONLY | {'token_usage'}
+        expected = set(json.loads(LEGACY.read_text())) | SHARED_ONLY | RETIRED_VIDEO_TABLES | {'token_usage'}
         for source in migrations.values():
             expected.update(re.findall(r'^CREATE (?:TABLE|VIEW) (\w+)', source.decode(), re.M))
         clashes = expected & objects.keys()
         if clashes:
             raise RuntimeError('Schema đã có đối tượng cần kiểm kê: ' + ', '.join(sorted(clashes)))
-    db.execute(LEDGER)
+    if 'agent_migrations' not in objects:
+        db.execute(LEDGER)
     for name, source in migrations.items():
         checksum = hashlib.sha256(source).hexdigest()
         if name in applied:

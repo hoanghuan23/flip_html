@@ -38,7 +38,8 @@ CREATE TABLE jobs (
     project_id uuid NOT NULL,
     user_id text NOT NULL,
     kind text NOT NULL CHECK (kind IN
-        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'skill_improvements', 'style_drafts', 'character_kits')),
+        ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'animation_edits',
+         'skill_improvements', 'style_drafts', 'character_kits')),
     request_id text,
     request jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(request) = 'object'),
     state json NOT NULL CHECK (json_typeof(state) = 'object'),
@@ -51,10 +52,20 @@ CREATE TABLE jobs (
     event_seq bigint NOT NULL DEFAULT 0 CHECK (event_seq >= 0),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
+    script_job_id uuid,
+    graphics_job_id uuid,
+    export_job_id uuid,
     FOREIGN KEY (project_id, user_id) REFERENCES projects (id, user_id) ON DELETE CASCADE,
     UNIQUE (id, project_id),
     UNIQUE (id, user_id),
-    UNIQUE (project_id, kind, request_id)
+    UNIQUE (project_id, kind, request_id),
+    CONSTRAINT jobs_video_links CHECK (
+        (kind = 'videos' OR (script_job_id IS NULL AND graphics_job_id IS NULL AND export_job_id IS NULL))
+        AND script_job_id IS DISTINCT FROM id AND graphics_job_id IS DISTINCT FROM id AND export_job_id IS DISTINCT FROM id
+    ),
+    FOREIGN KEY (script_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (script_job_id),
+    FOREIGN KEY (graphics_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (graphics_job_id),
+    FOREIGN KEY (export_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE SET NULL (export_job_id)
 );
 CREATE INDEX jobs_project_history ON jobs (project_id, kind, created_at DESC, id DESC);
 CREATE INDEX jobs_owner_kind ON jobs (user_id, kind, created_at, id);
@@ -62,6 +73,11 @@ CREATE INDEX jobs_restart ON jobs (user_id) WHERE status IN ('queued', 'running'
 CREATE UNIQUE INDEX jobs_active_project_kind ON jobs (project_id, kind)
     WHERE kind IN ('scripts', 'graphics', 'videos', 'character_kits') AND status IN ('queued', 'running');
 CREATE UNIQUE INDEX jobs_character_session ON jobs (project_id) WHERE kind = 'character_kits';
+CREATE INDEX jobs_script_job ON jobs (script_job_id) WHERE script_job_id IS NOT NULL;
+CREATE INDEX jobs_graphics_job ON jobs (graphics_job_id) WHERE graphics_job_id IS NOT NULL;
+CREATE INDEX jobs_export_job ON jobs (export_job_id) WHERE export_job_id IS NOT NULL;
+CREATE UNIQUE INDEX jobs_active_animation_edit ON jobs (project_id)
+    WHERE kind = 'animation_edits' AND status IN ('queued', 'running');
 
 CREATE TABLE job_attempts (
     job_id uuid NOT NULL,
@@ -93,18 +109,6 @@ CREATE TABLE job_events (
     FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number) ON DELETE CASCADE
 );
 
-CREATE TABLE job_links (
-    project_id uuid NOT NULL,
-    video_job_id uuid NOT NULL,
-    child_job_id uuid NOT NULL,
-    role text NOT NULL CHECK (role IN ('script', 'graphics', 'export')),
-    PRIMARY KEY (video_job_id, role),
-    FOREIGN KEY (video_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (child_job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
-    CHECK (video_job_id <> child_job_id)
-);
-CREATE INDEX job_links_child ON job_links (child_job_id);
-
 CREATE TABLE messages (
     job_id uuid NOT NULL REFERENCES jobs ON DELETE CASCADE,
     part_key text NOT NULL DEFAULT '',
@@ -121,52 +125,47 @@ CREATE TABLE messages (
 CREATE TABLE versions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
-    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'scene', 'preview', 'export', 'style')),
+    step_key text NOT NULL CHECK (step_key IN ('analysis', 'script', 'assets', 'preview', 'export', 'style')),
     part_key text NOT NULL DEFAULT '',
-    number integer NOT NULL CHECK (number > 0),
-    parent_id uuid,
     job_id uuid NOT NULL,
     attempt integer,
     note text NOT NULL DEFAULT '',
     data json NOT NULL CHECK (json_typeof(data) = 'object'),
     input_hash text,
     created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (project_id, step_key, part_key, number),
-    UNIQUE (id, project_id),
-    UNIQUE (id, project_id, step_key, part_key),
-    FOREIGN KEY (parent_id, project_id, step_key, part_key) REFERENCES versions (id, project_id, step_key, part_key),
+    is_current boolean NOT NULL DEFAULT false,
+    approved_at timestamptz,
+    selected_at timestamptz,
+    storage_key text,
+    mime text,
+    bytes bigint,
+    sha256 text,
     FOREIGN KEY (job_id, project_id) REFERENCES jobs (id, project_id) ON DELETE CASCADE,
     FOREIGN KEY (job_id, attempt) REFERENCES job_attempts (job_id, number),
-    CHECK (parent_id IS DISTINCT FROM id),
-    CHECK ((part_key <> '') = (step_key IN ('analysis', 'scene', 'style')))
+    CONSTRAINT versions_check1 CHECK ((part_key <> '') = (step_key IN ('analysis', 'style'))),
+    CONSTRAINT versions_current_metadata CHECK (
+        is_current = (selected_at IS NOT NULL) AND (approved_at IS NULL OR is_current)
+    ),
+    CONSTRAINT versions_storage_key_check CHECK (
+        storage_key IS NULL OR (
+            storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])'
+            AND position(chr(92) IN storage_key) = 0
+        )
+    ),
+    CONSTRAINT versions_media_check CHECK (
+        (storage_key IS NULL AND mime IS NULL AND bytes IS NULL AND sha256 IS NULL)
+        OR (storage_key IS NOT NULL AND mime IS NOT NULL
+            AND (step_key, mime) IN (('preview', 'text/html'), ('export', 'video/mp4'), ('style', 'image/png'))
+            AND ((step_key = 'preview' AND bytes IS NULL)
+                 OR (step_key IN ('export', 'style') AND bytes IS NOT NULL AND bytes > 0 AND sha256 IS NOT NULL))
+            AND (sha256 IS NULL OR sha256 ~ '^[a-f0-9]{64}$'))
+    )
 );
 CREATE UNIQUE INDEX version_cache ON versions (project_id, step_key, part_key, input_hash)
     WHERE input_hash IS NOT NULL;
 CREATE INDEX versions_job ON versions (job_id);
-CREATE INDEX versions_parent ON versions (parent_id) WHERE parent_id IS NOT NULL;
-
-CREATE TABLE version_inputs (
-    project_id uuid NOT NULL,
-    version_id uuid NOT NULL,
-    input_version_id uuid NOT NULL,
-    PRIMARY KEY (version_id, input_version_id),
-    FOREIGN KEY (version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (input_version_id, project_id) REFERENCES versions (id, project_id) ON DELETE CASCADE,
-    CHECK (version_id <> input_version_id)
-);
-CREATE INDEX version_inputs_source ON version_inputs (input_version_id);
-
-CREATE TABLE selections (
-    project_id uuid NOT NULL,
-    step_key text NOT NULL,
-    part_key text NOT NULL DEFAULT '',
-    version_id uuid NOT NULL,
-    approved_at timestamptz,
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (project_id, step_key, part_key),
-    FOREIGN KEY (version_id, project_id, step_key, part_key)
-        REFERENCES versions (id, project_id, step_key, part_key) ON DELETE CASCADE
-);
+CREATE UNIQUE INDEX versions_current ON versions (project_id, step_key, part_key) WHERE is_current;
+CREATE UNIQUE INDEX versions_storage_key ON versions (storage_key) WHERE storage_key IS NOT NULL;
 
 CREATE TABLE project_images (
     id uuid PRIMARY KEY,
@@ -180,21 +179,6 @@ CREATE TABLE project_images (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX project_images_owner ON project_images (project_id, number);
-
-CREATE TABLE artifacts (
-    version_id uuid NOT NULL REFERENCES versions ON DELETE CASCADE,
-    role text NOT NULL CHECK (role IN ('preview_bundle', 'mp4', 'style_preview')),
-    storage_key text NOT NULL UNIQUE CHECK (
-        storage_key <> '' AND storage_key !~ '(^/|(^|/)\.\.?(/|$)|[[:cntrl:]])' AND position(chr(92) IN storage_key) = 0
-    ),
-    mime text NOT NULL CHECK (mime IN ('text/html', 'video/mp4', 'image/png')),
-    bytes bigint CHECK (bytes > 0),
-    sha256 text CHECK (sha256 ~ '^[a-f0-9]{64}$'),
-    PRIMARY KEY (version_id, role),
-    CHECK ((role = 'preview_bundle') = (bytes IS NULL)),
-    CHECK (bytes IS NULL OR sha256 IS NOT NULL),
-    CHECK ((role, mime) IN (('preview_bundle', 'text/html'), ('mp4', 'video/mp4'), ('style_preview', 'image/png')))
-);
 
 CREATE TABLE usage_calls (
     id uuid PRIMARY KEY,

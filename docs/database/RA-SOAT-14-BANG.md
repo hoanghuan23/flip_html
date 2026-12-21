@@ -6,7 +6,7 @@ Ngày 19/12/2026, khoảng 08:58–08:59 giờ Việt Nam · `agent_gen_video_an
 
 **Đề xuất giữ 14 bảng nếu tiếp tục hỗ trợ đầy đủ các tính năng hiện tại.** Nếu muốn giảm số đầu mối ghi dữ liệu và chấp nhận cố định ba vai trò của job video, có thể đưa `job_links` vào `jobs` để còn 13 bảng. Chỉ cân nhắc xuống 12 bảng nếu cũng chấp nhận bỏ lịch sử chuyển trạng thái của `job_events` hoặc đã chuyển lịch sử sang hệ thống khác.
 
-Đã kiểm kê bằng giao dịch PostgreSQL chỉ đọc và đối chiếu truy vấn của backend, ràng buộc, view và mã kiểm thử. Không chạy migration hay thay đổi dữ liệu. Checksum ghi trong `agent_migrations` khớp [0001_video.sql](../../backend/migrations/video/0001_video.sql). [Trình nạp migration](../../backend/database.py) chọn thư mục `migrations/video`. Bản `0001_shared.sql` nằm ngoài thư mục đó.
+Đã kiểm kê bằng giao dịch PostgreSQL chỉ đọc và đối chiếu truy vấn của backend, ràng buộc, view và mã kiểm thử. Checksum ghi trong `agent_migrations` khớp `0001_video.sql` trong chuỗi migration cũ có ở bản `4958968`.
 
 ## 1. Kết quả từng bảng
 

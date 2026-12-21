@@ -17,7 +17,7 @@ TABLE = re.compile(r'CREATE TABLE (?:IF NOT EXISTS )?(\w+) \((.*?)\n\);', re.S)
 DROPPED_TABLES = set(re.findall(r'^DROP TABLE (\w+);', SQL, re.M))
 DROPPED_COLUMNS = set(re.findall(r'^ALTER TABLE (\w+) DROP COLUMN (\w+);', SQL, re.M))
 TABLES = {name: body for name, body in TABLE.findall(SQL) if name not in DROPPED_TABLES}
-KEYWORDS = {'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'REFERENCES'}
+KEYWORDS = {'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'REFERENCES', 'CONSTRAINT'}
 HEAD, ROW = 30, 22
 
 SCHEMA_DESCRIPTIONS = {
@@ -27,13 +27,9 @@ SCHEMA_DESCRIPTIONS = {
     'jobs': 'Lưu yêu cầu, trạng thái, tiến độ và liên kết của từng video đến các tác vụ con.',
     'job_attempts': 'Ghi thời gian, cấu hình và kết quả của mỗi lần chạy tác vụ.',
     'job_events': 'Ghi theo thứ tự các thay đổi trạng thái và tiến độ của tác vụ.',
-    'job_links': 'Bảng liên kết của schema ban đầu, được gộp vào jobs ở migration kế tiếp.',
     'messages': 'Lưu hội thoại giữa người dùng và trợ lý theo tác vụ hoặc theo cảnh.',
     'versions': 'Lưu kết quả, bản đang dùng, mốc duyệt và metadata file đầu ra của dự án.',
-    'version_inputs': 'Ghi các phiên bản đầu vào dùng để tạo một phiên bản kết quả.',
-    'selections': 'Lưu phiên bản đang chọn và thời điểm duyệt nếu có.',
     'project_images': 'Lưu thông tin ảnh tham chiếu và ảnh minh họa đã tải lên dự án.',
-    'artifacts': 'Lưu vị trí và thông tin các tệp đầu ra của từng phiên bản.',
     'usage_calls': 'Ghi kết quả, số token và chi phí của từng lượt gọi trong một lần chạy tác vụ.',
     'token_usage': 'Tổng hợp lượt gọi, số token và chi phí theo ngày UTC.',
 }

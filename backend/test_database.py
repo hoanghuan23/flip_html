@@ -135,25 +135,23 @@ class DatabaseTests(unittest.TestCase):
         with database.pool().connection() as db:
             return db.execute(sql, values).fetchall()
 
-    def test_job_link_migration_preserves_history_and_restores_video_state(self):
-        from psycopg.errors import ForeignKeyViolation, RaiseException
+    def test_job_links_restore_video_state_and_keep_attempt_history(self):
+        from psycopg.errors import ForeignKeyViolation
         from psycopg.types.json import Json
-        initial = database.migration_files()[:1]
-        with patch.object(database, 'migration_files', return_value=initial):
-            database.migrate()
-        video, script, graphics, export, old_export, missing = (uuid.uuid4() for _ in range(6))
+
+        database.migrate()
+        video, script, graphics, export, old_export = (uuid.uuid4() for _ in range(5))
         with database.pool().connection() as db:
             project = db.execute("INSERT INTO projects (user_id, scope, external_id) VALUES ('an', 'video', 'linked')"
                                  ' RETURNING id').fetchone()['id']
-            state = {'id': video.hex, 'projectId': 'linked', 'status': 'failed', 'scriptJobId': script.hex,
-                     'exportJobId': export.hex, 'error': 'a\0b', 'extra': {'literal': r'\u0000'}}
+            state = {'id': video.hex, 'projectId': 'linked', 'status': 'failed',
+                     'error': 'a\0b', 'extra': {'literal': r'\u0000'}}
             for job, kind, data in ((video, 'videos', state), (script, 'scripts', {}), (graphics, 'graphics', {}),
-                                    (export, 'exports', {}), (old_export, 'exports', {}), (missing, 'videos',
-                                     {'id': missing.hex, 'exportJobId': uuid.uuid4().hex})):
+                                    (export, 'exports', {}), (old_export, 'exports', {})):
                 db.execute("INSERT INTO jobs (id, project_id, user_id, kind, state, status, created_at, updated_at)"
                            " VALUES (%s,%s,'an',%s,%s,'failed',now(),now())", (job, project, kind, Json(data)))
-            db.execute("INSERT INTO job_links VALUES (%s,%s,%s,'script'), (%s,%s,%s,'graphics'), (%s,%s,%s,'export')",
-                       (project, video, script, project, video, graphics, project, video, old_export))
+            db.execute('UPDATE jobs SET script_job_id=%s, graphics_job_id=%s, export_job_id=%s WHERE id=%s',
+                       (script, graphics, export, video))
             db.execute("INSERT INTO job_attempts (job_id, number, user_id, status, queued_at, finished_at)"
                        " VALUES (%s,1,'an','failed',now(),now()), (%s,2,'an','failed',now(),now()),"
                        " (%s,1,'an','failed',now(),now())", (video, video, old_export))
@@ -162,11 +160,6 @@ class DatabaseTests(unittest.TestCase):
         attempts = self.rows('SELECT * FROM job_attempts ORDER BY job_id, number')
         events = self.rows('SELECT * FROM job_events ORDER BY job_id, seq')
 
-        with self.assertRaisesRegex(RaiseException, 'conflicting job_links'):
-            database.migrate()
-        self.assertEqual(len(self.rows('SELECT * FROM job_links')), 3)
-        self.rows("DELETE FROM job_links WHERE role = 'export' RETURNING role")
-        database.migrate()
         database.migrate()
         self.assertEqual(self.rows("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()"
                                    " AND table_type = 'BASE TABLE'"), [{'count': 10}])
@@ -175,15 +168,14 @@ class DatabaseTests(unittest.TestCase):
 
         videos = PgState(self.root, 'videos', 'an')
         restored = videos.read(video.hex)
-        self.assertEqual(restored, {**state, 'graphicsJobId': graphics.hex})
-        self.assertEqual(videos.read(missing.hex), {'id': missing.hex})
+        self.assertEqual(restored, {**state, 'scriptJobId': script.hex, 'graphicsJobId': graphics.hex,
+                                    'exportJobId': export.hex})
         self.assertIn(restored, videos.list('linked'))
         from backend.project_state import postgres_project_data
         with patch('backend.project_state.owner', return_value='an'):
             self.assertIn(restored, postgres_project_data(self.root, 'linked')[0]['jobs']['videos'])
-        expected_state = {key: value for key, value in state.items() if key not in ('scriptJobId', 'exportJobId')}
         self.assertEqual(list(self.rows('SELECT state FROM jobs WHERE id=%s', video)[0]['state'].items()),
-                         list(expected_state.items()))
+                         list(state.items()))
 
         other_project = self.rows("INSERT INTO projects (user_id, scope, external_id) VALUES ('an','video','other')"
                                   ' RETURNING id')[0]['id']
@@ -205,58 +197,48 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(client.get('/api/projects', headers=self.user('../an')).status_code, 400)
             self.assertEqual(client.get('/api/projects', headers=self.user('an')).json(), {'projects': []})
 
-    def test_simplify_versions_migration_preserves_current_results_and_media(self):
+    def test_previous_migration_ledger_preserves_current_results_and_media(self):
         from psycopg.types.json import Json
         from backend.state import postgres_preview, published_artifact, screenplay_bytes, selected_version
 
-        with patch.object(database, 'migration_files', return_value=database.migration_files()[:2]):
-            database.migrate()
-        script, preview, edited, export, assets, scene, style, analysis = (uuid.uuid4() for _ in range(8))
+        database.migrate()
+        script, preview, edited, export, assets, style, analysis = (uuid.uuid4() for _ in range(7))
         project = self.rows("INSERT INTO projects (user_id, scope, external_id) VALUES ('an','video','versions')"
                             " RETURNING id")[0]['id']
         with database.pool().connection() as db:
+            db.execute('DELETE FROM agent_migrations')
+            for name, checksum in database.PREVIOUS_VIDEO_MIGRATIONS.items():
+                db.execute('INSERT INTO agent_migrations (name, sha256) VALUES (%s, %s)', (name, checksum))
             for job, kind in ((script, 'scripts'), (preview, 'graphics'), (edited, 'phase_edits'),
                               (export, 'exports'), (style, 'style_drafts')):
                 db.execute("INSERT INTO jobs (id,project_id,user_id,kind,state,status,created_at,updated_at)"
                            " VALUES (%s,%s,'an',%s,'{}','completed',now(),now())", (job, project, kind))
-            for key, step, part, number, parent, job in (
-                (script, 'script', '', 1, None, script),
-                (analysis, 'analysis', 'research', 1, None, script),
-                (preview, 'preview', '', 1, None, preview),
-                (edited, 'preview', '', 2, preview, edited),
-                (assets, 'assets', '', 1, None, preview),
-                (scene, 'scene', '1', 1, None, preview),
-                (export, 'export', '', 1, None, export),
-                (style, 'style', style.hex, 1, None, style),
+            for key, step, part, job, current in (
+                (script, 'script', '', script, True),
+                (analysis, 'analysis', 'research', script, False),
+                (preview, 'preview', '', preview, False),
+                (edited, 'preview', '', edited, True),
+                (assets, 'assets', '', preview, True),
+                (export, 'export', '', export, True),
+                (style, 'style', style.hex, style, True),
             ):
-                db.execute('INSERT INTO versions (id,project_id,step_key,part_key,number,parent_id,job_id,data)'
-                           ' VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',
-                           (key, project, step, part, number, parent, job, Json({'id': key.hex, 'text': 'a\0b'})))
-            for key, step, part in ((script, 'script', ''), (edited, 'preview', ''), (assets, 'assets', ''),
-                                    (scene, 'scene', '1'), (export, 'export', ''), (style, 'style', style.hex)):
-                db.execute('INSERT INTO selections (project_id,step_key,part_key,version_id,approved_at)'
-                           " VALUES (%s,%s,%s,%s,CASE WHEN %s='assets' THEN now() END)",
-                           (project, step, part, key, step))
-            db.execute('INSERT INTO version_inputs VALUES (%s,%s,%s),(%s,%s,%s),(%s,%s,%s)',
-                       (project, script, analysis, project, preview, scene, project, export, preview))
-            for key, role, path, mime, size in (
-                (preview, 'preview_bundle', f'previews/{preview.hex}', 'text/html', None),
-                (edited, 'preview_bundle', f'previews/{edited.hex}', 'text/html', None),
-                (export, 'mp4', f'exports/{export.hex}/video.mp4', 'video/mp4', 5),
-                (style, 'style_preview', f'style_drafts/{style.hex}/preview.png', 'image/png', 5),
+                db.execute('INSERT INTO versions (id,project_id,step_key,part_key,job_id,data,is_current,selected_at,approved_at)'
+                           " VALUES (%s,%s,%s,%s,%s,%s,%s,CASE WHEN %s THEN now() END,CASE WHEN %s='assets' THEN now() END)",
+                           (key, project, step, part, job, Json({'id': key.hex, 'text': 'a\0b'}), current, current, step))
+            for key, path, mime, size in (
+                (preview, f'previews/{preview.hex}', 'text/html', None),
+                (edited, f'previews/{edited.hex}', 'text/html', None),
+                (export, f'exports/{export.hex}/video.mp4', 'video/mp4', 5),
+                (style, f'style_drafts/{style.hex}/preview.png', 'image/png', 5),
             ):
-                db.execute('INSERT INTO artifacts VALUES (%s,%s,%s,%s,%s,%s)',
-                           (key, role, path, mime, size, 'a' * 64 if size else None))
-        old_versions = self.rows("SELECT id, data FROM versions WHERE step_key<>'scene' ORDER BY id")
-        old_selection = self.rows("SELECT version_id AS id, approved_at, updated_at AS selected_at FROM selections"
-                                  " WHERE step_key<>'scene' ORDER BY version_id")
-        old_artifacts = self.rows('SELECT version_id AS id, storage_key,mime,bytes,sha256 FROM artifacts ORDER BY version_id')
+                db.execute('UPDATE versions SET storage_key=%s,mime=%s,bytes=%s,sha256=%s WHERE id=%s',
+                           (path, mime, size, 'a' * 64 if size else None, key))
+        versions = self.rows('SELECT * FROM versions ORDER BY id')
+        ledger = self.rows('SELECT * FROM agent_migrations ORDER BY name')
         database.migrate()
         database.migrate()
-        self.assertEqual(self.rows('SELECT id,data FROM versions ORDER BY id'), old_versions)
-        self.assertEqual(self.rows('SELECT id,approved_at,selected_at FROM versions WHERE is_current ORDER BY id'), old_selection)
-        self.assertEqual(self.rows('SELECT id,storage_key,mime,bytes,sha256 FROM versions'
-                                   ' WHERE storage_key IS NOT NULL ORDER BY id'), old_artifacts)
+        self.assertEqual(self.rows('SELECT * FROM versions ORDER BY id'), versions)
+        self.assertEqual(self.rows('SELECT * FROM agent_migrations ORDER BY name'), ledger)
         for key in (preview, edited):
             directory = self.root / 'previews' / key.hex
             directory.mkdir(parents=True)
@@ -269,6 +251,15 @@ class DatabaseTests(unittest.TestCase):
                              self.root / 'exports' / export.hex / 'video.mp4')
         with patch('backend.state.owner', return_value='binh'):
             self.assertIsNone(published_artifact(self.root, export.hex, 'mp4'))
+
+    def test_incomplete_previous_migration_ledger_requires_upgrade(self):
+        database.migrate()
+        with database.pool().connection() as db:
+            db.execute('DELETE FROM agent_migrations')
+            name, checksum = next(iter(database.PREVIOUS_VIDEO_MIGRATIONS.items()))
+            db.execute('INSERT INTO agent_migrations (name, sha256) VALUES (%s, %s)', (name, checksum))
+        with self.assertRaisesRegex(RuntimeError, 'Ledger migration video cũ chưa đầy đủ'):
+            database.migrate()
 
     def test_animation_edit_selects_script_assets_and_preview_in_one_transaction(self):
         from backend.state import PgState, selected_version

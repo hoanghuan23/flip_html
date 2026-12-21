@@ -38,6 +38,15 @@ BEGIN
         RAISE EXCEPTION 'concurrent graphics job accepted';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
+    INSERT INTO jobs (id, project_id, user_id, kind, state, status, created_at, updated_at)
+      VALUES (gen_random_uuid(), p, 'an', 'animation_edits', '{}', 'completed', now(), now()),
+             (gen_random_uuid(), p, 'an', 'animation_edits', '{}', 'queued', now(), now());
+    BEGIN
+        INSERT INTO jobs (id, project_id, user_id, kind, state, status, created_at, updated_at)
+          VALUES (gen_random_uuid(), p, 'an', 'animation_edits', '{}', 'running', now(), now());
+        RAISE EXCEPTION 'concurrent animation edit accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
     BEGIN
         INSERT INTO versions (project_id,step_key,job_id,data,is_current,selected_at)
           VALUES (other,'preview',j,'{}',true,now());

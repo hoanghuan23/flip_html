@@ -1,6 +1,6 @@
 # Thiết kế PostgreSQL của Agent Video
 
-[DDL](schema.sql) ghi các migration theo thứ tự áp dụng. [ERD](ERD.drawio) thể hiện schema 10 bảng sau khi [tinh giản lưu phiên bản](../../backend/migrations/video/0003_simplify_versions.sql). [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, thay schema và cấu hình kết nối.
+[DDL](schema.sql) và [ERD](ERD.drawio) mô tả schema hiện tại gồm 10 bảng. [Hướng dẫn vận hành](../DATABASE.md) mô tả cách kiểm kê, khởi tạo và cấu hình kết nối.
 
 ## Luồng dữ liệu
 
@@ -12,7 +12,7 @@ Trong PostgreSQL, `versions.is_current` đánh dấu phiên bản đang dùng c�
 
 Job có trạng thái và các lần chạy tách biệt. Chờ duyệt thuộc cùng lần chạy. Hủy, từ chối, lỗi, hết hạn và gián đoạn lưu kết quả riêng. Sau restart, job đang chạy hoặc đang chờ hàng đợi được đánh dấu gián đoạn. Tác vụ chờ duyệt giữ trạng thái. Hội thoại nhân vật cập nhật cùng ID tin nhắn phản hồi khi bắt đầu, xong hoặc lỗi. Có thể tiếp tục lượt nhân vật bị gián đoạn bằng thao tác hiện có. Lượt gọi AI trong nhật ký worker của job bị gián đoạn được ghi lại theo UUID và số lần chạy, tránh tính hai lần khi phát lại.
 
-Ba cột liên kết trên job video lưu các job con hiện tại. API lấy các ID từ cột và trả về `scriptJobId`, `graphicsJobId`, `exportJobId` khi có giá trị. Khi retry thay job con, job cũ vẫn tra cứu được theo ID và từng lần chạy của pipeline vẫn có bản ghi riêng. Khi xóa job con, khóa ngoại chỉ đặt cột liên kết tương ứng thành NULL. Migration dừng nếu hai nguồn liên kết cũ có ID khác nhau cho cùng một vai trò.
+Ba cột liên kết trên job video lưu các job con hiện tại. API lấy các ID từ cột và trả về `scriptJobId`, `graphicsJobId`, `exportJobId` khi có giá trị. Khi retry thay job con, job cũ vẫn tra cứu được theo ID và từng lần chạy của pipeline vẫn có bản ghi riêng. Khi xóa job con, khóa ngoại chỉ đặt cột liên kết tương ứng thành NULL.
 
 Style Studio lưu job, chat và các bản xem thử ở PostgreSQL. Catalog phong cách, gói đã công bố và nhật ký cài gói giữ trên đĩa. Cải tiến Skill lưu phiên làm việc và tin nhắn trong PostgreSQL, còn kế hoạch, chứng cứ, patch và biên nhận xuất bản là file. Thư viện nhân vật lưu job, chat và usage trong PostgreSQL. Catalog đã công bố vẫn dùng các preset và manifest tương thích với renderer.
 
@@ -60,4 +60,4 @@ View `token_usage` nhóm theo ngày UTC, chủ sở hữu, loại job, provider 
 
 ## Đối chiếu với schema trước
 
-Migration dùng chung có bộ 16 bảng được nhận diện bằng manifest kiểm kê. Migration video đầu tiên định nghĩa schema 14 bảng, sau đó gộp `job_links` vào `jobs`. Migration 0003 chuyển dữ liệu lựa chọn và metadata file vào `versions`, giữ nguyên ID và dữ liệu kết quả còn sử dụng, rồi bỏ `selections`, `artifacts`, `version_inputs`, các cột phiên bản cha, số thứ tự và dòng dữ liệu cảnh trùng với bundle preview. Các job, lần chạy, tin nhắn, usage, ảnh upload và media trên đĩa được giữ.
+Bản video trước khi gộp lưu liên kết trong `job_links` và tách lựa chọn, đầu vào, metadata tệp thành `selections`, `version_inputs` và `artifacts`. Schema hiện tại lưu liên kết trên `jobs`, còn lựa chọn và metadata tệp nằm trên `versions`. Điều kiện tương thích với ledger cũ được ghi trong [hướng dẫn vận hành](../DATABASE.md#dùng-schema-khởi-tạo-đã-gộp).

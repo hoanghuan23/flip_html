@@ -19,7 +19,7 @@ Database đích chưa có `AGENT_DATABASE_URL` trong môi trường thực hiệ
 
 | File | Thay đổi |
 |---|---|
-| `backend/migrations/video/0001_video.sql`, `backend/migrations/legacy_tables.json`, `backend/database.py` | Schema thực thi, chữ ký cột của bộ bảng cũ, migration có checksum, kiểm kê chỉ đọc và thay schema có xác nhận cùng bản sao lưu. File migration shared lịch sử vẫn dùng để tham chiếu. |
+| `backend/migrations/video/0001_video_schema.sql`, `backend/legacy_tables.json`, `backend/database.py` | Schema thực thi, chữ ký cột của bộ bảng cũ, migration có checksum, kiểm kê chỉ đọc và thay schema có xác nhận cùng bản sao lưu. |
 | `backend/state.py`, `backend/app.py`, `backend/projects.py`, `backend/project_state.py`, `backend/users.py`, `backend/provider_routes.py` | Giao dịch trạng thái, lần chạy, event, phiên bản, selection và usage. Đọc project, SSE, preview và file theo chủ sở hữu. Bỏ nhập job cũ và bỏ thông tin kết nối database khỏi worker. |
 | `backend/scripts.py`, `backend/script_worker.py`, `backend/script_revisions.py`, `backend/videos.py`, `backend/graphics.py`, `backend/jobs.py`, `backend/image_store.py`, `backend/narration.py` | Nối kịch bản và ảnh nguồn, cache phân tích, pipeline, bản xem trước, audio và MP4 vào dữ liệu đã ghi nhận. |
 | `backend/phase_edits.py`, `backend/style_studio.py`, `backend/style_kits.py`, `backend/skill_improvements.py`, `backend/skill_improvement_worker.py`, `backend/character_kit_studio.py`, `backend/character_chat_worker.py` | Duy trì hội thoại, lịch sử và kết quả của các workflow. Parent giao chứng cứ Skill cho worker qua file và nhận usage về PostgreSQL. |
