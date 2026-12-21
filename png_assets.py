@@ -287,13 +287,20 @@ def _layer_view(asset, *, has_actor=False):
     return shot
 
 
-def _layer_prompt(asset, context, pose):
+def _identity_description(description):
+    description = re.split(r'\bpose\s+[\w-]+\s*:', description, maxsplit=1, flags=re.I)[0].strip()
+    return re.sub(r'(?:Có các pose|gồm các pose riêng|Các pose cần dùng):?[^.]*\.',
+                  '', description, flags=re.I)
+
+
+def _layer_prompt(asset, context, pose, *, correction=False):
     """Scope style and geometry to just the pixels this layer owns."""
     from render_style import image_style_prompt
     members = asset.get('included_assets', [asset])
     has_actor = any(a['category'] == 'character' for a in members)
     actor_cutout = asset.get('separate_layer') and has_actor and len(members) == 1
-    style = image_style_prompt(context, scenery=not has_actor or bool(asset.get('kit_actor')))
+    style = image_style_prompt(context, scenery=not has_actor or bool(asset.get('kit_actor')),
+                               transparent=correction and asset['transparent'])
     description = [{k: a.get(k) for k in ('id', 'name', 'description')} for a in members]
     view = (asset.get('camera_views') or [{}])[0]
     relations = view.get('relations_reference_only', {})
@@ -345,6 +352,11 @@ def _layer_prompt(asset, context, pose):
                              'on the eyes in view. Do not substitute a blink, squint or closed eyes.')
     orientation = ''
     if len(members) == 1 and asset['category'] in ('object', 'prop'):
+        if correction:
+            description[0]['description'] = _identity_description(asset.get('description', '')).strip()
+            ownership = ('OBJECT CUTOUT: Draw one instance in the exact state specified by the shot '
+                         'and requested pose. Omit all alternate states and views. Preserve the specified '
+                         'side of the visible surface within the object.\n')
         orientation = ('\nOBJECT VIEW: Follow visible_surfaces when specified. Otherwise resolve which face '
                        'the camera sees from the shot orientation and the object placement. A frontal '
                        'shot of another subject does not mean a front-facing product view. If this '
@@ -368,20 +380,17 @@ def kit_source(asset, output):
                     output.parent.parent / 'character_kit_requests') / 'kit/source.png'
 
 
-def asset_prompt(script, asset, pose, style_context=None):
+def asset_prompt(script, asset, pose, style_context=None, *, correction=False):
     from render_style import image_style_prompt
     if (asset.get('separate_layer') or asset.get('included_assets')
             or any(v.get('foreground') for v in asset.get('camera_views', []))
             or (asset.get('explicit_membership') and asset['category'] == 'background'
                 and 'illustration_number' not in asset)):
-        return _layer_prompt(asset, style_context, pose)
-    description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
-                           maxsplit=1, flags=re.I)[0].strip()
+        return _layer_prompt(asset, style_context, pose, correction=correction)
     # Enumerations of alternative poses are timeline metadata, not identity.
-    description = re.sub(r'(?:Có các pose|gồm các pose riêng|Các pose cần dùng):?[^.]*\.',
-                         '', description, flags=re.I)
+    description = _identity_description(asset.get('description', ''))
     prompt = ('Generate exactly ONE PNG illustration asset, not a complete scene.\n'
-              + image_style_prompt(style_context)
+              + image_style_prompt(style_context, transparent=correction and asset['transparent'])
               + '\nASSET: ' + json.dumps({k: asset.get(k) for k in ('id', 'name', 'category')}, ensure_ascii=False)
               + '\nIDENTITY: ' + description
               + '\nRender ONLY this pose: ' + pose
@@ -452,7 +461,7 @@ def refresh_kit_layers(script, context, output, existing):
     return result
 
 
-def _check_layers(output, specs, rows):
+def _check_layers(output, specs, rows, *, on_passed=None):
     """Check layer contents and facing before exposing the scene images."""
     from backend.character_kit.chat import InvalidSupport
     from backend.character_kit.models import Review
@@ -502,6 +511,8 @@ def _check_layers(output, specs, rows):
                                       'detail': issue['detail']})
         if not report['passed']:
             raise ValueError('Ảnh đạo cụ chưa đạt. ' + report['summary'])
+        if on_passed:
+            on_passed({r['file'] for r in batch})
 
 
 def _preview_generator(output, *, correction=False):
@@ -523,6 +534,12 @@ def _image_workers():
     if not value.isdecimal() or int(value) < 1:
         raise ValueError('IMAGE_MAX_WORKERS phải là số nguyên dương.')
     return int(value)
+
+
+def _image_retry_delay(error, retries):
+    if error.status in (429, 502, 503) and retries < 2:
+        return max(error.retry_after, 2 ** (retries + 1))
+    return None
 
 
 class _ImageConcurrency:
@@ -588,9 +605,10 @@ def _render_images(specs, workers, render, publish):
                 try:
                     path, info = future.result()
                 except ImageServiceError as error:
-                    if error.status not in (429, 502, 503) or retries >= 2:
+                    retry_delay = _image_retry_delay(error, retries)
+                    if retry_delay is None:
                         raise ValueError(f"Asset {asset['id']} ({pose}): {error}") from error
-                    concurrency.throttle(generation, max(error.retry_after, 2 ** (retries + 1)))
+                    concurrency.throttle(generation, retry_delay)
                     queues[source].appendleft((asset, pose, ids, retries + 1))
                     ready.appendleft(source)
                     continue
@@ -636,6 +654,19 @@ class PNGAssetLibrary:
             aid: reuse_reviewed[aid] for aid in recipes
             if aid in reuse_reviewed and recipes[aid] == reuse_reviewed[aid][1]['recipe']}
         edit_references = edit_references or {}
+        from character_media import prepare_media
+        from contact_alignment import enabled
+        from scene_design import pose_furniture
+        beats = [p for p in self.script['phases'] if p.get('character_media')]
+        review_layers = enabled()
+        publish_batches = on_asset is not None and review_layers and not beats
+        # Keep approved corrections from earlier stills attempts. The base render
+        # still supplies the same identity reference for the other poses.
+        approved = (load_review_images(self.output, self.script)
+                    if publish_batches and reuse_reviewed is None and not changed_images
+                    and not redraw and saved_rows
+                    and all(row['id'] in recipes and row.get('recipe') == recipes[row['id']]
+                            for row in saved_rows) else {})
         review_rows = {}
 
         def save_review():
@@ -653,13 +684,8 @@ class PNGAssetLibrary:
         if specs:
             migrate_asset_image_cache(self.output / 'generated_images')
         visual_references = uploaded_references(self.output) if specs else []
-        from character_media import prepare_media
-        from contact_alignment import enabled
-        from scene_design import pose_furniture
-        beats = [p for p in self.script['phases'] if p.get('character_media')]
         # Mixed takes and fixed groups still need their verified support PNGs first.
         media_rows = None
-        review_layers = enabled()
         if beats and review_layers and all(pose_furniture(self.script, p) for p in beats):
             media_rows, _ = prepare_media(self.script, self.context, self.output)
         total = len(recipes)
@@ -708,6 +734,9 @@ class PNGAssetLibrary:
         pending_review = set()
 
         def publish(asset, pose, ids, path):
+            previous = next((approved[aid][0] for aid in ids if aid in approved), None)
+            if previous is not None:
+                path = previous
             data = path.read_bytes()
             info = validate_png(data, transparent=asset['transparent'])
             relative = f'assets/{digest(ids[0])[:16]}.png'
@@ -732,14 +761,21 @@ class PNGAssetLibrary:
         # Completion order must never determine paint order or the scene fingerprint.
         metadata = [rows[aid] for aid in recipes]
         from backend.character_kit.chat import InvalidSupport
+
+        def publish_passed(files):
+            for row in metadata:
+                if row['file'] in files and row['id'] in pending_review:
+                    publish_review(row)
+                    pending_review.remove(row['id'])
+
         # Replace only the rejected layer, once per image. Never edit a contaminated PNG.
         replaced = set()
-        correction_generator = None
         while True:
             atomic_write(self.output / 'scene_reference_assets.json', json.dumps(metadata, ensure_ascii=False).encode())
             try:
                 if review_layers:
-                    _check_layers(self.output, specs, metadata)
+                    _check_layers(self.output, specs, metadata,
+                                  on_passed=publish_passed if publish_batches else None)
                 if media_rows is None:
                     media_rows, _ = prepare_media(self.script, self.context, self.output,
                                                   emit=lambda message: print(message, flush=True))
@@ -752,15 +788,30 @@ class PNGAssetLibrary:
                 if 'illustration_number' in spec or row.get('role') or row['file'] in replaced:
                     raise
                 replaced.add(row['file'])
-                prompt = asset_prompt(self.script, spec, row['pose'], self.context)
+                prompt = asset_prompt(self.script, spec, row['pose'], self.context, correction=True)
                 prompt += ('\nCorrection: Regenerate this layer from scratch. Keep its requested pose and '
                            'ownership. Fix the defects in this review feedback: '
                            + (error.reference.get('detail')
                               or 'Remove occupants and independently supplied objects from this layer.'))
-                correction_generator = correction_generator or _preview_generator(self.output, correction=True)
-                path, _ = correction_generator.generate(
-                    prompt, transparent=spec['transparent'], requested_size=row['display_size'],
-                    reference_images=references_for(spec) if edit_references else [])
+                if spec['transparent']:
+                    prompt += ('\nPNG OUTPUT: Keep the subject visible. Encode empty pixels as alpha=0. '
+                               'Leave the empty area completely transparent, with no painted checkerboard '
+                               'or solid background.')
+                references = references_for(spec) if edit_references else []
+                retries = 0
+                while True:
+                    try:
+                        path, _ = _preview_generator(self.output, correction=True).generate(
+                            prompt, transparent=spec['transparent'], requested_size=row['display_size'],
+                            reference_images=references)
+                        break
+                    except ImageServiceError as failure:
+                        retry_delay = _image_retry_delay(failure, retries)
+                        if retry_delay is None:
+                            phases = ', '.join(map(str, row['phase_ids']))
+                            raise ValueError(f"Asset {row['id']} ({row['pose']}, phase {phases}): {failure}") from failure
+                        time.sleep(retry_delay)
+                        retries += 1
                 data = path.read_bytes()
                 info = validate_png(data, transparent=spec['transparent'])
                 sha = hashlib.sha256(data).hexdigest()

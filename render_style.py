@@ -121,7 +121,7 @@ def style_prompt(context):
               'that does not request him. Do not copy unrelated examples from the skill.\n')
 
 
-def image_style_prompt(context=None, *, scenery=False):
+def image_style_prompt(context=None, *, scenery=False, transparent=False):
     """Only visual instructions; animation workflows and skill prose cost no image tokens."""
     context = context if context is not None else load_render_style('character-cartoon')
     preset = context.get('preset', {})
@@ -135,6 +135,9 @@ def image_style_prompt(context=None, *, scenery=False):
                       'linework', 'lighting', 'background_detail', 'shading', 'texture', 'color',
                       'dimension', 'rendering', 'outline', 'coloring', 'materials', 'palette', 'background')}
                   if isinstance(appearance, dict) else appearance}
+    if transparent and isinstance(visual.get('visual'), dict):
+        visual['visual'] = {k: v for k, v in visual['visual'].items()
+                            if k not in ('background', 'background_detail')}
     # Custom styles without a structured preset retain their supplied instructions.
     return ('ILLUSTRATION SKILL: ' + context.get('id', 'custom') + '\n'
             + (json.dumps(visual, ensure_ascii=False, separators=(',', ':'))

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from PIL import Image
 
@@ -312,6 +313,75 @@ class ShotPipelineTests(unittest.TestCase):
             self.assertNotEqual(*repairs)
             row = next(row for row in result.metadata if row['id'] == 'actor')
             self.assertEqual((self.output / row['file']).read_bytes(), png('green'))
+
+    def test_failed_alpha_correction_preserves_reviewed_stills_and_resumes_only_the_bad_layer(self):
+        from asset_review import load_review_images
+        from backend.still_previews import build_stills
+
+        script = designed_shot()
+        for asset in script['assets']:
+            asset['image_size'] = [32, 32]
+        script['assets'][1].update(name='Onion', description='One onion. Có các pose nguyên và mặt cắt mở.')
+        second = copy.deepcopy(script['phases'][0])
+        second['id'] = 2
+        second['scene_design']['camera']['orientation'] = 'Close side view'
+        second['scene_design']['layers'][1]['visible_surfaces'] = 'Cut face visible on the left'
+        script['phases'].append(second)
+        earlier, failing = [a['id'] for a in image_specs(script) if a['source_id'] == 'support']
+        requests = []
+        failed_layer_prompts = []
+        progress = []
+
+        def render(request, **kwargs):
+            body = json.loads(request.data)
+            prompt = body['prompt']
+            requests.append(prompt)
+            target = next((aid for aid in (earlier, failing) if f'"id": "{aid}"' in prompt), None)
+            color = 'red' if target else 'blue'
+            if 'Correction:' in prompt:
+                color = 'green'
+                if target == failing:
+                    failed_layer_prompts.append(prompt)
+                    self.assertTrue(body['transparent'])
+                    self.assertIn('Draw one instance', prompt)
+                    self.assertIn('Cut face visible on the left', prompt)
+                    self.assertIn('alpha=0', prompt)
+                    self.assertNotIn('Có các pose nguyên', prompt)
+                    self.assertNotIn('plain white', prompt)
+                    if len(failed_layer_prompts) < 5:
+                        failure = {'detail': 'Image must contain visible content and the requested transparent alpha'}
+                        raise HTTPError(request.full_url, 502, 'Bad Gateway', {},
+                                        io.BytesIO(json.dumps(failure).encode()))
+            encoded = base64.b64encode(png(color)).decode('ascii')
+            return io.BytesIO(json.dumps({'data': [{'b64_json': encoded}]}).encode())
+
+        def review(stage, prompt, paths, schema):
+            for (asset_id, _), path in zip(json.loads(prompt.splitlines()[-1]), paths):
+                if path.read_bytes() == png('red'):
+                    return {'passed': False, 'issues': [dict(target=asset_id, severity='error',
+                                                             detail='Show only one onion with the cut face on the left.')]}
+            return {'passed': True, 'issues': []}
+
+        settings = {'url': 'http://localhost/generate-image', 'model': 'fixture',
+                    'key': 'test-only', 'quality': 'medium'}
+        with patch('image_asset_generator.image_config', return_value=settings), \
+                patch('image_asset_generator.urlopen', side_effect=render), \
+                patch('backend.character_kit.pipeline.Service.vision', side_effect=review), \
+                patch('png_assets.time.sleep') as pause:
+            with self.assertRaisesRegex(ValueError, rf'Asset {failing} .*phase 2.*HTTP 502'):
+                build_stills(script, self.output, self.context, lambda *event: progress.append(event))
+            approved = load_review_images(self.output, script)
+            self.assertEqual(approved[earlier][0].read_bytes(), png('green'))
+            self.assertNotIn(failing, approved)
+            self.assertEqual(progress[-1][1], len(approved))
+            retry_start = len(requests)
+            build_stills(script, self.output, self.context, lambda *event: progress.append(event))
+        self.assertEqual(requests[retry_start:], failed_layer_prompts[-2:])
+        self.assertEqual(len(set(failed_layer_prompts)), 5)
+        self.assertEqual([call.args[0] for call in pause.call_args_list], [2, 4, 2])
+        self.assertEqual(progress[-1][1], progress[-1][2])
+        approved = load_review_images(self.output, script, complete=True)
+        self.assertEqual(approved[failing][0].read_bytes(), png('green'))
 
     def test_seated_pose_precedes_separate_assets_and_only_bad_prop_is_rebuilt(self):
         script = kit_shot()
