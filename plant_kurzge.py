@@ -128,8 +128,8 @@ QUY TẮC:
   detailed_script = đã chia Phase/Cảnh/Phần, mỗi phase đủ hoạt ảnh;
   legacy = Mô tả/Thuyết minh có lời đọc riêng nhưng chưa chia phase.
 - Kịch bản chi tiết có cấu trúc rõ, không cần suy đoán phase từ văn bản tự do.
-  Tên mục hình ảnh tương đương: Hoạt ảnh, Diễn biến, Mô tả.
-  Tên mục lời đọc tương đương: Audio, Thuyết minh, Lời đọc, Lời bình, Voiceover.
+  Tên mục hình ảnh tương đương: Hoạt ảnh, Diễn biến, Mô tả, Hình ảnh và chuyển động.
+  Tên mục lời đọc tương đương: Audio, Thuyết minh, Lời thuyết minh, Lời đọc, Lời bình, Voiceover.
   Chấp nhận tên mục ghép cùng nhóm như "Audio / Thuyết minh", "Lời bình / Audio",
   "Hoạt ảnh / Diễn biến"; không từ chối chỉ vì đổi tên mục hoặc định dạng Markdown.
 - Có phase nhưng thiếu hoạt ảnh: valid=false, không chuyển sang legacy.
@@ -694,8 +694,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         raise InputRejectedError('Nội dung phụ thuộc ảnh. Hãy bổ sung mô tả bằng văn bản; hệ thống không nhận ảnh input.')
     kind = 'detailed_script' if sources else validation.get('input_type', 'general_script')
     if kind == 'detailed_script' and not sources:
-        raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần, mục Hoạt ảnh/Diễn biến/Mô tả '
-                                 'cho từng cảnh; mục Audio/Thuyết minh/Lời đọc là tùy chọn.')
+        raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần và mô tả hoạt ảnh cho từng cảnh '
+                                 'trong mục Hoạt ảnh hoặc Hình ảnh và chuyển động. Mục Lời thuyết minh là tùy chọn.')
     visual, voiceover = (text, '') if sources else split_input(text)
     # Explicit source speech without phase headings retains the legacy partitioning path.
     if voiceover:

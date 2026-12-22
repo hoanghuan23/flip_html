@@ -10,8 +10,11 @@ class InputRejectedError(ValueError):
 
 
 PHASE_HEADER = re.compile(
-    r'(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
+    r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
     r'(?:phase|cảnh|phần)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\r\n]*')
+DOCUMENT_AUDIO_HEADER = re.compile(
+    r'(?im)^[ \t]*(?P<level>#{1,6})[ \t]+(?:\*\*)?yêu cầu âm thanh'
+    r'(?:\*\*)?[ \t]*[:：]?(?:\*\*)?[ \t]*#*[ \t]*\r?$')
 
 
 def _section_labels(*labels):
@@ -24,8 +27,9 @@ def _section_labels(*labels):
 
 SECTION = re.compile(
     r'(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
-    r'(?:(?P<animation>' + _section_labels('hoạt ảnh', 'diễn biến', 'mô tả') + r')'
-    r'|(?P<voiceover>' + _section_labels('audio', 'thuyết minh', 'lời đọc', 'lời bình', 'voiceover') + r'))'
+    r'(?:(?P<animation>' + _section_labels('hoạt ảnh', 'diễn biến', 'mô tả', 'hình ảnh và chuyển động') + r')'
+    r'|(?P<voiceover>' + _section_labels('audio', 'thuyết minh', 'lời thuyết minh',
+                                        'lời đọc', 'lời bình', 'voiceover') + r'))'
     r'(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*')
 IMAGE_MENTION = re.compile(r'(?i)\b(?:ảnh|hình)[ \t]+(?:\d+|này|đính kèm|tham chiếu)\b')
 IMAGE_WARNING = 'Chỉ dẫn ảnh chưa được thực hiện: hệ thống chỉ phân tích văn bản, không nhận hoặc xem ảnh input.'
@@ -40,6 +44,12 @@ def parse_detailed(text):
     phases = []
     for index, header in enumerate(headers):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        if index == len(headers) - 1 and header.group('level'):
+            level = len(header.group('level'))
+            for footer in DOCUMENT_AUDIO_HEADER.finditer(text, header.end(), end):
+                if len(footer.group('level')) <= level:
+                    end = footer.start()
+                    break
         body = text[header.end():end]
         markers = list(SECTION.finditer(body))
         sections = {}
@@ -49,7 +59,8 @@ def parse_detailed(text):
                 raise InputRejectedError(f'Phase {index + 1}: có nhiều phần {key}, hãy làm rõ ranh giới.')
             sections[key] = body[marker.end():markers[j + 1].start() if j + 1 < len(markers) else len(body)].strip()
         if not sections.get('animation'):
-            raise InputRejectedError(f'Phase {index + 1}: cần bổ sung phần Hoạt ảnh/Diễn biến/Mô tả.')
+            raise InputRejectedError(f'Phase {index + 1}: cần bổ sung phần Hoạt ảnh, Diễn biến, Mô tả '
+                                     'hoặc Hình ảnh và chuyển động.')
         sections.setdefault('voiceover', '')
         # Text before the first section must not be silently dropped.
         if markers and body[:markers[0].start()].strip():

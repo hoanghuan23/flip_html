@@ -113,8 +113,8 @@ class DetailedTests(unittest.TestCase):
     def test_structured_section_aliases_preserve_visuals_and_exact_speech(self):
         visual_text = 'Camera tiến gần vệ tinh.\nSau đó lùi ra để thấy Trái Đất.'
         speech = '“Bạn có biết Internet có thể truyền từ không gian?\nVệ tinh ở độ cao 550 km.”'
-        for visual in ('Hoạt ảnh', 'Diễn biến', 'Mô tả', 'Hoạt ảnh / Diễn biến'):
-            for voice in ('Audio', 'Thuyết minh', 'Lời đọc', 'Lời bình', 'Voiceover',
+        for visual in ('Hoạt ảnh', 'Diễn biến', 'Mô tả', 'Hoạt ảnh / Diễn biến', 'Hình ảnh và chuyển động'):
+            for voice in ('Audio', 'Thuyết minh', 'Lời thuyết minh', 'Lời đọc', 'Lời bình', 'Voiceover',
                           'Audio - Thuyết minh', 'Lời bình / Audio', 'Audio – Thuyết minh',
                           'Audio — Thuyết minh', 'Audio-Thuyết minh'):
                 for pattern in ('{}:', '**{}:**', '### **{}**:', '- **{}:**'):
@@ -134,6 +134,27 @@ class DetailedTests(unittest.TestCase):
                                  '**aUdIo  -  THUYẾT\tMINH:** Độ cao 550 km.')
         self.assertEqual(sources[0]['animation'], 'Camera tiến gần.')
         self.assertEqual(sources[0]['voiceover'], 'Độ cao 550 km.')
+
+    def test_documentary_headings_keep_exact_speech_and_global_audio_notes(self):
+        text = ('# Internet\n## Định hướng đồ họa tổng thể\nGiữ màu cyan.\n'
+                '## PHASE 1 – Hành trình của dữ liệu\n**Thời gian: 00:00 – 00:15**\n\n'
+                '**Lời thuyết minh:**\n\nDữ liệu vượt qua đại dương.\n\n'
+                '**Hình ảnh và chuyển động:**\n\nCamera bám theo xung ánh sáng.\n\n'
+                '## PHASE 2 – Kết nối\n'
+                '**Hình ảnh và chuyển động:**\n\nToàn cảnh Trái Đất.\n\n'
+                '**Lời thuyết minh:**\n\nMạng lưới bao quanh hành tinh.\n\n'
+                '## Yêu cầu âm thanh\nNhạc nền điện ảnh.\n')
+        raw = generated('detailed_script', text)
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('detailed_script'), json.dumps(raw)]) as call:
+            script = planner.generate_script(text)
+        first, last = script['phases']
+        self.assertIn('Camera bám theo xung ánh sáng.', first['source']['animation'])
+        self.assertEqual(first['voiceover'], 'Dữ liệu vượt qua đại dương.')
+        self.assertEqual(last['voiceover'], 'Mạng lưới bao quanh hành tinh.')
+        self.assertEqual(last['source']['animation'], 'Toàn cảnh Trái Đất.')
+        self.assertNotIn('Yêu cầu âm thanh', last['source']['block'])
+        self.assertIn('Nhạc nền điện ảnh.', call.call_args.args[0])
 
     def test_aliases_keep_phase_boundaries_and_source_audio_during_generation(self):
         text = DETAIL_ALIASES
