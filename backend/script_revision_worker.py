@@ -53,8 +53,9 @@ Giữ schema đang dùng. Cập nhật đồng bộ assets, poses, actions/targe
 final_state, name, narration, description, caption, voiceover, sound, annotations/cue,
 source.animation/source.voiceover, character_media và illustration_events khi liên quan.
 Không thay chữ máy móc. Giữ nguyên nội dung, phong cách và diễn biến không liên quan.
-Giữ nguyên số lượng/thứ tự/ID cảnh. Không tự thêm lời đọc cho video im lặng.
-Mỗi cảnh phải có voiceover (chuỗi rỗng nếu không lời đọc), annotations và duration_status="estimated".
+Giữ nguyên số lượng/thứ tự/ID cảnh.
+Mỗi cảnh được sửa phải có voiceover tiếng Việt có nội dung phù hợp với diễn biến,
+annotations và duration_status="estimated". Tự viết lời đọc cho cảnh chưa có audio.
 Không trả audio, cue_times hoặc đường dẫn tài nguyên đã dựng. Giữ liên kết ảnh tải lên còn phù hợp;
 không dùng ảnh/kit của nhân vật cũ để thể hiện nhân vật mới khi không phù hợp.
 sourceContent là văn bản nguồn hoàn chỉnh sau sửa, dùng cho lần dựng sau; không chép yêu cầu sửa
@@ -97,8 +98,10 @@ Giữ nguyên những phase và chi tiết thực sự không bị ảnh hưởn
             for phase in changed:
                 phase.pop('audio', None)
                 phase.pop('cue_times', None)
-                if not isinstance(phase.get('voiceover'), str) or not isinstance(phase.get('annotations'), list):
-                    raise ValueError('Cảnh đã sửa cần voiceover và annotations hợp lệ.')
+                speech = phase.get('voiceover')
+                if (not isinstance(speech, str) or not speech.strip() or len(speech) > 10000
+                        or not isinstance(phase.get('annotations'), list)):
+                    raise ValueError('Cảnh đã sửa cần voiceover có nội dung và annotations hợp lệ.')
             partial = {'phases': changed}
             planner.normalize_annotation_actions(partial)
             planner.normalize_cues(partial)

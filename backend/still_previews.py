@@ -1,16 +1,16 @@
 """Review the actual animation PNG assets, grouped by phase, without a scene render."""
 import json
 
-from asset_review import load_review_images, phase_images
+from asset_review import load_review_images, phase_images, review_specs
 from .output_paths import output_id
 
 
 def load_stills(output, *, complete=False):
-    from png_assets import image_specs
     from .local_preview_edits import phase_edits
     script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
-    images = load_review_images(output, script, complete=complete)
-    phases = phase_images(script, image_specs(script))
+    specs = review_specs(output, script)
+    images = load_review_images(output, script, complete=complete, specs=specs)
+    phases = phase_images(script, specs)
     rows = []
     metadata_path = output / 'assets.meta.json'
     revision = json.loads(metadata_path.read_text(encoding='utf-8')).get('fingerprint') if metadata_path.exists() else ''
@@ -40,7 +40,7 @@ def load_stills(output, *, complete=False):
 
 
 def build_stills(script, output, context, on_progress):
-    from png_assets import PNGAssetLibrary, image_specs, normalize_assets
+    from png_assets import PNGAssetLibrary, normalize_assets
     script = normalize_assets(script, context)
     from character_composition import prepare_composition
     script = prepare_composition(script, output)
@@ -51,7 +51,7 @@ def build_stills(script, output, context, on_progress):
         ready.add(metadata['id'])
         on_progress('stills', len(ready), total)
 
-    total = sum(1 + len(asset['poses']) for asset in image_specs(script))
+    total = sum(1 + len(asset['poses']) for asset in review_specs(output, script))
     # Prepare the same library used after confirmation, without HTML, animation or TTS.
     on_progress('stills', 0, total)
     PNGAssetLibrary(script, output, style_context=context).prepare(on_asset=asset_ready)

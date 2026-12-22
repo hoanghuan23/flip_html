@@ -51,6 +51,7 @@ def designed_shot():
 class ShotDesignTests(unittest.TestCase):
     def test_complete_design_uses_existing_generation_call_and_no_composition_ai(self):
         script = designed_shot()
+        script['phases'][0]['voiceover'] = 'Nhân vật đang biểu cảm.'
         original = copy.deepcopy(script)
         with patch('plant_kurzge.request_text', side_effect=[
                 json.dumps({'valid': True, 'reason': '', 'topic': 'Performance', 'input_type': 'visual_script'}),
@@ -132,6 +133,110 @@ class ShotDesignTests(unittest.TestCase):
             self.assertIn(surfaces, prompt)
             self.assertIn('Follow visible_surfaces when specified', prompt)
             self.assertNotIn('actor in front of support', prompt)
+
+    def test_image_variants_share_pngs_across_shots_and_keep_distinct_views(self):
+        script = designed_shot()
+        first = script['phases'][0]
+        first['scene_design']['shot_id'] = 'first'
+        for layer in first['scene_design']['layers']:
+            layer['image_variant'] = 'base'
+        second = copy.deepcopy(first)
+        second['id'] = 2
+        second['scene_design'].update(shot_id='reverse', lighting='Different scene light')
+        second['scene_design']['camera']['orientation'] = 'reverse view'
+        second['scene_design']['layers'][1].update(image_variant='back', visible_surfaces='Back face')
+        second['scene_design']['layers'][2]['description'] = 'Same backdrop, new placement'
+        third = copy.deepcopy(first)
+        third['id'] = 3
+        third['scene_design']['shot_id'] = 'return'
+        third['scene_design']['camera']['framing'] = 'Wide shot'
+        script['phases'].extend([second, third])
+        specs = image_specs(script)
+        self.assertEqual(len(specs), 4)
+        for source in ('actor', 'room'):
+            spec, = [s for s in specs if s['source_id'] == source]
+            self.assertEqual(spec['phase_ids'], [1, 2, 3])
+        support = [s for s in specs if s['source_id'] == 'support']
+        self.assertEqual([s['phase_ids'] for s in support], [[1, 3], [2]])
+        self.assertNotEqual(support[0]['id'], support[1]['id'])
+        self.assertIn('Back face', asset_prompt(script, support[1], 'default'))
+        rows = phase_images(script, specs)
+        static = [[a for a in row['assets'] if a['assetId'] != 'actor'] for row in rows]
+        self.assertEqual(static[0], static[2])
+        self.assertNotEqual(static[0], static[1])
+
+    def test_legacy_plans_share_declared_surfaces_across_shots(self):
+        script = designed_shot()
+        first = script['phases'][0]
+        first['scene_design']['shot_id'] = 'first'
+        first['scene_design']['layers'][1]['visible_surfaces'] = 'Front face and roof'
+        second = copy.deepcopy(first)
+        second['id'] = 2
+        second['scene_design'].update(shot_id='second', lighting='Even light across the layout')
+        second['scene_design']['camera']['framing'] = 'Close up'
+        second['scene_design']['layers'][1]['description'] = 'Move the support to center'
+        third = copy.deepcopy(second)
+        third['id'] = 3
+        third['scene_design']['shot_id'] = 'third'
+        third['camera']['view'] = 'top-down' if first['camera']['view'] != 'top-down' else 'side'
+        script['phases'].extend([second, third])
+        support = [s for s in image_specs(script) if s['source_id'] == 'support']
+        self.assertEqual([s['phase_ids'] for s in support], [[1, 2], [3]])
+        second['scene_design']['layers'][1]['image_variant'] = 'lit-from-behind'
+        support = [s for s in image_specs(script) if s['source_id'] == 'support']
+        self.assertEqual([s['phase_ids'] for s in support], [[1], [2], [3]])
+
+    def test_generation_reuses_variant_files_and_reads_old_manifest(self):
+        from asset_review import MANIFEST, load_review_images
+        from backend.still_previews import load_stills
+        script = designed_shot()
+        first = script['phases'][0]
+        first['actions'] = []
+        first['scene_design']['shot_id'] = 'first'
+        second = copy.deepcopy(first)
+        second['id'] = 2
+        second['scene_design'].update(shot_id='second', lighting='New scene lighting')
+        second['scene_design']['camera']['orientation'] = 'reverse view'
+        script['phases'].append(second)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / 'fixture.png'
+            image = Image.new('RGBA', (32, 32), '#abcdfe')
+            image.putpixel((0, 0), (0, 0, 0, 0))
+            image.save(fixture)
+            # Simulate pre-existing reviews from before reusable image variants.
+            old = root / 'old'
+            with patch('asset_review.review_spec_version', return_value=1), \
+                    patch('png_assets.ImageAssetGenerator') as generator, \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
+                generator.return_value.generate.return_value = fixture, {}
+                PNGAssetLibrary(script, old).prepare()
+                self.assertEqual(generator.return_value.generate.call_count, 6)
+            manifest = json.loads((old / MANIFEST).read_text())
+            del manifest['image_specs_version']
+            (old / MANIFEST).write_text(json.dumps(manifest))
+            (old / 'kich_ban.json').write_text(json.dumps(script))
+            self.assertEqual(len(load_review_images(old, script, complete=True)), 6)
+            self.assertTrue(all(row['complete'] for row in load_stills(old, complete=True)))
+            with patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('Previously approved PNGs')), \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
+                PNGAssetLibrary(script, old).prepare()
+            for phase in script['phases']:
+                for layer in phase['scene_design']['layers']:
+                    layer['image_variant'] = 'base'
+            fresh = root / 'fresh'
+            with patch('png_assets.ImageAssetGenerator') as generator, \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
+                generator.return_value.generate.return_value = fixture, {}
+                PNGAssetLibrary(script, fresh).prepare()
+                self.assertEqual(generator.return_value.generate.call_count, 3)
+            (fresh / 'kich_ban.json').write_text(json.dumps(script))
+            rows = load_stills(fresh, complete=True)
+            self.assertEqual(rows[0]['assets'], rows[1]['assets'])
+            self.assertEqual(len(load_review_images(fresh, script, complete=True)), 3)
+            with patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('Reuse approved PNGs')), \
+                    patch('backend.character_kit.pipeline.Service.vision', return_value={'passed': True, 'issues': []}):
+                PNGAssetLibrary(script, fresh).prepare()
 
     def test_expression_in_later_phase_does_not_change_first_phase_or_identity(self):
         script = designed_shot()

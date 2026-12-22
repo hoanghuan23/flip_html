@@ -163,7 +163,7 @@ def hidden_pose(pose):
                           r'|hidden|invisible|not\s+(?:visible|shown))\b', pose, re.I))
 
 
-def image_specs(script):
+def image_specs(script, *, legacy=False):
     """One local canvas per asset, shared by all its poses and phases."""
     specs = []
     # Only omit physical files when every visible use is inside a static PNG.
@@ -188,7 +188,7 @@ def image_specs(script):
     standalone = {p['id'] for p in script['phases']
                   if len(p.get('scene_design', {}).get('layers', [])) == 1
                   and not p.get('annotations') and not p.get('illustration_events')}
-    for asset in image_layers(script):
+    for asset in image_layers(script, legacy=legacy):
         if asset['source_id'] in omitted:
             continue
         background = asset["category"] == "background"
@@ -277,7 +277,7 @@ def legacy_asset_prompt(script, asset, pose, style_context=None):
 def _layer_view(asset, *, has_actor=False):
     view = (asset.get('camera_views') or [{}])[0]
     relations = view.get('relations_reference_only', {})
-    shot = {k: view[k] for k in ('camera', 'lighting', 'visible_surfaces') if k in view}
+    shot = {k: view[k] for k in ('camera', 'lighting', 'visible_surfaces', 'image_variant') if k in view}
     shot['placement'] = relations.get('layer', '')
     if not has_actor:
         # Keep orientation intact for props; the second clause can establish which side faces the camera.
@@ -408,16 +408,18 @@ def asset_prompt(script, asset, pose, style_context=None):
     return prompt
 
 
-def library_prompt(script, style_context=None):
-    return "\n\n".join(asset_prompt(script, a, a["base_pose"], style_context) for a in image_specs(script)
+def library_prompt(script, style_context=None, *, specs=None):
+    return "\n\n".join(asset_prompt(script, a, a["base_pose"], style_context)
+                         for a in (image_specs(script) if specs is None else specs)
                          if 'illustration_number' not in a)
 
 
-def write_asset_prompts(script, output, style_context=None):
+def write_asset_prompts(script, output, style_context=None, *, specs=None):
+    specs = image_specs(script) if specs is None else specs
     prompts = output / "prompts"
     prompts.mkdir(exist_ok=True)
-    (prompts / "assets.txt").write_text(library_prompt(script, style_context), encoding="utf-8")
-    for asset in image_specs(script):
+    (prompts / "assets.txt").write_text(library_prompt(script, style_context, specs=specs), encoding="utf-8")
+    for asset in specs:
         if 'illustration_number' in asset:
             continue
         for aid, pose in [(asset["id"], asset["base_pose"]),
@@ -610,12 +612,15 @@ class PNGAssetLibrary:
         self.progress = on_progress or (lambda *args: None)
 
     def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None):
-        from asset_review import MANIFEST, load_review_images
+        from asset_review import IMAGE_SPECS_VERSION, MANIFEST, load_review_images, review_spec_version
         self.output.mkdir(parents=True, exist_ok=True)
         from character_composition import prepare_composition
         self.script = prepare_composition(self.script, self.output)
-        write_asset_prompts(self.script, self.output, self.context)
         specs = image_specs(self.script)
+        spec_version = review_spec_version(self.output) if specs else IMAGE_SPECS_VERSION
+        if spec_version == 1:
+            specs = image_specs(self.script, legacy=True)
+        write_asset_prompts(self.script, self.output, self.context, specs=specs)
         workers = _image_workers() if specs else 1
         # A previously approved background can still contain a support/object
         # reassigned by the new plan. Revalidate those recipes through the image
@@ -629,7 +634,7 @@ class PNGAssetLibrary:
         saved_rows = (json.loads(review_path.read_text(encoding='utf-8')).get('assets', [])
                       if specs and review_path.exists() else [])
         same_recipes = {row['id']: row.get('recipe') for row in saved_rows} == recipes
-        reviewed = (load_review_images(self.output, self.script, complete=True)
+        reviewed = (load_review_images(self.output, self.script, complete=True, specs=specs)
                     if reuse_reviewed is None and specs and not changed_images and same_recipes
                     and on_asset is None and review_path.exists() else {})
         reused = {} if reuse_reviewed is None else {
@@ -640,7 +645,8 @@ class PNGAssetLibrary:
 
         def save_review():
             atomic_write(review_path, json.dumps(
-                {'version': 1, 'assets': list(review_rows.values())}, ensure_ascii=False, indent=2).encode())
+                {'version': 1, 'image_specs_version': spec_version, 'assets': list(review_rows.values())},
+                ensure_ascii=False, indent=2).encode())
 
         def publish_review(row):
             review_rows[row['id']] = {k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')}
@@ -777,7 +783,7 @@ class PNGAssetLibrary:
                 self.progress('images', len(rows), total)
         self.metadata = metadata + media_rows
         atomic_write(self.output / MANIFEST, json.dumps(
-            {'version': 1,
+            {'version': 1, 'image_specs_version': spec_version,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')} for row in metadata]},
             ensure_ascii=False, indent=2).encode())
         self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': self.metadata})

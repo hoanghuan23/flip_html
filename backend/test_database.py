@@ -61,7 +61,7 @@ class FakeAI(BaseHTTPRequestHandler):
                 step, result = 'animation', json.dumps({'code': CODE})
             else:
                 step, script = 'script', short_script()
-                script['phases'][0]['voiceover'] = 'Mây trắng.'
+                script['phases'][0].update(voiceover='Mây trắng.', annotations=[])
                 result = json.dumps(script)
         elif prompt.startswith('Đánh giá nội dung'):
             step, result = 'classify', classification('topic')

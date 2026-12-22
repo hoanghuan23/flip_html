@@ -41,9 +41,17 @@ def screenplay():
 ACCEPTED = json.dumps({'valid': True, 'reason': '', 'topic': 'Mưa'})
 
 
+def planned_screenplay():
+    script = screenplay()
+    script.update(input_type='general_script', research={'status': 'not_required', 'sources': []}, warnings=[])
+    script['phases'][0].update(voiceover='Những đám mây trôi trên bầu trời.',
+                               annotations=[], duration_status='estimated')
+    return script
+
+
 class PlannerTests(unittest.TestCase):
     def test_missing_description_is_repaired_without_second_input_validation(self):
-        script = screenplay()
+        script = planned_screenplay()
         broken = copy.deepcopy(script)
         del broken['phases'][0]['description']
         self.assertEqual(planner.validate(broken), [])  # Legacy files still render.
@@ -51,7 +59,7 @@ class PlannerTests(unittest.TestCase):
         with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(script)]) as call:
             self.assertEqual(planner.generate_script('Vì sao có mưa?', on_stage=stages.append), script)
         self.assertEqual(call.call_count, 3)
-        self.assertEqual(stages, ['validating', 'classifying', 'generating'])
+        self.assertEqual(stages, ['validating', 'classifying', 'generating', 'normalizing'])
         self.assertIn('thiếu description', call.call_args.args[0])
 
     def test_invalid_json_and_exhausted_repairs(self):
@@ -62,7 +70,7 @@ class PlannerTests(unittest.TestCase):
 
     def test_all_missing_labels_are_reported_in_the_same_repair(self):
         text = 'Dòng chữ “Giữ nước” xuất hiện. Nhãn “Bảo vệ” xuất hiện sau đó.'
-        broken = screenplay()
+        broken = planned_screenplay()
         correct = copy.deepcopy(broken)
         correct['phases'][0]['description'] += ' ' + text
         with patch.object(planner, 'request_text', side_effect=[
@@ -83,11 +91,11 @@ class PlannerTests(unittest.TestCase):
 
     def test_ui_compatibility_errors_participate_in_repair(self):
         from backend.scripts import validate_for_ui
-        broken = screenplay()
+        broken = planned_screenplay()
         broken['phases'][0]['duration'] = broken['total_duration'] = 121
-        with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(screenplay())]) as call:
+        with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(planned_screenplay())]) as call:
             result = planner.generate_script('Mưa', extra_validate=validate_for_ui)
-        self.assertEqual(result, screenplay())
+        self.assertEqual(result, planned_screenplay())
         self.assertIn('120', call.call_args.args[0])
 
 
@@ -108,16 +116,17 @@ class WorkerTests(unittest.TestCase):
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
     def test_saves_full_script_and_projects_only_readable_fields(self):
-        script = screenplay()
+        script = planned_screenplay()
         with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(script)]) as call:
             events = self.run_events()
         saved = json.loads((self.root / 'kich_ban.json').read_text(encoding='utf-8'))
         self.assertEqual(saved, script)
         self.assertIn('Ý tưởng riêng do người dùng nhập', call.call_args.args[0])
         self.assertEqual(events[-1], {'status': 'succeeded'})
-        self.assertEqual([e['stage'] for e in events if 'stage' in e], ['validating', 'classifying', 'generating', 'saving'])
+        self.assertEqual([e['stage'] for e in events if 'stage' in e], ['validating', 'classifying', 'generating', 'normalizing', 'saving'])
         row = project_script(saved)['scenes'][0]
-        self.assertEqual(set(row), {'id', 'name', 'narration', 'description', 'duration', 'illustrationNumbers'})
+        self.assertEqual(set(row), {'id', 'name', 'narration', 'description', 'duration', 'illustrationNumbers',
+                                    'voiceover', 'annotations', 'duration_status'})
         self.assertEqual(row['illustrationNumbers'], [])
         for field in ('name', 'narration', 'description', 'duration'):
             self.assertEqual(row[field], saved['phases'][0][field])
@@ -136,7 +145,7 @@ class WorkerTests(unittest.TestCase):
             'Nhân vật @xeko chạy từ trái sang phải trên đường marathon.', encoding='utf-8')
         (self.root / 'render_config.json').write_text(
             json.dumps({'id': 'character-cartoon'}), encoding='utf-8')
-        script = screenplay()
+        script = planned_screenplay()
         script['assets'][0].update(name='Xeko', category='character')
         script['phases'][0]['character_media'] = [{
             'assetId': 'CLOUD', 'kind': 'motion', 'description': 'Xeko chạy sang phải',
@@ -207,7 +216,7 @@ class WorkerTests(unittest.TestCase):
                 raise OSError('disk full')
             return original(path, *args, **kwargs)
 
-        with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(screenplay())]), patch.object(Path, 'write_text', fail_script):
+        with patch.object(planner, 'request_text', side_effect=[ACCEPTED, json.dumps(planned_screenplay())]), patch.object(Path, 'write_text', fail_script):
             events = self.run_events()
         self.assertEqual(events[-1]['status'], 'failed')
         self.assertIn('lưu file', events[-1]['error'])
@@ -335,7 +344,7 @@ class ProcessIntegrationTests(unittest.TestCase):
 
     def test_real_subprocess_roundtrip_against_local_ai_fixture(self):
         requests = []
-        replies = [ACCEPTED, json.dumps(screenplay())]
+        replies = [ACCEPTED, json.dumps(planned_screenplay())]
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -368,7 +377,7 @@ class ProcessIntegrationTests(unittest.TestCase):
                     self.assertEqual(job['status'], 'succeeded', job)
                     self.assertEqual(resolve_output(root / 'scripts', job['id']).name, 'vi-sao-co-mua--' + job['id'])
                     saved = json.loads((resolve_output(root / 'scripts', job['id']) / 'kich_ban.json').read_text(encoding='utf-8'))
-                    self.assertEqual(saved, screenplay())
+                    self.assertEqual(saved, planned_screenplay())
                     self.assertEqual(job['result'], project_script(saved))
                     self.assertEqual(job['tokenUsage']['script']['input_tokens'], 240)
                     self.assertEqual(job['tokenUsage']['script']['output_tokens'], 60)

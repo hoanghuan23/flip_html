@@ -105,7 +105,10 @@ class ShotPipelineTests(unittest.TestCase):
         self.assertNotIn('character_policy', prompt)
         self.assertIn('oblique', prompt)
         second['scene_design']['shot_id'] = 'other'
-        self.assertEqual(len([a for a in image_specs(script) if a['category'] == 'background']), 2)
+        for phase in script['phases']:
+            phase['scene_design']['layers'][-1]['image_variant'] = 'base'
+        bg, = [a for a in image_specs(script) if a['category'] == 'background']
+        self.assertEqual(bg['phase_ids'], [1, 2])
 
     def test_cannot_freeze_an_acting_kit_or_change_grouping_mid_take(self):
         script = grouped_shot()

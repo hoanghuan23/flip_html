@@ -84,6 +84,8 @@ class ContactTests(unittest.TestCase):
 
     def test_script_retry_identifies_the_missing_foreground_interaction(self):
         self.depth_design()
+        self.script.update(input_type='general_script', research={'status': 'not_required', 'sources': []}, warnings=[])
+        self.phase.update(voiceover='Nhân vật tựa khuỷu tay lên bàn.', annotations=[], duration_status='estimated', sound='')
         broken = copy.deepcopy(self.script)
         cue = broken['phases'][0]['character_media'][0]
         cue['interactions'] = [item for item in cue['interactions'] if item['assetId'] != 'support']

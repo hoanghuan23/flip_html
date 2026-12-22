@@ -14,7 +14,7 @@ continuous performance unless the screenplay or a real change needs a split.
 For each phase add scene_design: {"shot_id":"S1","camera":{"framing":"...","orientation":"...",
 "elevation":"..."},"lighting":"...","layout":"...","contacts":["..."],
 "layers":[{"id":"ASCII_ID","asset_ids":["ASSET_ID"],"render_mode":"png|code",
-"description":"...","visible_surfaces":"..."}],"occlusions":[]}. Keep these notes concise and specific to this shot.
+"description":"...","visible_surfaces":"...","image_variant":"base"}],"occlusions":[]}. Keep these notes concise and specific to this shot.
 Order layers from far to near. Before grouping, trace lines of sight through
 each moving character over the entire take. Put fixed objects on opposite
 sides of a character in different layers, even if both are stationary. Use
@@ -53,6 +53,17 @@ Use [] if no masking is needed.
 Reuse shot_id and layer IDs across consecutive beats with the same
 view and staging. Change shot_id for a cut or a new perspective, lighting or
 spatial arrangement. Choose layers from the union of motion across that shot.
+For every independently rendered PNG layer, assign image_variant, a short ASCII
+identifier scoped to that asset. Plan these variants across the ENTIRE video.
+Reuse the same identifier wherever the existing PNG can be composited, even in
+another shot. Pan, zoom, framing, screen position, scale, labels, and code-drawn
+effects use the existing image. A screen-space paper texture or other flat
+backdrop can keep "base" across every shot. Use a different descriptive identifier
+only when the pixels must change, such as a genuinely different object-facing
+view, a change of the scenery itself, or different baked lighting. Describe that
+visual change in the layer description and visible_surfaces. Keep morph poses in
+the actions. Reuse an earlier identifier when returning to the same artwork.
+Keep each variant's drawing requirements consistent across all appearances.
 Describe framing, orientation, elevation and lighting in optical terms only.
 Each layer description specifies just its visible contents, placement and
 empty contact anchors. Put cross-layer relationships in layout and contacts
@@ -189,6 +200,8 @@ def design_errors(script):
                     or not isinstance(layer.get('description'), str)
                     or ('visible_surfaces' in layer and (not isinstance(layer['visible_surfaces'], str)
                         or not layer['visible_surfaces'].strip()))
+                    or ('image_variant' in layer and (not isinstance(layer['image_variant'], str)
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['image_variant'])))
                     or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
                     or any(not isinstance(aid, str) or aid not in assets or aid in seen
                            for aid in layer['asset_ids'])
@@ -355,7 +368,29 @@ def phase_layers(script, phase):
     return result
 
 
-def image_layers(script):
+def _image_view_key(asset, context, phase):
+    """For older plans, compare the optical requirements of an isolated layer."""
+    camera = context.get('camera', {})
+    relations = context.get('relations_reference_only', {})
+    surfaces = context.get('visible_surfaces')
+    camera_view = phase.get('camera', {}).get('view')
+    if surfaces and camera_view and asset['category'] in ('background', 'object', 'prop'):
+        # A declared local surface is the layer's own view. Scene-wide framing,
+        # lighting and staging notes can vary while these pixels stay reusable.
+        return json.dumps({'view': camera_view, 'visible_surfaces': ' '.join(surfaces.casefold().split())},
+                          sort_keys=True, ensure_ascii=False)
+    view = {key: value for key, value in camera.items() if key != 'framing'}
+    visual = {'camera': view, 'lighting': context.get('lighting'),
+              'visible_surfaces': surfaces}
+    if asset['category'] == 'character':
+        visual['contacts'] = relations.get('contacts', [])
+    if not surfaces or asset['category'] == 'character':
+        # Older plans may encode appearance or facing in the layer description.
+        visual['placement'] = relations.get('layer', '')
+    return json.dumps(visual, sort_keys=True, ensure_ascii=False)
+
+
+def image_layers(script, *, legacy=False):
     """Image recipes with phase membership. A view change creates a new physical ID."""
     from png_assets import asset_spec
     assets = {a['id']: a for a in asset_spec(script)}
@@ -365,6 +400,7 @@ def image_layers(script):
     foreground = {(shots[p['id']], rule['occluder']) for p in script['phases']
                   for rule in p.get('scene_design', {}).get('occlusions', [])}
     fixed = {}
+    shared = {}
     for phase in script['phases']:
         shot_context = camera_context(phase)
         if not any(shot_context.get('camera', {}).values()) and not shot_context.get('lighting'):
@@ -401,11 +437,22 @@ def image_layers(script):
                     context['visible_surfaces'] = layer['visible_surfaces']
                 if any((shots[phase['id']], aid) in foreground for aid in layer['asset_ids']):
                     context['foreground'] = True
-                # Camera/layout prose may differ between beats. Freeze reusable artwork
-                # only within its shot, never a changed pose or a different set of members.
                 identity = (shots[phase['id']], tuple(sorted(layer['asset_ids'])),
                             asset.get('kit_pose'), asset.get('kit_view'), layer.get('visible_surfaces'))
+                variant = layer.get('image_variant') if not legacy and not combined else None
+                if not legacy:
+                    identity += (variant, bool(context.get('foreground')))
                 asset, context = fixed.setdefault(identity, (asset, context))
+                if variant is not None:
+                    context = {**context, 'image_variant': variant}
+                if not legacy and not combined and not context.get('foreground'):
+                    # Keep the first drawing requirements for a reusable PNG. The
+                    # phase still owns its own framing, placement and animation.
+                    if variant is not None:
+                        key = (asset['id'], 'variant', variant)
+                    else:
+                        key = (asset['id'], 'view', _image_view_key(asset, context, phase))
+                    asset, context = shared.setdefault(key, (asset, context))
             recipe = {'asset': asset, 'context': context}
             key = json.dumps(recipe, sort_keys=True, ensure_ascii=False)
             if key not in recipes:

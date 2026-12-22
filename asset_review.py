@@ -8,6 +8,26 @@ from image_asset_generator import validate_png
 from backend.illustrations import phase_backgrounds
 
 MANIFEST = 'asset_previews.json'
+IMAGE_SPECS_VERSION = 2
+
+
+def review_spec_version(output):
+    path = Path(output) / MANIFEST
+    if not path.is_file():
+        return IMAGE_SPECS_VERSION
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict):
+        raise ValueError('Danh sách PNG thành phần không hợp lệ.')
+    # Old review manifests refer to the original shot-scoped physical IDs.
+    version = manifest.get('image_specs_version', 1)
+    if version not in (1, IMAGE_SPECS_VERSION):
+        raise ValueError('Phiên bản danh sách PNG thành phần không được hỗ trợ.')
+    return version
+
+
+def review_specs(output, script):
+    from png_assets import image_specs
+    return image_specs(script, legacy=review_spec_version(output) == 1)
 
 
 def phase_images(script, specs):
@@ -68,9 +88,8 @@ def phase_images(script, specs):
     return phases
 
 
-def load_review_images(output, script, *, complete=False, digest=None):
+def load_review_images(output, script, *, complete=False, digest=None, specs=None):
     """Return only verified PNG files inside this job's assets directory."""
-    from png_assets import image_specs
     output = Path(output)
     path = output / MANIFEST
     if not path.exists() and not complete:
@@ -78,7 +97,7 @@ def load_review_images(output, script, *, complete=False, digest=None):
     manifest = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(manifest, dict) or manifest.get('version') != 1 or not isinstance(manifest.get('assets'), list):
         raise ValueError('Danh sách PNG thành phần không hợp lệ.')
-    expected = {aid: (asset, pose) for asset in image_specs(script)
+    expected = {aid: (asset, pose) for asset in (review_specs(output, script) if specs is None else specs)
                 for aid, pose in [(asset['id'], asset['base_pose']),
                                   *((p['id'], p['description']) for p in asset['poses'])]}
     result = {}

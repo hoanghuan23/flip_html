@@ -88,14 +88,17 @@ class RevisionPlannerTests(unittest.TestCase):
                 revise(original, 'Chó chạy.', {'instruction': 'Đổi mèo', 'scope': 'all'}, [])
         self.assertEqual(ai.call_count, 3)
 
-    def test_silent_script_stays_silent(self):
+    def test_revision_adds_missing_voiceover(self):
         original = animal_script()
         original['input_type'] = 'visual_script'
         original['phases'][0]['voiceover'] = ''
-        with patch.object(planner, 'request_text', return_value=json.dumps({
-                'script': cat_revision(original), 'sourceContent': 'Mèo chạy, không audio.'})):
+        changed = cat_revision(original)
+        changed['phases'][0]['voiceover'] = 'Mèo chạy qua đường.'
+        with patch.object(planner, 'request_text', side_effect=[json.dumps({
+                'script': script, 'sourceContent': 'Mèo chạy.'}) for script in (cat_revision(original), changed)]) as ai:
             result, _ = revise(original, 'Chó chạy, không audio.', {'instruction': 'Đổi mèo', 'scope': 'all'}, [])
-        self.assertEqual(result['phases'][0]['voiceover'], '')
+        self.assertEqual(ai.call_count, 2)
+        self.assertEqual(result['phases'][0]['voiceover'], 'Mèo chạy qua đường.')
 
 
 class RevisionApiTests(unittest.TestCase):

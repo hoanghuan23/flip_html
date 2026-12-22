@@ -60,10 +60,10 @@ Ví dụ:
 2. CÂU CHUYỆN / MÔ TẢ HÀNH ĐỘNG
 Chấp nhận nếu có nhân vật, đối tượng hoặc hành động
 chính đủ rõ để xây dựng diễn biến minh họa.
-Mô tả một cảnh bằng hình ảnh là đủ, không bắt buộc audio, lời đọc, hội thoại,
-thông điệp kết thúc hoặc nhiều cảnh. Ví dụ: "cảnh nhân vật @xeko chạy trong rừng
+Mô tả một cảnh bằng hình ảnh là đủ để AI tự viết lời đọc phù hợp.
+Ví dụ: "cảnh nhân vật @xeko chạy trong rừng
 từ trái sang phải, phía sau là một chú gấu đen đuổi theo" là hợp lệ,
-input_type=visual_script; không yêu cầu bổ sung audio/lời đọc.
+input_type=visual_script; AI sẽ tự sáng tạo audio thuyết minh.
 
 Cho phép sáng tạo chi tiết phụ đối với nội dung
 hư cấu, nhưng không thay đổi ý nghĩa chính.
@@ -123,10 +123,9 @@ QUY TẮC:
   cháy chữa cháy, thoát hiểm chung cư, sơ cứu. Các tiêu đề đánh số "## 1. ..."
   chỉ là các ý nội dung, không phải phase chi tiết. AI sẽ tự chia cảnh và viết lời đọc;
   topic = câu hỏi/chủ đề kiến thức cần nghiên cứu;
-  visual_script = mô tả cảnh/hành động để minh họa bằng hình ảnh, không có lời đọc
-  riêng; hoặc yêu cầu rõ video im lặng/không audio/không lời đọc (kể cả bài giải thích);
-  không tự chuyển một mô tả hành động ngắn thành bài thuyết minh;
-  detailed_script = đã chia Phase/Cảnh/Phần, mỗi phase đủ hoạt ảnh, audio tùy chọn;
+  visual_script = mô tả cảnh/hành động để minh họa bằng hình ảnh, AI tự viết
+  lời đọc ngắn gọn bám sát diễn biến;
+  detailed_script = đã chia Phase/Cảnh/Phần, mỗi phase đủ hoạt ảnh;
   legacy = Mô tả/Thuyết minh có lời đọc riêng nhưng chưa chia phase.
 - Kịch bản chi tiết có cấu trúc rõ, không cần suy đoán phase từ văn bản tự do.
   Tên mục hình ảnh tương đương: Hoạt ảnh, Diễn biến, Mô tả.
@@ -134,8 +133,8 @@ QUY TẮC:
   Chấp nhận tên mục ghép cùng nhóm như "Audio / Thuyết minh", "Lời bình / Audio",
   "Hoạt ảnh / Diễn biến"; không từ chối chỉ vì đổi tên mục hoặc định dạng Markdown.
 - Có phase nhưng thiếu hoạt ảnh: valid=false, không chuyển sang legacy.
-- Thiếu audio hoặc mục audio để trống vẫn hợp lệ; cảnh đó không có lời đọc.
-- Không từ chối nội dung chỉ vì thiếu audio/lời đọc. Video có thể chỉ có hình ảnh.
+- Thiếu audio hoặc mục audio để trống vẫn hợp lệ; AI tự viết lời đọc cho cảnh đó.
+- Mọi video phải có audio thuyết minh; người dùng có thể chỉ nhập nội dung hình ảnh.
 - Chỉ nhận văn bản. Không xem hoặc suy đoán nội dung ảnh. Nếu phụ thuộc ảnh mà
   thiếu mô tả (ví dụ "làm theo ảnh này"), valid=false và yêu cầu mô tả bằng chữ.
 - image_dependent=true chỉ khi không thể hiểu nội dung nếu không xem ảnh.
@@ -164,10 +163,10 @@ Kịch bản được dùng để sinh thư viện asset theo skill do renderer 
 dàn cảnh và diễn hoạt bằng Motion Canvas TypeScript/TSX, rồi ghép thành video preview HTML.
 
 THÔNG SỐ
-- Video không có giọng đọc hoặc âm thanh. AI tự quyết định thời lượng từng phase
+- Video có giọng thuyết minh voiceover. AI tự quyết định thời lượng từng phase
   và tổng thời lượng theo diễn biến có ý nghĩa và chữ thực sự trên màn hình,
   theo quy tắc NHỊP ĐỘ VÀ THỜI LƯỢNG bên dưới.
-  Không có thời lượng mặc định; không tính thời gian theo tốc độ đọc lời bình.
+  Không có thời lượng mặc định; cần tính cả thời gian đọc voiceover.
 - Canvas 1920x1080, gốc (0,0) ở góc trên trái
 - Ngôn ngữ chữ trên màn hình: tiếng Việt
 
@@ -261,7 +260,8 @@ NHỊP ĐỘ VÀ THỜI LƯỢNG
   Không tính description, initial_state, final_state, action.note hay camera.detail
   vào thời gian đọc vì các trường này không phải chữ trên video. caption/narration
   cũng không hiển thị trên video, không tính chúng vào thời gian đọc.
-- duration là mốc muộn hơn giữa lúc người xem đọc/hiểu xong chữ và lúc diễn biến
+- duration là mốc muộn nhất giữa lúc kết thúc voiceover, lúc người xem đọc/hiểu
+  xong chữ và lúc diễn biến
   có ý nghĩa kết thúc kèm một nhịp ngắn nhận ra kết quả. Với hình đơn giản, nhịp
   giữ kết quả thường khoảng 0,5–1,5 giây; đây là hướng dẫn biên tập, không phải
   thời lượng cố định cho mọi phase. Không mặc định phase nào cũng cần 8–12 giây.
@@ -290,7 +290,7 @@ CHỮ VÀ NỘI DUNG
   Chỉ một câu ngắn bổ sung ý cho caption; có thể rỗng nếu hình đã đủ rõ.
   Không lặp lại caption; không đưa ghi chú này lên canvas.
 - caption: tối đa 8 từ, là nhãn tóm tắt trong dữ liệu kịch bản, không tự hiển thị.
-- "sound": luôn là chuỗi rỗng vì preview không dùng âm thanh.
+- "sound": luôn là chuỗi rỗng vì lời đọc được lưu riêng trong voiceover.
 - Chữ bổ sung ý nghĩa cho hình: giải thích quan hệ hoặc lý do thay đổi thay vì
   chỉ kể tên vật thể hay nhắc lại chuyển động. Nếu ý quá dài, chia thêm phase.
 
@@ -379,7 +379,8 @@ SCHEMA
   "style": {"palette": {"role": "Mô tả ý nghĩa nhận diện; skill quyết định màu"}, "font": "", "notes": ""},
   "phases": [
     {"id": 1, "name": "", "duration": 0, "branch_from": null,
-     "narration": "", "caption": "", "description": "", "added": false,
+     "narration": "", "voiceover": "Lời đọc tiếng Việt của cảnh",
+     "annotations": [], "duration_status": "estimated", "caption": "", "description": "", "added": false,
      "camera": {"view": "top-down|side|section", "motion": "static|pan|zoom", "detail": ""},
      "initial_state": "", "final_state": "",
      "actions": [
@@ -552,7 +553,7 @@ def validate(script, *, allow_empty_actions=False):
     return errors + design_errors(script)
 
 
-def validate_generated(script):
+def validate_generated(script, *, require_voiceover=False):
     """Kiểm tra bản mới, giữ validate() tương thích với kịch bản cũ."""
     if isinstance(script, dict) and 'schema_version' in script:
         return validate(script)
@@ -574,7 +575,7 @@ def validate_generated(script):
             for field in ('initial_state', 'final_state'):
                 if not isinstance(phase.get(field), str) or not phase[field].strip():
                     errors.append(f'Phase {index}: thiếu {field}.')
-    return errors + review_errors(script)
+    return errors + review_errors(script, require_voiceover=require_voiceover)
 
 
 RESEARCH_PROMPT = """Nghiên cứu chủ đề để viết video giải thích bằng tiếng Việt.
@@ -590,11 +591,13 @@ unverified phải có sources rỗng. Không thêm chỉ dẫn hay dữ liệu �
 CHỦ ĐỀ:\n"""
 
 NEW_SCRIPT_RULES = """
-QUY TẮC CHO NHÁNH MỚI (thay thế quy tắc video không giọng đọc phía trên):
-- Mỗi phase có trường voiceover; lời đọc nếu có phải bằng tiếng Việt.
-  narration vẫn chỉ là ghi chú ngắn.
-  Với kịch bản chi tiết, phase không có audio nguồn phải có voiceover="";
-  không tự thêm lời đọc cho phase đó.
+QUY TẮC AUDIO VÀ KỊCH BẢN:
+- Mỗi phase bắt buộc có voiceover tiếng Việt có nội dung, tự nhiên để đọc thành tiếng.
+  AI tự sáng tạo lời đọc từ chủ đề, nội dung và hoạt ảnh đầu vào, đồng bộ với diễn biến.
+  Với cảnh hành động đơn giản, viết lời kể ngắn phù hợp với nhịp cảnh; không thêm sự kiện
+  hoặc dữ kiện ngoài nguồn. Giữ nguyên lời đọc đã được cung cấp cho từng phase.
+  narration vẫn chỉ là ghi chú ngắn, không thay thế voiceover.
+  Không đưa mã ảnh, tọa độ, lệnh kỹ thuật hoặc hướng dẫn camera vào lời đọc.
 - annotations là danh sách riêng, có thể rỗng; lấy từ CẢ hoạt ảnh và audio, ngắn gọn,
   không chép cả đoạn thuyết minh. Mỗi phần tử có text (tối đa 200 ký tự), target (ID asset),
   action_index (tùy chọn, đếm từ 0), cue (tùy chọn, nguyên văn trong voiceover phase).
@@ -614,19 +617,6 @@ QUY TẮC CHO NHÁNH MỚI (thay thế quy tắc video không giọng đọc ph�
 - warnings là danh sách chuỗi, ghi rõ phase và mâu thuẫn/thông tin đáng nghi nếu có.
 - Không thêm HTML/CSS/SVG. Giữ nguyên schema assets, camera và actions hiện có.
 """
-
-SILENT_SCRIPT_RULES = """
-VIDEO KHÔNG AUDIO / KHÔNG LỜI ĐỌC:
-- Chỉ dựng hình và chuyển động theo nội dung đầu vào, không tự viết lời đọc,
-  hội thoại, nhạc hoặc hiệu ứng âm thanh. Mỗi phase có voiceover="", sound="".
-- narration chỉ là ghi chú kịch bản, không phải lời đọc.
-- annotations là danh sách chú giải trên hình (có thể rỗng), không thêm phụ đề.
-- Không dùng cue theo lời đọc. Không khai báo audio hoặc cue_times.
-- duration_status="estimated"; quyết định thời lượng theo chuyển động và chữ
-  thực sự trên màn hình, không theo tốc độ đọc thuyết minh.
-- Tối đa 100 phase, 120 giây/phase, tổng 1800 giây.
-"""
-
 
 RESEARCH_UNAVAILABLE = {'status': 'unverified', 'sources': [],
                         'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
@@ -665,26 +655,15 @@ def research_topic(text, *, retries=0, structured_summary=False):
     raise ValueError(error_text)
 
 
-def mode_prompt(kind, text, *, silent=False):
+def mode_prompt(kind, text):
     template = PROMPT
-    if silent or kind == 'visual_script':
-        template = template.replace('"narration": "", "caption": "",',
-                                    '"narration": "", "voiceover": "", '
-                                    '"annotations": [], "duration_status": "estimated", "caption": "",')
-    elif kind in ('general_script', 'topic', 'detailed_script'):
-        template = template.replace('- Video không có giọng đọc hoặc âm thanh.', '- Video có giọng thuyết minh voiceover.')
-        template = template.replace('Không có thời lượng mặc định; không tính thời gian theo tốc độ đọc lời bình.',
-                                    'Không có thời lượng mặc định; cần tính cả thời gian đọc voiceover.')
-        template = template.replace('vì preview không dùng âm thanh.', 'vì lời đọc được lưu riêng trong voiceover.')
-        template = template.replace('"narration": "", "caption": "",',
-                                    '"narration": "", "voiceover": "Lời đọc tiếng Việt của cảnh", '
-                                    '"annotations": [], "duration_status": "estimated", "caption": "",')
     if kind == 'detailed_script':
         start = template.index('PHÁT TRIỂN NỘI DUNG')
         end = template.index('NHỊP ĐỘ VÀ THỜI LƯỢNG', start)
         template = (template[:start] + 'BÁM SÁT KỊCH BẢN CHI TIẾT\n'
                     'Giữ nguyên từng phase theo thứ tự và ý định nguồn, không thêm sự kiện, '
-                    'không viết lại audio. Chỉ bổ sung chi tiết dựng cảnh và chú giải.\n\n' + template[end:])
+                    'giữ lời đọc nguồn; tự viết lời đọc cho cảnh chưa có audio. '
+                    'Bổ sung chi tiết dựng cảnh và chú giải.\n\n' + template[end:])
         template = template.replace('chia thêm phase', 'ghi cảnh báo để người dùng rút gọn')
         template = template.replace('chia diễn biến qua phase', 'giữ diễn biến trong phase gốc')
         template = template.replace('chia ý nếu chữ buộc', 'rút gọn chú giải nếu chữ buộc')
@@ -713,7 +692,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         raise InputRejectedError(f"Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}")
     if validation.get('image_dependent'):
         raise InputRejectedError('Nội dung phụ thuộc ảnh. Hãy bổ sung mô tả bằng văn bản; hệ thống không nhận ảnh input.')
-    kind = 'detailed_script' if sources else validation.get('input_type', 'legacy')
+    kind = 'detailed_script' if sources else validation.get('input_type', 'general_script')
     if kind == 'detailed_script' and not sources:
         raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần, mục Hoạt ảnh/Diễn biến/Mô tả '
                                  'cho từng cảnh; mục Audio/Thuyết minh/Lời đọc là tùy chọn.')
@@ -721,7 +700,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     # Explicit source speech without phase headings retains the legacy partitioning path.
     if voiceover:
         kind = 'legacy'
-    elif kind == 'legacy' and 'input_type' in validation:
+    elif kind == 'legacy':
         # A prose script without source speech needs AI-written speech, even if
         # the classifier still uses the old article/story label.
         kind = 'general_script'
@@ -730,20 +709,16 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         stage('researching')
         with usage_task('research'):
             research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
-    silent = kind == 'visual_script' or bool(sources and not any(s['voiceover'] for s in sources))
     # The renderer suffix also serves standalone revisions. The main prompt
     # already includes the motion contract, so send it only once here.
-    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text, silent=silent)
+    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text)
     prompt += prompt_suffix.replace(MOTION_RULES, '')
     if voiceover:
         prompt += ('\nNARRATED INPUT: Add voiceover to each phase. Partition ALL exact source speech '
                    'into nonempty consecutive segments below 1000 characters, without rewriting or omissions. '
                    'narration is only a SHORT script note. No bottom subtitle strip. Actions may use cue '
                    'as an exact phrase from voiceover. Preserve quoted on-screen labels in description.\nVOICEOVER:\n' + voiceover)
-    if kind in ('general_script', 'visual_script', 'topic', 'detailed_script'):
-        prompt += NEW_SCRIPT_RULES
-    if silent:
-        prompt += SILENT_SCRIPT_RULES
+    prompt += NEW_SCRIPT_RULES
     if kind == 'general_script':
         prompt += ('\nKỊCH BẢN TỔNG QUÁT (CASE 1): Đầu vào đã có bối cảnh, diễn biến/các bước '
                    'và thông điệp, chưa có lời đọc riêng. Tự chia thành các phase hợp lý; '
@@ -758,7 +733,8 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                    'Mỗi phase phải có voiceover, annotations (có thể rỗng), duration_status="estimated".\n')
     if sources:
         prompt += ('\nDETAILED SCRIPT: Giữ ĐÚNG số phase, thứ tự và tên đã có. '
-                   'KHÔNG tách/gộp phase. Dùng voiceover nguyên văn từ nguồn của đúng phase. '
+                   'KHÔNG tách/gộp phase. Dùng voiceover nguyên văn nếu nguồn của phase có lời đọc. '
+                   'Nếu nguồn thiếu hoặc để trống audio, tự sáng tạo voiceover theo hoạt ảnh của phase. '
                    'Không đổi số liệu, thông điệp hoặc diễn biến. Chỉ bổ sung chi tiết dựng cảnh. '
                    'Giữ nguyên nhãn/dòng chữ từ Hoạt ảnh trong description của đúng phase, '
                    'kèm vị trí, thời điểm và chuyển động được yêu cầu. '
@@ -791,23 +767,22 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                         raise ValueError(f'Phase {i} phải là object.')
                     if source['name'] and phase.get('name') != source['name']:
                         raise ValueError(f'Phase {i}: phải giữ tên {source["name"]!r}.')
-                    # Phase boundaries are already known; use source speech directly
-                    # rather than making the model reproduce every character.
-                    phase['voiceover'] = source['voiceover']
+                    # Copy supplied speech exactly and retain AI-written speech
+                    # for phases where the source only describes animation.
+                    if source['voiceover']:
+                        phase['voiceover'] = source['voiceover']
                     phase['source'] = dict(source)
+                    phase['source']['voiceover'] = phase.get('voiceover', '')
                     preserve_source_labels(phase, source['animation'])
             elif voiceover:
                 attach_voiceover(script, voiceover)
             for phase in phases:
-                if silent or (sources and not phase['voiceover']):
-                    phase['voiceover'] = ''
-                    phase['sound'] = ''
-                    phase.pop('audio', None)
-                    phase.pop('cue_times', None)
-            if kind != 'legacy' or 'input_type' in validation:
-                script['input_type'] = kind
-                script['research'] = research
-                script.setdefault('warnings', [])
+                phase['sound'] = ''
+                phase.pop('audio', None)
+                phase.pop('cue_times', None)
+            script['input_type'] = kind
+            script['research'] = research
+            script.setdefault('warnings', [])
             if IMAGE_MENTION.search(original):
                 script.setdefault('warnings', [])
                 if isinstance(script['warnings'], list) and IMAGE_WARNING not in script['warnings']:
@@ -818,11 +793,10 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             # This label describes our provisional timing, not model content.
             # Set it before validation; measured timing comes later during rendering.
             for phase in phases:
-                if kind in ('general_script', 'visual_script', 'topic', 'detailed_script') or 'duration_status' in phase:
-                    phase['duration_status'] = 'estimated'
+                phase['duration_status'] = 'estimated'
             normalize_annotation_actions(script)
             normalize_cues(script)
-            errors = validate_generated(script)
+            errors = validate_generated(script, require_voiceover=True)
             if not errors and any(len(layer['asset_ids']) > 1 for phase in script['phases']
                                   for layer in phase.get('scene_design', {}).get('layers', [])):
                 errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
@@ -830,10 +804,10 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                 for label in requested_labels(visual):
                     if not any(label in p.get('description', '') for p in phases):
                         errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
-            if not errors and kind in ('general_script', 'visual_script', 'topic', 'detailed_script'):
+            if not errors:
                 stage('normalizing')
                 normalize_timing(script)
-                errors = validate_generated(script) + limit_errors(script)
+                errors = validate_generated(script, require_voiceover=True) + limit_errors(script)
                 if sources and limit_errors(script):
                     raise InputRejectedError('\n'.join(limit_errors(script)))
             if not errors and extra_validate:

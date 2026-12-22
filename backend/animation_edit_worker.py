@@ -25,6 +25,7 @@ from motion_policy import motion_checks
 from png_assets import PNGAssetLibrary, embedded_assets, image_specs, normalize_assets
 from render_style import code_only_script
 from scene_design import shot_keys
+from asset_review import review_specs
 from token_usage import collect_usage, phase_usage
 from .graphics import completed_snapshot
 from .narration import prepare_narration
@@ -70,13 +71,16 @@ Use intent clarify with one Vietnamese question when the target is ambiguous. Ot
 Each phases entry carries an instruction for its scene source and only changed screenplay fields. Include every direct and indirect
 phase, including phases sharing a changed subject, intentional shot continuity and branch_from links. Preserve phase IDs and
 order. Preserve title, unrelated narration/audio, timing, actions, composition and style unless explicitly affected.
+Keep a nonempty spoken voiceover for every narrated phase; adapt its wording to the updated scene when needed.
 Update the detailed visual description before generating replacement artwork. Describe the model's appearance, proportions
 and required views. Update phase descriptions where they describe the changed subject. When using an attachment, assign
 its exact ID in the target asset's referenceImageIds. The attachment is
 an appearance reference, not a scene layer. Use render_mode png for newly illustrated assets and code for native text/shapes.
 For an existing rendered character kit preserve its kit ID and change its character_media cues when changing poses or motions.
 When removing a subject update actions, character_media, and scene_design layers that reference it. For changes to literal
-display text include textChecks (present or absent) as applicable. Camera cuts and deliberate transitions are valid.'''
+display text include textChecks (present or absent) as applicable. Camera cuts and deliberate transitions are valid.
+Keep an existing layer's image_variant when its PNG can be reused. Assign a new variant and describe its drawing requirements
+if a phase needs a genuinely different view, scenery or baked lighting.'''
 
 
 def png_attachments(directory, rows):
@@ -133,6 +137,8 @@ def prepare_candidate(original, plan, attachment_ids, context):
         if 'duration' in row.fields and phase.get('audio') and row.fields.get('voiceover', old_voiceover) == old_voiceover:
             raise ValueError('Đoạn có thuyết minh dùng thời lượng của tệp lời đọc.')
         phase.update(row.fields)
+        if old_voiceover and (not isinstance(phase.get('voiceover'), str) or not phase['voiceover'].strip()):
+            raise ValueError(f'Đoạn {row.id} cần giữ lời thuyết minh có nội dung.')
         if phase.get('voiceover') != old_voiceover:
             phase.pop('audio', None)
         if any(check.time is not None and check.time > phase['duration'] for check in row.textChecks):
@@ -352,7 +358,7 @@ def execute(directory, emit, request=None):
             script['total_duration'] = math.fsum(p['duration'] for p in script['phases'])
         emit(stage='images')
         redraw = {row.id for row in plan.assets if row.referenceImageIds}
-        needs_assets = bool(plan.assets or image_specs(script) != image_specs(original) or
+        needs_assets = bool(plan.assets or review_specs(source, script) != review_specs(source, original) or
             any(p.get('character_media', []) != old.get('character_media', []) for p, old in zip(script['phases'], original['phases'])))
         assets = old_assets
         if needs_assets:

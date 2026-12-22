@@ -307,12 +307,12 @@ thư mục `<id>` tiếp tục hoạt động. Giao diện theo dõi tiến đ�
 chú giải, cảnh báo và nguồn do model trả về. Nguồn này chưa được hệ thống xác
 minh độc lập. Bước tạo kịch bản vẫn dùng chung logic độc lập với phong cách; pipeline dùng phong cách đã chọn cho các bước đồ họa sau đó.
 
-Mô tả cảnh hoặc hành động có thể tạo video không audio (`visual_script`), ví dụ
+Video tạo từ nội dung đầu vào luôn có audio thuyết minh. Với mô tả cảnh hoặc hành động (`visual_script`), ví dụ
 “cảnh nhân vật @xeko chạy trong rừng từ trái sang phải, phía sau là một chú gấu
-đen đuổi theo”. Có thể ghi rõ “không audio/không lời đọc” để tạo video im lặng.
-Kịch bản chi tiết vẫn cần mục Hoạt ảnh/Diễn biến/Mô tả cho từng cảnh; mục Audio
-là tùy chọn và có thể để trống. Cảnh không có lời đọc giữ `voiceover=""`, không
-tạo giọng bằng VieNeu, và tính thời lượng theo hoạt ảnh cùng chữ trên màn hình.
+đen đuổi theo”, AI tự viết lời kể phù hợp với diễn biến. Kịch bản chi tiết vẫn cần
+mục Hoạt ảnh/Diễn biến/Mô tả cho từng cảnh; nếu chưa nhập Audio, AI tự viết lời đọc.
+Lời đọc có sẵn được giữ nguyên. Mỗi cảnh phải có `voiceover` chứa nội dung hợp lệ
+để VieNeu tạo WAV và đồng bộ thời lượng hoạt ảnh theo lời đọc thực tế.
 
 Cấu hình dịch vụ văn bản trong `.env` hoặc biến môi trường:
 

@@ -94,7 +94,7 @@ def safe_source_url(value):
         return False
 
 
-def review_errors(script):
+def review_errors(script, *, require_voiceover=False):
     """Optional metadata stays readable in legacy JSON; new metadata is checked."""
     errors = []
     kind = script.get('input_type')
@@ -127,15 +127,14 @@ def review_errors(script):
     for index, phase in enumerate(script.get('phases', []) if isinstance(script.get('phases'), list) else [], 1):
         if not isinstance(phase, dict):
             continue
-        if kind in ('general_script', 'visual_script', 'topic', 'detailed_script'):
+        if require_voiceover or kind in ('general_script', 'visual_script', 'topic', 'detailed_script'):
             speech = phase.get('voiceover')
+            needs_speech = require_voiceover or kind in ('general_script', 'topic')
             if (not isinstance(speech, str) or len(speech) > 10000
-                    or (kind in ('general_script', 'topic') and not speech.strip())):
-                requirement = ('cần voiceover có nội dung' if kind in ('general_script', 'topic')
+                    or (needs_speech and not speech.strip())):
+                requirement = ('cần voiceover có nội dung' if needs_speech
                                else 'voiceover phải là chuỗi (có thể rỗng)')
                 errors.append(f'Phase {index}: {requirement}, tối đa 10.000 ký tự.')
-            if kind == 'visual_script' and isinstance(speech, str) and speech.strip():
-                errors.append(f'Phase {index}: video không audio cần voiceover rỗng.')
             if 'annotations' not in phase:
                 errors.append(f'Phase {index}: cần annotations (có thể rỗng).')
             if phase.get('duration_status') != 'estimated':
@@ -236,20 +235,18 @@ def limit_errors(script):
 
 
 def split_input(text):
-    marker = re.compile(r'(?im)^\s*(?:\*\*)?(Mô tả|Thuyết minh)\s*:(?:\*\*)?[ \t]*')
-    matches = list(marker.finditer(text))
-    if not any(m[1].casefold() == 'thuyết minh' for m in matches):
+    matches = list(SECTION.finditer(text))
+    if not any(m.group('voiceover') for m in matches):
         return text, ''
     visual = [text[:matches[0].start()].strip()]
     voices = []
     for index, match in enumerate(matches):
         section = text[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(text)].strip()
-        if match[1].casefold() == 'thuyết minh':
+        if match.group('voiceover'):
             if len(section) >= 2 and (section[0], section[-1]) in [('"', '"'), ('“', '”')]:
                 section = section[1:-1]
-            if not section.strip():
-                raise ValueError('Phần Thuyết minh đang trống.')
-            voices.append(section)
+            if section.strip():
+                voices.append(section)
         else:
             visual.append(section)
     return '\n\n'.join(s for s in visual if s), '\n\n'.join(voices)
