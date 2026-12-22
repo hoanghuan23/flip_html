@@ -122,6 +122,8 @@ describe("category style configuration", () => {
     expect(imported.styleId).toBe("cartoon");
     expect(imported.scenes).toEqual([scene]);
     expect(parseDraft({ ...p, categoryId: "all_styles", styleId: "flat" }).styleId).toBe("flat");
+    expect(parseDraft({ ...p, categoryId: "education_entertainment", styleId: "art-svg", scenes: [scene] }))
+      .toMatchObject({ categoryId: "all_styles", styleId: "art-svg", scenes: [scene] });
   });
 });
 describe("video API boundary", () => {

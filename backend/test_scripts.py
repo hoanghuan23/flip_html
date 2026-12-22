@@ -176,6 +176,30 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(saved['assets'][0]['render_mode'], 'png')
                 self.assertEqual(saved['phases'][0]['character_media'], correct['phases'][0]['character_media'])
 
+    def test_single_jump_split_into_cues_is_replanned_as_one_motion(self):
+        templates, _, correct = self.prepare_character_script()
+        (self.root / 'input.txt').write_text(
+            '@xeko chùng gối, bật nhảy qua một vật rồi tiếp đất.', encoding='utf-8')
+        phase = correct['phases'][0]
+        phase['actions'][0].update(start=1, end=5, motion='articulated',
+                                   via=[{'x': 690, 'y': 220}, {'x': 915, 'y': 228}])
+        phase['character_media'][0].update(start=1, end=5,
+            description='Chùng gối, bật lên, bay qua vật cản rồi tiếp đất.')
+        broken = copy.deepcopy(correct)
+        cue = phase['character_media'][0]
+        broken['phases'][0]['character_media'] = [
+            {**cue, 'start': i, 'end': i + 1, 'description': beat}
+            for i, beat in enumerate(('Chùng gối', 'Bật lên', 'Qua vật cản', 'Tiếp đất'), 1)]
+        with patch('character_media.TEMPLATES', templates), patch.object(
+                planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(correct)]) as call:
+            events = self.run_events()
+        self.assertEqual(events[-1], {'status': 'succeeded'})
+        self.assertEqual(call.call_count, 3)
+        self.assertIn('gom các nhịp', call.call_args.args[0])
+        saved = json.loads((self.root / 'kich_ban.json').read_text(encoding='utf-8'))
+        self.assertEqual(saved['phases'][0]['character_media'], [cue])
+        self.assertEqual(saved['phases'][0]['actions'][0]['via'], phase['actions'][0]['via'])
+
     def test_unlinked_character_exhausts_repairs_without_saving_script(self):
         templates, _, broken = self.prepare_character_script()
         broken['assets'][0]['name'] = 'Nhân vật chạy'

@@ -150,8 +150,9 @@ Its default key is subject:EXACT_ASSET_ID. Position is the image centre in
 Motion Canvas coordinates. Never draw or assemble this character from parts.
 For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
-KitMedia root concurrently when the character travels; the supplied GIF provides
-the body movement. Use the existing GIF as one moving character layer; do not
+KitMedia root concurrently when the character travels. Intermediate action beats
+may change the root path or effects while the same GIF keeps playing. Use the
+existing GIF as one moving character layer; do not
 select PNG frames, slice a sprite sheet or animate individual body parts.
 GIF playback is tied to the scene timeline and seekable.
 For a locked shot preserve the preceding KitMedia height and root position for

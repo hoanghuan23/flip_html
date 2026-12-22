@@ -143,6 +143,8 @@ class StudioTests(unittest.TestCase):
 
     def test_save_registers_usable_style_thumbnail_and_is_idempotent(self):
         draft = self.complete(self.create())
+        self.assertEqual(draft['categoryId'], 'all_styles')
+        self.manager.update(draft['id'], categoryId='education_entertainment')
         result = self.save(draft)
         entry = result['style']
         folder = self.styles / entry['id']
@@ -153,9 +155,9 @@ class StudioTests(unittest.TestCase):
         context = render_style.load_render_context(entry['id'], 'education_entertainment')
         self.assertEqual(context['asset_mode'], 'mixed')
         self.assertEqual(context['style_revision'], 1)
-        for category in result['config']['categories']:
-            if category['id'] in ('all_styles', 'education_entertainment'):
-                self.assertEqual(category['allowed_styles'].count(entry['id']), 1)
+        category, = result['config']['categories']
+        self.assertEqual(category['id'], 'all_styles')
+        self.assertEqual(category['allowed_styles'].count(entry['id']), 1)
         self.assertEqual(self.save(draft)['style'], entry)
         self.assertEqual(len(list(self.styles.iterdir())), 1)
         reopened = self.create(sourceStyleId=entry['id'])

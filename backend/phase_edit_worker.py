@@ -124,7 +124,7 @@ Return ONLY JSON conforming to the supplied schema, no markdown.
 
 def prepare_edit(script, index, plan, text, style_id, assets=()):
     """Validate a fresh candidate before generating images or touching a snapshot."""
-    from character_media import bind_script, validate_cues
+    from character_media import bind_script, validate_cues, validate_motion_cues
     candidate = copy.deepcopy(script)
     phase = candidate['phases'][index - 1]
     asset_ids = []
@@ -182,6 +182,8 @@ def prepare_edit(script, index, plan, text, style_id, assets=()):
         from scene_design import phase_layers
         phase['render_plan'] = phase_layers(candidate, phase)
     validate_cues(candidate)
+    if plan.actions is not None or plan.characterMedia is not None:
+        validate_motion_cues(candidate, phases=[phase])
     return candidate, asset_ids
 
 
@@ -320,8 +322,8 @@ def execute(directory, emit, request=None):
                       'conversation': conversation,
                       'attachedImageOrder': ['current-preview']}
     prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
-    from character_media import script_prompt
-    prompt += script_prompt(last['text'], context['id'])
+    from character_media import KIT_ACTION_RULES, script_prompt
+    prompt += script_prompt(last['text'], context['id']) or KIT_ACTION_RULES
     from character_media import mentions, plain
     named_kits = mentions(last['text'], context['id'])
     feedback = ''

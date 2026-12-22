@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, cancelVideoJob, createVideoJob, getVideoJob, scriptStages, uploadImage } from "./services";
 import { useStudio } from "./store";
+import { restoreCategory } from "./styleConfig";
 import { usesRevisedScript, type ProjectDraft, type VideoJob } from "./types";
 import { videoUsage } from "./videoUsage";
 
@@ -108,7 +109,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
   }, [pendingKey, dispatch, notify]);
 
   const job = current.videoJobId ? jobs[current.videoJobId] : undefined;
-  const canRetry = job?.status === "failed" && job.styleId === current.styleId && job.categoryId === current.categoryId &&
+  const canRetry = job?.status === "failed" && job.styleId === current.styleId && restoreCategory(job.categoryId) === current.categoryId &&
     (!job.request || job.request.content === current.sourceContent);
   const queued = job?.status === "queued";
   const isStopping = stoppingIds.includes(current.id);

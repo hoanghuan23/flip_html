@@ -1,5 +1,5 @@
 import {scriptSourceSignature, type ProjectDraft} from "./types";
-import {styleRevision} from "./styleConfig";
+import {restoreCategory, styleRevision} from "./styleConfig";
 
 /** Signatures describe inputs; JSON formatting/key order does not change them. */
 export function previewMatchesSource(project: ProjectDraft, snapshot = project.snapshot): boolean {
@@ -8,7 +8,7 @@ export function previewMatchesSource(project: ProjectDraft, snapshot = project.s
     const source = JSON.parse(snapshot.sourceSignature);
     return !!source && typeof source === "object" && !Array.isArray(source) &&
       source.projectId === project.id && source.scriptId === project.scriptId &&
-      source.categoryId === project.categoryId && source.styleId === project.styleId;
+      restoreCategory(source.categoryId) === project.categoryId && source.styleId === project.styleId;
   } catch {
     return false;
   }

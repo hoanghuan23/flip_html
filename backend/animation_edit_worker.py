@@ -19,7 +19,7 @@ import motion_canvas_motion as mc
 from render_engines import engine_for_context
 import plant_kurzge as planner
 from asset_review import load_review_images
-from character_media import load_media, validate_cues
+from character_media import KIT_ACTION_RULES, load_media, validate_cues, validate_motion_cues
 from generate_kurzge import write_index
 from motion_policy import motion_checks
 from png_assets import PNGAssetLibrary, embedded_assets, image_specs, normalize_assets
@@ -153,6 +153,8 @@ def prepare_candidate(original, plan, attachment_ids, context):
     if errors:
         raise ValueError('; '.join(errors))
     validate_cues(candidate)
+    validate_motion_cues(candidate, phases=[by_id[row.id] for row in plan.phases
+                                           if row.fields.keys() & {'actions', 'character_media'}])
     project_script(candidate)
     redraw = {row.id for row in plan.assets if row.referenceImageIds}
     if redraw:
@@ -165,7 +167,7 @@ def prepare_candidate(original, plan, attachment_ids, context):
 
 def plan_edit(job, original, context, sources, assets, attachments, request):
     max_source = min(16000, 120000 // len(sources))
-    prompt = PLAN_RULES + engine_for_context(context).SCRIPT_RULES + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
+    prompt = PLAN_RULES + KIT_ACTION_RULES + engine_for_context(context).SCRIPT_RULES + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
         'instruction': job['instruction'], 'script': original,
         'style': context['preset'], 'attachmentOrder': list(attachments),
         'renderedAssets': [{k: row[k] for k in ('id', 'assetId', 'phase_ids', 'pose', 'display_size') if k in row}
