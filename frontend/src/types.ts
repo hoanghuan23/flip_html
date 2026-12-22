@@ -111,7 +111,8 @@ export interface PreviewSnapshot {
   duration: number;
   width: number;
   height: number;
-  phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number} }[];
+  phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number};
+    fallback?: "limited_motion" | "storyboard" }[];
   sourceSignature: string;
   scriptId?: string;
   categoryId?: CategoryId;
@@ -167,6 +168,8 @@ export interface RenderJob {
 }
 export interface VideoJob {
   id: string;
+  updatedAt?: string;
+  request?: { content: string };
   projectId: string;
   categoryId: CategoryId;
   styleId: StyleId;

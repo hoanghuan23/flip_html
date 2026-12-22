@@ -136,7 +136,7 @@ class VideoJobManager(ScriptJobManager):
             if job['status'] not in ACTIVE:
                 return job
             self.stop_event.wait(.25)
-        raise RuntimeError('Máy chủ đã dừng. Bấm Tạo để tiếp tục video.')
+        raise RuntimeError('Máy chủ đã dừng. Bấm Tạo lại để tiếp tục video.')
 
     def run(self, job_id):
         try:
@@ -191,7 +191,7 @@ class VideoJobManager(ScriptJobManager):
                 raise RuntimeError(export.get('error') or 'Không thể xuất video MP4.')
             self.update(job_id, status='succeeded', stage='completed', error=None)
         except Exception as error:
-            self.update(job_id, status='failed', error=str(error) or 'Không thể hoàn tất video. Bấm Tạo để thử lại.')
+            self.update(job_id, status='failed', error=str(error) or 'Không thể hoàn tất video. Bấm Tạo lại để tiếp tục.')
 
     def close(self):
         self.stop_event.set()

@@ -220,7 +220,7 @@ class ContactTests(unittest.TestCase):
         folder = Path(payload['reviewDir'])
         folder.mkdir(parents=True, exist_ok=True)
         frames = []
-        for t in payload['contactTimes']:
+        for t in payload.get('contactTimes', []):
             path = folder / f'frame-{t}.png'
             path.write_bytes(png('green'))
             frames.append({'t': t, 'file': str(path.relative_to(self.root))})
@@ -249,12 +249,14 @@ class ContactTests(unittest.TestCase):
         self.build(request)
         self.assertEqual(request.call_count, 5)
 
-    def test_three_rejections_block_publication(self):
-        request = Mock(side_effect=[MEASURED] + ['{"code":"low"}', FAIL]*3)
-        with self.assertRaisesRegex(ValueError, 'Raise elbow 90px'):
-            self.build(request)
-        self.assertFalse((self.root / 'phase_1.html').exists())
-        self.assertTrue((self.root / 'checks/phase_1/attempt_3/contacts.json').exists())
+    def test_contact_rejections_use_storyboard_instead_of_publishing_rejected_composite(self):
+        request = Mock(side_effect=[MEASURED] + ['{"code":"low"}', FAIL]*4)
+        self.build(request)
+        self.assertTrue((self.root / 'phase_1.html').exists())
+        self.assertTrue((self.root / 'checks/phase_1/attempt_4/contacts.json').exists())
+        report = json.loads((self.root / 'phase_1.check.json').read_text())
+        self.assertEqual(report['renderDecisions']['fallback']['kind'], 'storyboard')
+        self.assertNotIn('contactReviews', report)
 
     def test_late_motion_is_reviewed_even_when_first_board_passes(self):
         self.cue.update(start=0, end=6)

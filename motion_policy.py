@@ -29,6 +29,10 @@ rotation, "expression" for expression-only poses, "presentation" for editorial r
 An expression-only PNG swap may use a short dissolve; it cannot stand in for a
 physical action.
 Do not add story events or change measured timing to demonstrate these rules.
+When a subject explicitly stays in the same physical state, keep its pose for
+that interval using the initial state and description. Do not plan a morph made
+of two descriptions of the same held pose. Plan the following physical change
+as a separate action that starts when the subject begins to move.
 '''
 
 

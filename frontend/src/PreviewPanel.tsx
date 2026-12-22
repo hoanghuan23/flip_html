@@ -131,6 +131,11 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bản preview này thuộc phiên bản trước. Bấm “Tạo” ở mục 2 để cập nhật.</span>
       </div>}
+      {snapshot?.phases.some(item => item.fallback) && <div className={s.warning}>
+        <AlertCircle size={17} />
+        <span>Các cảnh {snapshot.phases.flatMap((item, index) => item.fallback ? [index + 1] : []).join(", ")} dùng
+          chuyển động giản lược hoặc ảnh minh họa để video có thể xuất đầy đủ.</span>
+      </div>}
       {animationEditControl && <div className={s.animationEditToolbar}>{animationEditControl}</div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>
@@ -145,7 +150,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
               className={`${s.phaseButton} ${phaseIndex === index ? s.activePhase : ""}`}
               aria-pressed={phaseIndex === index} onClick={() => choosePhase(index)}>
               <div className={s.phaseThumb}><Film size={24} /><span>{String(index + 1).padStart(2, "0")}</span></div>
-              <div><strong>Phase {index + 1}</strong><small>{item.name}</small><span>{Number(item.duration.toFixed(2))}s</span></div>
+              <div><strong>Phase {index + 1}</strong><small>{item.name}</small><span>{Number(item.duration.toFixed(2))}s</span>
+                {item.fallback && <small>{item.fallback === "storyboard" ? "Cảnh minh họa" : "Chuyển động giản lược"}</small>}
+              </div>
               {phaseIndex === index && <span className={s.phaseDot} />}
             </button>)}
           </div>

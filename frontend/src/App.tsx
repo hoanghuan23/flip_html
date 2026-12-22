@@ -246,6 +246,7 @@ export default function App() {
           onChange={(styleId) => patch({ styleId, ...(styleId !== project.styleId ? { tokenUsage: { script: project.tokenUsage?.script } } : {}) })}
           busy={video.busy}
           stopping={video.stopping}
+          canRetry={video.canRetry}
           locked={revisions.busy || editing || (exporting.busy && !video.busy)}
           canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !editing && !exporting.busy}
           hasScript={!!project.scriptId}

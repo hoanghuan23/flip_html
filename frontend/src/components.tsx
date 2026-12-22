@@ -178,6 +178,7 @@ export function StylePicker({
   referenceImages = [],
   usage,
   stopping = false,
+  canRetry = false,
   locked = false,
 }: {
   projectId: string;
@@ -198,6 +199,7 @@ export function StylePicker({
   referenceImages?: ReferenceImage[];
   usage?: TokenUsage;
   stopping?: boolean;
+  canRetry?: boolean;
 }) {
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingStyleId, setEditingStyleId] = useState<string>();
@@ -289,7 +291,7 @@ export function StylePicker({
           title={busy ? "Dừng tác vụ tạo video đang chạy" : undefined}
         >
           {busy ? <Square size={17} /> : <Sparkles size={17} />}
-          {stopping ? "Đang dừng…" : busy ? "Dừng" : "Tạo"}
+          {stopping ? "Đang dừng…" : busy ? "Dừng" : canRetry ? "Tạo lại" : "Tạo"}
         </button>
       </div>
     </section>

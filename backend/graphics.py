@@ -141,8 +141,11 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
         page = (output / filename).read_text(encoding='utf-8')
+        report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
+        fallback = report.get('renderDecisions', {}).get('fallback', {}).get('kind')
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
-                     'url': f"/api/previews/{job['id']}/{filename}"})
+                     'url': f"/api/previews/{job['id']}/{filename}",
+                     **({'fallback': fallback} if fallback in ('limited_motion', 'storyboard') else {})})
     from .narration import probe_audio
     for phase, row in zip(phases, rows):
         if phase.get('voiceover') and not phase.get('audio'):
@@ -334,7 +337,8 @@ class GraphicsJobManager(ScriptJobManager):
                         self.state.save_call(job_id, event['usageCall'])
                     if isinstance(event.get('tokenUsage'), dict):
                         self.update(job_id, tokenUsage=event['tokenUsage'])
-                    if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases', 'compiling', 'checking', 'stills'):
+                    if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases',
+                                              'compiling', 'checking', 'repairing', 'fallback', 'stills'):
                         result = {}
                         if event['stage'] == 'phases' and event.get('completed', 0) > 0:
                             metadata = json.loads((output / 'assets.meta.json').read_text(encoding='utf-8'))

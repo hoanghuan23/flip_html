@@ -9,13 +9,17 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from urllib.error import HTTPError, URLError
 import contact_alignment as contacts
 from motion_policy import MOTION_RULES, motion_checks
+from scene_fallback import storyboard
 from scene_logic import REAL_WORLD_RULES
 
 ROOT = Path(__file__).resolve().parent
 ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
+SCENE_ATTEMPTS = 3
+RECOVERY_ATTEMPT = SCENE_ATTEMPTS + 1
 SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
 and render_reason explaining the choice for that specific subject's detail and motion.
 For @named kit characters use render_mode png and animation_mode kit_media.
@@ -44,7 +48,7 @@ def digest(value):
 
 
 def runtime_fingerprint():
-    sources = [Path(__file__), ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
+    sources = [Path(__file__), ROOT / 'scene_fallback.py', ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
@@ -249,8 +253,18 @@ def scene_page(phase, bundle, fingerprint, *, version=VERSION):
             'window.previewReady.then(window.__motionResolve,window.__motionReject);</script></body></html>')
 
 
+class SceneCheckError(ValueError):
+    def __init__(self, renderer, report):
+        errors = report.get('errors') or ['Browser check failed']
+        super().__init__(renderer + ': ' + '; '.join(errors))
+        failed = [check for check in report.get('motionReports', []) if not check['passed']]
+        # A render can be retained only if every error concerns motion. Browser,
+        # layout and seeking failures still require a replacement scene.
+        self.failed_motion = failed if set(errors) == {check['error'] for check in failed} else []
+
+
 def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
-               contact_plan=None, request=None, screenshot_time=None, renderer=VERSION):
+               contact_plan=None, request=None, screenshot_time=None, sample_times=(), renderer=VERSION):
     masked = sorted({'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', [])
                      if m['occlusions']})
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
@@ -258,6 +272,7 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
                                'renderer': renderer,
                                'motionChecks': motion or [],
                                'textChecks': list(text_checks),
+                               'sampleTimes': list(sample_times),
                                **({'contactTimes': contact_plan['times']} if contact_plan else {}),
                                **({'inspectionTargets': masked} if masked else {}),
                                **({'reviewDir': str(review_dir)} if review_dir else {}),
@@ -266,7 +281,7 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
         if review_dir:
             Path(review_dir).mkdir(parents=True, exist_ok=True)
             (Path(review_dir) / 'failed.check.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
-        raise ValueError(renderer + ': ' + '; '.join(result.get('errors', ['Browser check failed'])))
+        raise SceneCheckError(renderer, result)
     if contact_plan:
         contacts.review(output, Path(review_dir), contact_plan, result, request)
     return result
@@ -372,9 +387,128 @@ def validate_published(output, script, fingerprint, context, completed=None, *, 
         check_phase(output, index, phase, fingerprint)
 
 
+def repair_prompt_signature(prompt):
+    # The phase and the inputs above it stay comparable across runtime upgrades.
+    # The preceding scene's source and the renderer instructions can change.
+    marker = re.search(r'\nCURRENT PHASE \([^\n]*\):\n(?=\{)', prompt)
+    if marker:
+        body = prompt[marker.end():]
+        _, end = json.JSONDecoder().raw_decode(body)
+        return digest([prompt[:marker.start()], body[:end]])
+    return digest(prompt)
+
+
+def previous_scene_error(output, index, signature, old_prompt):
+    checkpoint = output / 'prompts' / f'phase_{index}_repair.json'
+    if checkpoint.is_file():
+        try:
+            saved = json.loads(checkpoint.read_text(encoding='utf-8'))
+            if saved['signature'] == signature:
+                return saved['error'], saved.get('response') or ''
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return '', ''
+    # Jobs made before the checkpoint was added already have numbered errors.
+    if not old_prompt:
+        return '', ''
+    for attempt in range(RECOVERY_ATTEMPT, 0, -1):
+        error = output / 'prompts' / f'phase_{index}_error_{attempt}.txt'
+        if error.is_file():
+            response = output / f'phase_{index}.response_{attempt}.txt'
+            return error.read_text(encoding='utf-8'), response.read_text(encoding='utf-8') if response.is_file() else ''
+    return '', ''
+
+
+def recover_scene(phase, index, version, prompt, references, reference_assets, checks, contact_plan,
+                  request, compile_candidate, verify_candidate, output, on_stage, *, resume_repair=False,
+                  old_prompt=False):
+    from image_asset_generator import atomic_write
+    from plant_kurzge import extract_json
+    from token_usage import phase_usage
+
+    best = None
+    prompts = output / 'prompts'
+    signature = repair_prompt_signature(prompt)
+    checkpoint = prompts / f'phase_{index}_repair.json'
+    prior_error, last_response = previous_scene_error(output, index, signature, old_prompt) if resume_repair else ('', '')
+    feedback = ('\nRESUME THE FAILED SCENE. Diagnose the saved failure and repair only this scene. '
+                'The original screenplay, timing and verified assets still apply.\n'
+                + '\nLAST FAILED RESPONSE:\n' + last_response[-200000:]
+                + '\nSAVED ERROR:\n' + prior_error[-4500:]) if prior_error else ''
+    diagnostics = ['Previous run: ' + prior_error[-4500:]] if prior_error else []
+
+    def save_error(detail):
+        atomic_write(checkpoint, json.dumps({'signature': signature, 'error': detail[-4500:],
+                                             'response': last_response[-200000:]}, ensure_ascii=False).encode())
+
+    for attempt in range(1, RECOVERY_ATTEMPT + 1):
+        if attempt > 1 or prior_error:
+            on_stage('repairing')
+        if attempt == RECOVERY_ATTEMPT:
+            feedback = ('\nREBUILD THIS SCENE FROM SCRATCH WITH SIMPLER GEOMETRY. Diagnose the previous failures '
+                        'against the screenplay. Use the actual joint or part for a physical change. If the '
+                        'source explicitly describes a hold, keep that state fixed instead of inventing motion. '
+                        'Keep the same assets, narration and action windows. Return the complete JSON.\n'
+                        + '\n'.join(diagnostics))
+        raw = candidate = None
+        try:
+            with phase_usage(phase['id']):
+                raw = request(prompt + feedback, reference_images=references) if references else request(prompt + feedback)
+            if not isinstance(raw, str):
+                raise ValueError('Response must be text containing one JSON object')
+            last_response = raw
+            (output / f'phase_{index}.response_{attempt}.txt').write_text(raw, encoding='utf-8')
+            result = extract_json(raw)
+            if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
+                raise ValueError('Response must be a JSON object with exactly one code string')
+            candidate = compile_candidate(result['code'])
+            report = verify_candidate(candidate, checks, contact_plan, f'attempt_{attempt}')
+            return candidate, report, None
+        except (ValueError, KeyError, URLError, TimeoutError) as error:
+            detail = str(error)
+            if (candidate is not None and isinstance(error, SceneCheckError) and error.failed_motion
+                    and not any(check.get('rigErrors') for check in error.failed_motion)):
+                failed = error.failed_motion
+                if best is None or len({item['action'] for item in failed}) <= len(best[1]):
+                    best = candidate, {item['action']: item for item in failed}
+            if isinstance(error, contacts.ContactMismatch):
+                references = contact_plan['images'] + [error.preview]
+                detail += ('\nThe last image shows the failed composite. Correct whole-actor placement, scale '
+                           'or framing and keep the required KitMedia masks.')
+            (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
+            save_error(detail)
+            diagnostics.append(f'Attempt {attempt}: {detail[-4500:]}')
+            if isinstance(error, HTTPError) and 400 <= error.code < 500 and error.code not in (408, 429):
+                break
+            if isinstance(raw, str):
+                feedback = ('\nPREVIOUS RESPONSE:\n' + raw[-200000:]
+                            + '\nREPAIR THIS ERROR AND RETURN COMPLETE JSON:\n' + detail)
+
+    on_stage('fallback')
+    if best is not None:
+        candidate, failed = best
+        try:
+            # Keep sampling the rejected actions for layout/runtime failures.
+            sample_times = sorted({check['start'] + (check['end'] - check['start']) * fraction
+                                   for check in failed.values()
+                                   for fraction in (*check['sample_fractions'], .13, .29, .47, .67, .83)})
+            report = verify_candidate(candidate, [check for check in checks if check['action'] not in failed],
+                                      contact_plan, 'limited_motion', sample_times=sample_times)
+            return candidate, report, {'kind': 'limited_motion', 'unverifiedMotion': list(failed.values())}
+        except (ValueError, KeyError, URLError, TimeoutError) as error:
+            (prompts / f'phase_{index}_error_limited_motion.txt').write_text(str(error), encoding='utf-8')
+    try:
+        candidate = compile_candidate(storyboard(phase, reference_assets, version), include_media=False)
+        report = verify_candidate(candidate, [], None, 'storyboard')
+    except (ValueError, KeyError) as error:
+        save_error((diagnostics[-1] + '\n' if diagnostics else '') + 'Fallback: ' + str(error))
+        raise ValueError(f'Phase {index}: không dựng được cảnh dự phòng. {error}') from error
+    return candidate, report, {'kind': 'storyboard', 'unverifiedMotion': checks}
+
+
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, engine=None):
-    from plant_kurzge import validate, extract_json
+    from plant_kurzge import validate
     from render_style import code_only_script
     from token_usage import phase_usage
     from generate_kurzge import write_index
@@ -437,9 +571,18 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         raise ValueError('Số phase không hợp lệ.')
     previous = None
     completed = 0
+
+    def continuity_source(index, code):
+        path = output / f'phase_{index}.decisions.json'
+        if path.is_file():
+            decisions = json.loads(path.read_text(encoding='utf-8'))
+            if decisions.get('fallback', {}).get('kind') == 'storyboard':
+                return None
+        return code
+
     for index in range(1, min(selected)):
         try:
-            previous = check_phase(output, index, script['phases'][index - 1], fingerprint)
+            previous = continuity_source(index, check_phase(output, index, script['phases'][index - 1], fingerprint))
         except (OSError, ValueError, KeyError):
             previous = None
     for index in selected:
@@ -447,7 +590,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         reference_index = phase.get('branch_from')
         if reference_index:
             try:
-                previous = check_phase(output, reference_index, script['phases'][reference_index - 1], fingerprint)
+                previous = continuity_source(reference_index, check_phase(
+                    output, reference_index, script['phases'][reference_index - 1], fingerprint))
             except (OSError, ValueError, KeyError):
                 previous = None
         prompt_assets = assets if not plan_only else [
@@ -455,19 +599,25 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
                 *((p['id'], p['description']) for p in asset['poses'])]]
         prompt = make_prompt(script, index, context, previous, prompt_assets, media)
-        (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
+        prompt_path = prompts / f'phase_{index}.txt'
+        old_prompt_matches = False
+        if resume and not redo and not plan_only and prompt_path.is_file():
+            try:
+                old_prompt_matches = repair_prompt_signature(prompt_path.read_text(encoding='utf-8')) == repair_prompt_signature(prompt)
+            except (OSError, ValueError):
+                pass
         if plan_only:
+            prompt_path.write_text(prompt, encoding='utf-8')
             continue
         if resume and not redo:
             try:
-                previous = check_phase(output, index, phase, fingerprint)
+                previous = continuity_source(index, check_phase(output, index, phase, fingerprint))
                 completed = index
                 if on_progress:
                     on_progress('phases', completed, len(script['phases']))
                 continue
             except (OSError, ValueError, KeyError):
                 pass
-        feedback = ''
         visible_frames = set()
         for cue in phase.get('character_media', []):
             saved = media[cue['assetId']]['cues'][cue['media_id']]
@@ -483,71 +633,76 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             prompt += contact_prompt(contact_plan)
         elif references:
             prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
-        if references:
-            (prompts / f'phase_{index}.txt').write_text(prompt, encoding='utf-8')
+        prompt_path.write_text(prompt, encoding='utf-8')
         decisions = {'layers': phase.get('render_plan', []), 'reference_images': reference_status,
                      'warnings': [layer['reason'] for layer in phase.get('render_plan', [])
                                   if layer.get('requested_mode')], 'visualReview': 'requires_frame_inspection'}
         if contact_plan:
             decisions['contactAlignment'] = contact_plan['measurements']
-        decisions_path = output / f'phase_{index}.decisions.json'
-        decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
-        for attempt in range(1, 4):
-            response_path = output / f'phase_{index}.response_{attempt}.txt'
+        overlays = illustration_overlays(output, phase)
+        checks = motion_checks(script, index)
+
+        stage_name = None
+
+        def on_stage(stage):
+            nonlocal stage_name
+            if stage_name == 'fallback':
+                return
+            stage_name = stage
+            if on_progress:
+                on_progress(stage, index - 1, len(script['phases']))
+
+        def compile_candidate(code, *, include_media=True):
+            on_stage('compiling')
+            if images or overlays or media:
+                compiled = compile_phase(code, phase['duration'], output, assets=images, overlays=overlays,
+                                         media=media if include_media else {})
+            else:
+                compiled = compile_phase(code, phase['duration'], output, code_only=code_only_script(script))
+            return code, compiled, make_page(phase, compiled['bundle'], fingerprint)
+
+        def verify_candidate(candidate, checks, plan, label, **options):
+            on_stage('checking')
             with phase_usage(phase['id']):
-                raw = request(prompt + feedback, reference_images=references) if references else request(prompt + feedback)
-            response_path.write_text(raw, encoding='utf-8')
+                return verify_page(candidate[2], phase, output, motion=checks,
+                                   review_dir=output / 'checks' / f'phase_{index}' / label,
+                                   contact_plan=plan, request=request, **options)
+
+        candidate = None
+        if old_prompt_matches:
+            # Recheck formerly approved source under the current runtime before
+            # asking AI to redraft a scene that was already finished.
             try:
-                result = extract_json(raw)
-                if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
-                    raise ValueError('Response must be a JSON object with exactly one code string')
-                code = result['code']
-                if on_progress:
-                    on_progress('compiling', index - 1, len(script['phases']))
-                overlays = illustration_overlays(output, phase)
-                if images or overlays or media:
-                    compiled = compile_phase(code, phase['duration'], output, assets=images, overlays=overlays,
-                                             media=media)
-                else:
-                    compiled = compile_phase(code, phase['duration'], output,
-                                             code_only=code_only_script(script))
-                (output / f'phase_{index}.compile.json').write_text(json.dumps(compiled), encoding='utf-8')
-                bundle = compiled['bundle']
-                page = make_page(phase, bundle, fingerprint)
-                if on_progress:
-                    on_progress('checking', index - 1, len(script['phases']))
-                with phase_usage(phase['id']):
-                    report = verify_page(page, phase, output, motion=motion_checks(script, index),
-                                        review_dir=output / 'checks' / f'phase_{index}' / f'attempt_{attempt}',
-                                        contact_plan=contact_plan, request=request)
-                if contact_plan:
-                    decisions['visualReview'] = 'contacts_passed'
-                    decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding='utf-8')
-                report['renderDecisions'] = decisions
-                saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
-                report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))
-                # Publish the page last: partial snapshots must never expose unvalidated source.
-                (output / f'phase_{index}.tsx').write_text(code, encoding='utf-8')
-                (output / f'phase_{index}.scene.json').write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
-                (output / f'phase_{index}.check.json').write_text(json.dumps(report), encoding='utf-8')
-                target = output / f'phase_{index}.html'
-                temporary = target.with_suffix('.tmp')
-                temporary.write_text(page, encoding='utf-8')
-                temporary.replace(target)
-                previous = code
-                break
-            except (ValueError, KeyError) as error:
-                detail = str(error)
-                if isinstance(error, contacts.ContactMismatch):
-                    references = contact_plan['images'] + [error.preview]
-                    detail += ('\nThe last attached image shows the failed composite. Correct actual '
-                               'positions or scales and keep the required KitMedia masks. Translate '
-                               'or uniformly scale the whole actor; never move a limb inside a kit GIF. '
-                               'Use the requested camera framing when a surface should hide the lower body.')
-                (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
-                if attempt == 3:
-                    raise ValueError(f'Phase {index}: không dựng được {version} sau 3 lần thử. {detail}') from error
-                feedback = '\nPREVIOUS RESPONSE:\n' + raw[-200000:] + '\nREPAIR THIS ERROR AND RETURN COMPLETE JSON:\n' + detail
+                saved = json.loads((output / f'phase_{index}.scene.json').read_text(encoding='utf-8'))
+                source = check_phase(output, index, phase, saved['fingerprint'])
+                cached = compile_candidate(source)
+                report = verify_candidate(cached, checks, contact_plan, 'restored')
+                candidate, fallback = cached, None
+            except (OSError, ValueError, KeyError, TypeError, URLError, TimeoutError):
+                pass
+        if candidate is None:
+            candidate, report, fallback = recover_scene(
+                phase, index, version, prompt, references, reference_assets, checks, contact_plan,
+                request, compile_candidate, verify_candidate, output, on_stage, resume_repair=resume and not redo,
+                old_prompt=old_prompt_matches)
+        code, compiled, page = candidate
+        bundle = compiled['bundle']
+        if fallback:
+            decisions['fallback'] = fallback
+        if report.get('visualReview') == 'contacts_passed':
+            decisions['visualReview'] = 'contacts_passed'
+        report['renderDecisions'] = decisions
+        saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
+        report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))
+        # Publish the page last: partial snapshots must never expose unvalidated source.
+        for extension, value in (('compile.json', compiled), ('decisions.json', decisions),
+                                 ('scene.json', saved), ('check.json', report)):
+            atomic_write(output / f'phase_{index}.{extension}', json.dumps(value, ensure_ascii=False).encode())
+        atomic_write(output / f'phase_{index}.tsx', code.encode())
+        atomic_write(output / f'phase_{index}.html', page.encode())
+        (prompts / f'phase_{index}_repair.json').unlink(missing_ok=True)
+        # A reference card carries no shot continuity for the following phase.
+        previous = None if fallback and fallback['kind'] == 'storyboard' else code
         completed = index
         if on_progress:
             on_progress('phases', completed, len(script['phases']))

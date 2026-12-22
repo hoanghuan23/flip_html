@@ -16,6 +16,15 @@ it('offers visual styles without a Motion Canvas style card', () => {
   expect(html).not.toContain('3D Technical Animation');
 });
 
+it('labels the retry action and keeps the stop action while a retry is running', () => {
+  const failed = renderToStaticMarkup(<StylePicker {...props} canRetry statusError status="Phase 4 lỗi." />);
+  expect(failed).toContain('Tạo lại</button>');
+  expect(failed).toContain('role="alert"');
+  const retrying = renderToStaticMarkup(<StylePicker {...props} canRetry busy />);
+  expect(retrying).toContain('Dừng</button>');
+  expect(retrying).not.toContain('Tạo lại</button>');
+});
+
 it('loads the Data Visualization thumbnail', () => {
   expect(getStyle('data-visualization').previewUrl).toBeTruthy();
 });

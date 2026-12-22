@@ -81,20 +81,82 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         self.assertIn('runtime failed', request.call_args.args[0])
 
-    def test_three_failed_attempts_leave_first_phase_valid_and_resume_only_second(self):
+    def test_fresh_ai_rebuild_uses_prior_diagnostics_and_passes_full_checks(self):
+        request = Mock(side_effect=['bad'] * 3 + [json.dumps({'code': CODE})])
+        self.build(request)
+        self.assertIn('REBUILD THIS SCENE FROM SCRATCH', request.call_args.args[0])
+        self.assertIn('Attempt 3:', request.call_args.args[0])
+        self.assertTrue(self.check.call_args.kwargs['motion'])
+        report = json.loads((self.output / 'phase_1.check.json').read_text())
+        self.assertNotIn('fallback', report['renderDecisions'])
+
+    def test_storyboard_continues_after_bad_scene_and_is_reusable(self):
+        storage = self.output
+        job_id = 'd' * 32
+        self.output = resolve_output(storage / 'previews', job_id)
         script = short_script(two=True)
-        request = Mock(side_effect=[json.dumps({'code': CODE}), 'bad', 'bad', 'bad'])
-        with self.assertRaisesRegex(ValueError, 'Phase 2.*3 lần'):
+        request = Mock(side_effect=['bad'] * 4 + [json.dumps({'code': CODE})])
+        fingerprint = self.build(request, script)
+        self.assertIn('Mây', json.loads((self.output / 'phase_1.scene.json').read_text())['phase']['name'])
+        self.assertNotIn('PREVIOUS VALIDATED SCENE CODE', request.call_args.args[0])
+        self.assertEqual(self.check.call_args_list[0].kwargs['motion'], [])
+        snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}}, fingerprint)
+        self.assertEqual([phase.get('fallback') for phase in snapshot['phases']], ['storyboard', None])
+        self.assertEqual([scene.duration for scene in collect_scenes([self.output])], [1.25, 1.25])
+        self.build(request, script)
+        self.assertEqual(request.call_count, 5)
+
+    def test_motion_only_failure_keeps_playable_candidate_and_rechecks_other_actions(self):
+        script = short_script()
+        second = copy.deepcopy(script['phases'][0]['actions'][0])
+        second['from']['y'], second['to']['y'] = 440, 540
+        script['phases'][0]['actions'].append(second)
+        failed, passed = mc.motion_checks(script, 1)
+        diagnostic = 'no visible geometric motion'
+        error = mc.SceneCheckError(mc.VERSION, {
+            'errors': [diagnostic], 'motionReports': [{**failed, 'passed': False, 'error': diagnostic}]})
+        self.check.side_effect = [error] * 4 + [{'passed': True}]
+        self.build(Mock(return_value=json.dumps({'code': CODE})), script)
+        report = json.loads((self.output / 'phase_1.check.json').read_text())
+        self.assertEqual(report['renderDecisions']['fallback']['kind'], 'limited_motion')
+        self.assertEqual(self.check.call_args.kwargs['motion'], [passed])
+        self.assertTrue(self.check.call_args.kwargs['sample_times'])
+        self.assertEqual((self.output / 'phase_1.tsx').read_text(), CODE)
+
+    def test_unplayable_storyboard_leaves_first_phase_valid_and_can_resume(self):
+        script = short_script(two=True)
+        request = Mock(side_effect=[json.dumps({'code': CODE})] + ['bad'] * 4)
+        self.check.side_effect = [{'passed': True}, ValueError('Browser unavailable')]
+        with self.assertRaisesRegex(ValueError, 'Phase 2.*cảnh dự phòng.*Browser unavailable'):
             self.build(request, script)
         self.assertTrue((self.output / 'phase_1.html').is_file())
         self.assertFalse((self.output / 'phase_2.html').exists())
+        self.check.side_effect = None
         request = Mock(return_value=json.dumps({'code': CODE}))
         fingerprint = self.build(request, script)
         self.assertEqual(request.call_count, 1)
         self.assertIn('PREVIOUS VALIDATED SCENE CODE', request.call_args.args[0])
+        self.assertIn('RESUME THE FAILED SCENE', request.call_args.args[0])
+        self.assertIn('Browser unavailable', request.call_args.args[0])
         mc.validate_published(self.output, script, fingerprint, self.context)
         self.build(request, script)
         self.assertEqual(request.call_count, 1)
+
+    def test_retry_after_upgrade_rechecks_completed_phase_and_uses_legacy_error_for_failed_phase(self):
+        script = short_script(two=True)
+        request = Mock(side_effect=[json.dumps({'code': CODE})] + ['bad'] * 4)
+        self.check.side_effect = [{'passed': True}, ValueError('Browser unavailable')]
+        with self.assertRaisesRegex(ValueError, 'cảnh dự phòng'):
+            self.build(request, script)
+        (self.output / 'prompts/phase_2_repair.json').unlink()
+        self.check.reset_mock(side_effect=True)
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        with patch.object(mc, 'runtime_fingerprint', return_value='upgraded-runtime'):
+            self.build(request, script)
+        request.assert_called_once()
+        self.assertIn('RESUME THE FAILED SCENE', request.call_args.args[0])
+        self.assertIn('Không tìm thấy JSON', request.call_args.args[0])
+        self.assertEqual(self.check.call_count, 2)
 
     def test_tampered_source_or_bundle_invalidates_cache_and_publication(self):
         request = Mock(return_value=json.dumps({'code': CODE}))

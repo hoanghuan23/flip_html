@@ -11,6 +11,8 @@ const graphicsStages: Record<string, string> = {
   narration: "Đang tạo thuyết minh…", synchronizing: "Đang đồng bộ lời đọc…",
   phases: "AI đang dựng HTML animation…", checking: "Đang kiểm tra animation…",
   compiling: "Đang biên dịch đồ họa…",
+  repairing: "AI đang sửa lỗi animation của cảnh…",
+  fallback: "Đang kiểm tra cảnh dự phòng để tiếp tục xuất video…",
 };
 
 export function useVideoJobs(notify: (message: string, error?: boolean) => void) {
@@ -46,9 +48,11 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           const project = stateRef.current.projects.find((p) => p.id === projectId);
           if (cancelled || project?.videoJobId !== jobId || project.pendingScriptRevision) return;
           const previousJob = jobsRef.current[jobId];
-          // A poll started before the stop response must not revive the job.
+          // Polling can overlap a stop or a new attempt for the same job ID.
           if (previousJob?.status === "cancelled") return "cancelled";
+          if (previousJob?.updatedAt && job.updatedAt && job.updatedAt < previousJob.updatedAt) return previousJob.status;
           const previousStatus = previousJob?.status;
+          jobsRef.current = { ...jobsRef.current, [jobId]: job };
           setJobs((values) => ({ ...values, [jobId]: job }));
           setErrors((values) => ({ ...values, [projectId]: "" }));
           const patch: Partial<ProjectDraft> = {};
@@ -68,7 +72,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
               project.jobId === previousJob?.export?.id)) patch.jobId = job.export.id;
           dispatch({ type: "patch", id: projectId, guard: { videoJobId: jobId }, patch });
           if (stateRef.current.activeId === projectId && previousStatus !== job.status) {
-            if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo để thử lại.", true);
+            if (job.status === "failed") notify(job.error || "Không thể hoàn tất video. Bấm Tạo lại để tiếp tục.", true);
             if (job.status === "succeeded") {
               document.getElementById("xem-truoc")?.scrollIntoView({ behavior: "smooth", block: "start" });
             }
@@ -104,6 +108,8 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
   }, [pendingKey, dispatch, notify]);
 
   const job = current.videoJobId ? jobs[current.videoJobId] : undefined;
+  const canRetry = job?.status === "failed" && job.styleId === current.styleId && job.categoryId === current.categoryId &&
+    (!job.request || job.request.content === current.sourceContent);
   const queued = job?.status === "queued";
   const isStopping = stoppingIds.includes(current.id);
   const busy = isStopping || startingIds.includes(current.id) || (!!current.videoJobId && (!job || ["queued", "running"].includes(job.status)));
@@ -163,16 +169,20 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
         return;
       }
       const result = await createVideoJob(project, images);
+      const previousJob = jobsRef.current[project.videoJobId || ""];
+      jobsRef.current = { ...jobsRef.current, [result.id]: result };
       const reuse = usesRevisedScript({ ...project, referenceImages: images });
       setJobs((values) => ({ ...values, [result.id]: result }));
-      dispatch({ type: "patch", id: project.id, patch: {
+      if (job?.id === result.id && job.status === "failed") {
+        dispatch({ type: "patch", id: project.id, patch: { referenceImages: images } });
+      } else dispatch({ type: "patch", id: project.id, patch: {
         videoJobId: result.id, referenceImages: images, scriptId: reuse ? project.scriptId : undefined, scriptJobId: undefined,
         scriptRevision: reuse ? project.scriptRevision : undefined,
         graphicsJobId: undefined, graphicsPreviewId: undefined, jobId: undefined,
         snapshot: reuse ? project.snapshot : undefined, scenes: reuse ? project.scenes : [], scriptReview: reuse ? project.scriptReview : undefined,
         phaseEditSessionId: undefined, phaseEditBusy: false,
-        lastSuccessfulExportId: project.lastSuccessfulExportId || (jobsRef.current[project.videoJobId || ""]?.export?.status === "succeeded"
-          ? jobsRef.current[project.videoJobId || ""]?.export?.id : undefined),
+        lastSuccessfulExportId: project.lastSuccessfulExportId || (previousJob?.export?.status === "succeeded"
+          ? previousJob.export.id : undefined),
         tokenUsage: videoUsage({ ...project, videoJobId: result.id, tokenUsage: undefined, snapshot: undefined }, result) ?? {}, messages: [],
       } });
       if (stopping.current.has(project.id)) await stopJob(project.id, result.id);
@@ -193,7 +203,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
     else await create();
   }
 
-  return { busy, queued, stopping: isStopping, status, error: !!error, create, toggle, graphics, tokenUsage: videoUsage(current, job),
+  return { busy, queued, stopping: isStopping, canRetry, status, error: !!error, create, toggle, graphics, tokenUsage: videoUsage(current, job),
     exporting: { job: job?.export, busy: busy && job?.stage === "export", error: job?.stage === "export" ? error || undefined : undefined },
   };
 }
