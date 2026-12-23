@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 from backend import models
 from backend.animation_edit_worker import PhaseEdit, Plan, build_scenes
 from backend.app import chrome_available
-from backend.bundled_styles import seed_bundled_styles
+from backend.bundled_styles import REMOVED_V2_STYLES, seed_bundled_styles
 from backend.test_motion_canvas import short_script
 from generate_kurzge import build_preview
 from render_hyperframes import collect_scenes, prepare_project
@@ -39,8 +39,8 @@ class ExplainerCatalogTests(unittest.TestCase):
     def test_bundled_styles_have_local_preview_and_context(self):
         catalog = models.load_style_config()
         entries = [entry for entry in catalog['styles'] if entry.get('builtin_pack') == 'explainer']
-        self.assertEqual(len(entries), 6)
-        self.assertEqual(sum(entry['render_engine'] == 'three-js' for entry in entries), 3)
+        self.assertEqual([entry['id'] for entry in entries], ['desktop-stickman-studio'])
+        self.assertTrue(REMOVED_V2_STYLES.isdisjoint(row['id'] for row in catalog['styles']))
         for entry in entries:
             with self.subTest(style=entry['id']):
                 context = load_render_context(entry['id'], 'education_entertainment')
@@ -88,12 +88,45 @@ class ExplainerCatalogTests(unittest.TestCase):
                 self.assertEqual(models.load_style_config()['styles'], catalog['styles'])
                 self.assertEqual(models.load_style_config()['categories'], catalog['categories'])
 
+    def test_upgrade_removes_retired_styles_and_preserves_custom_styles(self):
+        catalog = models.load_style_config()
+        existing = json.loads(json.dumps(catalog))
+        existing['version'] = 1
+        for identifier in sorted(REMOVED_V2_STYLES | {'custom-style'}):
+            existing['styles'].append({'id': identifier, 'name': identifier})
+            existing['categories'][0]['allowed_styles'].append(identifier)
+        existing['default_style'] = 'art-svg'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / 'style_config.json'
+            config.write_text(json.dumps(existing), encoding='utf-8')
+            (root / 'desktop-stickman-studio').mkdir()
+            with (
+                patch.dict(os.environ, {'VIDEO_STYLE_PACK_ROOT': str(STYLES_ROOT.parent.parent / 'config')}),
+                patch('backend.bundled_styles.STYLES_ROOT', root),
+                patch.object(models, 'STYLE_CONFIG_PATH', config),
+            ):
+                seed_bundled_styles()
+                first = config.read_bytes()
+                seed_bundled_styles()
+                self.assertEqual(config.read_bytes(), first)
+                updated = models.load_style_config()
+                self.assertEqual(updated['version'], 2)
+                self.assertEqual(updated['default_style'], 'character-cartoon')
+                expected = [row['id'] for row in catalog['styles']] + ['custom-style']
+                self.assertEqual([row['id'] for row in updated['styles']], expected)
+                self.assertEqual(updated['categories'][0]['allowed_styles'], expected)
+
 
 @unittest.skipUnless(chrome_available() and (three.ROOT / 'frontend/node_modules/three/package.json').is_file(),
                      'Chrome and the local Three toolchain are required')
 class ThreeRendererTests(unittest.TestCase):
     def test_seek_compile_edit_publish_and_prepare_export(self):
-        context = load_render_context('machine-cutaway-3d')
+        context = {'id': 'test-three-style', 'skill': 'Render a simple 3D scene.', 'preset': {},
+                   'render_engine': 'three-js', 'asset_mode': 'mixed', 'style_revision': 1,
+                   'runtime_revision': three.runtime_fingerprint(),
+                   'engine_skill': (three.ENGINE_ROOT / 'SKILL.md').read_text(encoding='utf-8'),
+                   'references': {'contract.md': (three.ENGINE_ROOT / 'references/contract.md').read_text(encoding='utf-8')}}
         script = short_script()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

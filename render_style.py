@@ -5,7 +5,7 @@ import hashlib
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
 ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
-LEARNABLE_2D_STYLES = frozenset(('character-cartoon', 'art-svg', 'data-visualization'))
+LEARNABLE_2D_STYLES = frozenset(('character-cartoon', 'data-visualization'))
 
 
 def code_only_script(script):
@@ -90,8 +90,7 @@ def _load_render_style(style_id):
     context['references'] = {'contract.md': (engine_dir / 'references/contract.md').read_text(encoding='utf-8')}
     folder = (root / entry['skill_path']).resolve().parent
     # Preserve prompt order for the existing presets. Other styles declare their own inputs.
-    legacy = {'art-svg': ('matching.md', 'style.md', 'figures.md', 'scenes.md', 'verify.md', 'planning.md'),
-              'data-visualization': ('charts.md', 'planning.md')}
+    legacy = {'data-visualization': ('charts.md', 'planning.md')}
     def read_local(directory, name, suffix):
         if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != suffix:
             raise ValueError(f'Tài liệu phong cách không hợp lệ: {name!r}.')

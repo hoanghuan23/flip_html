@@ -1,4 +1,4 @@
-"""Evidence-backed learning for the three bundled Motion Canvas styles.
+"""Evidence-backed learning for the two bundled Motion Canvas styles.
 
 Workers only propose changes. The server owns validation, optimistic concurrency,
 transactional publication and the durable receipt used after a lost response.
@@ -26,7 +26,6 @@ from .style_studio import catalog_lock
 SUPPORTED_STYLES = LEARNABLE_2D_STYLES
 REFERENCES = {
     'character-cartoon': (),
-    'art-svg': ('matching.md', 'style.md', 'figures.md', 'scenes.md', 'verify.md', 'planning.md'),
     'data-visualization': ('charts.md', 'planning.md'),
 }
 PRESET_FIELDS = frozenset(('visual', 'palette', 'composition', 'animation', 'background', 'prompt', 'description'))
@@ -108,7 +107,7 @@ def digest(value):
 
 def style_files(style_id):
     if style_id not in SUPPORTED_STYLES:
-        raise ValueError('Chỉ hỗ trợ Character Cartoon, Art Line và Data Visualization.')
+        raise ValueError('Chỉ hỗ trợ Character Cartoon và Data Visualization.')
     return ('SKILL.md', 'style.json', *(f'references/{name}' for name in REFERENCES[style_id]))
 
 
@@ -141,7 +140,7 @@ def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
         raise EditConflict('Preview không thuộc dự án hiện tại.')
     if (snapshot.get('styleId') not in SUPPORTED_STYLES
             or not snapshot.get('renderer', '').startswith('motion-canvas-')):
-        raise ValueError('Chỉ hỗ trợ ba phong cách 2D dùng Motion Canvas.')
+        raise ValueError('Chỉ hỗ trợ hai phong cách 2D dùng Motion Canvas.')
     if snapshot.get('complete') is False or not snapshot.get('phases'):
         raise EditConflict('Cần bản HTML animation hoàn chỉnh.')
     for kind in ('graphics', 'videos'):

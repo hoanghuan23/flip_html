@@ -232,7 +232,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     const accepted = page.waitForResponse(response => response.url().endsWith(base + '/chat') && response.status() === 202);
     await send('Tạo tư thế chậm');
     await accepted;
-    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await page.click('[aria-label="Data Visualization"][aria-pressed]');
     await page.waitForFunction(selector => document.querySelector(selector)?.disabled && !document.querySelector('#phong-cach article'), {}, composer);
     assert.ok(await page.$eval(composer, node => node.disabled), 'Chat stays visible when switching to a style without images');
     assert.equal(await page.$('[aria-label="Đổi kit đã tạo"]'), null);

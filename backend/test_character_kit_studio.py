@@ -177,9 +177,9 @@ class CharacterKitStudioTests(unittest.TestCase):
         kit = response.json()
         view = self.chat(kit)
         self.assertEqual(view['status'], 'review_passed', view.get('error'))
-        art = '/api/styles/art-svg/kits/' + kit['id']
+        art = '/api/styles/data-visualization/kits/' + kit['id']
         self.assertEqual(self.client.get(art).json()['presets'], view['presets'])
-        self.assertEqual(len(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions']), 1)
+        self.assertEqual(len(self.client.get('/api/styles/data-visualization/kit-sessions').json()['sessions']), 1)
         output = self.client.get('/api/styles/shared/kits?origin=ai').json()['kits'][0]['outputs'][-1]
         renamed = self.client.post(art + '/outputs/' + output['outputId'] + '/name', json={'name': 'Dùng chung'})
         self.assertEqual(renamed.status_code, 200, renamed.text)
@@ -227,7 +227,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(index['characters'][0]['config'], kit.get('folder', kit['id']) + '/kit/character_presets.json')
         self.assertEqual(self.client.get(characters_url).json(), {
             'characters': [{'id': kit['id'], 'name': index['characters'][0]['name']}]})
-        self.assertEqual(self.client.get('/api/styles/art-svg/characters').json(), self.client.get(characters_url).json())
+        self.assertEqual(self.client.get('/api/styles/data-visualization/characters').json(), self.client.get(characters_url).json())
         self.assertEqual(len(followup['chat']), 4)
         self.assertTrue(followup['chat'][1]['image'].startswith('/api/styles/shared/kits/'))
         renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'Tên mới'})
@@ -579,12 +579,12 @@ class CharacterKitStudioTests(unittest.TestCase):
         resumed = self.wait(kit)
         self.assertEqual(resumed['status'], 'review_passed')
         self.assertEqual(len(resumed['presets']), 1)
-        other = self.upload('art-svg')
+        other = self.upload('data-visualization')
         for suffix in ['', '/files/source.png']:
-            url = '/api/styles/art-svg/kits/' + kit['id'] + suffix
+            url = '/api/styles/data-visualization/kits/' + kit['id'] + suffix
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(manager.directory('art-svg', kit['id']), manager.directory(self.style, kit['id']))
+        self.assertEqual(manager.directory('data-visualization', kit['id']), manager.directory(self.style, kit['id']))
         for relative in ['_internal/identity.json', '_internal/experiment.json', '../image.json', 'previews/animations/bad/animation.json']:
             self.assertEqual(self.client.get(self.url + '/' + kit['id'] + '/files/' + relative).status_code, 404)
         escape = self.path(kit) / 'kit/previews/escape.png'
@@ -838,7 +838,7 @@ class CharacterKitStudioTests(unittest.TestCase):
                     self.assertEqual(detail.status_code, 200, detail.text)
                     self.assertEqual(detail.json()['chat'], [])
                     self.assertEqual(detail.json()['presets'], [])
-        self.assertEqual(self.client.get('/api/styles/art-svg/kit-sessions').json()['sessions'], sessions)
+        self.assertEqual(self.client.get('/api/styles/data-visualization/kit-sessions').json()['sessions'], sessions)
 
     def test_unpublished_chat_can_be_found_and_deleted_with_its_workspace(self):
         kit = self.reference()

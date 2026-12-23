@@ -77,7 +77,7 @@ class AnimationEditTests(unittest.TestCase):
             script = short_script(two=True)
             script['assets'][0].update(render_mode='png', image_size=[96, 96])
             script_id = seed_script(storage, script)
-            context = load_render_context('art-svg')
+            context = load_render_context('data-visualization')
             old_png, _ = fixture_png(storage / 'original.png')
             new_png = storage / 'replacement.png'
             from PIL import Image
@@ -87,7 +87,7 @@ class AnimationEditTests(unittest.TestCase):
             with patch('png_assets.ImageAssetGenerator') as generator:
                 generator.return_value.generate.return_value = old_png, {}
                 fingerprint = build_preview(script, path, lambda _: json.dumps({'code': CODE}), style_context=context)
-            config = {'projectId': 'project-one', 'scriptId': script_id, 'categoryId': 'all_styles', 'styleId': 'art-svg'}
+            config = {'projectId': 'project-one', 'scriptId': script_id, 'categoryId': 'all_styles', 'styleId': 'data-visualization'}
             base = completed_snapshot(storage, {'id': preview_id, 'config': config}, fingerprint)
             original_bundles = [json.loads((path / f'phase_{i}.scene.json').read_text(encoding='utf-8'))['bundle'] for i in (1, 2)]
             plan = {'intent': 'edit', 'message': 'Đã sửa đám mây', 'assets': [], 'phases': [

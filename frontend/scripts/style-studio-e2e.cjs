@@ -81,7 +81,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await clickText('Tạo phong cách mới');
     await page.waitForFunction(() => document.querySelector('[role="log"]')?.textContent.includes('Xin chào!'));
     const upload = path.join(screenshots, 'reference.png');
-    fs.copyFileSync(path.join(root, 'skills/styles/art-svg/preview_svg.png'), upload);
+    fs.copyFileSync(path.join(root, 'skills/styles/data-visualization/preview_data.png'), upload);
     await (await page.$('dialog input[type="file"]')).uploadFile(upload);
     await page.waitForSelector('dialog img[alt="reference.png"]');
     await browser.defaultBrowserContext().overridePermissions(url, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);

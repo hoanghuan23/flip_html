@@ -1,4 +1,4 @@
-"""Seed new built-in styles into an existing Docker catalog volume."""
+"""Update built-in styles in an existing Docker catalog volume."""
 import json
 import logging
 import os
@@ -11,6 +11,13 @@ from . import models
 from .style_studio import catalog_lock, write_json
 
 
+REMOVED_V2_STYLES = frozenset({
+    'art-svg', 'nguoi-que', 'flat-vector-science-cosmos',
+    'editorial-halftone-relief', 'geopolitics-chokepoint',
+    'machine-cutaway-3d', '3d-globe-network',
+})
+
+
 def seed_bundled_styles():
     location = os.getenv('VIDEO_STYLE_PACK_ROOT')
     if not location:
@@ -20,8 +27,19 @@ def seed_bundled_styles():
     additions = [row for row in bundled['styles'] if row.get('builtin_pack') == 'explainer']
     with catalog_lock():
         current = models.load_style_config()
-        known = {row['id']: row for row in current['styles']}
         changed = False
+        if current.get('version', 1) < 2 <= bundled.get('version', 1):
+            current['styles'] = [row for row in current['styles'] if row['id'] not in REMOVED_V2_STYLES]
+            if current['default_style'] in REMOVED_V2_STYLES:
+                current['default_style'] = bundled['default_style']
+            for category in current['categories']:
+                category['allowed_styles'] = [identifier for identifier in category['allowed_styles']
+                                              if identifier not in REMOVED_V2_STYLES]
+                if not category['allowed_styles']:
+                    category['allowed_styles'] = [current['default_style']]
+            current['version'] = 2
+            changed = True
+        known = {row['id']: row for row in current['styles']}
         style_ids = set()
         for style in additions:
             identifier = style['id']

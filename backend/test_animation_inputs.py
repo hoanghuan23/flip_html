@@ -23,7 +23,7 @@ class AnimationInputTests(unittest.TestCase):
         self.assertNotIn('data:image/', prompt)
 
     def test_every_style_plans_asset_modes_without_svg_engine(self):
-        for style in ('art-svg', 'character-cartoon', 'data-visualization'):
+        for style in ('character-cartoon', 'data-visualization', 'desktop-stickman-studio'):
             context = load_render_style(style)
             self.assertEqual(context['render_engine'], 'motion-canvas')
             rules = script_planning_rules(style)
@@ -33,7 +33,7 @@ class AnimationInputTests(unittest.TestCase):
 
     def test_asset_choices_and_character_motion_policy_across_styles(self):
         script = graphics_script()
-        for style in ('art-svg', 'character-cartoon', 'data-visualization'):
+        for style in ('character-cartoon', 'data-visualization', 'desktop-stickman-studio'):
             context = {'id': style, 'asset_mode': 'code'}
             self.assertEqual(normalize_assets(script, context)['assets'][0]['render_mode'], 'png')
             for mode in ('png', 'code'):
@@ -52,7 +52,7 @@ class AnimationInputTests(unittest.TestCase):
             script = graphics_script()
 
     def test_planning_allows_per_asset_choices_even_with_old_code_style_context(self):
-        context = load_render_style('art-svg')
+        context = load_render_style('data-visualization')
         context['asset_mode'] = 'code'
         rules = script_planning_rules(context)
         self.assertIn('Choose independently for other assets in EVERY style', rules)
@@ -62,7 +62,7 @@ class AnimationInputTests(unittest.TestCase):
         script = graphics_script()
         script['assets'][0].update(render_mode='png', illustration_number=1)
         script['phases'][0].update(background_image=1, illustration_events=[{'number': 1}])
-        for style in ('art-svg', 'data-visualization'):
+        for style in ('desktop-stickman-studio', 'data-visualization'):
             result = normalize_assets(script, {'id': style, 'asset_mode': 'code'})
             for phase in result['phases']:
                 self.assertEqual(phase['render_plan'][0]['render_mode'], 'png')

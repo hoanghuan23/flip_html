@@ -70,11 +70,11 @@ class StyleKitTests(unittest.TestCase):
 
     def test_kits_are_shared_across_styles_and_persist_across_app_instances(self):
         kit = self.upload().json()
-        other_url = '/api/styles/art-svg/kits'
+        other_url = '/api/styles/data-visualization/kits'
         self.assertEqual(self.client.get(other_url).json(), {'kits': [kit]})
         other = self.upload(url=other_url).json()
         self.assertNotEqual(other['id'], kit['id'])
-        wrong_style = kit['imageUrl'].replace('character-cartoon', 'art-svg')
+        wrong_style = kit['imageUrl'].replace('character-cartoon', 'data-visualization')
         self.assertEqual(self.client.get(wrong_style).content, raster())
         renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': ' Bình chữa cháy '})
         self.assertEqual(renamed.status_code, 200, renamed.text)
@@ -118,7 +118,7 @@ class StyleKitTests(unittest.TestCase):
 
     def test_new_folders_follow_upload_names_and_number_duplicates_across_styles(self):
         first = self.upload(filename='Gấu Nâu.png').json()
-        second = self.upload(filename='gau nau.png', url='/api/styles/art-svg/kits').json()
+        second = self.upload(filename='gau nau.png', url='/api/styles/data-visualization/kits').json()
         third = self.upload(filename='GẤU NÂU.png').json()
         self.assertEqual([kit['folder'] for kit in (first, second, third)],
                          ['gau-nau', 'gau-nau-2', 'gau-nau-3'])
@@ -190,7 +190,7 @@ class StyleKitTests(unittest.TestCase):
 
     def test_delete_is_shared_across_styles_and_rejects_missing_or_invalid_ids(self):
         kit = self.upload().json()
-        other_url = '/api/styles/art-svg/kits'
+        other_url = '/api/styles/data-visualization/kits'
         other = self.upload(url=other_url).json()
         for url in ['/api/styles/unknown-style/kits/' + kit['id'] + '/delete',
                     self.url + '/not-an-id/delete', self.url + '/' + '0' * 32 + '/delete']:

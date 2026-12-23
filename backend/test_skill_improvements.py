@@ -119,7 +119,7 @@ class ImprovementTests(unittest.TestCase):
                 'after': '# Lập kịch bản cho data-visualization\n\nPrefer white.', 'itemIds': [item_id]})
         return result
 
-    def test_all_three_supported_and_snapshot_ownership(self):
+    def test_all_supported_styles_and_snapshot_ownership(self):
         for style in SUPPORTED_STYLES:
             with self.subTest(style=style):
                 self.seed(style)
@@ -135,7 +135,7 @@ class ImprovementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.open()
 
-    def test_all_three_planners_consume_updated_defaults_without_renderer_output_rules(self):
+    def test_all_supported_planners_consume_updated_defaults_without_renderer_output_rules(self):
         for style_id in SUPPORTED_STYLES:
             path = self.styles / style_id / 'style.json'
             preset = read_json(path)

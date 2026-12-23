@@ -84,7 +84,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     const id = sessions[0].id;
     const reference = await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src);
     await page.type(composer, 'Mô tả đang viết');
-    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await page.click('[aria-label="Data Visualization"][aria-pressed]');
     assert.equal(await page.$eval(composer, node => node.value), 'Mô tả đang viết', 'Style changes preserve unsent text');
     assert.equal(await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src), reference);
     await page.$eval(composer, node => node.select());
@@ -101,12 +101,12 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await page.waitForSelector(search, {visible: true});
     assert.equal(await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src), reference);
     const shared = await (await fetch(url + '/api/styles/shared/kits?origin=ai')).json();
-    for (const style of ['character-cartoon', 'art-svg', 'nguoi-que', 'data-visualization']) {
+    for (const style of ['character-cartoon', 'data-visualization', 'desktop-stickman-studio']) {
       assert.deepEqual(await (await fetch(url + '/api/styles/' + style + '/kits?origin=ai')).json(), shared);
       const characters = (await (await fetch(url + '/api/styles/' + style + '/characters')).json()).characters;
       assert.equal(characters[0].id, id);
     }
-    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await page.click('[aria-label="Data Visualization"][aria-pressed]');
     await page.reload({waitUntil: 'networkidle0'});
     await waitComposer();
     assert.equal(await page.$eval(search, node => node.checkVisibility()), false, 'Library starts collapsed again after reload');

@@ -129,7 +129,7 @@ function finish() {
     const reloadSeed = await page.evaluateOnNewDocument(id => {
       if (window.top !== window) return;
       const state = JSON.parse(localStorage.getItem('ai-video-studio:v1')); state.projects[0].videoJobId = id;
-      state.projects[0].styleId = 'art-svg'; // Generation controls are independent of the edited snapshot.
+      state.projects[0].styleId = 'data-visualization'; // Generation controls are independent of the edited snapshot.
       localStorage.setItem('ai-video-studio:v1', JSON.stringify(state));
     }, pipelineId);
     await page.reload({waitUntil: 'networkidle0'}); await page.removeScriptToEvaluateOnNewDocument(reloadSeed.identifier); await openDetails(); await waitReady();

@@ -9,7 +9,7 @@ const dist = path.resolve(__dirname, '../dist');
 const id = 'e'.repeat(32), projectId = 'token-ui-fixture';
 const counts = {input_tokens:120, cached_input_tokens:80, output_tokens:30,
   total_tokens:150, requests:1, unknown_requests:0};
-let job = {id, projectId, styleId:'art-svg', categoryId:'all_styles', status:'queued', stage:'script', error:null};
+let job = {id, projectId, styleId:'data-visualization', categoryId:'all_styles', status:'queued', stage:'script', error:null};
 const posts = [];
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
     await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle0'});
     await page.evaluate(({id,projectId})=>{
       const state=JSON.parse(localStorage.getItem('ai-video-studio:v1'));
-      const p={...state.projects[0],id:projectId,videoJobId:id,styleId:'art-svg',categoryId:'all_styles',tokenUsage:{}};
+      const p={...state.projects[0],id:projectId,videoJobId:id,styleId:'data-visualization',categoryId:'all_styles',tokenUsage:{}};
       localStorage.setItem('ai-video-studio:v1',JSON.stringify({...state,projects:[p],activeId:projectId}));
     },{id,projectId});
     await page.reload({waitUntil:'networkidle0'});

@@ -3,7 +3,7 @@ import { api, ApiError } from "./services";
 import { refreshStyleConfig } from "./styleConfig";
 import type { TokenCounts } from "./types";
 
-export const improvementStyles = new Set(["character-cartoon", "art-svg", "data-visualization"]);
+export const improvementStyles = new Set(["character-cartoon", "data-visualization"]);
 export interface ImprovementItem {
   id: string; number: number; title: string; before: string; after: string; rule: string;
   phaseIds: string[]; evidence: string[]; verification: "source" | "limited";

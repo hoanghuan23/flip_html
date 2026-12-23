@@ -98,7 +98,7 @@ const server = http.createServer((request, response) => {
         && input.scrollHeight === mirror.scrollHeight;
     });
     await page.setViewport({width: 1440, height: 1100});
-    await page.click('button[aria-label="Art Line"]');
+    await page.click('button[aria-label="Data Visualization"]');
     await page.waitForFunction(() => document.querySelector('#source-mention-help')?.textContent.includes('thư viện dùng chung'));
     await page.click('#source-text');
     await page.keyboard.down('Control'); await page.keyboard.press('A'); await page.keyboard.up('Control');
@@ -111,7 +111,7 @@ const server = http.createServer((request, response) => {
     characterMode = 'empty';
     await page.evaluateOnNewDocument(value => localStorage.setItem('ai-video-studio:v1', JSON.stringify({
       version: 1, projects: [value], activeId: value.id,
-    })), {...draft, referenceImages: [], styleId: 'art-svg'});
+    })), {...draft, referenceImages: [], styleId: 'data-visualization'});
     await page.reload({waitUntil: 'networkidle0'});
     await page.type('#source-text', '@');
     await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('Chưa có nhân vật')));

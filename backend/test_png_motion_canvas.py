@@ -43,7 +43,7 @@ def fixture_png(path):
 
 class PNGCompositionTests(unittest.TestCase):
     def test_code_assets_skip_image_requests_in_every_style(self):
-        for style in ('art-svg', 'data-visualization', 'character-cartoon'):
+        for style in ('character-cartoon', 'data-visualization', 'desktop-stickman-studio'):
             with self.subTest(style=style), tempfile.TemporaryDirectory() as directory, \
                     patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('No image service')), \
                     patch('png_assets.uploaded_background', side_effect=AssertionError('No uploaded images')):
@@ -58,7 +58,7 @@ class PNGCompositionTests(unittest.TestCase):
         script = short_script(two=True)
         script['assets'][0]['render_mode'] = 'png'
         script['assets'].append({'id': 'LABEL', 'name': 'Label', 'category': 'ui', 'description': '500 ml', 'render_mode': 'code'})
-        context = load_render_context('art-svg')
+        context = load_render_context('data-visualization')
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             source, info = fixture_png(output / 'generated/source.png')
@@ -79,7 +79,7 @@ class PNGCompositionTests(unittest.TestCase):
     def test_real_hybrid_scene_seeks_reloads_and_exports_without_svg(self):
         script = short_script()
         script['assets'][0].update(render_mode='png', image_size=[96, 96])
-        context = load_render_context('art-svg')
+        context = load_render_context('data-visualization')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / 'previews' / ('c' * 32)
@@ -97,7 +97,7 @@ class PNGCompositionTests(unittest.TestCase):
             prompt = request.call_args.args[0]
             self.assertIn('visible_bbox', prompt)
             self.assertNotIn('data:image/', prompt)
-            snapshot = completed_snapshot(root, {'id': output.name, 'config': {'styleId': 'art-svg'}}, fingerprint)
+            snapshot = completed_snapshot(root, {'id': output.name, 'config': {'styleId': 'data-visualization'}}, fingerprint)
             self.assertEqual(snapshot['renderer'], mc.VERSION)
             self.assertEqual(snapshot['assetMode'], 'mixed')
             export = root / 'export'

@@ -16,19 +16,19 @@ const render = (project: ReturnType<typeof projectFor>, busy = false) =>
   renderToStaticMarkup(<PreviewPanel project={project} previewBusy={busy} exporting={{busy: false}} />);
 const trigger = (html: string) => html.match(/<button[^>]*aria-haspopup="dialog"[^>]*>[\s\S]*?Cải tiến Skill<\/button>/)?.[0];
 
-it("limits learning to the three bundled Motion Canvas styles, using snapshot identity", () => {
-  for (const id of ["character-cartoon", "art-svg", "data-visualization"]) {
+it("limits learning to the two bundled Motion Canvas styles, using snapshot identity", () => {
+  for (const id of ["character-cartoon", "data-visualization"]) {
     const project = projectFor(id);
     project.styleId = "nguoi-que"; // Generation controls do not choose the learning target.
     expect(trigger(render(project))).toBeTruthy();
   }
   expect(trigger(render(projectFor("nguoi-que", "legacy-renderer-v1")))).toBeUndefined();
   expect(trigger(render(projectFor("mo-phong-giai-phau-y-khoa")))).toBeUndefined();
-  expect(trigger(render(projectFor("art-svg", "legacy-renderer-v1")))).toBeUndefined();
+  expect(trigger(render(projectFor("data-visualization", "legacy-renderer-v1")))).toBeUndefined();
 });
 
 it("blocks learning for incomplete previews and active creation/editing", () => {
-  const project = projectFor("art-svg");
+  const project = projectFor("data-visualization");
   expect(trigger(render(project))).not.toContain("disabled");
   expect(trigger(render(project, true))).toContain("disabled");
   expect(trigger(render({...project, phaseEditBusy: true}))).toContain("disabled");

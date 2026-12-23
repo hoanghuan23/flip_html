@@ -32,7 +32,7 @@ const server = http.createServer(async (req, res) => {
       if (!session) {
         analyses++;
         session={id:sessionId, projectId:root.projectId, snapshotId:root.id, rootSnapshotId:rootId,
-          styleId:'art-svg', styleName:'Art Line', styleRevision:1, revision:1, status:'queued', stage:'analyzing',
+          styleId:'character-cartoon', styleName:'Character Cartoon', styleRevision:1, revision:1, status:'queued', stage:'analyzing',
           analysis:null, messages:[], tokenUsage:{}, error:null, outdated:false, updatedAt:stamp()};
       }
       return json(session,202);
@@ -80,8 +80,8 @@ const server = http.createServer(async (req, res) => {
     const project=await page.evaluate(()=>JSON.parse(localStorage.getItem('ai-video-studio:v1')).projects[0]);
     Object.assign(project,{scriptId:'f'.repeat(32),categoryId:'all_styles',styleId:'data-visualization'});
     root={id:rootId,rootSnapshotId:rootId,editSessionId:'1'.repeat(32),revision:'2'.repeat(64),projectId:project.id,
-      scriptId:project.scriptId,categoryId:project.categoryId,styleId:'art-svg',styleRevision:1,complete:true,renderer:'motion-canvas-v1',
-      sourceSignature:JSON.stringify({projectId:project.id,scriptId:project.scriptId,categoryId:project.categoryId,styleId:'art-svg'}),
+      scriptId:project.scriptId,categoryId:project.categoryId,styleId:'character-cartoon',styleRevision:1,complete:true,renderer:'motion-canvas-v1',
+      sourceSignature:JSON.stringify({projectId:project.id,scriptId:project.scriptId,categoryId:project.categoryId,styleId:'character-cartoon'}),
       duration:4,width:1920,height:1080,phases:[{id:'1',name:'Cảnh 1',duration:4,url:`/api/previews/${rootId}/phase_1.html`}]};
     const seed=await page.evaluateOnNewDocument(project=>{
       if (window.top === window) localStorage.setItem('ai-video-studio:v1',JSON.stringify({version:1,projects:[project],activeId:project.id}));
@@ -94,7 +94,7 @@ const server = http.createServer(async (req, res) => {
     };
     await open();
     await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('AI đang đối chiếu'));
-    assert.ok(await page.$eval('dialog',node=>node.textContent.includes('Art Line')));
+    assert.ok(await page.$eval('dialog',node=>node.textContent.includes('Character Cartoon')));
     finishAnalysis();
     await page.waitForSelector('[aria-label="Các thay đổi có thể đồng bộ"]');
     await page.type('textarea[aria-label="Nội dung chat cải tiến Skill"]','Giải thích mục 1');
@@ -113,7 +113,7 @@ const server = http.createServer(async (req, res) => {
     session.analysis.items[0].applied=true;
     session.messages.push({id:'saved',role:'assistant',analysisId,text:'Đã cập nhật Skill thành công.'});
     Object.assign(session,{status:'succeeded',stage:'completed',styleRevision:2,publication:'3'.repeat(32),updatedAt:stamp()});
-    config.styles.find(style=>style.id==='art-svg').revision=2;
+    config.styles.find(style=>style.id==='character-cartoon').revision=2;
     await page.waitForFunction(()=>document.querySelector('dialog')?.textContent.includes('Đã đồng bộ'));
     await page.screenshot({path:process.env.SKILL_UI_SCREENSHOT||path.join(os.tmpdir(),'skill-improvements-desktop.png')});
     await page.keyboard.press('Escape');

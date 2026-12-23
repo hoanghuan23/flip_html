@@ -82,8 +82,8 @@ npm run test:exports
 
 ### Cải tiến Skill từ chỉnh sửa 2D
 
-Nút **Cải tiến Skill** bên cạnh **Xuất video** hỗ trợ Character Cartoon,
-Art Line và Data Visualization. Mở khung chat để AI đối chiếu snapshot gốc với
+Nút **Cải tiến Skill** bên cạnh **Xuất video** hỗ trợ Character Cartoon
+và Data Visualization. Mở khung chat để AI đối chiếu snapshot gốc với
 source TSX, kịch bản và tài nguyên đang sử dụng của bản hiện tại. Chọn nội dung
 bằng chat, ví dụ “Cập nhật mục 1 và 2” hoặc “Cập nhật tất cả trừ mục 3”. Câu hỏi
 giải thích không ghi Skill. Nếu video tiếp tục được sửa, bấm **Phân tích lại**
@@ -118,7 +118,7 @@ trong `frontend/`, chạy `npm run build && npm run test:skill-improvements`.
 ### Engine Motion Canvas
 
 Các style 2D dùng engine Motion Canvas trong `skills/render-engine/motion-canvas/`.
-Art Line và Data Visualization chỉ dùng node, path và text TypeScript/TSX của
+Data Visualization chỉ dùng node, path và text TypeScript/TSX của
 Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh hoặc nhúng ảnh.
 Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
 luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
@@ -632,8 +632,7 @@ Mỗi asset khai báo `render_mode: "png" | "code"` và `render_reason`.
 `image_size: [width,height]` tùy chọn cho ảnh, đủ độ phân giải khi zoom.
 Tách các đối tượng/bộ phận cần chuyển động riêng; giữ bảng màu, độ mảnh nét,
 tỷ lệ, góc nhìn và điểm neo qua các pose. Không tạo chữ hoặc biểu đồ thành ảnh.
-AI chọn phương pháp riêng cho từng asset ở mọi style, gồm Art Line và Data
-Visualization. Nhân vật cần diễn hoạt khớp dùng geometry có khớp trong code;
+AI chọn phương pháp riêng cho từng asset ở mọi style. Nhân vật cần diễn hoạt khớp dùng geometry có khớp trong code;
 PNG nhân vật dùng được cho ảnh tĩnh, đổi biểu cảm và chuyển cảnh trình bày.
 Ảnh tải lên giữ vai trò đã chỉ định. Nhân vật mẫu giữ nhận diện và tham chiếu preset cho ảnh tĩnh.
 Kịch bản cũ thiếu render_mode giữ mặc định code cho effect/ui, PNG cho loại khác.
@@ -673,9 +672,6 @@ Chỉ bật biến hỗ trợ sau khi xác nhận endpoint/model có nhận `ref
 chi phí input ảnh trong cùng lượt gọi, không thêm lượt AI. Khi tắt hoặc adapter
 không hỗ trợ, renderer dùng metadata kích thước, alpha bounds và điểm neo.
 
-- **Art Line** giữ nét mực mảnh, nền giấy sáng và điểm màu nhẹ. Toàn bộ
-  kiến trúc, cây cối, nhân vật, đồ vật và chữ được dựng bằng Motion Canvas.
-  ID `art-svg` được giữ để tương thích lựa chọn đã lưu, không chọn engine SVG.
 - **Character Cartoon** tiếp tục dùng kit nhân vật và preset theo biểu cảm.
   PNG của cùng một preset dùng chung qua các phase; code dựng hiệu ứng và nhãn.
 - **Data Visualization** dựng chart, nhãn, số và mọi minh họa phụ bằng Motion

@@ -84,7 +84,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     await page.type('[aria-label="Tên kit Bình cứu hỏa"]', 'Bình chữa cháy');
     await page.keyboard.press('Enter');
     await page.waitForSelector('[aria-label="Đổi tên kit Bình chữa cháy"]');
-    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await page.click('[aria-label="Data Visualization"][aria-pressed]');
     await waitReady();
     await waitCount(4);
     assert.ok(await page.$('[aria-label="Đổi tên kit Bình chữa cháy"]'), 'Renamed character remains available after switching style');
@@ -145,7 +145,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     }
     assert.equal(fs.readdirSync(path.join(temporary, 'skills/templates/character_kits')).length, 0);
     assert.ok(await page.$eval('#phong-cach', node => node.textContent.includes('Chưa có ảnh trong bộ kit.')));
-    await page.click('[aria-label="Art Line"][aria-pressed]');
+    await page.click('[aria-label="Data Visualization"][aria-pressed]');
     await waitReady();
     await waitCount(0);
     assert.deepEqual(errors, []);
