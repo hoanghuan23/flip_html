@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from . import database
+from .models import normalize_style_category
 from .scripts import project_script
 from .output_paths import output_id, resolve_output
 from .state import animation_edit_published, job_state
@@ -138,7 +139,8 @@ def list_projects(storage: Path):
                 or not video.get('scriptJobId') or video['scriptJobId'] != project.get('scriptId')
                 or video.get('styleId') != project['styleId']):
             continue
-        if project.get('snapshot') and video.get('categoryId') != project['categoryId']:
+        if (project.get('snapshot') and normalize_style_category(video.get('categoryId'))
+                != normalize_style_category(project['categoryId'])):
             continue
         project['videoJobId'] = video['id']
         if video.get('categoryId'):

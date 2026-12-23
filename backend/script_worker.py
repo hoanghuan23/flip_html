@@ -34,7 +34,7 @@ def run_script(directory):
         context_path = directory / 'render_config.json'
         context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
         prompt_suffix = script_planning_rules(context)
-        from character_media import script_prompt, bind_script
+        from character_media import bind_script, script_prompt, validate_motion_cues
         style_id = context.get('id') if isinstance(context, dict) else context
         if style_id:
             prompt_suffix += script_prompt(content, style_id)
@@ -46,6 +46,7 @@ def run_script(directory):
             if style_id:
                 try:
                     bind_script(script, content, style_id, strict=True)
+                    validate_motion_cues(script)
                 except ValueError as error:
                     return [str(error)]
             return []

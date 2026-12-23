@@ -164,7 +164,8 @@ class StyleStudioManager(ScriptJobManager):
     def create(self, request: DraftRequest):
         with self.lock, models.STYLE_LOCK:
             config = models.load_style_config()
-            if not any(row['id'] == request.categoryId for row in config['categories']):
+            category_id = models.normalize_style_category(request.categoryId)
+            if not any(row['id'] == category_id for row in config['categories']):
                 raise ValueError('Nhóm chủ đề không tồn tại.')
             drafts = self.state.list()
             matching = [d for d in drafts if d['projectId'] == request.projectId
@@ -173,13 +174,13 @@ class StyleStudioManager(ScriptJobManager):
                 draft = max(matching, key=lambda d: d['updatedAt'])
                 current = next((r for r in config['styles'] if r['id'] == request.sourceStyleId), None)
                 if not request.sourceStyleId or (current and current.get('revision', 1) == draft['baseStyleRevision']):
-                    return self.update(draft['id'], categoryId=request.categoryId)
+                    return self.update(draft['id'], categoryId=category_id)
                 if draft['status'] in ACTIVE:
                     raise StudioConflict('Bản nháp đang xử lý. Hãy chờ trước khi mở phiên bản mới.')
 
             if request.fresh and any(d['status'] in ACTIVE for d in matching):
                 raise StudioConflict('Hãy chờ lượt tạo hiện tại hoàn tất trước khi bắt đầu phong cách khác.')
-            draft = {'id': uuid.uuid4().hex, 'projectId': request.projectId, 'categoryId': request.categoryId,
+            draft = {'id': uuid.uuid4().hex, 'projectId': request.projectId, 'categoryId': category_id,
                      'sourceStyleId': request.sourceStyleId, 'baseStyleRevision': None,
                      'revision': 0, 'status': 'idle', 'stage': 'idle', 'error': None,
                      'messages': [{'role': 'assistant', 'text': GREETING, 'images': []}],
@@ -315,7 +316,8 @@ class StyleStudioManager(ScriptJobManager):
                     or not draft['preview'] or draft['preview']['revision'] != draft['revision']):
                 raise StudioConflict('Chỉ lưu được phiên bản hiện tại đã dựng preview thành công.')
             config = models.load_style_config()
-            category = next((r for r in config['categories'] if r['id'] == draft['categoryId']), None)
+            category_id = models.normalize_style_category(draft['categoryId'])
+            category = next((r for r in config['categories'] if r['id'] == category_id), None)
             if category is None:
                 raise StudioConflict('Nhóm chủ đề không còn tồn tại.')
             source_id = draft.get('sourceStyleId')
@@ -384,7 +386,7 @@ class StyleStudioManager(ScriptJobManager):
                 if not any(r['id'] == 'all_styles' for r in config['categories']):
                     config['categories'].append({'id': 'all_styles', 'label': 'Tất cả', 'allowed_styles': [r['id'] for r in config['styles']]})
                 for row in config['categories']:
-                    if row['id'] in ('all_styles', draft['categoryId']) and source_id not in row['allowed_styles']:
+                    if row['id'] in ('all_styles', category_id) and source_id not in row['allowed_styles']:
                         row['allowed_styles'].append(source_id)
                 journal = models.STYLE_CONFIG_PATH.with_suffix('.transaction.json')
                 write_json(journal, {'id': source_id, 'token': token, 'existed': target.exists()})

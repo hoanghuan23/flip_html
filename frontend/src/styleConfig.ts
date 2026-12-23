@@ -77,7 +77,9 @@ export const styleRevision = (id: StyleId) => styles.find(style => style.id === 
 function savedId(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-zA-Z0-9_-]*$/.test(value) ? value : undefined;
 }
-export const restoreCategory = savedId;
+export function restoreCategory(value: unknown): CategoryId | undefined {
+  return value === "education_entertainment" ? "all_styles" : savedId(value);
+}
 export const restoreStyle = savedId;
 export function styleForCategory(categoryId: CategoryId, styleId: StyleId): StyleId {
   const category = categories.find(item => item.id === categoryId);

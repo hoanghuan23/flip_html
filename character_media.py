@@ -91,6 +91,22 @@ def mentions(text, style_id, templates=None):
     return found
 
 
+KIT_ACTION_RULES = '''
+Each character_media motion cue produces ONE sprite-sheet animation. Give a continuous action in
+the same shot one motion cue from preparation through recovery. For a jump over
+an object, put the crouch, push-off, clearance and landing in the description
+of that single cue, with start before the crouch and end after the landing.
+These are ordered PNG frames within the motion. Express intermediate body positions with
+action.via or keep separate timed screenplay beats where synchronization
+requires them. Keep an obstacle or floor scene-owned. When holding or releasing
+an object changes ownership mid-action, split the object's interaction
+intervals inside the same cue. Start a separate cue for a distinct action,
+a held pose, or a genuine change of shot or view. When choosing phase boundaries,
+keep the continuous same-shot action in one phase. Respect phase boundaries
+explicitly set in the source.
+'''
+
+
 def script_prompt(text, style_id, templates=None):
     found = mentions(text, style_id, templates)
     if not found:
@@ -114,11 +130,12 @@ def script_prompt(text, style_id, templates=None):
             'layer with fixed physical assets including generated scenery. Use a separate kit '
             'layer for acting. Describe changing performance with timed motion cues, including '
             'reaction and recovery where appropriate. Keep text/UI separate. '
+            + KIT_ACTION_RULES +
             'For separate kits include continuity {start,end,instruction} (posture: standing, '
             'sitting, supine, prone, side_lying, crouching, airborne or unspecified) and '
             'interactions [{assetId,relation,owner,start,end}] per cue, [] if none. '
             'For each object cover the entire cue from 0 to 1 without gaps or overlaps. '
-            'Include scene/independent before and after support contact. Split at transfers. Use relation '
+            'Include scene/independent before and after support contact. Split the object intervals at transfers. Use relation '
             'held/worn (actor), support/independent (scene), stored (hidden). '
             'Maintain posture, hand assignments and object design between '
             'adjacent cues; include a transition only when requested.\nMATCHED CHARACTERS:\n'
@@ -192,6 +209,36 @@ def validate_cues(script):
         if visible - {cue['assetId'] for cue in cues}:
             raise ValueError(f'Phase {phase["id"]} thiếu mô tả tư thế/hành động cho nhân vật @.')
     return script
+
+
+def validate_motion_cues(script, *, phases=None):
+    """Ask the planner to repair cues that split one explicitly articulated action."""
+    bound = {asset['id'] for asset in script['assets'] if asset.get('animation_mode') == 'kit_media'}
+    if not bound:
+        return
+    for phase in (script['phases'] if phases is None else phases):
+        for action in phase.get('actions', []):
+            mode = action.get('motion')
+            if (action['target'] not in bound or mode in ('expression', 'presentation', 'rigid')
+                    or not (action.get('via') or (action['type'] == 'morph' and mode == 'articulated'))):
+                continue
+            start, end = action['start'], action['end']
+            cues = sorted((cue for cue in phase.get('character_media', [])
+                           if cue['assetId'] == action['target'] and cue['start'] < end and start < cue['end']),
+                          key=lambda cue: cue['start'])
+            if len(cues) < 2 or len({cue['view'] for cue in cues}) > 1:
+                continue
+            if any(cue['kind'] == 'motion' and cue['start'] <= start and end <= cue['end'] for cue in cues):
+                continue
+            covered = start
+            for cue in cues:
+                if cue['start'] > covered + 1e-6:
+                    break
+                covered = max(covered, cue['end'])
+            if covered >= end - 1e-6:
+                raise ValueError(f'Phase {phase["id"]}: gom các nhịp của cùng động tác {action["target"]} '
+                                 f'({start:g}–{end:g}s) vào một cue motion trong character_media. '
+                                 'Giữ mốc chuyển động trung gian trong mô tả chuyển động và actions.')
 
 
 def _entries(config):

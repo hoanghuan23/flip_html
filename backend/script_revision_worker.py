@@ -45,7 +45,7 @@ def validate_revision(script, original, request, references):
 
 def revise(original, content, request, references, context=None):
     from render_style import script_planning_rules
-    from character_media import script_prompt, bind_script
+    from character_media import bind_script, script_prompt, validate_motion_cues
     style_id = context.get('id') if isinstance(context, dict) else context
     prompt = '''Bạn sửa kịch bản video JSON hiện có theo yêu cầu người dùng.
 Trả về duy nhất JSON {"script": <toàn bộ kịch bản chi tiết>, "sourceContent": <văn bản nguồn đã cập nhật>}.
@@ -119,6 +119,10 @@ Giữ nguyên những phase và chi tiết thực sự không bị ảnh hưởn
                 binding = {**script, 'assets': [a for a in script['assets']
                     if a.get('animation_mode') != 'kit_media' or a['id'] in used]}
                 bind_script(binding, updated, style_id, strict=True)
+                old_phases = {p['id']: p for p in original['phases']}
+                validate_motion_cues(binding, phases=[
+                    p for p in changed if any(p.get(key) != old_phases[p['id']].get(key)
+                                             for key in ('actions', 'character_media'))])
                 if request['scope'] == 'scene' and script != before:
                     problems = validate_revision(script, original, request, references)
             if not problems:

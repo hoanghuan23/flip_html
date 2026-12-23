@@ -149,9 +149,10 @@ Its default key is subject:EXACT_ASSET_ID. Position is the image centre in
 Motion Canvas coordinates. Never draw or assemble this character from parts.
 For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
-KitMedia root concurrently when the character travels. KitMedia switches the
-reviewed static PNG frames according to the seekable scene timeline. Keep the
-character as one layer and let KitMedia select the frames.
+KitMedia root concurrently when the character travels. Intermediate action beats
+may change the root path or effects while the same motion cue keeps playing.
+KitMedia switches the reviewed static PNG frames according to the seekable
+scene timeline. Keep the character as one layer and let KitMedia select the frames.
 For a locked shot preserve the preceding KitMedia height and root position for
 a seated actor. Registration is already applied to frames and contact boards.
 Do not compensate for a shorter silhouette during a nod or a raised hand during

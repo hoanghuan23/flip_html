@@ -99,7 +99,8 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
               'and stage.kit. Register each action target once with stage.subject and animate actual child parts '
               'for articulation. Use stage.label for text and project anchored labels every frame. '
               'Honor all illustration events through the trusted composition layer. '
-              'Set transforms, camera and cue selection from absolute t; retain scale, geometry, colors, '
+              'Set transforms, camera and cue selection from absolute t. Keep the same motion cue ID and '
+              'elapsed time from the cue start through all its intermediate beats. Retain scale, geometry, colors, '
               'pose and anchors in continuous beats. Never invent quantities, coastlines, cable routes '
               'or machine details. Label schematics as such. Return the full JSON only.\n'
             + ('PREVIOUS VALIDATED SCENE CODE:\n' + previous if previous else '') + REAL_WORLD_RULES)

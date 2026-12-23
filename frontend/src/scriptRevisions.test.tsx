@@ -49,6 +49,15 @@ it("restores the durable revision request across reloads", () => {
   expect(restoreProject(JSON.parse(JSON.stringify(project))).pendingScriptRevision).toEqual(project.pendingScriptRevision);
 });
 
+it("keeps previews current when restoring a project from the removed category", () => {
+  const project = { ...newProject(), scriptId: baseId, categoryId: "education_entertainment" };
+  const snapshot = { id: "d".repeat(32), projectId: project.id, scriptId: baseId,
+    sourceSignature: signature(project), revision: "v1", duration: 3, width: 1920, height: 1080, phases: [] };
+  const restored = restoreProject({ ...project, snapshot });
+  expect(restored.categoryId).toBe("all_styles");
+  expect(previewNeedsUpdate(restored)).toBe(false);
+});
+
 it("blocks exporting while revising and marks even an edited phase preview stale", () => {
   const { project, job } = fixture();
   const snapshot = { id: "d".repeat(32), projectId: project.id, scriptId: baseId,

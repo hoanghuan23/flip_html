@@ -5,8 +5,7 @@ import { newProject, parseDraft } from "./types";
 
 it("loads the character cartoon choice and skill paths from the shared config", () => {
   expect(defaultStyleId).toBe("character-cartoon");
-  expect(categories.find((category) => category.id === defaultCategoryId)?.allowedStyles)
-    .toContain(defaultStyleId);
+  expect(categories).toEqual([{ id: defaultCategoryId, label: "Tất cả", allowedStyles: styles.map((style) => style.id) }]);
   expect(getStyle(defaultStyleId)).toMatchObject({
     name: "Character Cartoon",
     skill_path: "skills/styles/character-cartoon/SKILL.md",
@@ -14,8 +13,6 @@ it("loads the character cartoon choice and skill paths from the shared config", 
   });
   expect(getStyle(defaultStyleId).description).not.toBe("");
   expect(newProject()).toMatchObject({ categoryId: defaultCategoryId, styleId: defaultStyleId });
-  for (const category of categories)
-    expect(category.allowedStyles.every((id) => styles.some((style) => style.id === id))).toBe(true);
   expect(styles.some((style) => style.id === "3d-technical-animation")).toBe(false);
 });
 

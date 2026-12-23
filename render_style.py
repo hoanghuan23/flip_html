@@ -113,9 +113,9 @@ def _load_render_style(style_id):
 
 
 def load_render_context(style_id, category_id=None):
-    from backend.models import load_style_config
+    from backend.models import load_style_config, normalize_style_category
     config = load_style_config()
-    category_id = category_id or config['default_category']
+    category_id = normalize_style_category(category_id) or config['default_category']
     category = next((row for row in config['categories'] if row['id'] == category_id), None)
     if category is None or style_id not in category['allowed_styles']:
         raise ValueError('Phong cách không được phép trong nhóm chủ đề đã chọn.')

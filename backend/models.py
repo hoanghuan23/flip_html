@@ -9,6 +9,11 @@ from .image_store import ImageBinding
 STYLE_LOCK = threading.RLock()
 
 STYLE_CONFIG_PATH = Path(__file__).resolve().parent.parent / 'config/style_config.json'
+LEGACY_STYLE_CATEGORY = 'education_entertainment'
+
+
+def normalize_style_category(category_id):
+    return 'all_styles' if category_id == LEGACY_STYLE_CATEGORY else category_id
 
 
 def load_style_config():
@@ -23,6 +28,8 @@ def load_style_config():
     from render_engines import ENGINE_NAMES
     if any(row.get('render_engine', 'motion-canvas') not in ENGINE_NAMES for row in config['styles']):
         raise ValueError('Danh mục chứa render_engine chưa được hỗ trợ.')
+    config['categories'] = [row for row in config['categories'] if row['id'] != LEGACY_STYLE_CATEGORY]
+    config['default_category'] = normalize_style_category(config['default_category'])
     categories = {row['id'] for row in config['categories']}
     if len(categories) != len(config['categories']) or not categories:
         raise ValueError('Danh sách nhóm chủ đề rỗng hoặc có ID trùng nhau.')
@@ -43,7 +50,8 @@ class GraphicsRequest(BaseModel):
     def valid_style(self):
         try:
             config = load_style_config()
-            category = next((row for row in config['categories'] if row['id'] == self.categoryId), None)
+            category_id = normalize_style_category(self.categoryId)
+            category = next((row for row in config['categories'] if row['id'] == category_id), None)
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise ValueError('Không đọc được config/style_config.json.') from error
         if category is None or self.styleId not in category['allowed_styles']:

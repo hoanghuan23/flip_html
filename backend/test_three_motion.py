@@ -60,6 +60,7 @@ class ExplainerCatalogTests(unittest.TestCase):
         ids = {row['id'] for row in existing['styles']}
         existing['categories'] = [{**category, 'allowed_styles': [style for style in category['allowed_styles'] if style in ids]}
                                   for category in catalog['categories']]
+        existing['categories'].append({**existing['categories'][0], 'id': 'education_entertainment'})
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / 'package'
@@ -85,6 +86,7 @@ class ExplainerCatalogTests(unittest.TestCase):
                 self.assertEqual(config.read_bytes(), first)
                 self.assertEqual(user_file.read_bytes(), b'published artwork')
                 self.assertEqual(models.load_style_config()['styles'], catalog['styles'])
+                self.assertEqual(models.load_style_config()['categories'], catalog['categories'])
 
 
 @unittest.skipUnless(chrome_available() and (three.ROOT / 'frontend/node_modules/three/package.json').is_file(),
