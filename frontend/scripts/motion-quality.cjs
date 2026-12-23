@@ -24,11 +24,14 @@ function reviewMotion(check, samples) {
         geometry = true;
       }
     }
-    if (check.expression) {
+    if (check.expression || check.image_pose) {
       const appearances = frame => [...new Set((frame.subjects?.[check.key] ?? [])
         .filter(node => node.opacity >= .05 && node.appearance).map(node => node.appearance))].sort();
       const before = appearances(frames[i-1]), after = appearances(frames[i]);
-      if (before.length && after.length && JSON.stringify(before) !== JSON.stringify(after)) expression = true;
+      if (before.length && after.length && JSON.stringify(before) !== JSON.stringify(after)) {
+        expression = true;
+        if (check.image_pose) geometry = articulation = true;
+      }
     }
     const previous = new Map((frames[i - 1].subjects?.[check.key] ?? []).map(n => [n.key, n]));
     for (const node of frames[i].subjects?.[check.key] ?? []) {

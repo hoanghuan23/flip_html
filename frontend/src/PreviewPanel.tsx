@@ -5,12 +5,11 @@ import { type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
 import { PhaseUsage, StageUsage, TokenSummary } from "./TokenUsage";
 import ExportControls, { type ExportState } from "./ExportControls";
-import { useStyleCatalog } from "./styleConfig";
+import { styles, useStyleCatalog } from "./styleConfig";
 import { isCompiledPreview, previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
 import SkillImprovementChat from "./SkillImprovementChat";
 import { getStyle } from "./styleCatalog";
-import { improvementStyles } from "./useSkillImprovements";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false,
   animationEditControl, animationEditing = false }: {
@@ -42,8 +41,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const motionPreview = isCompiledPreview(snapshot?.renderer);
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview;
-  const supportsImprovement = improvementStyles.has(snapshot?.styleId ?? project.styleId) &&
-    (!snapshot || !!snapshot.renderer?.startsWith("motion-canvas-"));
+  const supportsImprovement = styles.some(style => style.id === (snapshot?.styleId ?? project.styleId)) &&
+    (!snapshot || motionPreview);
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
     ? "Cần có bản HTML animation hoàn chỉnh để cải tiến Skill."
     : previewBusy ? "Chờ quá trình tạo video hoàn tất."

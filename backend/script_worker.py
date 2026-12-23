@@ -26,16 +26,22 @@ def run(directory):
 
 def run_script(directory):
     try:
-        if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
-            raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
         content = (directory / 'input.txt').read_text(encoding='utf-8')
         metadata = read_worker_input(directory)
-        from render_style import script_planning_rules
+        from render_style import load_render_style, script_planning_rules
+        from style_capabilities import input_issues, kit_enabled, rejection
         context_path = directory / 'render_config.json'
-        context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else metadata.get('styleId')
+        context = (json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists()
+                   else load_render_style(metadata['styleId']) if metadata.get('styleId') else None)
+        references_path = directory / 'references.json'
+        references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
+        if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+            if issues := input_issues(context, content, references):
+                raise rejection(context, issues)
+            raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
         prompt_suffix = script_planning_rules(context)
         from character_media import bind_script, script_prompt, validate_motion_cues
-        style_id = context.get('id') if isinstance(context, dict) else context
+        style_id = context['id'] if context and kit_enabled(context) else None
         if style_id:
             prompt_suffix += script_prompt(content, style_id)
 
@@ -62,7 +68,7 @@ def run_script(directory):
             else:
                 data = compute()
                 # Kết quả từ chối hoặc lỗi mạng phải được thử lại ở lần sau.
-                if data.get('valid') is False or data == planner.RESEARCH_UNAVAILABLE:
+                if data.get('valid') is False or data.get('unsupported_requirements') or data == planner.RESEARCH_UNAVAILABLE:
                     return data
             emit(savedStep={'name': name, 'hash': key, 'data': data})
             return data
@@ -70,9 +76,8 @@ def run_script(directory):
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
+            style_context=context, uploads=references,
         )
-        references_path = directory / 'references.json'
-        references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
         attach_events(script, parse_detailed(content), references, content=content)
         validate_events(script, references)
         project_script(script)

@@ -1234,6 +1234,31 @@
 .studioTraits {
   margin-top: 10px;
 }
+.studioCapabilities {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid #e7e8ee;
+  border-radius: 8px;
+  min-width: 0;
+}
+.studioCapabilities label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.studioCapabilities label:has(input) {
+  justify-content: flex-start;
+}
+.studioCapabilities select {
+  max-width: 60%;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #e7e8ee;
+  border-radius: 4px;
+  padding: 3px 4px;
+}
 .studioTraits dl {
   display: grid;
   gap: 7px;

@@ -9,8 +9,8 @@ SIZE = [1920, 1080]
 
 
 def design_fingerprint(design):
-    # Naming a completed sample does not change its artwork.
-    content = {key: value for key, value in design.items() if key != 'name'}
+    # Naming and video capability confirmation do not redraw a static sample.
+    content = {key: value for key, value in design.items() if key not in ('name', 'capabilities')}
     return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 

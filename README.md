@@ -80,29 +80,28 @@ npm run test:phase-edits
 npm run test:exports
 ```
 
-### Cải tiến Skill từ chỉnh sửa 2D
+### Cải tiến Skill từ chỉnh sửa animation
 
-Nút **Cải tiến Skill** bên cạnh **Xuất video** hỗ trợ Character Cartoon
-và Data Visualization. Mở khung chat để AI đối chiếu snapshot gốc với
-source TSX, kịch bản và tài nguyên đang sử dụng của bản hiện tại. Chọn nội dung
+Nút **Cải tiến Skill** bên cạnh **Xuất video** dùng được với các phong cách đã đăng ký,
+bao gồm phong cách tự tạo. Mở khung chat sau khi chỉnh sửa HTML animation để AI đối chiếu
+snapshot gốc với mã cảnh, kịch bản và tài nguyên của bản hiện tại. Chọn nội dung
 bằng chat, ví dụ “Cập nhật mục 1 và 2” hoặc “Cập nhật tất cả trừ mục 3”. Câu hỏi
 giải thích không ghi Skill. Nếu video tiếp tục được sửa, bấm **Phân tích lại**
 trước khi cập nhật. Đóng khung chat hoặc tải lại trang không hủy tác vụ.
 
 Chức năng dùng cùng cấu hình dịch vụ AI văn bản với bước sửa kịch bản, không sinh
 ảnh hoặc dựng video mới. Các quy tắc được chọn được cập nhật từng phần vào
-`SKILL.md`, `style.json` và tài liệu tham chiếu liên quan của đúng phong cách.
-Video hiện tại giữ nguyên; lần tạo mới đọc phong cách mới nhất. Ảnh mẫu phong
-cách chưa được tạo lại. Phong cách 3D và các phong cách khác chưa được hỗ trợ.
+`SKILL.md`, `style.json` và tài liệu tham chiếu hoặc ví dụ của đúng phong cách.
+Phạm vi kỹ thuật được xác định trong lúc tạo hoặc sửa phong cách. Lần tạo video
+mới đọc revision Skill mới nhất.
 
 Phiên, bằng chứng đối chiếu và token riêng nằm trong
 `storage/skill_improvements/<id>/`. Bản trước/sau, patch và biên nhận lưu nằm
 trong `storage/style_versions/<styleId>/<requestId>/`; có thể dùng các tệp
 `before/` cùng `catalog.before.json` làm nguồn khôi phục kỹ thuật dưới khóa
 catalog. Chưa có giao diện khôi phục phiên bản. Không chép đè toàn bộ catalog
-cũ nếu các phong cách khác đã thay đổi. Nhật ký các lượt sửa Motion Canvas
-mới được lưu ở `phase_edits/<id>/operations/<requestId>/operation.json`.
-Dữ liệu cũ vẫn được phân tích từ source/snapshot sẵn có; phần thiếu bằng chứng
+cũ nếu các phong cách khác đã thay đổi. Kết quả sửa toàn video lưu trong
+`animation_edits/<id>/`. Dữ liệu cũ vẫn được phân tích từ source/snapshot sẵn có, phần thiếu bằng chứng
 được thông báo thay vì suy đoán trạng thái chỉnh sửa.
 
 API: `POST /api/skill-improvements` nhận `{projectId, snapshotId}`;
@@ -418,6 +417,17 @@ Khi thêm phong cách mới, đăng ký trong `styles`, thêm ID vào `allowed_s
 nhóm muốn hiển thị và tạo đủ hai file `SKILL.md`, `style.json` theo đường dẫn đã khai báo.
 Nhóm `all_styles` (Tất cả) cần chứa mọi ID phong cách đã đăng ký.
 
+`style.json` khai báo `capabilities` cho Character Kit, nhân vật ngoài Kit,
+chuyển động, ảnh minh họa và ảnh tham chiếu. Character Cartoon giữ ảnh gốc của
+Kit làm nguồn nhận diện khi sinh pose. Data Visualization dùng code và hỗ trợ
+ảnh minh họa. Desktop Stickman dựng nhân vật và chuyển động bằng code, hỗ trợ
+ảnh minh họa và ảnh tham chiếu. Hai phong cách này từ chối yêu cầu dùng Kit.
+
+Các tài liệu trong `references/` và `examples/` được đăng ký trong preset.
+Các tệp `input.md`, `planning.md`, `assets.md` và `review.md` phục vụ các công
+đoạn tương ứng. Mục `phase_topics` nối tài liệu dựng hình và ví dụ với từ khóa
+để chỉ đưa chúng vào các phase liên quan.
+
 Frontend tải catalog qua `GET /api/style-config` khi mở ứng dụng và khi quay lại cửa sổ.
 Ảnh thẻ lấy qua `GET /api/styles/<id>/preview`; thêm/sửa style không cần build lại frontend.
 Bản nháp trước đây chưa chọn phong cách sẽ nhận giá trị mặc định;
@@ -428,9 +438,10 @@ và animation; không dùng cấu hình template hoặc danh mục cũ của `ma
 ## AI Style Studio
 
 Bấm **Tạo phong cách mới** để chat bằng văn bản hoặc gửi ảnh JPG/PNG/WebP. Bản mới
-chỉ có một lời chào và vùng preview trống. Style định nghĩa diện mạo, bảng màu và
-nét vẽ. Khi lập kịch bản, AI tự chọn sinh PNG hoặc viết code cho từng vật thể
-theo độ chi tiết và nhu cầu chuyển động; chữ, số và biểu đồ dùng code.
+chỉ có một lời chào và vùng preview trống. AI đề xuất diện mạo, quy tắc dựng và
+khả năng kỹ thuật. Xem và chỉnh các lựa chọn trong **Khả năng khi tạo video**
+trước khi bấm **Lưu phong cách**. Khi lập kịch bản, AI chọn PNG hoặc code cho
+từng vật thể trong phạm vi đã xác nhận.
 
 Mỗi lượt chat phân tích phong cách rồi sinh trực tiếp một **ảnh mẫu tĩnh 1920×1080**
 qua `/generate-image`, có gửi kèm ảnh tham khảo. Studio không viết kịch bản mẫu,

@@ -122,7 +122,7 @@ Return ONLY JSON conforming to the supplied schema, no markdown.
 '''
 
 
-def prepare_edit(script, index, plan, text, style_id, assets=()):
+def prepare_edit(script, index, plan, text, style_id, assets=(), *, context=None):
     """Validate a fresh candidate before generating images or touching a snapshot."""
     from character_media import bind_script, validate_cues, validate_motion_cues
     candidate = copy.deepcopy(script)
@@ -162,10 +162,13 @@ def prepare_edit(script, index, plan, text, style_id, assets=()):
     for check in plan.textChecks:
         if not check.text.strip() or (check.time is not None and check.time > phase['duration']):
             raise ValueError('textChecks cần nội dung chữ và thời điểm nằm trong phase.')
-    bind_script(candidate, text, style_id, add_missing=True)
+    from style_capabilities import kit_enabled, require_screenplay
+    if kit_enabled(context):
+        bind_script(candidate, text, style_id, add_missing=True)
     errors = planner.validate(candidate, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
+    require_screenplay(candidate, context)
     original = script['phases'][index - 1]
     old_layers = original.get('scene_design', {}).get('layers', [])
     if any(len(layer['asset_ids']) > 1 and layer not in old_layers
@@ -228,7 +231,8 @@ def refresh_media(output, script, context):
                 if Path(row['file']).suffix == '.png'
                 and (row.get('role') != 'kit_media_frame' or row.get('reviewed_layer'))]
     existing = refresh_kit_layers(script, context, output, existing)
-    rows, definitions = prepare_media(script, context, output)
+    rows, definitions = (prepare_media(script, context, output)
+                         if any(p.get('character_media') for p in script['phases']) else ([], {}))
     write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})
     return definitions
 
@@ -251,12 +255,11 @@ def publish(storage, output, session, script, context, changed_index, code, emit
         if index == changed_index:
             from png_assets import embedded_assets
             from character_media import load_media
-            from render_style import code_only_script
             emit(stage='compiling')
+            resources = mc.phase_resources(script, phase, context, assets, embedded_assets(output, assets),
+                                           load_media(output, script, assets))
             compiled = engine.compile_scene(code, phase['duration'], output,
-                assets=embedded_assets(output, assets), overlays=engine.illustration_overlays(output, phase),
-                media=load_media(output, script, assets),
-                code_only=code_only_script(script))
+                overlays=engine.illustration_overlays(output, phase), **resources)
             write_json(output / f'phase_{index}.compile.json', compiled)
             saved = {'code': code, 'bundle': compiled['bundle']}
         else:
@@ -317,6 +320,9 @@ def execute(directory, emit, request=None):
     emit(stage='analyzing')
     screenshot = work / 'current.png'
     last = next(message for message in reversed(thread['messages']) if message['role'] == 'user')
+    from style_capabilities import contract, input_issues, input_rules, kit_enabled, rejection
+    if issues := input_issues(context, last['text']):
+        raise rejection(context, issues)
     mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
         'html': (source / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(source.resolve()),
         'renderer': engine.VERSION, 'duration': phase['duration'],
@@ -329,9 +335,13 @@ def execute(directory, emit, request=None):
                       'attachedImageOrder': ['current-preview']}
     prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
     from character_media import KIT_ACTION_RULES, script_prompt
-    prompt += script_prompt(last['text'], context['id']) or KIT_ACTION_RULES
+    prompt += contract(context) + input_rules(context)
+    prompt += '\nIf the change exceeds the style capabilities, use intent=answer and explain every reason.'
+    if kit_enabled(context):
+        prompt += script_prompt(last['text'], context['id']) or (
+            KIT_ACTION_RULES if phase.get('character_media') else '')
     from character_media import mentions, plain
-    named_kits = mentions(last['text'], context['id'])
+    named_kits = mentions(last['text'], context['id']) if kit_enabled(context) else {}
     feedback = ''
     for attempt in range(3):
         try:
@@ -340,7 +350,7 @@ def execute(directory, emit, request=None):
                 raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
             if plan.intent == 'edit':
                 candidate, asset_ids = prepare_edit(script, index, plan, last['text'], context['id'],
-                                                    visual_context['assets'])
+                                                    visual_context['assets'], context=context)
             break
         except ValueError as error:
             if attempt == 2:

@@ -4,8 +4,9 @@ DATA VISUALIZATION PLANNING RULES (this selected style only):
 Plan a premium animated data story on deep navy with blue, teal, white and muted
 grey labels. Use official Motion Canvas geometry and text for all charts, marks and labels.
 Choose render_mode png or code separately for each supporting illustration based
-on detail and motion. Charts, marks and labels stay code. Uploaded images follow
-their requested role. Do not use SVG, external video or UI screenshots. Default framing is 1920×1080,
+on detail and motion. Charts, marks and labels stay code. Accept illustration
+uploads. Reject requests for characters or reference images. Do not use SVG,
+external video or UI screenshots. Default framing is 1920×1080,
 16:9, 30 FPS, with a 96 px safe margin. Preserve source speech, explicit phase
 boundaries and timings. Synchronize reveals to measured voiceover timing.
 
@@ -20,6 +21,8 @@ dashboard of many small charts. Do not add fictional data to fill a chart.
 
 Use columns for quantities by group/period, lines for trends, donut for a genuine
 part-to-whole relationship, and a large counter for a supported headline metric.
+Use labelled diagrams for relationships, arrows for causes, timelines for
+ordered milestones and infographics for qualitative explanations.
 Keep a fixed shared scale within a comparison. Separate actuals from forecasts
 with explicit labels and a dashed forecast segment. Missing intermediate values
 are not observations. State percentage change and percentage points correctly.

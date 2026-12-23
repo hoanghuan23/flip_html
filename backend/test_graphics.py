@@ -119,6 +119,8 @@ class GraphicsApiTests(unittest.TestCase):
         # New previews must accept scripts already saved under a readable name.
         from backend.output_paths import named_output
         source = self.root / 'scripts' / ('a' * 32)
+        brief = 'Giữ khoảng cách giữa hai đám mây.'
+        (source / 'input.txt').write_text(brief, encoding='utf-8')
         source.rename(named_output(source.parent, 'a' * 32, graphics_script()['title']))
         original = (resolve_output(self.root / 'scripts', 'a'*32) / 'kich_ban.json').read_bytes()
         response = self.client.post('/api/graphics', json=self.config)
@@ -130,6 +132,8 @@ class GraphicsApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/graphics/' + job['id']).json(), job)
         self.assertEqual(self.client.post('/api/graphics', json=self.config).json()['id'], job['id'])
         self.assertEqual((resolve_output(self.root / 'previews', job['id']) / 'kich_ban.json').read_bytes(), original)
+        self.assertEqual((resolve_output(self.root / 'previews', job['id']) / 'input.txt').read_text(encoding='utf-8'),
+                         brief)
         self.assertEqual((resolve_output(self.root / 'scripts', 'a'*32) / 'kich_ban.json').read_bytes(), original)
         self.assertEqual(self.client.post('/api/graphics/' + job['id'] + '/confirm').status_code, 409)
         self.assertEqual(self.client.get('/api/previews/' + job['id']).status_code, 404)

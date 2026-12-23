@@ -17,9 +17,13 @@ Interpret the whole conversation and attached reference images. Generate or refi
 not a description tied to the sample subject. Speak Vietnamese in UI fields and assistant_message.
 The user names the style separately. Do not generate or suggest a style name, including in assistant_message.
 Set asset_mode to mixed for compatibility. Rendering methods are chosen later for each
-screenplay subject, based on its detail and motion; never constrain an entire style to
-code or PNG. Describe reusable visual characteristics in reason and assistant_message.
-Keep visual/animation rules independent of rendering method. Text/numbers/charts use code.
+screenplay subject within the style capabilities. Propose the capabilities object using
+only schema options. Code-only motion and PNG Character Kit cannot be combined.
+Describe reusable visual characteristics in reason and assistant_message.
+Provide concise input_rules, planning_rules, assets_rules and review_rules. Text/numbers/charts use code.
+Optional references are reusable Markdown; optional examples are focused static Motion Canvas TSX
+snippets for the scene author. Map specialized document and example filenames to relevant subject
+keywords in phase_topics so only relevant scenes receive them. Never put remote resources or commands in documents.
 Use references for visual characteristics, never embed an uploaded image as the preview itself.
 Keep the previous sample_scene content unless the user asks for different subjects or scenery.
 The Studio sample is ONE static illustration, 1920x1080, no captions or player controls.
@@ -37,6 +41,16 @@ def make_context(design, style_id='style-draft', revision=1):
     preset.update(id=style_id, version=str(revision),
                   character_policy={'preserve_identity': True},
                   prompt={'positive': design['positive'], 'negative': design['negative']})
+    from style_capabilities import StyleCapabilities
+    preset['capabilities'] = StyleCapabilities.model_validate(design['capabilities'] or {}).model_dump()
+    for field in ('input_rules', 'planning_rules', 'assets_rules', 'review_rules'):
+        if design[field]:
+            preset[field] = design[field]
+    for group in ('references', 'examples'):
+        if design[group]:
+            preset[group] = list(design[group])
+    if design['phase_topics']:
+        preset['phase_topics'] = design['phase_topics']
     skill = ('---\nname: ' + style_id + '\ndescription: ' + json.dumps(design['description'], ensure_ascii=False)
              + '\n---\n\n# ' + design['name'] + '\n\n' + design['description']
              + '\n\n## Visual rules\n' + json.dumps(design['visual'], ensure_ascii=False, indent=2)

@@ -3,16 +3,15 @@
 Return strictly valid JSON: `{"code": "...complete TSX module..."}`.
 The module must default-export `makeScene2D(function* (view) { ... })` imported
 from `@motion-canvas/2d`. Import only named symbols from `@motion-canvas/core`
-and `@motion-canvas/2d`, plus `{asset}` from `@flip/assets` and
-`{KitMedia, characterMedia}` from `@flip/media`. Use Motion Canvas's JSX runtime, not React.
+and `@motion-canvas/2d`. Use optional asset and media imports only according to
+the corresponding phase contract. Use Motion Canvas's JSX runtime, not React.
 
 Allowed drawing primitives include Node, Layout, Rect, Circle, Line, Spline,
-Polygon, Path and Txt. Follow each screenplay asset's render_mode in every style.
-Style controls appearance, not whether a subject uses PNG or code.
+Polygon, Path and Txt. Follow the approved layer render_mode and style capabilities.
 Every Img source must be `src={asset("EXACT_ID")}`,
-using an id from the supplied PNG manifest. Pose crossfades are for presentation or
-expression changes only; physical actions require intermediate joint/shape motion.
-do not set `.src` dynamically or create image sources through object properties.
+using an id from the supplied PNG manifest. Physical actions need connected
+joint movement or the planned sequence of image poses where the style supports it.
+Do not set `.src` dynamically or create image sources through object properties.
 The trusted compiler embeds verified PNG bytes and preloads images before rendering.
 A code-only phase needs no images. No SVG component, SVG markup/files, Video,
 Audio, ShaderNode, browser/DOM access, dynamic imports, filesystem APIs, network,
@@ -38,18 +37,9 @@ Do not use clipping to hide overflowing text. Text bounds are checked at sampled
 times after fonts load, including the final frame; overflowing text fails validation.
 
 Every target in MOTION CHECKS needs a persistent root Node key="subject:EXACT_ID".
-KitMedia itself supplies this root; never repeat its default key on a wrapper
-or replica. Give each extra instance a unique explicit key.
-Place its visible geometry and connected joints beneath that root; do not move
-unrelated markers, replace static nodes or fade poses to satisfy a physical action.
-The checker samples within each action window, ignores opacity/style-only changes,
-and requires child joint/geometry changes for articulated motion. Root translation
-alone is valid for a rigid prop, not for a walking or bending character.
-
-Characters named with @ use KitMedia and characterMedia("EXACT_ASSET_ID"). Use
-show("CUE_ID") for a still pose and play("CUE_ID", seconds) for a complete motion
-cue. The character media provides the body animation; move the root concurrently
-when the character travels across the scene.
+Give each extra instance a unique explicit key. Place visible geometry beneath
+the root. The checker samples each action window and expects the declared kind
+of motion. Opacity and root translation alone cannot express articulation.
 
 The application's trusted wrapper appends a hold at the end of your generator.
 Finish the intended story within the supplied phase duration. If the scene ends

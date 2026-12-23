@@ -81,16 +81,11 @@ class FileState:
         return data
 
     def write(self, job_id, data):
+        from image_asset_generator import atomic_write
         path = self.path(job_id)
         payload = json.dumps({key: value for key, value in data.items() if key != 'storageStatus'},
                              ensure_ascii=False, indent=2)
-        if self.root.name == 'animation_edits':
-            from image_asset_generator import atomic_write
-            atomic_write(path, payload.encode('utf-8'))
-            return
-        temporary = path.with_suffix('.tmp')
-        temporary.write_text(payload, encoding='utf-8')
-        temporary.replace(path)
+        atomic_write(path, payload.encode('utf-8'))
 
     def exists(self, job_id):
         return self.path(job_id).is_file()

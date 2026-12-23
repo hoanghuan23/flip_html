@@ -113,8 +113,21 @@
   },
   "animation": {
     "character": "complete reviewed character kit PNG poses and motion frames via KitMedia; preserve original identity",
-    "supporting_objects": "independent transforms for mosquitoes, wings, sweat, hearts and diagrams",
+    "supporting_objects": "independent transforms for props, secondary motion and visual explanations",
     "timing": "seekable deterministic timeline synchronized to measured narration segments",
     "camera": "brief punch-in or shake only for story reactions"
-  }
+  },
+  "capabilities": {
+    "character_kit": "image",
+    "other_characters": "image",
+    "motion": "image_and_code",
+    "illustrations": true,
+    "reference_images": true
+  },
+  "references": [
+    "input.md",
+    "planning.md",
+    "assets.md",
+    "review.md"
+  ]
 }

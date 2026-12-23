@@ -15,6 +15,7 @@ from .models import GraphicsRequest
 from .scripts import ACTIVE, ScriptJobManager, project_script
 from .state import job_state, screenplay_bytes
 from .users import worker_env
+from image_asset_generator import atomic_write
 from render_style import load_render_context
 from .still_previews import load_stills
 
@@ -202,6 +203,16 @@ class GraphicsJobManager(ScriptJobManager):
         except (OSError, json.JSONDecodeError, KeyError) as error:
             raise GraphicsInputError('Không tìm thấy JSON đầy đủ. Hãy tạo lại kịch bản ở bước 1.') from error
         context = style_context if style_context is not None else load_render_context(request.styleId, request.categoryId)
+        from style_capabilities import input_issues, rejection, require_screenplay
+        references = source / 'references.json'
+        manifest = json.loads(references.read_text(encoding='utf-8')) if references.is_file() else []
+        issues = input_issues(context, script_job.get('sourceContent', ''), manifest)
+        if issues:
+            raise GraphicsInputError(str(rejection(context, issues)))
+        try:
+            require_screenplay(script, context)
+        except ValueError as error:
+            raise GraphicsInputError(str(error)) from error
         from render_engines import engine_for_context
         VERSION = engine_for_context(context).VERSION
         from png_assets import normalize_assets, image_specs
@@ -254,9 +265,11 @@ class GraphicsJobManager(ScriptJobManager):
                 output = named_output(self.storage / 'previews', job_id, script['title'])
             output.mkdir(parents=True, exist_ok=True)
             (output / 'kich_ban.json').write_bytes(raw)
-            references = source / 'references.json'
+            input_path = source / 'input.txt'
+            original_input = (input_path.read_bytes() if input_path.is_file()
+                              else script_job.get('sourceContent', '').encode('utf-8'))
+            atomic_write(output / 'input.txt', original_input)
             if references.is_file():
-                manifest = json.loads(references.read_text(encoding='utf-8'))
                 (output / 'references.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
                 for item in manifest:
                     relative = Path(item['src'])

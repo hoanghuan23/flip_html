@@ -8,9 +8,9 @@ they affect the visible result. Describe simple actions briefly; complex actions
 distinct drawable states at changes of direction, contact or shape. Keep the subject
 visible throughout. Fade is for editorial reveals or genuinely appearing/disappearing
 subjects and effects; physical actions require visible physical motion.
-Choose render_mode per subject, independently of style. Characters named with @ use
-complete reviewed PNG poses and motion frames through KitMedia. Do not assemble their body parts.
-Other characters use connected native geometry when required.
+Choose render_mode per subject within the capabilities of the selected style.
+Animate code characters with connected native geometry. Use the declared media contract
+for image characters and keep their appearance, scale and anchors consistent.
 PNG characters can hold a pose, move rigidly or change expression through matched poses.
 Deforming code objects use native geometry. Separate props needing independent control,
 respecting kit ownership.
@@ -22,8 +22,8 @@ the hold. For hinged props rotate about the actual hinge. Bind held props to han
 coordinates so contact survives every pose change. Use acceleration/deceleration
 and secondary motion where motivated, not arbitrary bobbing of the whole body.
 Keep move/rotate/scale/fade/morph/loop as the action vocabulary. Morph describes
-pose/shape endpoints; animate connected parts or geometry through intermediate
-states. It does NOT mean crossfade two full-body stills. Use action.motion:
+pose/shape endpoints. Render the intermediate action with connected geometry or
+with planned image poses where the approved media supports them. Use action.motion:
 "articulated" for joint/shape changes, "rigid" for genuinely rigid transport or
 rotation, "expression" for expression-only poses, "presentation" for editorial reveals/labels.
 An expression-only PNG swap may use a short dissolve; it cannot stand in for a
@@ -86,7 +86,9 @@ def motion_checks(script, index):
                        'sample_fractions': sorted({0, .5, .98, *(
                            (i + 1) / (len(action.get('via', [])) + 1)
                            for i in range(len(action.get('via', []))))}),
-                       **({'kit_media': True} if asset.get('animation_mode') == 'kit_media' else {})})
+                       **({'kit_media': True} if asset.get('animation_mode') == 'kit_media' else {}),
+                       **({'image_pose': True} if asset.get('animation_mode') == 'image_pose'
+                           and action['type'] == 'morph' else {})})
     for cue_index, cue in enumerate(phase.get('character_media', [])):
         if cue['kind'] != 'motion' or cue['assetId'] in grouped:
             continue

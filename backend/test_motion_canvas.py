@@ -278,7 +278,7 @@ class PipelineTests(unittest.TestCase):
         prompt = request.call_args.args[0]
         self.assertIn(self.context['skill'], prompt)
         self.assertIn(self.context['engine_skill'], prompt)
-        self.assertIn(self.context['references']['charts.md'], prompt)
+        self.assertNotIn(self.context['references']['charts.md'], prompt)
         self.compile.assert_called_once()
         mc.validate_published(self.output, short_script(), fingerprint, self.context)
         self.assertEqual(json.loads((self.output / 'assets.meta.json').read_text())['renderer'], mc.VERSION)

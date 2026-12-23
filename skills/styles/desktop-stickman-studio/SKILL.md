@@ -19,7 +19,7 @@ Dựng tay và chân bằng hai đoạn có neo ở vai hoặc hông. Giữ cổ
 
 ## Tài nguyên
 
-Dùng code cho rig, con trỏ và giao diện. PNG phù hợp với ảnh chèn hoặc vật nhiều chi tiết. Mỗi thao tác cần tư thế chuẩn bị, động tác và trạng thái kết thúc.
+Dùng code cho rig người que, con trỏ và giao diện. PNG phù hợp với ảnh chèn hoặc vật nhiều chi tiết. Ảnh tham chiếu hướng dẫn tạo hình và bối cảnh. Phong cách này không dùng Character Kit. Mỗi thao tác cần tư thế chuẩn bị, động tác và trạng thái kết thúc.
 
 ## Kiểm tra cảnh
 

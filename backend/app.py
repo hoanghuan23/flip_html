@@ -68,10 +68,11 @@ class Managers:
         runner = {'chat_runner': run_for(self.styles.state.user)} if service_token() else {}
         self.character_kits = CharacterKitStudio(templates, storage=storage, **runner)
         self.phase_edits = PhaseEditManager(storage, event_sink=events.publish)
-        self.skill_improvements = SkillImprovementManager(storage, self.phase_edits, shared=shared)
         self.jobs = JobManager(storage, event_sink=events.publish)
         self.scripts = ScriptJobManager(storage, event_sink=events.publish)
         self.animation_edits = AnimationEditManager(storage, self.scripts, event_sink=events.publish)
+        self.skill_improvements = SkillImprovementManager(
+            storage, self.phase_edits, animation_edits=self.animation_edits, shared=shared)
         self.graphics = GraphicsJobManager(storage, event_sink=events.publish)
         self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs, event_sink=events.publish)
 

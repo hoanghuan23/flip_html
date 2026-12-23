@@ -19,7 +19,8 @@ ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
 SCENE_ATTEMPTS = 3
 RECOVERY_ATTEMPT = SCENE_ATTEMPTS + 1
-SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Choose independently for other assets in EVERY style.
+SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Choose independently for other assets within the style capabilities.
+Record a short render_reason when choosing render_mode.
 Motion Canvas uses native geometry for code layers, including charts and progressive drawing;
 do not plan SVG dependencies. Plan x/y in top-left stage coordinates; the renderer converts them.
 For an exceptional PNG zoom, image_size can request enough resolution for the closest view.\n'''
@@ -34,7 +35,7 @@ def runtime_fingerprint():
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
-               ROOT / 'render_style.py', ROOT / 'contact_alignment.py',
+               ROOT / 'render_style.py', ROOT / 'style_capabilities.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
                ROOT / 'backend/character_kit_artwork.py',
@@ -95,13 +96,41 @@ def compile_scene(code, duration, output, *, assets=None, overlays=None, code_on
                              'media': media or {}})
 
 
-def scene_prompt(script, index, context, previous, assets=(), media=None):
+def phase_resources(script, phase, context, assets, images, media):
     from render_style import code_only_script
+    from style_capabilities import capabilities
+    if not capabilities(context):
+        return {'assets': images, 'media': media, 'code_only': code_only_script(script)}
+    ids = {row['id'] for row in assets
+           if not row.get('phase_ids') or phase['id'] in row['phase_ids']}
+    cues = phase.get('character_media', [])
+    definitions = {
+        aid: {**media[aid], 'cues': {
+            cue['media_id']: media[aid]['cues'][cue['media_id']]
+            for cue in cues if cue['assetId'] == aid
+        }}
+        for aid in {cue['assetId'] for cue in cues} if aid in media
+    }
+    for definition in definitions.values():
+        ids.update(frame for cue in definition['cues'].values() for frame in cue['frames'])
+    return {'assets': {aid: image for aid, image in images.items() if aid in ids},
+            'media': definitions, 'code_only': code_only_script(script, phase)}
+
+
+def scene_prompt(script, index, context, previous, assets=(), media=None):
+    from render_style import code_only_script, scene_documents
+    from scene_design import phase_layers
+    from style_capabilities import contract
     phase = script['phases'][index - 1]
     assets = [row for row in assets if not row.get('phase_ids') or phase['id'] in row['phase_ids']]
+    visible = {aid for layer in phase_layers(script, phase) for aid in layer['asset_ids']}
+    subjects = [asset for asset in script['assets'] if asset['id'] in visible]
+    references, examples = scene_documents(context, phase, subjects)
+    used_media = {aid: definition for aid, definition in (media or {}).items()
+                  if any(cue.get('assetId') == aid for cue in phase.get('character_media', []))}
     image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
                    'Do not import Img or @flip/assets.\n'
-                   if code_only_script(script) else
+                   if code_only_script(script, phase) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
                    + json.dumps([row for row in assets if row.get('role') != 'kit_media_frame'], ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
@@ -113,17 +142,27 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                      'Illustration events are composed by the trusted runtime; reserve their specified bounds.\n')
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
             + context['skill'] + '\n' + context.get('engine_skill', '')
-            + '\n'.join(context['references'].values())
+            + '\n' + references
             + (('\nIMPLEMENTATION EXAMPLES (adapt the technique to this screenplay):\n'
-                + '\n'.join(context['examples'].values())) if context.get('examples') else '')
-            + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
-            + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
+                + examples) if examples else '')
+            + '\nSTYLE:\n' + json.dumps({k: v for k, v in context['preset'].items()
+                                          if k not in ('references', 'examples', 'phase_topics',
+                                                       'input_rules', 'planning_rules', 'assets_rules', 'review_rules',
+                                                       'capabilities')}, ensure_ascii=False)
+            + contract(context)
+            + ('\nSTYLE REVIEW BEFORE RETURNING CODE:\n' + context['review_rules'] if context.get('review_rules') else '')
+            + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(subjects, ensure_ascii=False)
             + ('\nVIDEO-WIDE PRODUCTION INSTRUCTIONS (visual direction only):\n' + script['production_notes']
                if script.get('production_notes') else '')
-            + '\nASSET METHOD PRIORITY: Follow each screenplay asset render_mode, regardless of '
-              'style-wide restrictions in legacy style instructions. Style controls visual appearance only. '
+            + '\nASSET METHOD PRIORITY: Follow the validated screenplay and style capabilities. '
               'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
             + image_rules
+            + ('\nIMAGE POSES: For image_pose actors use one persistent subject root and preloaded '
+               'Img children with fixed sources for the planned pose IDs. Change the visible pose '
+               'at the action beats within its window; keep the actor fully represented and hold the last pose. '
+               'Use native transforms for travel and contact. Do not simulate articulation with a '
+               'fade to empty space or replace the image character with code geometry.\n'
+               if any(a.get('animation_mode') == 'image_pose' for a in subjects) else '')
             + ('''\nCOMPLETE CHARACTER KIT MEDIA API (use for every animation_mode kit_media asset):
 Import {KitMedia, characterMedia} from '@flip/media'. Place one persistent
 <KitMedia ref={actor} media={characterMedia("EXACT_ASSET_ID")}
@@ -182,9 +221,8 @@ their planned time windows; do not substitute a static PNG for a motion cue.
 AVAILABLE CHARACTER MEDIA:\n'''
                + json.dumps({key: {**value, 'cues': {cue_id: spec for cue_id, spec in value['cues'].items()
                                                     if cue_id in {cue.get('media_id') for cue in phase.get('character_media', [])}}}
-                             for key, value in (media or {}).items()
-                             if any(cue.get('assetId') == key for cue in phase.get('character_media', []))}, ensure_ascii=False)
-               if media else '')
+                             for key, value in used_media.items()}, ensure_ascii=False)
+               if used_media else '')
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
             + '\nSHOT CONTRACT: scene_design establishes the complete composition before resources. '
@@ -203,12 +241,14 @@ AVAILABLE CHARACTER MEDIA:\n'''
             + REAL_WORLD_RULES + MOTION_RULES
             + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
             + '\nFor every checked target use exactly one persistent root with key="subject:EXACT_ID". '
-              'For kit_media, the trusted component itself supplies this root; '
-              'do not wrap it in another node with the same key. All other instances need unique explicit keys. '
+            + ('For kit_media, the trusted component itself supplies this root; '
+               'do not wrap it in another node with the same key. ' if used_media else '')
+            + 'All other instances need unique explicit keys. '
               'Put its visible geometry and joint children inside that root. Animate that root for rigid motion '
               'and its connected child parts/geometry for articulated motion. Keep these nodes attached and '
               'visible during the action; do not recreate static poses or move an unrelated marker to pass checks. '
-              'Checks sample the action window and reject opacity-only changes and rigid-only articulated actions. '
+              'Checks sample the action window. Articulated actions need changing joint geometry '
+              'or the planned, distinct image poses where image_pose is declared. '
               'These requirements override old screenplay wording about fading between physical poses.\n'
             + '\nDraw the actual subjects and articulate their scripted actions. Return the complete JSON only.\n')
 
@@ -323,6 +363,22 @@ def scene_reference_sheet(output, index, assets, request):
     target.parent.mkdir(exist_ok=True)
     target.write_bytes(stream.getvalue())
     return ['data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii')], f'labelled sheet ({len(rows)} assets; maximum 24)'
+
+
+def scene_upload_references(output, context, request):
+    from style_capabilities import capabilities
+    from png_assets import uploaded_references
+    rules = capabilities(context)
+    if not rules or not rules.reference_images or not reference_options()['supported']:
+        return []
+    try:
+        parameters = inspect.signature(request).parameters.values()
+    except (TypeError, ValueError):
+        return []
+    if not any(p.name == 'reference_images' or p.kind == p.VAR_KEYWORD for p in parameters):
+        return []
+    return ['data:image/png;base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
+            for path in uploaded_references(output)]
 
 
 def artifact_hash(output, page, code, bundle):
@@ -466,11 +522,11 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
                   resume=True, redo=False, phase_number=None, plan_only=False, engine=None):
     from plant_kurzge import validate
-    from render_style import code_only_script
     from token_usage import phase_usage
     from generate_kurzge import write_index
     from image_asset_generator import atomic_write
     from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
+    from style_capabilities import require_screenplay, capabilities
     output = Path(output)
     errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if errors:
@@ -478,6 +534,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
+    manifest = output / 'references.json'
+    uploads = json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else []
+    require_screenplay(script, context, uploads)
     version = engine.VERSION if engine else VERSION
     fingerprint_for = engine.scene_fingerprint if engine else scene_fingerprint
     check_phase = engine.validate_phase if engine else validate_phase
@@ -486,12 +545,20 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     make_page = engine.scene_page if engine else scene_page
     verify_page = engine.check_page if engine else check_page
     contact_prompt = engine.contact_instructions if engine else contacts.instructions
-    if plan_only:
+    has_kit_media = any(phase.get('character_media') for phase in script['phases'])
+    if plan_only and has_kit_media:
         from character_composition import separate_scene_assets
         script = separate_scene_assets(script)
     script = normalize_assets(script, context)
+    policies = capabilities(context)
+    has_references = any(row['kind'] == 'reference' for row in uploads)
+    if (not plan_only and policies and has_references and not reference_options()['supported']
+            and (all(layer['render_mode'] == 'code' for phase in script['phases'] for layer in phase['render_plan'])
+                 or any(asset.get('category') == 'character' and asset.get('render_mode') == 'code'
+                        for asset in script['assets']))):
+        raise ValueError('Dựng đối tượng code theo ảnh tham chiếu cần dịch vụ AI hỗ trợ ảnh.')
     output.mkdir(parents=True, exist_ok=True)
-    if not plan_only:
+    if not plan_only and has_kit_media:
         from character_composition import prepare_composition
         script = prepare_composition(script, output, request=request)
         script = normalize_assets(script, context)
@@ -515,8 +582,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     else:
         library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare()
         script, assets = library.script, library.metadata
-        from character_media import load_media
-        media = load_media(output, script, assets)
+        if has_kit_media:
+            from character_media import load_media
+            media = load_media(output, script, assets)
+        else:
+            media = {}
         atomic_write(output / 'kich_ban.json', json.dumps(script, ensure_ascii=False, indent=2).encode('utf-8'))
     images = embedded_assets(output, assets)
     fingerprint = fingerprint_for(script, context, assets)
@@ -581,8 +651,10 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             visible_frames.update(saved['frames'])
         reference_assets = [row for row in assets if not row.get('role', '').startswith('kit_media')
                             or row['id'] in visible_frames]
-        with phase_usage(phase['id']):
-            contact_plan = contacts.prepare(output, phase, index, reference_assets, media, request)
+        contact_plan = None
+        if phase.get('character_media'):
+            with phase_usage(phase['id']):
+                contact_plan = contacts.prepare(output, phase, index, reference_assets, media, request)
         references, reference_status = scene_reference_sheet(output, phase['id'], reference_assets, request)
         if contact_plan:
             references = contact_plan['images'] + references
@@ -590,6 +662,12 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             prompt += contact_prompt(contact_plan)
         elif references:
             prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
+        if has_references:
+            extra = scene_upload_references(output, context, request)
+            if extra:
+                references += extra
+                prompt += ('\nThe final attachments are user appearance references. Use their relevant '
+                           'visual traits; never embed the reference itself in the scene.')
         prompt_path.write_text(prompt, encoding='utf-8')
         decisions = {'layers': phase.get('render_plan', []), 'reference_images': reference_status,
                      'warnings': [layer['reason'] for layer in phase.get('render_plan', [])
@@ -605,11 +683,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
 
         def compile_candidate(code):
             on_stage('compiling')
-            if images or overlays or media:
-                compiled = compile_phase(code, phase['duration'], output, assets=images, overlays=overlays,
-                                         media=media)
+            resources = phase_resources(script, phase, context, assets, images, media)
+            if resources['assets'] or resources['media'] or overlays:
+                compiled = compile_phase(code, phase['duration'], output, overlays=overlays, **resources)
             else:
-                compiled = compile_phase(code, phase['duration'], output, code_only=code_only_script(script))
+                compiled = compile_phase(code, phase['duration'], output, code_only=resources['code_only'])
             return code, compiled, make_page(phase, compiled['bundle'], fingerprint)
 
         def verify_candidate(candidate, checks, plan, label):

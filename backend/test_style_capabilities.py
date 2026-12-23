@@ -1,0 +1,142 @@
+import copy
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from pydantic import ValidationError
+
+from backend.test_analysis import DETAIL, classification, generated
+from backend.test_graphics import graphics_script
+from motion_canvas_motion import scene_prompt
+from plant_kurzge import generate_script, InputRejectedError
+from png_assets import image_specs, normalize_assets
+from render_style import load_render_style, script_planning_rules
+from style_capabilities import capabilities, complete_pose_modes, input_issues, screenplay_issues, StyleCapabilities
+
+
+class StyleCapabilitiesTests(unittest.TestCase):
+    def test_builtin_matrix(self):
+        policies = {
+            'character-cartoon': ('image', 'image', 'image_and_code', True, True),
+            'data-visualization': ('none', 'none', 'code', True, False),
+            'desktop-stickman-studio': ('none', 'code', 'code', True, True),
+        }
+        for style_id, expected in policies.items():
+            with self.subTest(style=style_id):
+                ctx = load_render_style(style_id)
+                rules = capabilities(ctx)
+                self.assertEqual(tuple(rules.model_dump().values()), expected)
+                self.assertEqual(bool(input_issues(ctx, '@xeko')), rules.character_kit == 'none')
+                self.assertEqual(input_issues(ctx, '@image_1', [{'kind': 'illustration'}]), [])
+                self.assertEqual(bool(input_issues(ctx, '', [{'kind': 'reference'}])), not rules.reference_images)
+        for invalid in ({'character_kit': 'rig'}, {'motion': 'code'}, {'unknown': True}):
+            with self.assertRaises(ValidationError):
+                StyleCapabilities.model_validate(invalid)
+
+    def test_aggregates_known_and_semantic_reasons_in_existing_classification(self):
+        ctx = load_render_style('data-visualization')
+        reply = classification('visual_script', unsupported_requirements=['Diễn hoạt một người chạy trong rừng.'])
+        with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '0'}), \
+                patch('plant_kurzge.request_text', return_value=reply) as ask, self.assertRaises(InputRejectedError) as error:
+            generate_script('@xeko vẽ sơ đồ. Cho thêm một người chạy trong rừng.', style_context=ctx,
+                            uploads=[{'kind': 'reference', 'filename': 'style.png'}])
+        self.assertEqual(ask.call_count, 1)
+        for message in ('@xeko', 'style.png', 'Diễn hoạt một người chạy'):
+            self.assertIn(message, str(error.exception))
+
+    def test_single_call_rejection(self):
+        ctx = load_render_style('data-visualization')
+        text = DETAIL.replace('Vệ tinh chuyển động', 'Một người chạy')
+        reply = json.dumps({'unsupported_requirements': ['Không hỗ trợ nhân vật chạy.']})
+        with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '1'}), \
+                patch('plant_kurzge.request_text', return_value=reply) as ask, self.assertRaises(InputRejectedError):
+            generate_script(text, style_context=ctx, prompt_suffix=script_planning_rules(ctx))
+        self.assertEqual(ask.call_count, 1)
+        self.assertIn('unsupported_requirements', ask.call_args.args[0])
+
+    def test_invalid_model_draft_retries_without_rejecting_valid_input(self):
+        ctx = load_render_style('data-visualization')
+        good = generated('detailed_script')
+        good['input_validated'] = True
+        bad = copy.deepcopy(good)
+        bad['assets'][0]['category'] = 'character'
+        with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '1'}), \
+                patch('plant_kurzge.request_text', side_effect=[json.dumps(bad), json.dumps(good)]) as ask:
+            result = generate_script(DETAIL, style_context=ctx, prompt_suffix=script_planning_rules(ctx))
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn('không hỗ trợ nhân vật', ask.call_args.args[0])
+        self.assertEqual(screenplay_issues(result, ctx), [])
+
+    def test_character_png_poses_and_code_only_policy(self):
+        script = graphics_script()
+        actor = script['assets'][0]
+        actor.update(category='character', render_mode='png', animation_mode='image_pose')
+        for phase in script['phases']:
+            phase['actions'][0].update(type='morph', **{
+                'from': {'pose': 'standing'}, 'via': [{'pose': 'kneeling'}], 'to': {'pose': 'standing'}})
+        cartoon = load_render_style('character-cartoon')
+        stickman = load_render_style('desktop-stickman-studio')
+        self.assertEqual(screenplay_issues(script, cartoon), [])
+        self.assertEqual(normalize_assets(script, cartoon)['assets'][0]['render_mode'], 'png')
+        self.assertTrue(image_specs(script)[0]['poses'])
+        actor.pop('animation_mode')
+        complete_pose_modes(script, cartoon)
+        self.assertEqual(actor['animation_mode'], 'image_pose')
+        self.assertTrue(screenplay_issues(script, stickman))
+        actor.pop('animation_mode')
+        actor['render_mode'] = 'code'
+        self.assertEqual(screenplay_issues(script, stickman), [])
+        self.assertTrue(screenplay_issues(script, cartoon))
+        self.assertEqual(screenplay_issues(script, {'preset': {}}), [])
+
+    def test_style_docs_are_selected_by_phase_and_kit_data_is_scoped(self):
+        ctx = load_render_style('data-visualization')
+        script = graphics_script()
+        script['phases'][0]['description'] = 'Một sơ đồ có mũi tên.'
+        script['phases'][1]['description'] = 'Biểu đồ cột doanh thu.'
+        first = scene_prompt(script, 1, ctx, None, media={'unused': {'cues': {}}})
+        second = scene_prompt(script, 2, ctx, None)
+        self.assertNotIn('COMPLETE CHARACTER KIT MEDIA API', first)
+        self.assertNotIn('IMPLEMENTATION EXAMPLES', first)
+        self.assertIn('IMPLEMENTATION EXAMPLES', second)
+        self.assertIn('STYLE REVIEW BEFORE RETURNING CODE', first)
+
+    def test_bundle_update_keeps_existing_skill_rules(self):
+        from backend import bundled_styles, models
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pack = root / 'pack'
+            target = root / 'styles'
+            pack.mkdir()
+            shutil.copytree(source / 'skills/styles', pack / 'styles')
+            config = json.loads((source / 'config/style_config.json').read_text(encoding='utf-8'))
+            (pack / 'style_config.json').write_text(json.dumps(config), encoding='utf-8')
+            for entry in config['styles']:
+                entry.pop('bundle_revision')
+            config_path = root / 'style_config.json'
+            config_path.write_text(json.dumps(config), encoding='utf-8')
+            data_style = target / 'data-visualization'
+            shutil.copytree(pack / 'styles/data-visualization', data_style)
+            preset_path = data_style / 'style.json'
+            old = json.loads(preset_path.read_text(encoding='utf-8'))
+            for key in ('capabilities', 'references', 'examples', 'phase_topics', 'input_rules'):
+                old.pop(key, None)
+            old['visual']['learned'] = 'Use larger labels.'
+            preset_path.write_text(json.dumps(old), encoding='utf-8')
+            (data_style / 'references/review.md').unlink()
+            original_skill = (data_style / 'SKILL.md').read_bytes() + b'\nKeep all axis labels visible.\n'
+            (data_style / 'SKILL.md').write_bytes(original_skill)
+            with patch.dict('os.environ', {'VIDEO_STYLE_PACK_ROOT': str(pack)}), \
+                    patch.object(models, 'STYLE_CONFIG_PATH', config_path), \
+                    patch.object(bundled_styles, 'STYLES_ROOT', target):
+                bundled_styles.seed_bundled_styles()
+                bundled_styles.seed_bundled_styles()
+            updated = json.loads(preset_path.read_text(encoding='utf-8'))
+            self.assertFalse(updated['capabilities']['reference_images'])
+            self.assertEqual(updated['visual']['learned'], old['visual']['learned'])
+            self.assertEqual((data_style / 'SKILL.md').read_bytes(), original_skill)
+            self.assertTrue((data_style / 'references/review.md').is_file())

@@ -46,5 +46,35 @@
   "prompt": {
     "positive": ["deep navy canvas", "precise proportional charts", "blue and teal data marks", "clear Vietnamese typography", "consistent colour meanings", "progressive data storytelling"],
     "negative": ["PNG chart screenshots", "external video", "invented statistics", "misleading axes", "unlabelled forecasts", "decorative HUD", "3D charts", "heavy gradients or shadows", "chat or playback controls inside the video", "all data revealed at the start"]
-  }
+  },
+  "capabilities": {
+    "character_kit": "none",
+    "other_characters": "none",
+    "motion": "code",
+    "illustrations": true,
+    "reference_images": false
+  },
+  "input_rules": "Chấp nhận dữ liệu và nội dung định tính có thể thể hiện bằng sơ đồ, infographic hoặc timeline. Tách người được nhắc trong lời đọc khỏi nhân vật mà người dùng yêu cầu xuất hiện. Kiểm tra đơn vị, kỳ thời gian và phạm vi so sánh trước khi chọn biểu đồ.",
+  "references": [
+    "planning.md",
+    "charts.md",
+    "review.md"
+  ],
+  "phase_topics": {
+    "charts.md": [
+      "biểu đồ",
+      "trục",
+      "doanh thu",
+      "chart",
+      "donut"
+    ],
+    "revenue-bars.tsx": [
+      "biểu đồ cột",
+      "bar chart",
+      "column chart"
+    ]
+  },
+  "examples": [
+    "revenue-bars.tsx"
+  ]
 }

@@ -12,7 +12,7 @@ import unicodedata
 import uuid
 
 from PIL import Image, ImageOps
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 from . import models
 from .image_store import decode_image
@@ -20,6 +20,7 @@ from .jobs import ROOT, JobManager, now
 from .scripts import ACTIVE, ScriptJobManager
 from .users import worker_env
 from image_asset_generator import atomic_write
+from style_capabilities import StyleCapabilities
 
 WORKER_ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,6 +60,7 @@ class NameRequest(RevisionRequest):
 class SaveRequest(RevisionRequest):
     baseStyleRevision: int | None = Field(default=None, ge=1, strict=True)
     name: str = Field(min_length=1, max_length=80)
+    capabilities: StyleCapabilities | None = None
 
     @field_validator('name')
     @classmethod
@@ -84,10 +86,38 @@ class StyleDesignSpec(BaseModel):
     visual: dict = Field(min_length=1)
     composition: dict = Field(default_factory=dict)
     animation: dict = Field(min_length=1)
+    capabilities: StyleCapabilities | None = None
+    input_rules: str = Field(default='', max_length=4000)
+    planning_rules: str = Field(default='', max_length=4000)
+    assets_rules: str = Field(default='', max_length=4000)
+    review_rules: str = Field(default='', max_length=4000)
+    references: dict[str, str] = Field(default_factory=dict, max_length=8)
+    examples: dict[str, str] = Field(default_factory=dict, max_length=5)
+    phase_topics: dict[str, list[str]] = Field(default_factory=dict, max_length=13)
     positive: list[str] = Field(default_factory=list, max_length=30)
     negative: list[str] = Field(default_factory=list, max_length=30)
     sample_scene: str = Field(min_length=1, max_length=4000)
     assistant_message: str = Field(min_length=1, max_length=2000)
+
+    @field_validator('references', 'examples')
+    @classmethod
+    def valid_documents(cls, documents, info):
+        suffix = 'md' if info.field_name == 'references' else 'tsx'
+        for name, content in documents.items():
+            if (not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}\.' + suffix, name)
+                    or name == 'contract.md' or not content.strip() or len(content) > 12000):
+                raise ValueError(f'Tài liệu phong cách không hợp lệ: {name!r}.')
+        return documents
+
+    @model_validator(mode='after')
+    def valid_topics(self):
+        reserved = {'input.md', 'planning.md', 'assets.md', 'review.md'}
+        documents = (self.references.keys() - reserved) | self.examples.keys()
+        if any(name not in documents or not words or len(words) > 12
+               or any(not word.strip() or len(word) > 60 for word in words)
+               for name, words in self.phase_topics.items()):
+            raise ValueError('Chủ đề tài liệu phải trỏ tới tài liệu dựng cảnh hoặc ví dụ, với từ khóa ngắn.')
+        return self
 
 
 class StyleDesign(StyleDesignSpec):
@@ -324,7 +354,8 @@ class StyleStudioManager(ScriptJobManager):
             entry = next((r for r in config['styles'] if r['id'] == source_id), None)
             already = next((r for r in config['styles'] if r.get('saved_draft_id') == draft_id
                             and r.get('saved_draft_revision') == draft['revision'] and r['name'] == request.name), None)
-            if already:
+            if already and (request.capabilities is None or request.capabilities.model_dump() == json.loads(
+                    (style_directory(already) / 'style.json').read_text(encoding='utf-8')).get('capabilities')):
                 self.update(draft_id, sourceStyleId=already['id'], baseStyleRevision=already['revision'],
                             saved={'styleId': already['id'], 'revision': already['revision']})
                 return {'style': already, 'config': config}
@@ -350,7 +381,11 @@ class StyleStudioManager(ScriptJobManager):
             output = self.root / draft_id / 'versions' / str(draft['revision'])
             # Save only artifacts verified together, not arbitrary browser-supplied content.
             from .style_worker import make_context
+            if request.capabilities is not None:
+                design['capabilities'] = request.capabilities.model_dump()
             context = make_context(design, source_id, revision)
+            from style_capabilities import capabilities
+            capabilities({**context, 'render_engine': (entry or {}).get('render_engine', 'motion-canvas')})
             if (output / 'preview.check.json').is_file():
                 from .style_preview import validate_preview
                 validate_preview(output, draft['design'])
@@ -372,6 +407,12 @@ class StyleStudioManager(ScriptJobManager):
                 references = self.root / draft_id / 'references'
                 if references.exists():
                     shutil.copytree(references, staged / 'references')
+                for directory_name, documents in (('references', design.get('references', {})),
+                                                  ('examples', design.get('examples', {}))):
+                    for filename, value in documents.items():
+                        destination = staged / directory_name / filename
+                        destination.parent.mkdir(exist_ok=True)
+                        destination.write_text(value, encoding='utf-8')
                 write_json(staged / 'studio.json', {'design': design, 'messages': draft['messages'], 'revision': draft['revision']})
                 base = target.relative_to(ROOT).as_posix()
                 published = {'id': source_id, 'name': request.name, 'description': design['description'],

@@ -41,9 +41,12 @@ def load_stills(output, *, complete=False):
 
 def build_stills(script, output, context, on_progress):
     from png_assets import PNGAssetLibrary, normalize_assets
+    from style_capabilities import require_screenplay
+    require_screenplay(script, context)
     script = normalize_assets(script, context)
-    from character_composition import prepare_composition
-    script = prepare_composition(script, output)
+    if any(p.get('character_media') for p in script['phases']):
+        from character_composition import prepare_composition
+        script = prepare_composition(script, output)
     (output / 'kich_ban.json').write_text(json.dumps(script, ensure_ascii=False), encoding='utf-8')
     ready = set()
 

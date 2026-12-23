@@ -19,26 +19,20 @@ JSON object with a `code` string containing a complete TSX module. The applicati
 owns project configuration, HTML, playback, fonts, narration and export. Write no
 HTML, player UI, file operations, network calls or separate project/config files.
 
-Each screenplay asset's render_mode takes priority over style-wide method restrictions.
-Styles control appearance only. Draw code assets with native geometry and compose
-PNG illustrations from the supplied manifest, in every style.
+Follow the validated render_mode for each layer and the selected style's capabilities.
+Draw code assets with native geometry. Compose PNGs from the supplied manifest.
 Use Img only with src={asset("EXACT_ID")} after importing {asset} from @flip/assets.
 The application provides verified PNG assets, logical sizes and visible alpha bounds.
 Do not output URLs, raster data URLs, SVG markup/files or the SVG component.
 Use Motion Canvas Path for code-authored paths. Text, numbers and charts stay code.
-Separate independently moving parts. Physical actions use connected joint hierarchies
-or continuous geometry, with preparation, contact and follow-through. Keep feet
-planted during stance and bind carried props to moving hand anchors. Full-body PNG
-pose crossfades are only suitable for presentation or expression changes, never as
-a replacement for walking, reaching, bending or sitting. Characters named with @
-use complete reviewed PNG poses and motion frames through KitMedia. Other characters
-use native connected geometry for physical joint motion.
+Separate independently moving parts. For physical actions, show preparation,
+contact and follow-through through the approved rendering method. Keep feet
+planted during stance and bind carried props to moving hand anchors.
 Match PNG and code line weights at the final screen size.
 For each supplied motion check, use a persistent root key="subject:EXACT_ID" with
 the subject's visible parts beneath it. Animate local child joints/geometry for
-articulated actions; translating/scaling the entire root alone is insufficient.
-KitMedia already supplies that root and its key. Do not wrap it in another node
-with the same key. Give additional instances of the same asset unique explicit keys.
+articulated code actions. Image-pose subjects use the pose contract supplied for
+the phase. Give additional instances of the same asset unique explicit keys.
 Use script-supported data; do not invent statistics. Maintain a stable visual
 identity for recurring subjects while adapting framing and action to each phase.
 

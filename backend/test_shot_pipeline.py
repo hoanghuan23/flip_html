@@ -16,7 +16,7 @@ from backend.test_character_media import png
 from backend.character_kit.chat import InvalidSupport
 from character_composition import prepare_composition
 from character_media import load_media, prepare_media
-from png_assets import PNGAssetLibrary, asset_prompt, image_specs
+from png_assets import PNGAssetLibrary, _check_layers, asset_prompt, image_specs
 from scene_design import design_errors
 from render_style import load_render_context
 
@@ -78,6 +78,56 @@ class ShotPipelineTests(unittest.TestCase):
         self.enterContext(patch('character_media.TEMPLATES', self.templates))
         self.enterContext(patch('plant_kurzge.request_text', side_effect=AssertionError('unexpected API call')))
         self.context = load_render_context('character-cartoon')
+
+    def test_layer_review_only_blocks_material_or_explicit_pose_requirements(self):
+        requirement = 'Bàn tay phải cách má một khoảng hở nhìn thấy được.'
+        brief = 'Chú thỏ vẫy tay chào.'
+        pose = {'id': 'rabbit--pose-1', 'description': requirement}
+        spec = {'id': 'rabbit', 'name': 'Thỏ', 'category': 'character', 'separate_layer': True,
+                'phase_ids': [1], 'base_pose': 'Đứng thẳng.', 'poses': [pose]}
+        row = {'id': pose['id'], 'assetId': 'rabbit', 'file': 'rabbit.png'}
+        cases = [
+            (brief, 'artistic_detail', '', False),
+            (brief, 'user_requirement', requirement, False),
+            (brief, 'anatomy', '', True),
+            (f'{brief} {requirement}', 'user_requirement', requirement, True),
+        ]
+        for source, reason, quote, blocks in cases:
+            with self.subTest(reason=reason, blocks=blocks):
+                script = {'phases': [{'id': 1, 'source': {'animation': source}},
+                                      {'id': 2, 'source': {'animation': 'UNRELATED_SCENE'}}]}
+                detail = 'Hai đường viền tay và má chồng lên nhau.'
+                issue = dict(target=row['id'], severity='error', detail=detail, reason=reason, source_quote=quote)
+                with patch('backend.character_kit.pipeline.Service.vision',
+                           return_value={'passed': False, 'issues': [issue]}) as review:
+                    if blocks:
+                        with self.assertRaisesRegex(InvalidSupport, detail):
+                            _check_layers(self.output, [spec], [row], script=script)
+                    else:
+                        _check_layers(self.output, [spec], [row], script=script)
+                prompt = review.call_args.args[1]
+                self.assertIn(source, prompt.split('\nPLANNED IMAGES:')[0])
+                self.assertIn('The pose describes the state at this beat.', prompt)
+                self.assertNotIn('UNRELATED_SCENE', prompt)
+                accepted, = json.loads((self.output / 'kit_reviews/layer_review.json').read_text(encoding='utf-8'))['issues']
+                self.assertEqual(accepted['severity'], 'error' if blocks else 'warning')
+                review.assert_called_once()
+
+    def test_layer_review_uses_the_brief_and_edit_instruction_for_generated_scenes(self):
+        brief = 'Chú thỏ vẫy tay chào.'
+        edit = 'Bàn tay phải cách má một khoảng hở nhìn thấy được.'
+        (self.output / 'input.txt').write_text(brief, encoding='utf-8')
+        spec = {'id': 'rabbit', 'name': 'Thỏ', 'category': 'character', 'separate_layer': True,
+                'phase_ids': [1], 'base_pose': 'Vẫy tay.', 'poses': []}
+        row = {'id': 'rabbit', 'assetId': 'rabbit', 'file': 'rabbit.png'}
+        issue = dict(target='rabbit', severity='error', reason='user_requirement', source_quote=edit,
+                     detail='Bàn tay che má.')
+        with patch('backend.character_kit.pipeline.Service.vision',
+                   return_value={'passed': False, 'issues': [issue]}) as review:
+            with self.assertRaisesRegex(InvalidSupport, 'Bàn tay che má.'):
+                _check_layers(self.output, [spec], [row], script={'phases': [{'id': 1}]}, edit_instruction=edit)
+        self.assertIn(brief, review.call_args.args[1])
+        self.assertIn(edit, review.call_args.args[1])
 
     def test_expression_uses_one_background_and_keeps_separate_props(self):
         script = kit_shot()
@@ -361,6 +411,8 @@ class ShotPipelineTests(unittest.TestCase):
                 if 'Correction:' in prompt:
                     self.assertIn(defect, prompt)
                     repairs.append(request.data)
+                    self.assertIn('The first reference is an adjacent pose', prompt)
+                    self.assertTrue(json.loads(request.data)['reference_images'])
                     color = 'yellow' if len(repairs) == 1 else 'green'
             encoded = base64.b64encode(png(color)).decode('ascii')
             return io.BytesIO(json.dumps({'data': [{'b64_json': encoded}]}).encode())
@@ -370,7 +422,8 @@ class ShotPipelineTests(unittest.TestCase):
                 with Image.open(path) as image:
                     red = image.convert('RGB').getpixel((16, 16))[0]
                 if red:
-                    return {'passed': False, 'issues': [dict(target=asset_id, severity='error', detail=defect)]}
+                    return {'passed': False, 'issues': [
+                        dict(target=asset_id, severity='error', reason='layer_content', detail=defect)]}
             return {'passed': True, 'issues': []}
 
         settings = {'url': 'http://localhost/generate-image', 'model': 'fixture',
@@ -411,7 +464,8 @@ class ShotPipelineTests(unittest.TestCase):
                 return {'status': 'review_passed', 'kind': 'pose', 'image': 'source.png', 'description': 'Sitting'}
             api.return_value.generate.side_effect = files
             vision.return_value.vision.side_effect = [
-                {'passed': False, 'issues': [dict(target='laptop', severity='error', detail='Miniature scene')]},
+                {'passed': False, 'issues': [dict(target='laptop', severity='error', reason='layer_content',
+                                                 detail='Miniature scene')]},
                 {'passed': True, 'issues': []}]
             with patch('character_media._generate', side_effect=generate) as gen:
                 library = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
@@ -457,7 +511,7 @@ class ShotPipelineTests(unittest.TestCase):
                 patch('character_media.prepare_media', side_effect=resolve) as media:
             api.return_value.generate.side_effect = render
             review.side_effect = [{'passed': False, 'issues': [dict(target='support--pose-1', severity='error',
-                                   detail='Miniature scene')]}, {'passed': True, 'issues': []}]
+                                   reason='layer_content', detail='Miniature scene')]}, {'passed': True, 'issues': []}]
             PNGAssetLibrary(script, self.output, style_context=self.context).prepare(on_asset=published.append)
         media.assert_called_once()
         self.assertEqual(api.return_value.generate.call_count, 4)
@@ -485,7 +539,8 @@ class ShotPipelineTests(unittest.TestCase):
                 patch('backend.character_kit.pipeline.Service.vision') as review, \
                 patch('character_media.prepare_media', return_value=([], {})):
             api.return_value.generate.side_effect = render
-            review.side_effect = [{'passed': False, 'issues': [dict(target='support', severity='error', detail=detail)]},
+            review.side_effect = [{'passed': False, 'issues': [
+                dict(target='support', severity='error', reason='prop_geometry', detail=detail)]},
                                   {'passed': True, 'issues': []}]
             result = PNGAssetLibrary(script, self.output, style_context=self.context).prepare()
 

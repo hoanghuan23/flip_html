@@ -6,8 +6,8 @@ description: Create premium animated charts and data stories with a deep navy ba
 # Premium Animated Data Visualization
 
 Thiết kế đồ họa dữ liệu hiện đại, rõ ràng và chuyên nghiệp như video phân tích
-kinh tế, tài chính. Biểu đồ và con số là chủ thể chính. Dùng ảnh tham khảo để lấy
-ngôn ngữ thiết kế; chọn dữ liệu, loại biểu đồ và số cảnh theo nội dung người dùng.
+kinh tế, tài chính và diễn giải thông tin. Chọn biểu đồ, sơ đồ, infographic hoặc
+timeline theo dữ kiện người dùng cung cấp. Tài nguyên ảnh dùng để minh họa.
 Không sao chép giao diện chat, viền thẻ trắng, nút tải xuống, thanh tua hoặc chữ
 “SCENE” trong ảnh vào khung video.
 
@@ -64,5 +64,5 @@ trị đếm và hình học; mọi thread hữu hạn, được join, có thể
 thời gian. Animation phải nằm trong thời lượng phase đã đồng bộ lời đọc thực tế.
 
 Ví dụ chạy được: [revenue-bars.tsx](examples/revenue-bars.tsx). Đây là cảnh minh
-họa 8 giây với dữ liệu từ ảnh tham khảo, không phải dữ liệu mặc định cho video
+họa 8 giây với dữ liệu mẫu, không phải dữ liệu mặc định cho video
 khác. Thay dữ liệu và cue theo kịch bản; không kéo cảnh ngắn thành 8 giây.

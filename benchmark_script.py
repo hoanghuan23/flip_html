@@ -43,7 +43,7 @@ def request_stats(calls):
     }
 
 
-def measure(planner, capture_calls, content, suffix, validate, saved_step, *, script_path=None):
+def measure(planner, capture_calls, content, suffix, validate, saved_step, *, script_path=None, style_context=None):
     observed, calls = [], []
     request_text = planner.request_text
 
@@ -69,7 +69,7 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
     with capture_calls('script', observed.append), patch.object(planner, 'request_text', timed_request):
         try:
             result = planner.generate_script(content, prompt_suffix=suffix, extra_validate=validate,
-                                             saved_step=saved_step)
+                                             saved_step=saved_step, style_context=style_context)
             count = len(result['phases'])
         except planner.InputRejectedError as exc:
             status = 'rejected'
@@ -245,11 +245,16 @@ def main(argv=None):
                          ensure_ascii=False, indent=2))
         return
     suffix = ''
+    context = None
+    kit_style = None
     if args.style:
         from render_style import load_render_style, script_planning_rules
         from character_media import bind_script, script_prompt, validate_motion_cues
 
-        suffix = script_planning_rules(load_render_style(args.style))
+        from style_capabilities import kit_enabled
+        context = load_render_style(args.style)
+        suffix = script_planning_rules(context)
+        kit_style = args.style if kit_enabled(context) else None
     cache = {}
 
     def saved_step(name, identity, compute):
@@ -257,14 +262,15 @@ def main(argv=None):
         if args.warm_steps and key in cache:
             return cache[key]
         result = compute()
-        if args.warm_steps and result.get('valid') is not False and result != planner.RESEARCH_UNAVAILABLE:
+        if (args.warm_steps and result.get('valid') is not False
+                and not result.get('unsupported_requirements') and result != planner.RESEARCH_UNAVAILABLE):
             cache[key] = result
         return result
 
     def run(content, script_path):
         def validate(script):
             errors = validate_for_ui(script)
-            if not errors and args.style:
+            if not errors and kit_style:
                 try:
                     bind_script(script, content, args.style, strict=True)
                     validate_motion_cues(script)
@@ -272,8 +278,9 @@ def main(argv=None):
                     return [str(error)]
             return errors
 
-        rules = suffix + script_prompt(content, args.style) if args.style else suffix
-        return measure(planner, capture_calls, content, rules, validate, saved_step, script_path=script_path)
+        rules = suffix + script_prompt(content, kit_style) if kit_style else suffix
+        return measure(planner, capture_calls, content, rules, validate, saved_step,
+                       script_path=script_path, style_context=context)
 
     samples = [path.read_text(encoding='utf-8') for path in args.inputs]
     if args.scripts_dir:

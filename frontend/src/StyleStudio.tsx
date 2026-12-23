@@ -4,8 +4,13 @@ import { applyStyleConfig } from "./styleConfig";
 import { errorText } from "./components";
 import { ApiError } from "./services";
 import { openStyleDraft, getStyleDraft, sendStyleMessage, regenerateStyle, renameStyleDraft, saveStyleDraft,
-  styleStages, type StyleDraft, type PendingStyleImage } from "./styleStudioApi";
+  styleStages, type StyleDraft, type PendingStyleImage, type StyleCapabilities } from "./styleStudioApi";
 import s from "./Studio.module.css";
+
+const defaultCapabilities: StyleCapabilities = {
+  character_kit: "image", other_characters: "both", motion: "image_and_code",
+  illustrations: true, reference_images: true,
+};
 
 export default function StyleStudio({ projectId, categoryId, sourceStyleId, onClose, onSave }: {
   projectId: string; categoryId: string; sourceStyleId?: string;
@@ -20,6 +25,11 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
   const titleId = useId(), nameId = useId();
   const [draft, setDraft] = useState<StyleDraft>();
   const [name, setName] = useState("");
+  const [capabilities, setCapabilities] = useState(defaultCapabilities);
+  const capabilityError = capabilities.motion === "code" && capabilities.character_kit === "image"
+    ? "Character Kit cần chế độ chuyển động ảnh và code."
+    : !capabilities.illustrations && ["image", "both"].includes(capabilities.other_characters)
+      ? "Nhân vật PNG ngoài Kit cần khả năng ảnh minh họa." : "";
   const [input, setInput] = useState("");
   const [images, setImages] = useState<PendingStyleImage[]>([]);
   const [notice, setNotice] = useState("");
@@ -32,6 +42,8 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
     const previous = draftRef.current;
     if (previous?.id !== value.id)
       setName(value.displayName ?? (value.sourceStyleId ? value.design?.name : "") ?? "");
+    if (previous?.id !== value.id || previous?.status !== value.status || previous?.revision !== value.revision)
+      setCapabilities(value.design?.capabilities ?? defaultCapabilities);
     draftRef.current = value; setDraft(value);
   }
   useEffect(() => {
@@ -114,11 +126,11 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
     finally { if (mounted.current) setReadingImages(false); }
   }
   async function save() {
-    if (!draft || busy || !name.trim() || draft.status !== "succeeded" || draft.preview?.revision !== draft.revision) return;
+    if (!draft || busy || capabilityError || !name.trim() || draft.status !== "succeeded" || draft.preview?.revision !== draft.revision) return;
     if (requestInFlight.current) return;
     requestInFlight.current = true; setSubmitting(true); setNotice("");
     try {
-      const result = await saveStyleDraft(draft, name.trim());
+      const result = await saveStyleDraft(draft, name.trim(), capabilities);
       applyStyleConfig(result.config);
       if (mounted.current) onSave(result.style.id);
     } catch (error) { if (mounted.current) setNotice(errorText(error)); }
@@ -184,13 +196,33 @@ export default function StyleStudio({ projectId, categoryId, sourceStyleId, onCl
             <span key={index} style={{ backgroundColor: color.hex }} title={`${color.name}: ${color.hex}`} aria-label={color.hex} />)}</div></div>
           <div className={s.studioTraits}><h4>Đặc điểm phong cách</h4><dl>{Object.entries(draft.design.traits).map(([label, value]) =>
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>
-          <p className={s.studioMode}><strong>AI chọn ảnh hoặc code cho từng vật thể</strong> · {draft.design.reason}</p>
+          <fieldset className={s.studioCapabilities} disabled={busy}>
+            <legend>Khả năng khi tạo video</legend>
+            <label>Character Kit <select value={capabilities.character_kit}
+              onChange={event => setCapabilities({ ...capabilities, character_kit: event.target.value as StyleCapabilities["character_kit"] })}>
+              <option value="image">Pose và chuyển động từ kit</option><option value="none">Không dùng</option>
+            </select></label>
+            <label>Nhân vật ngoài Kit <select value={capabilities.other_characters}
+              onChange={event => setCapabilities({ ...capabilities, other_characters: event.target.value as StyleCapabilities["other_characters"] })}>
+              <option value="both">Ảnh hoặc code</option><option value="image">Ảnh</option>
+              <option value="code">Code</option><option value="none">Không dùng</option>
+            </select></label>
+            <label>Chuyển động <select value={capabilities.motion}
+              onChange={event => setCapabilities({ ...capabilities, motion: event.target.value as StyleCapabilities["motion"] })}>
+              <option value="image_and_code">Ảnh và code</option><option value="code">Code</option>
+            </select></label>
+            <label><input type="checkbox" checked={capabilities.illustrations}
+              onChange={event => setCapabilities({ ...capabilities, illustrations: event.target.checked })} /> Ảnh minh họa</label>
+            <label><input type="checkbox" checked={capabilities.reference_images}
+              onChange={event => setCapabilities({ ...capabilities, reference_images: event.target.checked })} /> Ảnh tham chiếu</label>
+            {capabilityError && <p role="alert">{capabilityError}</p>}
+          </fieldset>
         </>}
       </section>
     </div>
     <footer className={s.studioFooter}><div>
       <button type="button" className={s.studioCancel} onClick={onClose}>Đóng</button>
-      <button type="button" className={s.studioSave} disabled={busy || !name.trim() || draft?.status !== "succeeded" || draft.preview?.revision !== draft.revision}
+      <button type="button" className={s.studioSave} disabled={busy || !!capabilityError || !name.trim() || draft?.status !== "succeeded" || draft.preview?.revision !== draft.revision}
         onClick={() => void save()}><Save size={15} />{submitting ? "Đang xử lý…" : "Lưu phong cách"}</button>
     </div></footer>
   </dialog>;

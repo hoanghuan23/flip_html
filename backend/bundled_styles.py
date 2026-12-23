@@ -9,6 +9,7 @@ import tempfile
 from render_style import STYLES_ROOT
 from . import models
 from .style_studio import catalog_lock, write_json
+from image_asset_generator import atomic_write
 
 
 REMOVED_V2_STYLES = frozenset({
@@ -24,7 +25,7 @@ def seed_bundled_styles():
         return
     root = Path(location)
     bundled = json.loads((root / 'style_config.json').read_text(encoding='utf-8'))
-    additions = [row for row in bundled['styles'] if row.get('builtin_pack') == 'explainer']
+    additions = [row for row in bundled['styles'] if row.get('bundle_revision') or row.get('builtin_pack')]
     with catalog_lock():
         current = models.load_style_config()
         changed = False
@@ -46,10 +47,16 @@ def seed_bundled_styles():
             entry = known.get(identifier)
             target = STYLES_ROOT / identifier
             source = root / 'styles' / identifier
-            unrelated = not entry and target.exists() and (
-                not (target / 'style.json').is_file() or
-                (target / 'style.json').read_bytes() != (source / 'style.json').read_bytes())
-            if unrelated or target.is_symlink() or (entry and entry.get('builtin_pack') != style['builtin_pack']):
+            if not (source / 'style.json').is_file():
+                continue
+            unrelated = (not entry and target.exists()
+                         and (not (target / 'style.json').is_file()
+                              or (target / 'style.json').read_bytes() != (source / 'style.json').read_bytes()))
+            if (unrelated or target.is_symlink()
+                    or (entry and (entry.get('user_created')
+                                   or entry['style_path'] != style['style_path']
+                                   or entry['skill_path'] != style['skill_path']
+                                   or entry.get('builtin_pack') != style.get('builtin_pack')))):
                 logging.getLogger(__name__).warning('Giữ phong cách đã có với ID %s.', identifier)
                 continue
             if not target.exists():
@@ -59,6 +66,26 @@ def seed_bundled_styles():
                     stage.replace(target)
             if not entry:
                 current['styles'].append(style)
+                changed = True
+            elif entry.get('bundle_revision', 0) < style.get('bundle_revision', 0):
+                updates = json.loads((source / 'style.json').read_text(encoding='utf-8'))
+                preset_path = target / 'style.json'
+                preset = json.loads(preset_path.read_text(encoding='utf-8'))
+                # Publish missing documents before declaring them, and keep any
+                # user-approved revisions to existing fields and prose.
+                for group in ('references', 'examples'):
+                    for filename in updates.get(group, []):
+                        path = target / group / filename
+                        if not path.exists():
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            atomic_write(path, (source / group / filename).read_bytes())
+                    if group in updates:
+                        preset[group] = list(dict.fromkeys(preset.get(group, []) + updates[group]))
+                for field in ('capabilities', 'phase_topics', 'input_rules', 'planning_rules', 'assets_rules', 'review_rules'):
+                    if field in updates:
+                        preset.setdefault(field, updates[field])
+                write_json(preset_path, preset)
+                entry.update(bundle_revision=style['bundle_revision'], revision=entry.get('revision', 1) + 1)
                 changed = True
             style_ids.add(identifier)
         bundled_categories = {category['id']: category['allowed_styles'] for category in bundled['categories']}

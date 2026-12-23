@@ -1,8 +1,9 @@
-"""Evidence-backed learning for the two bundled Motion Canvas styles.
+"""Evidence-backed learning for registered styles.
 
 Workers only propose changes. The server owns validation, optimistic concurrency,
 transactional publication and the durable receipt used after a lost response.
 """
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import re
@@ -12,7 +13,6 @@ import threading
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
-from render_style import LEARNABLE_2D_STYLES
 
 from . import models
 from .jobs import JobManager, ROOT, now
@@ -23,12 +23,8 @@ from .state import job_state, preview_record, PgState
 from .users import worker_env
 from .style_studio import catalog_lock
 
-SUPPORTED_STYLES = LEARNABLE_2D_STYLES
-REFERENCES = {
-    'character-cartoon': (),
-    'data-visualization': ('charts.md', 'planning.md'),
-}
-PRESET_FIELDS = frozenset(('visual', 'palette', 'composition', 'animation', 'background', 'prompt', 'description'))
+PRESET_FIELDS = frozenset(('visual', 'palette', 'composition', 'animation', 'background', 'prompt', 'description',
+                           'input_rules', 'planning_rules', 'assets_rules', 'review_rules', 'data_rules'))
 
 
 class StyleChanged(EditConflict):
@@ -105,10 +101,14 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def style_files(style_id):
-    if style_id not in SUPPORTED_STYLES:
-        raise ValueError('Chỉ hỗ trợ Character Cartoon và Data Visualization.')
-    return ('SKILL.md', 'style.json', *(f'references/{name}' for name in REFERENCES[style_id]))
+def style_files(preset, engine):
+    names = ['SKILL.md', 'style.json']
+    for folder, suffix in (('references', 'md'), ('examples', 'tsx' if engine == 'motion-canvas' else 'js')):
+        for name in preset.get(folder, ()):
+            if not isinstance(name, str) or not re.fullmatch(r'[\w-]+\.' + suffix, name) or name == 'contract.md':
+                raise ValueError('Tên tài liệu phong cách không hợp lệ.')
+            names.append(f'{folder}/{name}')
+    return names
 
 
 def style_documents(style_id):
@@ -119,13 +119,17 @@ def style_documents(style_id):
         if not entry:
             raise FileNotFoundError(style_id)
         root = STYLES_ROOT / style_id
-        if root.is_symlink() or root.resolve().parent != STYLES_ROOT.resolve():
+        if (not re.fullmatch(r'[a-z0-9-]+', style_id) or root.is_symlink()
+                or root.resolve().parent != STYLES_ROOT.resolve()):
             raise ValueError('Thư mục phong cách không hợp lệ.')
         for field, name in (('skill_path', 'SKILL.md'), ('style_path', 'style.json')):
             if (ROOT / entry[field]).resolve() != (root / name).resolve():
                 raise ValueError('Đường dẫn phong cách không khớp danh sách được hỗ trợ.')
         documents = {}
-        for name in style_files(style_id):
+        preset = read_json(root / 'style.json')
+        if not isinstance(preset, dict) or preset.get('id') != style_id:
+            raise ValueError('Preset phong cách không hợp lệ.')
+        for name in style_files(preset, entry.get('render_engine', 'motion-canvas')):
             path = root / name
             if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink():
                 raise ValueError('Tài liệu phong cách không hợp lệ.')
@@ -138,15 +142,35 @@ def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
     _, snapshot = preview_record(storage, checked_id(snapshot_id))
     if snapshot.get('projectId') != project_id:
         raise EditConflict('Preview không thuộc dự án hiện tại.')
-    if (snapshot.get('styleId') not in SUPPORTED_STYLES
-            or not snapshot.get('renderer', '').startswith('motion-canvas-')):
-        raise ValueError('Chỉ hỗ trợ hai phong cách 2D dùng Motion Canvas.')
+    from render_engines import COMPILED_RENDERERS
+    if (not any(r['id'] == snapshot.get('styleId') for r in models.load_style_config()['styles'])
+            or snapshot.get('renderer') not in COMPILED_RENDERERS):
+        raise ValueError('Cần phong cách đã đăng ký và HTML animation dùng renderer được hỗ trợ.')
     if snapshot.get('complete') is False or not snapshot.get('phases'):
         raise EditConflict('Cần bản HTML animation hoàn chỉnh.')
-    for kind in ('graphics', 'videos'):
+    for kind in ('graphics', 'videos', 'animation_edits'):
         for job in job_state(storage, kind).list():
-            if job.get('projectId') == project_id and job.get('status') in ACTIVE:
+            if job.get('projectId') == project_id and job.get('status') in ACTIVE and not (
+                    kind == 'animation_edits' and allow_busy):
                 raise EditConflict('Chờ quá trình tạo video hoàn tất.')
+    full = [job for job in job_state(storage, 'animation_edits').list()
+            if job.get('projectId') == project_id and job['status'] == 'succeeded'
+            and job.get('resultSnapshotId')]
+    by_parent = {job['baseSnapshotId']: job for job in sorted(full, key=lambda row: row['updatedAt'])}
+    visited = {snapshot['id']}
+    while child := by_parent.get(snapshot['id']):
+        child_id = checked_id(child['resultSnapshotId'])
+        if child_id in visited:
+            raise EditConflict('Chuỗi chỉnh sửa animation không hợp lệ.')
+        _, current = preview_record(storage, child_id)
+        if (current.get('projectId') != project_id or current.get('styleId') != snapshot['styleId']
+                or current.get('renderer') != snapshot.get('renderer') or current.get('complete') is False
+                or not current.get('phases')):
+            raise EditConflict('Phiên sửa không khớp preview.')
+        visited.add(child_id)
+        snapshot = current
+    if snapshot.get('animationEditId'):
+        return snapshot, None
     edit = None
     for row in job_state(storage, 'phase_edits').list():
         if row.get('projectId') == project_id and snapshot_id in row.get('snapshotIds', []):
@@ -181,7 +205,8 @@ def gather_evidence(storage, session):
     root_id = edit['rootSnapshotId'] if edit else snapshot.get('rootSnapshotId', snapshot['id'])
     evidence = {'snapshotId': snapshot['id'], 'editRevision': edit['revision'] if edit else None,
                 'rootSnapshotId': root_id, 'phases': [], 'warnings': [], 'originalStyle': None}
-    if not edit or not any(t.get('messages') for t in edit['threads'].values()):
+    full_edit = snapshot.get('animationEditId')
+    if not full_edit and (not edit or not any(t.get('messages') for t in edit['threads'].values())):
         evidence['notice'] = 'Video hiện tại chưa có lịch sử chỉnh sửa HTML Animation. Chưa phát hiện thay đổi nào để cải tiến Skill.'
         return evidence
     original = resolve_output(storage / 'previews', checked_id(root_id))
@@ -195,7 +220,26 @@ def gather_evidence(storage, session):
         return evidence
     originals = {str(p['id']): (i, p) for i, p in enumerate(original_script['phases'], 1)}
     operations = []
-    for path in (storage / 'phase_edits' / edit['id'] / 'operations').glob('*'):
+    if full_edit:
+        by_snapshot = {row.get('resultSnapshotId'): row for row in job_state(storage, 'animation_edits').list()
+                       if row.get('projectId') == session['projectId'] and row['status'] == 'succeeded'
+                       and row.get('resultSnapshotId')}
+        current_id, visited = snapshot['id'], set()
+        while current_id != root_id:
+            operation = by_snapshot.get(current_id)
+            if not operation or current_id in visited or operation['id'] != current_id:
+                raise EditConflict('Không xác minh được lịch sử chỉnh sửa toàn video.')
+            visited.add(current_id)
+            row = {key: operation[key] for key in ('id', 'instruction', 'baseSnapshotId', 'resultSnapshotId', 'message')
+                   if key in operation}
+            plan_path = storage / 'animation_edits' / checked_id(operation['id']) / 'plan.json'
+            if plan_path.is_file():
+                row['plan'] = read_json(plan_path)
+            operations.append(row)
+            current_id = operation['baseSnapshotId']
+        operations.reverse()
+    legacy_operations = ((storage / 'phase_edits' / edit['id'] / 'operations').glob('*') if edit else ())
+    for path in legacy_operations:
         row = {'id': path.name, 'status': 'unknown'}
         if (path / 'operation.json').exists():
             row.update(read_json(path / 'operation.json'))
@@ -210,7 +254,8 @@ def gather_evidence(storage, session):
         if row.get('resultSnapshotId') in edit['snapshotIds']:
             row['acceptedSnapshotIndex'] = edit['snapshotIds'].index(row['resultSnapshotId'])
         operations.append(row)
-    operations.sort(key=lambda row: (row.get('sequence', row.get('acceptedSnapshotIndex', 0)), row['id']))
+    if edit:
+        operations.sort(key=lambda row: (row.get('sequence', row.get('acceptedSnapshotIndex', 0)), row['id']))
     for i, phase in enumerate(current_script['phases'], 1):
         phase_id = str(phase['id'])
         try:
@@ -223,7 +268,7 @@ def gather_evidence(storage, session):
         if before == after:
             continue
         evidence['phases'].append({'phaseId': phase_id, 'before': before, 'after': after,
-            'conversation': edit['threads'].get(phase_id, {}).get('messages', []),
+            'conversation': edit['threads'].get(phase_id, {}).get('messages', []) if edit else [],
             'operations': [row for row in operations if row.get('phaseId') in (None, phase_id)]})
     if not evidence['phases']:
         evidence['notice'] = ('Không đủ source để xác minh thay đổi.' if evidence['warnings'] else
@@ -233,7 +278,7 @@ def gather_evidence(storage, session):
 
 def apply_patches(style_id, documents, reply, selected):
     reply = PatchReply.model_validate(reply)
-    allowed = set(style_files(style_id))
+    allowed = set(documents)
     result = dict(documents)
     selected = set(selected)
     covered = set(reply.alreadySatisfied)
@@ -282,10 +327,10 @@ def apply_patches(style_id, documents, reply, selected):
     for field in PRESET_FIELDS:
         if field in json.loads(documents['style.json']) and type(preset.get(field)) is not type(json.loads(documents['style.json'])[field]):
             raise ValueError(f'Không đổi kiểu dữ liệu preset: {field}.')
-    for field in ('visual', 'composition', 'animation', 'prompt'):
+    for field in ('visual', 'composition', 'animation', 'prompt', 'data_rules'):
         if field in preset and not isinstance(preset[field], dict):
             raise ValueError(f'Preset {field} phải là object.')
-    for field in ('background', 'description'):
+    for field in ('background', 'description', 'input_rules', 'planning_rules', 'assets_rules', 'review_rules'):
         if field in preset and not isinstance(preset[field], str):
             raise ValueError(f'Preset {field} phải là chuỗi.')
     if 'palette' in preset and not isinstance(preset['palette'], (list, dict)):
@@ -313,18 +358,22 @@ def apply_patches(style_id, documents, reply, selected):
 
 
 class SkillImprovementManager(ScriptJobManager):
-    def __init__(self, storage, phase_edits=None, *, shared=None):
+    def __init__(self, storage, phase_edits=None, *, animation_edits=None, shared=None):
         self.storage = storage
         # Danh mục phong cách dùng chung, nên bản lưu để khôi phục cũng phải ở chỗ chung.
         self.versions = (shared or storage) / 'style_versions'
         self.phase_edits = phase_edits
+        self.animation_edits = animation_edits
         with catalog_lock():
             self.recover_publication()
         super().__init__(storage, kind='skill_improvements', label='cải tiến Skill')
         self.recover_receipts()
 
-    def phase_lock(self):
-        return self.phase_edits.lock if self.phase_edits else self.lock
+    @contextmanager
+    def edit_lock(self):
+        with (self.phase_edits.lock if self.phase_edits else nullcontext()), (
+                self.animation_edits.lock if self.animation_edits else nullcontext()):
+            yield
 
     def journal_path(self):
         return models.STYLE_CONFIG_PATH.with_suffix('.skill-improvement.json')
@@ -336,14 +385,14 @@ class SkillImprovementManager(ScriptJobManager):
             return
         tx = read_json(journal)
         style_id, token = tx['styleId'], checked_id(tx['token'])
-        style_files(style_id)
+        allowed = style_documents(style_id)['documents']
         archive = self.versions / style_id / token
         receipt = read_json(archive / 'receipt.json')
         config = models.load_style_config()
         committed = any(r['id'] == style_id and r.get('skill_improvement_commit') == token for r in config['styles'])
         # Catalog replacement is the commit point. Restore every touched file on failure.
         for name in receipt['files']:
-            if name not in style_files(style_id):
+            if name not in allowed:
                 raise ValueError('Tệp khôi phục không hợp lệ.')
             source = archive / ('after' if committed else 'before') / name
             destination = STYLES_ROOT / style_id / name
@@ -382,7 +431,7 @@ class SkillImprovementManager(ScriptJobManager):
                        publication=receipt['token'])
 
     def view(self, session_id):
-        with self.lock, self.phase_lock():
+        with self.lock, self.edit_lock():
             session = self.read(checked_id(session_id))
             try:
                 snapshot, edit = snapshot_context(self.storage, session['projectId'], session['snapshotId'], allow_busy=True)
@@ -395,7 +444,7 @@ class SkillImprovementManager(ScriptJobManager):
             return session
 
     def open(self, request):
-        with self.lock, self.phase_lock():
+        with self.lock, self.edit_lock():
             snapshot, edit = snapshot_context(self.storage, request.projectId, request.snapshotId)
             root_id = edit['rootSnapshotId'] if edit else snapshot.get('rootSnapshotId', snapshot['id'])
             for session in self.state.list():
@@ -424,7 +473,7 @@ class SkillImprovementManager(ScriptJobManager):
         return self.view(session['id'])
 
     def submit(self, session_id, request, *, reanalyze=False):
-        with self.lock, self.phase_lock():
+        with self.lock, self.edit_lock():
             session = self.read(checked_id(session_id))
             key = digest([reanalyze, request.model_dump()])
             if request.requestId in session['requests']:
@@ -452,7 +501,7 @@ class SkillImprovementManager(ScriptJobManager):
 
     def publish(self, session, result):
         from render_style import STYLES_ROOT
-        with self.phase_lock(), catalog_lock():
+        with self.edit_lock(), catalog_lock():
             self.recover_publication()
             self.check_current(session)
             style = style_documents(session['styleId'])
@@ -508,7 +557,7 @@ class SkillImprovementManager(ScriptJobManager):
             raise EditConflict('Video đã chỉnh sửa thêm. Hãy phân tích lại trước khi cập nhật Skill.')
 
     def accept_result(self, session_id, operation, result):
-        with self.lock, self.phase_lock():
+        with self.lock, self.edit_lock():
             session = self.read(session_id)
             if session['operation']['id'] != operation['id']:
                 raise EditConflict('Kết quả không thuộc lượt hiện tại.')

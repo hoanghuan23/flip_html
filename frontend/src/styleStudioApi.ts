@@ -2,9 +2,17 @@ import { api } from "./services";
 import type { StyleConfig, StyleEntry } from "./styleConfig";
 
 export interface StudioImage { id: string; filename: string }
+export interface StyleCapabilities {
+  character_kit: "image" | "none";
+  other_characters: "image" | "code" | "both" | "none";
+  motion: "image_and_code" | "code";
+  illustrations: boolean;
+  reference_images: boolean;
+}
 export interface StyleDesign {
   name: string; description: string; asset_mode: "code" | "mixed"; reason: string;
   palette: { name: string; hex: string }[]; traits: Record<string, string>;
+  capabilities?: StyleCapabilities | null;
 }
 export interface StylePreview { revision: number; imageUrl: string }
 export interface StyleDraft {
@@ -25,8 +33,9 @@ export const regenerateStyle = (draft: StyleDraft) =>
   api<StyleDraft>(`/api/style-drafts/${draft.id}/regenerate`, { revision: draft.revision });
 export const renameStyleDraft = (draft: StyleDraft, name: string) =>
   api<StyleDraft>(`/api/style-drafts/${draft.id}/name`, { revision: draft.revision, name });
-export const saveStyleDraft = (draft: StyleDraft, name: string) =>
-  api<{ style: StyleEntry; config: StyleConfig }>(`/api/style-drafts/${draft.id}/save`, { revision: draft.revision, baseStyleRevision: draft.baseStyleRevision ?? null, name });
+export const saveStyleDraft = (draft: StyleDraft, name: string, capabilities: StyleCapabilities) =>
+  api<{ style: StyleEntry; config: StyleConfig }>(`/api/style-drafts/${draft.id}/save`,
+    { revision: draft.revision, baseStyleRevision: draft.baseStyleRevision ?? null, name, capabilities });
 export const styleStages: Record<string, string> = {
   queued: "Đang chờ tạo phong cách…", analyzing: "AI đang phân tích phong cách…", planning: "AI đang chuẩn bị ảnh mẫu…",
   images: "AI đang tạo ảnh mẫu…", phases: "AI đang dựng animation…", compiling: "Đang biên dịch Motion Canvas…",

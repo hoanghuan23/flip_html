@@ -29,7 +29,8 @@
   },
   "references": [
     "planning.md",
-    "technique.md"
+    "technique.md",
+    "review.md"
   ],
   "examples": [
     "primary.tsx"
@@ -39,5 +40,33 @@
     "revision": "54a75ec",
     "guide": "references/upstream/STYLE.md",
     "metadata": "references/upstream/style.json"
+  },
+  "capabilities": {
+    "character_kit": "none",
+    "other_characters": "code",
+    "motion": "code",
+    "illustrations": true,
+    "reference_images": true
+  },
+  "input_rules": "Xác định nhân vật cần dựng bằng code, mục tiêu của thao tác và vật tương tác. Ảnh tham chiếu có thể hướng dẫn nét vẽ hoặc bối cảnh. Yêu cầu dùng đúng nhân vật từ Character Kit hoặc phát chuỗi khung ảnh nằm ngoài phạm vi.",
+  "assets_rules": "PNG dùng cho ảnh chèn và vật thể tĩnh nhiều chi tiết. Giao diện, nhân vật người que và các điểm điều khiển tương tác được dựng bằng code theo kịch bản.",
+  "phase_topics": {
+    "technique.md": [
+      "giao diện",
+      "cửa sổ",
+      "kéo",
+      "người que",
+      "stickman",
+      "cursor",
+      "terminal"
+    ],
+    "primary.tsx": [
+      "kéo",
+      "thả",
+      "drag",
+      "drop",
+      "con trỏ",
+      "cursor"
+    ]
   }
 }

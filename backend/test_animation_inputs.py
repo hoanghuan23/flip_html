@@ -55,7 +55,7 @@ class AnimationInputTests(unittest.TestCase):
         context = load_render_style('data-visualization')
         context['asset_mode'] = 'code'
         rules = script_planning_rules(context)
-        self.assertIn('Choose independently for other assets in EVERY style', rules)
+        self.assertIn('Choose independently for other assets within the style capabilities', rules)
         self.assertNotIn('Every asset must use render_mode code', rules)
 
     def test_uploads_and_phase_events_are_kept_for_every_style(self):

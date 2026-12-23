@@ -313,11 +313,11 @@ def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_im
     return data["result"].strip()
 
 
-def validate_input(text):
+def validate_input(text, style_check=''):
     if not text.strip():
         return {"valid": False, "reason": "Nội dung đầu vào trống.", "topic": ""}
     try:
-        result = json.loads(request_text(VALIDATE_PROMPT.format(user_text=text)))
+        result = json.loads(request_text(style_check + VALIDATE_PROMPT.format(user_text=text)))
     except json.JSONDecodeError as error:
         raise ValueError("Kết quả đánh giá nội dung không phải JSON hợp lệ.") from error
     if (not isinstance(result, dict)
@@ -370,8 +370,11 @@ def validate(script, *, allow_empty_actions=False):
     for asset in assets:
         if asset.get('render_mode', 'png') not in ('png', 'code'):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
-        if asset.get('animation_mode', 'static') not in ('static', 'kit_media'):
+        if asset.get('animation_mode', 'static') not in ('static', 'kit_media', 'image_pose'):
             errors.append(f"{asset['id']}: animation_mode không hợp lệ.")
+        if asset.get('animation_mode') == 'image_pose' and (
+                asset.get('category') != 'character' or asset.get('render_mode', 'png') != 'png'):
+            errors.append(f"{asset['id']}: image_pose cần asset nhân vật PNG.")
         if asset.get('animation_mode') == 'kit_media' and (
                 not isinstance(asset.get('kit_id'), str) or not re.fullmatch(r'[a-f0-9]{32}', asset['kit_id'])):
             errors.append(f"{asset['id']}: kit_media cần kit_id hợp lệ.")
@@ -546,7 +549,7 @@ def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, si
     return prompt + '\nNỘI DUNG ĐẦU VÀO\n' + text
 
 
-def _normalize_draft(script, kind, sources, production_notes, original, voiceover, research):
+def _normalize_draft(script, kind, sources, production_notes, original, voiceover, research, *, has_uploads=False):
     phases = script.get('phases')
     if not isinstance(phases, list) or not phases or not all(isinstance(p, dict) for p in phases):
         raise ValueError('Thiếu danh sách phases hợp lệ.')
@@ -569,7 +572,7 @@ def _normalize_draft(script, kind, sources, production_notes, original, voiceove
     script['research'] = research
     warnings = script.setdefault('warnings', [])
     if isinstance(warnings, list):
-        if IMAGE_MENTION.search(original) and IMAGE_WARNING not in warnings:
+        if not has_uploads and IMAGE_MENTION.search(original) and IMAGE_WARNING not in warnings:
             warnings.append(IMAGE_WARNING)
         if research['status'] == 'unverified' and UNVERIFIED_WARNING not in warnings:
             warnings.append(UNVERIFIED_WARNING)
@@ -677,8 +680,10 @@ def _apply_text_repairs(draft, reply, text_issues):
     return candidate
 
 
-def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None, saved_step=None):
+def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='',
+                    validation_text=None, saved_step=None, style_context=None, uploads=()):
     from token_usage import usage_task
+    from style_capabilities import complete_pose_modes, input_issues, input_rules, rejection, screenplay_issues, semantic_issues
 
     saved_step = saved_step or (lambda name, identity, compute: compute())
 
@@ -688,12 +693,14 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
 
     stage('validating')
     original = text if validation_text is None else validation_text
+    style_check = input_rules(style_context)
+    known_issues = input_issues(style_context, original, uploads)
     try_single_call = os.getenv('SCRIPT_DETAILED_SINGLE_CALL') == '1'
     layout_error = None
     try:
         sources = parse_detailed(original, include_visual_evidence=try_single_call)
     except DetailedLayoutError as error:
-        if not try_single_call:
+        if not try_single_call and not known_issues:
             raise
         layout_error = error
         sources = []
@@ -702,12 +709,23 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         check_source_limits(sources)
     single_call = (try_single_call and original == text and bool(sources)
                    and all(any(char.isalpha() for char in ILLUSTRATION_MENTION.sub('', visual))
-                           and not IMAGE_MENTION.search(visual) for visual in explicit_visuals))
+                           and (bool(uploads) or not IMAGE_MENTION.search(visual)) for visual in explicit_visuals))
     kind = 'detailed_script'
     if not single_call:
         stage('classifying')
-        with usage_task('classify'):
-            validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
+        check = (style_check + '\nThêm unsupported_requirements vào JSON phân loại; trả [] nếu không có.\n'
+                 if style_check else '')
+        try:
+            with usage_task('classify'):
+                validation = saved_step('classify', [check + VALIDATE_PROMPT, original],
+                                        lambda: validate_input(original, check) if check else validate_input(original))
+            issues = known_issues + semantic_issues(validation.get('unsupported_requirements', []))
+        except (ValueError, OSError):
+            if known_issues:
+                raise rejection(style_context, known_issues)
+            raise
+        if style_check and issues:
+            raise rejection(style_context, issues)
         if not validation['valid']:
             reason = validation['reason'].strip() or 'Không xác định được chủ đề hay mục đích.'
             raise InputRejectedError(f'Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}')
@@ -735,7 +753,13 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     source_text = visual
     if sources and original != text:
         source_text += '\n\nVĂN BẢN NGUỒN CHỐT RANH GIỚI CẢNH\n' + original
-    prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix, voiceover=voiceover,
+    single_check = ''
+    if single_call and style_check:
+        single_check = (style_check
+                        + '\nNếu không phù hợp, chỉ trả {"unsupported_requirements":["..."]}. '
+                          'Nếu Python đã phát hiện lý do, không sinh kịch bản; chỉ bổ sung lý do ngữ nghĩa.\n'
+                        + ('Python đã phát hiện: ' + json.dumps(known_issues, ensure_ascii=False) if known_issues else ''))
+    prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix + single_check, voiceover=voiceover,
                          research=research if kind == 'topic' else None, single_call=single_call)
     stage('generating')
     errors = []
@@ -755,13 +779,18 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             else:
                 if not isinstance(reply, dict):
                     raise ValueError('Kịch bản phải là một đối tượng JSON.')
+                if single_check:
+                    issues = known_issues + semantic_issues(reply.pop('unsupported_requirements', []))
+                    if issues:
+                        raise rejection(style_context, issues)
                 if isinstance(reply.get('rejection_reason'), str) and reply['rejection_reason'].strip():
                     raise InputRejectedError(reply['rejection_reason'])
                 draft = reply
             script = copy.deepcopy(draft)
             if script.pop('input_validated', None) is not True and single_call:
                 raise ValueError('Cần input_validated=true khi mô tả đủ, hoặc rejection_reason nếu thiếu.')
-            _normalize_draft(script, kind, sources, production_notes, original, voiceover, research)
+            _normalize_draft(script, kind, sources, production_notes, original, voiceover, research,
+                             has_uploads=bool(uploads))
             errors = validate_generated(script, require_voiceover=True, text_issues=text_issues)
             if len(errors) == len(text_issues) and any(
                     len(layer['asset_ids']) > 1 for phase in script['phases']
@@ -783,6 +812,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                 errors.extend(limits)
             if not errors and extra_validate:
                 errors = extra_validate(script)
+            if not errors and style_check:
+                complete_pose_modes(script, style_context)
+                errors = screenplay_issues(script, style_context)
             if not errors:
                 return script
             if not attempted_patch:
@@ -791,5 +823,11 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         except InputRejectedError:
             raise
         except ValueError as error:
+            if known_issues:
+                raise rejection(style_context, known_issues)
             errors = [str(error)]
+        except OSError:
+            if known_issues:
+                raise rejection(style_context, known_issues)
+            raise
     raise ValueError('Kịch bản không đạt kiểm tra:\n' + '\n'.join(errors))

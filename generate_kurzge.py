@@ -185,11 +185,24 @@ def main(argv=None):
     if args.input:
         print("Đang phân tích nội dung; AI tự quyết định thời lượng kịch bản…", flush=True)
         from render_style import script_planning_rules
+        from style_capabilities import kit_enabled
+        from character_media import bind_script, script_prompt, validate_motion_cues
         rules = script_planning_rules(style_context)
-        if rules:
-            script = generate_script(content, prompt_suffix=rules)
-        else:
-            script = generate_script(content)
+        kit_style = style_context['id'] if kit_enabled(style_context) else None
+        if kit_style:
+            rules += script_prompt(content, kit_style)
+
+        def validate_kit(candidate):
+            if kit_style:
+                try:
+                    bind_script(candidate, content, kit_style, strict=True)
+                    validate_motion_cues(candidate)
+                except ValueError as error:
+                    return [str(error)]
+            return []
+
+        script = generate_script(content, prompt_suffix=rules, style_context=style_context,
+                                 extra_validate=validate_kit)
     else:
         script = json.loads(content)
     errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
@@ -199,6 +212,9 @@ def main(argv=None):
     if args.phase is not None and args.phase > len(phases):
         parser.error(f"Kịch bản chỉ có {len(phases)} phase.")
     output.mkdir(parents=True, exist_ok=True)
+    if args.input:
+        from image_asset_generator import atomic_write
+        atomic_write(output / 'input.txt', content.encode('utf-8'))
     script_path.write_text(json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{script.get('title', '')}: {len(phases)} phase, {sum(p['duration'] for p in phases):g} giây.", flush=True)
 

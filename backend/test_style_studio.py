@@ -248,7 +248,25 @@ class StudioTests(unittest.TestCase):
             script_worker.run_script(directory)
         planned = json.loads((directory / 'kich_ban.json').read_text())
         self.assertEqual(planned['assets'][0]['render_mode'], 'png')
-        self.assertIn('Choose independently for other assets in EVERY style', generate.call_args.kwargs['prompt_suffix'])
+        self.assertIn('Choose independently for other assets within the style capabilities',
+                      generate.call_args.kwargs['prompt_suffix'])
+
+    def test_confirmed_capabilities_and_stage_rules_reach_published_style(self):
+        from style_capabilities import StyleCapabilities, capabilities
+        draft = self.complete(self.create())
+        design = {**draft['design'], 'planning_rules': 'Plan one recognizable shape per beat.'}
+        self.manager.update(draft['id'], design=design)
+        output = self.manager.root / draft['id'] / 'versions' / str(draft['revision'])
+        from backend.style_preview import design_fingerprint
+        report = json.loads((output / 'preview.check.json').read_text())
+        write_json(output / 'preview.check.json', {**report, 'design': design_fingerprint(design)})
+        confirmed = StyleCapabilities(character_kit='none', other_characters='code', motion='code')
+        request = SaveRequest(revision=draft['revision'], name='Code style', capabilities=confirmed)
+        style = self.manager.save(draft['id'], request)['style']
+        context = render_style.load_render_style(style['id'])
+        self.assertEqual(capabilities(context), confirmed)
+        self.assertIn(design['planning_rules'], render_style.script_planning_rules(context))
+        self.assertEqual(self.manager.save(draft['id'], request)['style'], style)
 
     def test_duplicate_names_get_distinct_ids(self):
         first = self.save(self.complete(self.create()))['style']

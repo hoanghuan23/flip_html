@@ -23,7 +23,6 @@ from character_media import KIT_ACTION_RULES, load_media, validate_cues, validat
 from generate_kurzge import write_index
 from motion_policy import motion_checks
 from png_assets import PNGAssetLibrary, embedded_assets, image_specs, normalize_assets
-from render_style import code_only_script
 from scene_design import shot_keys
 from asset_review import review_specs
 from token_usage import collect_usage, merge_usage, phase_usage
@@ -148,10 +147,12 @@ def prepare_candidate(original, plan, attachment_ids, context):
         candidate['allow_static_phases'] = True
     if 'voiceoverText' in candidate:
         candidate['voiceoverText'] = '\n\n'.join(p.get('voiceover', '') for p in candidate['phases'])
-    candidate = normalize_assets(candidate, context)
     errors = planner.validate(candidate, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
+    from style_capabilities import require_screenplay
+    require_screenplay(candidate, context)
+    candidate = normalize_assets(candidate, context)
     validate_cues(candidate)
     validate_motion_cues(candidate, phases=[by_id[row.id] for row in plan.phases
                                            if row.fields.keys() & {'actions', 'character_media'}])
@@ -166,8 +167,15 @@ def prepare_candidate(original, plan, attachment_ids, context):
 
 
 def plan_edit(job, original, context, sources, assets, attachments, request):
+    from style_capabilities import contract, input_issues, input_rules, kit_enabled, rejection
+    if problems := input_issues(context, job['instruction'], [{'kind': 'reference'} for _ in attachments]):
+        raise rejection(context, problems)
     max_source = min(16000, 120000 // len(sources))
-    prompt = PLAN_RULES + KIT_ACTION_RULES + engine_for_context(context).SCRIPT_RULES + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
+    prompt = (PLAN_RULES + (KIT_ACTION_RULES if kit_enabled(context) and
+                            any(a.get('animation_mode') == 'kit_media' for a in original['assets']) else '')
+              + engine_for_context(context).SCRIPT_RULES + contract(context) + input_rules(context)
+              + '\nIf the requested change exceeds the style capabilities, use intent=clarify and explain every reason in message.'
+              + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
         'instruction': job['instruction'], 'script': original,
         'style': context['preset'], 'attachmentOrder': list(attachments),
         'renderedAssets': [{k: row[k] for k in ('id', 'assetId', 'phase_ids', 'pose', 'display_size') if k in row}
@@ -175,7 +183,7 @@ def plan_edit(job, original, context, sources, assets, attachments, request):
         'scenes': [{'phaseId': phase['id'], 'source': code if len(code) <= max_source else
                     code[:max_source // 2] + '\n[... source excerpt ...]\n' + code[-max_source // 2:]}
                    for phase, code in zip(original['phases'], sources)],
-    }, ensure_ascii=False)
+    }, ensure_ascii=False))
     vision = {'reference_images': [data_url(path) for path in attachments.values()]} if attachments else {}
     for _ in range(3):
         try:
@@ -216,7 +224,7 @@ def affected_phases(original, script, plan, sources, before, after, old_media, m
     return affected
 
 
-def review_transitions(output, script, affected, request, *, engine=mc):
+def review_transitions(output, script, affected, request, *, engine=mc, review_rules=''):
     if not mc.reference_options()['supported']:
         return
     phases = script['phases']
@@ -239,7 +247,8 @@ def review_transitions(output, script, affected, request, *, engine=mc):
         prompt = ('Review two frames, last of the first beat then first of the next beat in a continuous shot. '
                   'Accept intended motion, visibility changes or time jumps described by the screenplay. Flag only '
                   'clear visual contradictions in persistent subjects, camera or relative layout. '
-                  'Return JSON {"passed": boolean, "reason": "Vietnamese explanation"}.\n' + json.dumps([
+                  'Return JSON {"passed": boolean, "reason": "Vietnamese explanation"}.\n'
+                  + review_rules + '\n' + json.dumps([
                       {field: beat.get(field) for field in ('description', 'initial_state', 'final_state', 'camera')}
                       for beat in (previous, phase)], ensure_ascii=False))
         review = planner.extract_json(request(prompt, reference_images=frames))
@@ -284,8 +293,9 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                         if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                             raise ValueError('Cần JSON chứa mã animation của đoạn.')
                         code = result['code']
-                        compiled = engine.compile_scene(code, phase['duration'], output, assets=images,
-                            overlays=engine.illustration_overlays(output, phase), media=media, code_only=code_only_script(script))
+                        resources = mc.phase_resources(script, phase, context, assets, images, media)
+                        compiled = engine.compile_scene(code, phase['duration'], output,
+                            overlays=engine.illustration_overlays(output, phase), **resources)
                         page = engine.scene_page(phase, compiled['bundle'], fingerprint)
                         emit(stage='checking')
                         report = engine.check_page(page, phase, output, motion=motion_checks(script, index),
@@ -366,14 +376,16 @@ def execute(directory, emit, request=None):
         if needs_assets:
             library = PNGAssetLibrary(script, output, style_context=context).prepare(
                 reuse_reviewed=load_review_images(source, original), redraw=redraw,
-                edit_references={row.id: [attachments[key] for key in row.referenceImageIds] for row in plan.assets})
+                edit_references={row.id: [attachments[key] for key in row.referenceImageIds] for row in plan.assets},
+                edit_instruction=job['instruction'])
             script, assets = library.script, library.metadata
         media = load_media(output, script, assets)
         affected = affected_phases(original, script, plan, sources, old_assets, assets, old_media, media)
         fingerprint = build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit)
         if affected:
             emit(stage='checking')
-            review_transitions(output, script, affected, request, engine=engine)
+            review_transitions(output, script, affected, request, engine=engine,
+                               review_rules=context.get('review_rules', ''))
         emit(stage='saving')
         config = {**{key: snapshot[key] for key in ('projectId', 'categoryId', 'styleId')}, 'scriptId': job['editedScriptId']}
         usage_path = directory / 'token_usage.json'

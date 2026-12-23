@@ -424,7 +424,8 @@ def phase_layers(script, phase):
             asset = members[0]
             if asset.get('animation_mode') == 'kit_media' or 'illustration_number' in asset:
                 row['render_mode'] = 'png'
-            elif (asset.get('category') == 'character' and row['render_mode'] == 'png'
+            elif (asset.get('category') == 'character' and asset.get('animation_mode') != 'image_pose'
+                  and row['render_mode'] == 'png'
                   and any(a['target'] == asset['id'] and action_motion(a, asset) == 'articulated'
                           for beat in take for a in beat.get('actions', []))):
                 row.update(render_mode='code', reason='continuous articulation requires native geometry',

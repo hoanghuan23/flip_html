@@ -21,6 +21,7 @@
       "preview_path": "skills/styles/character-cartoon/preview_cartoon.png",
       "skill_path": "skills/styles/character-cartoon/SKILL.md",
       "style_path": "skills/styles/character-cartoon/style.json",
+      "bundle_revision": 1,
       "render_engine": "motion-canvas"
     },
     {
@@ -31,7 +32,8 @@
       "render_engine": "motion-canvas",
       "preview_path": "skills/styles/data-visualization/preview_data.png",
       "skill_path": "skills/styles/data-visualization/SKILL.md",
-      "style_path": "skills/styles/data-visualization/style.json"
+      "style_path": "skills/styles/data-visualization/style.json",
+      "bundle_revision": 1
     },
     {
       "id": "desktop-stickman-studio",
@@ -40,6 +42,7 @@
       "asset_mode": "mixed",
       "render_engine": "motion-canvas",
       "builtin_pack": "explainer",
+      "bundle_revision": 1,
       "skill_path": "skills/styles/desktop-stickman-studio/SKILL.md",
       "style_path": "skills/styles/desktop-stickman-studio/style.json",
       "preview_path": "skills/styles/desktop-stickman-studio/preview.png",

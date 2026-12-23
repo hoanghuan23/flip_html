@@ -19,12 +19,13 @@ from backend import models
 from backend.app import create_app
 from backend.phase_edits import EditConflict, read_json, write_json
 from backend.skill_improvements import (SkillImprovementManager, OpenImprovement, ImprovementMessage,
-    ImprovementRevision, SUPPORTED_STYLES, StyleChanged, apply_patches, gather_evidence, style_documents)
+    ImprovementRevision, StyleChanged, apply_patches, gather_evidence, style_documents)
 from backend.skill_improvement_worker import execute
 import render_style
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 SKILL = '---\nname: {style}\ndescription: Test style\n---\n\n# Style\n\n## Visual\nPrefer yellow.\n\n## Timing\nKeep measured timing.\n'
+SUPPORTED_STYLES = tuple(row['id'] for row in read_json(REPOSITORY / 'config/style_config.json')['styles'])
 
 
 class ImprovementTests(unittest.TestCase):
@@ -35,7 +36,6 @@ class ImprovementTests(unittest.TestCase):
         self.repo = Path(temporary.name) / 'repo'
         self.styles = self.repo / 'skills/styles'
         config = read_json(REPOSITORY / 'config/style_config.json')
-        config['styles'] = [r for r in config['styles'] if r['id'] in SUPPORTED_STYLES]
         config['categories'] = [{'id': 'all_styles', 'label': 'All', 'allowed_styles': list(SUPPORTED_STYLES)}]
         config['default_category'] = 'all_styles'
         for row in config['styles']:
@@ -146,6 +146,51 @@ class ImprovementTests(unittest.TestCase):
             self.assertIn('Prefer slow, readable motion.', rules)
             self.assertNotIn('## Timing', rules, 'Raw SKILL renderer instructions do not belong in planning')
             self.assertIn('MOTION CANVAS + PNG', rules)
+
+    def test_gathers_published_full_video_edit_and_excludes_failed_operation(self):
+        snapshot_path = self.storage / 'previews' / self.current_id / 'snapshot.json'
+        snapshot = read_json(snapshot_path)
+        snapshot.update(animationEditId=self.current_id, baseSnapshotId=self.root_id, rootSnapshotId=self.root_id)
+        write_json(snapshot_path, snapshot)
+        jobs = self.storage / 'animation_edits'
+        write_json(jobs / self.current_id / 'job.json', {
+            'id': self.current_id, 'projectId': 'project-one', 'status': 'succeeded',
+            'baseSnapshotId': self.root_id, 'resultSnapshotId': self.current_id,
+            'snapshot': snapshot, 'instruction': 'Đổi nền toàn video.', 'updatedAt': '2026-01-01'})
+        write_json(jobs / ('f' * 32) / 'job.json', {
+            'id': 'f' * 32, 'projectId': 'project-one', 'status': 'failed',
+            'baseSnapshotId': self.root_id, 'instruction': 'Đổi nền thành đỏ.', 'updatedAt': '2026-01-02'})
+        evidence = gather_evidence(self.storage, {'projectId': 'project-one', 'snapshotId': self.root_id})
+        self.assertEqual(evidence['snapshotId'], self.current_id)
+        self.assertEqual(evidence['rootSnapshotId'], self.root_id)
+        self.assertEqual([row['instruction'] for row in evidence['phases'][0]['operations']], ['Đổi nền toàn video.'])
+
+    def test_custom_style_uses_its_own_documents_and_protects_capabilities(self):
+        style = 'custom-style'
+        original = self.styles / 'data-visualization'
+        folder = self.styles / style
+        shutil.copytree(original, folder)
+        (folder / 'SKILL.md').write_text(SKILL.format(style=style), encoding='utf-8')
+        preset = read_json(folder / 'style.json')
+        preset['id'] = style
+        write_json(folder / 'style.json', preset)
+        config = read_json(self.config)
+        config['styles'].append({
+            'id': style, 'name': 'Custom', 'user_created': True, 'render_engine': 'motion-canvas',
+            'skill_path': f'skills/styles/{style}/SKILL.md', 'style_path': f'skills/styles/{style}/style.json'})
+        config['categories'][0]['allowed_styles'].append(style)
+        write_json(self.config, config)
+        self.seed(style)
+        session = self.open()
+        self.assertEqual(session['styleId'], style)
+        self.assertIn('examples/revenue-bars.tsx', style_documents(style)['documents'])
+        item = self.analyze()
+        self.submit()
+        self.process([self.turn(item), self.patches_for(item)])
+        saved = read_json(folder / 'style.json')
+        self.assertEqual(saved['capabilities'], preset['capabilities'])
+        self.assertEqual(saved['visual']['learned_background'], 'white')
+        self.assertNotIn('learned_background', read_json(original / 'style.json')['visual'])
 
     def test_apply_persists_receipt_updates_prompts_and_preserves_video(self):
         item_id = self.analyze()
