@@ -106,10 +106,7 @@ def separate_voiceover_requirements(script, *, repair_timing=False):
                 and isinstance(duration, (int, float))
                 and math.isclose(duration, math.ceil(speech_seconds(speech) * 100) / 100, abs_tol=.01)):
             visual = visual_end(phase)
-            labels = ' '.join(note['text'] for note in phase.get('annotations', [])
-                              if isinstance(note, dict) and isinstance(note.get('text'), str))
-            reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
-            phase['duration'] = math.ceil(max(speech_seconds(spoken), visual, reading, .1) * 100) / 100
+            phase['duration'] = math.ceil(max(speech_seconds(spoken), visual, reading_seconds(phase), .1) * 100) / 100
             script['total_duration'] = round(math.fsum(p['duration'] for p in script['phases']), 2)
     if notes:
         script['production_notes'] = notes
@@ -351,14 +348,21 @@ def extend_pose_holds(phase, old_duration, duration):
             cue['end'] = duration
 
 
+def reading_seconds(phase):
+    annotations = phase.get('annotations')
+    if not isinstance(annotations, list):
+        return 0
+    words = sum(len(note['text'].split()) for note in annotations
+                if isinstance(note, dict) and isinstance(note.get('text'), str))
+    return words * 60 / 210 + .5 if words else 0
+
+
 def normalize_timing(script):
     for phase in script['phases']:
         speech = speech_seconds(phase['voiceover'])
         # Existing action times describe the visual timeline. Never shrink it.
         visual = max(phase['duration'], visual_end(phase))
-        labels = ' '.join(n['text'] for n in phase['annotations'])
-        reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
-        duration = math.ceil(max(speech, visual, reading) * 100) / 100
+        duration = math.ceil(max(speech, visual, reading_seconds(phase)) * 100) / 100
         extend_pose_holds(phase, phase['duration'], duration)
         phase['duration'] = duration
         phase['duration_status'] = 'estimated'

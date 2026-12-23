@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-from backend.narration import get_tts, prepare_narration, probe_audio, synthesize, tts_config
+from backend.narration import get_tts, prepare_narration, probe_audio, retime_visuals, synthesize, tts_config
 from backend.test_scripts import screenplay
 from generate_audio import generate_audio, main
 
@@ -214,6 +214,43 @@ class NarrationTests(unittest.TestCase):
         self.assertAlmostEqual(events[1]['time'], 1.71)
         self.assertAlmostEqual(events[2]['time'], 3.42)
         self.assertAlmostEqual(probe_audio(output / phase['audio']['src']), 5.13)
+
+    def test_short_audio_preserves_estimated_annotation_reading_time(self):
+        from script_analysis import reading_seconds
+
+        script = screenplay()
+        phase = script['phases'][0]
+        phase.update(voiceover='Mây bay.', annotations=[{
+            'text': 'Mây chuyển động về bên phải và dừng ở mép trên của khung hình.', 'target': 'CLOUD',
+        }])
+        with self.engine():
+            prepare_narration(script, self.root / 'output', self.root / 'cache')
+        self.assertAlmostEqual(phase['audio']['duration'], 1.71)
+        self.assertAlmostEqual(phase['duration'], math.ceil(reading_seconds(phase) * 30) / 30)
+        self.assertLessEqual(phase['actions'][0]['end'], phase['duration'])
+
+    def test_adjacent_audio_anchors_move_shared_boundaries_on_first_pass(self):
+        interactions = [{'assetId': 'CARD', 'start': 0.25, 'end': 0.75, 'owner': 'actor'}]
+        phase = {'duration': 5, 'actions': [
+            {'start': 2, 'end': 3, 'cue': 'nhấc thẻ'},
+            {'start': 3, 'end': 5, 'cue': 'đặt thẻ'},
+        ], 'character_media': [
+            {'start': 0, 'end': 2, 'kind': 'pose', 'assetId': 'ACTOR'},
+            {'start': 2, 'end': 3, 'kind': 'motion', 'assetId': 'ACTOR', 'interactions': interactions},
+            {'start': 3, 'end': 5, 'kind': 'pose', 'assetId': 'ACTOR'},
+        ]}
+        cue_times = {'nhấc thẻ': 3.2, 'đặt thẻ': 4.1}
+        retime_visuals(phase, 6, cue_times, None)
+        phase['duration'] = 6
+        for collection, expected in (
+            ('actions', [(3.2, 4.1), (4.1, 5)]),
+            ('character_media', [(0, 3.2), (3.2, 4.1), (4.1, 6)]),
+        ):
+            self.assertEqual([(item['start'], item['end']) for item in phase[collection]], expected)
+        self.assertEqual(interactions, [{'assetId': 'CARD', 'start': 0.25, 'end': 0.75, 'owner': 'actor'}])
+        synced = copy.deepcopy(phase)
+        retime_visuals(phase, 6, cue_times, None)
+        self.assertEqual(phase, synced)
 
     def test_narration_duration_limits(self):
         script = screenplay()

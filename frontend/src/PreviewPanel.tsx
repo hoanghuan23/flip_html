@@ -37,6 +37,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [audioReady, setAudioReady] = useState(false);
   const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
+  const audioDuration = phase?.audio?.duration ?? 0;
+  const inNarration = time < audioDuration;
   const motionPreview = isCompiledPreview(snapshot?.renderer);
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview;
@@ -80,12 +82,12 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (playing) void audio.play().catch(() => {
+    if (playing && inNarration) void audio.play().catch(() => {
       setFrameError("Không phát được thuyết minh. Bấm phát để thử lại."); setPlaying(false);
     });
     else audio.pause();
     return () => audio.pause();
-  }, [playing, phase?.url]);
+  }, [playing, inNarration, phase?.url]);
   useEffect(() => {
     if (!phase || !playing) return;
     let frame = 0, last = performance.now();
@@ -94,12 +96,12 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
       last = now;
       const audio = audioRef.current;
       setTime((value) => Math.min(phase!.duration,
-        audio && !audio.ended ? audio.currentTime : value + delta));
+        audio && !audio.ended && value < audioDuration ? audio.currentTime : value + delta));
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [phase?.url, phase?.duration, playing]);
+  }, [phase?.url, phase?.duration, audioDuration, playing]);
   useEffect(() => {
     if (phase && time >= phase.duration) setPlaying(false);
   }, [time, phase]);

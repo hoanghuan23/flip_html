@@ -406,7 +406,7 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
                   old_prompt=False):
     from image_asset_generator import atomic_write
     from plant_kurzge import extract_json
-    from token_usage import phase_usage
+    from token_usage import phase_usage, retry_usage
 
     prompts = output / 'prompts'
     signature = repair_prompt_signature(prompt)
@@ -433,7 +433,7 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
                         + '\n'.join(diagnostics))
         raw = None
         try:
-            with phase_usage(phase['id']):
+            with phase_usage(phase['id']), retry_usage(attempt > 1 or bool(prior_error)):
                 raw = request(prompt + feedback, reference_images=references) if references else request(prompt + feedback)
             if not isinstance(raw, str):
                 raise ValueError('Response must be text containing one JSON object')

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import os
 import re
+import time
 import uuid
 import threading
 from urllib.error import HTTPError
@@ -17,6 +18,7 @@ _operation = ContextVar('token_usage_operation', default=None)
 _step = ContextVar('token_usage_step', default=None)
 _calls = ContextVar('usage_calls', default=None)
 _task = ContextVar('usage_task', default=None)
+_retry = ContextVar('usage_retry', default=False)
 _pipeline_stage = ContextVar('pipeline_usage_stage', default=None)
 _character_pipeline = ContextVar('character_pipeline_usage', default=False)
 FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
@@ -334,6 +336,15 @@ def usage_task(name):
 
 
 @contextmanager
+def retry_usage(retry=True):
+    token = _retry.set(_retry.get() or retry)
+    try:
+        yield
+    finally:
+        _retry.reset(token)
+
+
+@contextmanager
 def capture_calls(stage, emit):
     def capture(call):
         emit({**call, 'stage': _pipeline_stage.get() or _stage.get() or stage})
@@ -410,6 +421,7 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
     """Record each actual call once, including HTTP errors and missing measurements."""
     record = _collector.get() if aggregate else None
     capture = _calls.get()
+    start = time.perf_counter() if capture else None
     payload = {}
     failed = False
 
@@ -436,9 +448,12 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
         effort = label(raw_metrics.get('reasoning_effort')) or label(payload.get('reasoning_effort'))
         model = label(payload.get('model')) or label(raw_metrics.get('model'))
         if capture:
+            step = _step.get()
             capture({'id': uuid.uuid4().hex, 'created_at': datetime.now(timezone.utc).isoformat(),
                      'phase': _phase.get(), 'operation_id': _operation.get(),
-                     'operation': _task.get() or _step.get() or operation,
+                     'operation': _task.get() or step or operation, 'request_kind': operation,
+                     'retry': _retry.get() or bool(step and step.endswith('_retry')),
+                     'elapsed_ms': round((time.perf_counter() - start) * 1000, 2),
                      'endpoint_id': label(endpoint_id), 'requested_model': label(requested_model),
                      'provider': label(payload.get('provider')) or label(provider),
                      'model': model, 'requested_effort': label(requested_effort), 'reasoning_effort': effort,

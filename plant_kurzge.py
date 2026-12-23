@@ -185,7 +185,7 @@ PHASE
   trong cùng phase và cue trích nguyên văn từ voiceover. Actions cũng có thể dùng cue.
   Không làm dải phụ đề hoặc đưa caption/narration lên canvas.
 - initial_state và final_state ghi trạng thái nhìn thấy cần thiết để nối shot:
-  tư thế, vị trí, quyền sở hữu đồ vật, hiển thị và bố cục có liên quan. Cuối phase
+  tư thế, vị trí, điểm tựa, hướng nhìn, quyền sở hữu và trạng thái hiển thị. Cuối phase
   trước khớp đầu phase sau trong cùng shot. Ghi ngắn gọn, tránh kể lại timeline.
 - Actions ghi thay đổi thấy được, với target là ID asset. note chỉ bổ sung ý nghĩa
   hoặc ràng buộc cần dựng như hướng, tiếp xúc, nguồn và đích của luồng tác động.
@@ -196,6 +196,8 @@ TIMELINE
 - Xác định chuyển động chính theo ý đang giải thích; phối hợp chuyển động phụ,
   lời đọc, nhãn và hiệu ứng theo trình tự nguyên nhân, kết quả. Chỉ cho nhiều
   asset chuyển động đồng thời khi có chủ đích; dành nhịp nghỉ để đọc và quan sát.
+  Với sơ đồ và biểu đồ, làm rõ đường truyền tác động hoặc đơn vị, thang đo và
+  nhãn cần thiết; cho kết quả xuất hiện khi diễn biến tương ứng đã rõ.
   duration đủ cho lời đọc và diễn biến. Mỗi action có khoảng thực hiện riêng;
   giữ trạng thái cuối sau khi hoàn thành đến lần thay đổi hoặc ẩn đi tiếp theo.
   Python tính tổng và đồng bộ theo audio; tránh kéo dài động tác chỉ để lấp thời gian.

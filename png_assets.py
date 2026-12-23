@@ -554,6 +554,7 @@ class _ImageConcurrency:
 
 def _render_images(specs, workers, render, publish):
     """Submit one pose per source at a time. Only the coordinator publishes rows."""
+    from token_usage import retry_usage
     queues = {}
     for asset in specs:
         poses = {asset['base_pose']: [asset['id']]}
@@ -581,7 +582,8 @@ def _render_images(specs, workers, render, publish):
                     break
                 source = ready.popleft()
                 asset, pose, ids, retries = queues[source].popleft()
-                future = pool.submit(copy_context().run, render, asset, pose, ids[0], identities.get(source))
+                with retry_usage(retries > 0):
+                    future = pool.submit(copy_context().run, render, asset, pose, ids[0], identities.get(source))
                 pending[future] = (asset, pose, ids, retries, concurrency.generation)
             done, _ = wait(pending, timeout=delay if delay > 0 else None, return_when=FIRST_COMPLETED)
             for future in done:
@@ -612,6 +614,7 @@ class PNGAssetLibrary:
         self.progress = on_progress or (lambda *args: None)
 
     def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None):
+        from token_usage import retry_usage
         from asset_review import IMAGE_SPECS_VERSION, MANIFEST, load_review_images, review_spec_version
         self.output.mkdir(parents=True, exist_ok=True)
         from character_composition import prepare_composition
@@ -764,9 +767,10 @@ class PNGAssetLibrary:
                            + (error.reference.get('detail')
                               or 'Remove occupants and independently supplied objects from this layer.'))
                 correction_generator = correction_generator or _preview_generator(self.output, correction=True)
-                path, _ = correction_generator.generate(
-                    prompt, transparent=spec['transparent'], requested_size=row['display_size'],
-                    reference_images=references_for(spec) if edit_references else [])
+                with retry_usage():
+                    path, _ = correction_generator.generate(
+                        prompt, transparent=spec['transparent'], requested_size=row['display_size'],
+                        reference_images=references_for(spec) if edit_references else [])
                 data = path.read_bytes()
                 info = validate_png(data, transparent=spec['transparent'])
                 sha = hashlib.sha256(data).hexdigest()

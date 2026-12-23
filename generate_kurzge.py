@@ -51,7 +51,13 @@ var frames=phases.map(function(p){var f=document.createElement("iframe");f.setAt
 var t=0,playing=!phases.some(function(p){return p.audio}),last=performance.now(),shown=-1,shownStart=0,visible=-1;
 var audios=phases.map(function(p){if(!p.audio)return null;var a=new Audio(p.audio.src);a.preload="auto";return a});
 btn.textContent=playing?"Tạm dừng":"Phát";
-function playAudio(){var a=audios[shown];if(a&&playing)a.play().catch(function(){playing=false;btn.textContent="Phát"})}
+function inNarration(time){return audios[shown]&&time-shownStart<phases[shown].audio.duration}
+function playAudio(){
+  var a=audios[shown];
+  if(!a)return;
+  if(!playing||!inNarration(t)){a.pause();return}
+  if(a.paused)a.play().catch(function(){playing=false;btn.textContent="Phát"});
+}
 function loadFrame(i){
   if(i<0||i>=frames.length||frames[i].dataset.loaded)return;
   frames[i].dataset.loaded="1";delete frames[i].dataset.ready;frames[i].src=phases[i].src;
@@ -81,9 +87,9 @@ function render(){
   if(phases[i+1]?.renderer!=="three-js-v1"||visible===i)loadFrame(i+1);
   seek.value=t;clock.textContent=t.toFixed(1)+" / "+total.toFixed(1)+" s";
 }
-function tick(now){var dt=(now-last)/1000;last=now;if(playing){var a=audios[shown];t=a&&!a.ended?shownStart+a.currentTime:t+dt;if(t>=total){t=total;playing=false;audios.forEach(function(a){if(a)a.pause()});btn.textContent="Phát"}}render();requestAnimationFrame(tick)}
+function tick(now){var dt=(now-last)/1000;last=now;if(playing){var a=audios[shown];t=inNarration(t)&&!a.ended?shownStart+a.currentTime:t+dt;if(t>=total){t=total;playing=false;audios.forEach(function(a){if(a)a.pause()});btn.textContent="Phát"}}render();requestAnimationFrame(tick)}
 btn.onclick=function(){if(t>=total)window.renderAt(0);playing=!playing;btn.textContent=playing?"Tạm dừng":"Phát";if(playing)playAudio();else audios.forEach(function(a){if(a)a.pause()})};
-window.renderAt=function(value){t=Math.max(0,Math.min(total,value));render();var a=audios[shown];if(a)a.currentTime=Math.min(t-shownStart,phases[shown].audio.duration)};
+window.renderAt=function(value){t=Math.max(0,Math.min(total,value));render();var a=audios[shown];if(a)a.currentTime=Math.min(t-shownStart,phases[shown].audio.duration);playAudio()};
 seek.oninput=function(){window.renderAt(parseFloat(seek.value));last=performance.now()};
 frames.forEach(function(f){f.addEventListener("load",render)});
 addEventListener("message",function(e){

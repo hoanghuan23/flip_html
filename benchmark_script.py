@@ -1,4 +1,4 @@
-"""Measure screenplay planning against the configured text service."""
+"""Measure screenplay planning and validated previews against the configured services."""
 
 import argparse
 from collections import Counter
@@ -17,6 +17,7 @@ TOKEN_FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
 METRIC_FIELDS = ('model_steps', 'tool_calls', 'image_tool_calls')
 USAGE_FIELDS = (*TOKEN_FIELDS, 'fresh_input_tokens', 'total_tokens', *METRIC_FIELDS)
 TIME_FIELDS = ('total_ms', 'classify_ms', 'research_ms', 'generate_ms', 'retry_ms')
+RENDER_STAGES = ('images', 'character_plan', 'character_images', 'character_review', 'animation')
 
 
 def token_totals(calls):
@@ -26,6 +27,20 @@ def token_totals(calls):
     totals['fresh_input_tokens'] = incoming - cached if incoming is not None and cached is not None else None
     totals['total_tokens'] = incoming + outgoing if incoming is not None and outgoing is not None else None
     return totals
+
+
+def request_stats(calls):
+    counts = Counter(call.get('outcome', 'unknown') for call in calls)
+    durations = [call.get('elapsed_ms') for call in calls]
+    retries = [call.get('retry') for call in calls]
+    return {
+        'request_count': len(calls), 'outcomes': dict(counts),
+        'image_request_count': sum(call.get('request_kind') == 'image'
+                                   or (call.get('endpoint_id') or '').startswith('image:') for call in calls),
+        'retry_count': sum(retries) if None not in retries else None,
+        'api_ms': round(sum(durations), 2) if None not in durations else None,
+        **token_totals(calls),
+    }
 
 
 def measure(planner, capture_calls, content, suffix, validate, saved_step, *, script_path=None):
@@ -42,12 +57,11 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
         finally:
             event = observed[sequence] if sequence < len(observed) else {}
             calls.append({
-                'operation': event.get('operation'),
+                **event,
                 'elapsed_ms': round((time.perf_counter() - start) * 1000, 2),
                 'prompt_bytes': len(prompt.encode('utf-8')),
                 'response_bytes': len(result.encode('utf-8')) if isinstance(result, str) else None,
-                'model': event.get('model'), 'reasoning_effort': event.get('reasoning_effort'),
-                **{key: event.get(key) for key in (*TOKEN_FIELDS, *METRIC_FIELDS)},
+                'operation': event.get('operation'), 'request_kind': 'text',
             })
 
     start = time.perf_counter()
@@ -72,6 +86,10 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
     research = [call for call in calls if call['operation'] == 'research']
     generation = [call for call in calls if call['operation'] == 'script']
     initial, retries = generation[:1], generation[1:]
+    for call in calls:
+        call['retry'] = False
+    for call in retries:
+        call['retry'] = True
 
     def elapsed_ms(stage):
         return round(sum(call['elapsed_ms'] for call in stage), 2) if stage else None
@@ -80,10 +98,13 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
         'status': status, 'error': error, 'phase_count': count, 'total_ms': round(elapsed, 2),
         'classify_ms': elapsed_ms(classifications), 'research_ms': elapsed_ms(research),
         'generate_ms': elapsed_ms(initial), 'retry_ms': elapsed_ms(retries),
-        'retry_count': len(retries), 'request_count': len(calls),
         'first_pass': status == 'succeeded' and bool(initial) and not retries,
         'script_file': script_path.name if status == 'succeeded' and script_path else None,
-        **token_totals(calls), 'requests': calls,
+        'structure': {'assets': len(result['assets']),
+                      'actions': sum(len(p['actions']) for p in result['phases']),
+                      'character_cues': sum(len(p.get('character_media', [])) for p in result['phases'])}
+                     if status == 'succeeded' else None,
+        **request_stats(calls), 'requests': calls,
     }
 
 
@@ -103,8 +124,28 @@ def summary(rows):
         'first_pass': first_pass, 'first_pass_rate': first_pass / len(rows) if rows else None,
         'unclassified_runs': sum(row['classify_ms'] is None for row in rows),
         **{name: distribution(row[name] for row in rows)
-           for name in (*TIME_FIELDS, *USAGE_FIELDS, 'request_count', 'retry_count')},
+           for name in (*TIME_FIELDS, *USAGE_FIELDS, 'request_count', 'retry_count', 'image_request_count')},
     }
+
+
+def resource_reuse(output):
+    """Count repeated render references to the same PNG bytes."""
+    assets_path = output / 'png_assets.json'
+    media_path = output / 'character_media.json'
+    if assets_path.is_file():
+        assets = json.loads(assets_path.read_text(encoding='utf-8'))['assets']
+    else:
+        partial_path = output / 'scene_reference_assets.json'
+        assets = json.loads(partial_path.read_text(encoding='utf-8')) if partial_path.is_file() else []
+    media = json.loads(media_path.read_text(encoding='utf-8')) if media_path.is_file() else {}
+    hashes = {row['id']: row['sha256'] for row in assets if row.get('sha256')}
+    pngs = [row['sha256'] for row in assets if row.get('sha256') and not row.get('role', '').startswith('kit_media')
+            for _ in row.get('phase_ids', [])]
+    frames = [hashes.get(frame, frame) for actor in media.values()
+              for cue in actor['cues'].values() for frame in cue['frames']]
+    return {name: {'references': len(refs), 'unique': len(set(refs)),
+                   'reuse_rate': 1 - len(set(refs)) / len(refs) if refs else None}
+            for name, refs in (('pngs', pngs), ('character_frames', frames))}
 
 
 def measure_render(planner, script_path, style, output):
@@ -115,11 +156,13 @@ def measure_render(planner, script_path, style, output):
 
     script = json.loads(script_path.read_text(encoding='utf-8'))
     output.mkdir(parents=True, exist_ok=True)
-    calls = []
+    calls, milestones = [], []
     start = time.perf_counter()
     status, error = 'succeeded', None
 
     def progress(stage, completed, total):
+        milestones.append({'stage': stage, 'completed': completed, 'total': total,
+                           'at_ms': round((time.perf_counter() - start) * 1000, 2)})
         print(f'{output.parent.parent.name}: {stage} {completed}/{total}', file=sys.stderr, flush=True)
 
     with capture_calls('animation', calls.append), collect_usage(output, 'animation', lambda **kw: None), \
@@ -129,6 +172,7 @@ def measure_render(planner, script_path, style, output):
                           on_progress=progress)
         except (ValueError, OSError, TimeoutError) as exc:
             status, error = 'failed', str(exc)
+    elapsed = round((time.perf_counter() - start) * 1000, 2)
     reports = [json.loads(path.read_text(encoding='utf-8')) for path in sorted(output.glob('phase_*.check.json'))]
     validated = sum(report.get('passed') is True for report in reports)
     if validated != len(script['phases']) or not (output / 'index.html').is_file():
@@ -136,20 +180,29 @@ def measure_render(planner, script_path, style, output):
         error = error or 'Incomplete validated preview'
     # Local TTS has no model-token counters. Keep it visible without making AI usage unknown.
     ai_calls = [call for call in calls if call.get('provider') != 'vieneu']
-    stages = {}
-    for stage in sorted({call['stage'] for call in ai_calls}):
-        stage_calls = [call for call in ai_calls if call['stage'] == stage]
-        stages[stage] = {'request_count': len(stage_calls), **token_totals(stage_calls)}
+    extras = sorted({call['stage'] for call in ai_calls} - set(RENDER_STAGES))
+    stages = {stage: request_stats([call for call in ai_calls if call['stage'] == stage])
+              for stage in (*RENDER_STAGES, *extras)}
+    stats = request_stats(ai_calls)
     return {'status': status, 'error': error, 'script_file': script_path.name,
-            'output': str(output), 'total_ms': round((time.perf_counter() - start) * 1000, 2),
+            'output': str(output), 'total_ms': elapsed, 'milestones': milestones,
             'phase_count': len(script['phases']), 'validated_phases': validated,
-            'request_count': len(ai_calls), 'local_tts_calls': len(calls) - len(ai_calls),
-            'stages': stages, **token_totals(ai_calls), 'requests': calls}
+            'first_pass': stats['retry_count'] == 0 and status == 'succeeded'
+                          if stats['retry_count'] is not None else None,
+            'resource_reuse': resource_reuse(output),
+            'local_tts_calls': len(calls) - len(ai_calls),
+            'stages': stages, **stats, 'requests': calls}
+
+
+def measure_pipeline(script, render):
+    calls = script['requests'] + [call for call in render['requests'] if call.get('provider') != 'vieneu']
+    return {**request_stats(calls), 'total_ms': round(script['total_ms'] + render['total_ms'], 2),
+            'stages': {'script': request_stats(script['requests']), **render['stages']}}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('inputs', type=Path, nargs='+', help='UTF-8 screenplay text files')
+    parser.add_argument('inputs', type=Path, nargs='+', help='UTF-8 screenplay text or saved JSON with --render-saved')
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parent,
                         help='Repository checkout to measure, including a baseline')
     parser.add_argument('--single-call', choices=('0', '1'), default='0')
@@ -158,11 +211,14 @@ def main(argv=None):
     parser.add_argument('--warm-steps', action='store_true', help='Reuse successful classify/research results')
     parser.add_argument('--scripts-dir', type=Path, help='Save successful scripts for review in an empty directory')
     parser.add_argument('--render-dir', type=Path, help='Render the first successful result per sample in a new directory')
+    parser.add_argument('--render-saved', action='store_true', help='Render the input JSON files without generating scripts')
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error('--runs must be positive')
-    if args.render_dir and (not args.scripts_dir or not args.style or args.render_dir.exists()):
-        parser.error('--render-dir requires --scripts-dir, --style and a new directory')
+    if args.render_saved and (not args.render_dir or args.scripts_dir):
+        parser.error('--render-saved requires --render-dir and cannot use --scripts-dir')
+    if args.render_dir and (not (args.scripts_dir or args.render_saved) or not args.style or args.render_dir.exists()):
+        parser.error('--render-dir requires --scripts-dir or --render-saved, --style and a new directory')
     if args.scripts_dir and args.scripts_dir.exists() and (
             not args.scripts_dir.is_dir() or any(args.scripts_dir.iterdir())):
         parser.error('--scripts-dir must be an empty directory')
@@ -178,6 +234,16 @@ def main(argv=None):
 
     if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
         parser.error('Configure CODEX_API_URL, CODEX_API_TOKEN and CODEX_MODEL first')
+
+    def output_for(index):
+        return args.render_dir / f'sample_{index:03}' / 'previews' / 'render'
+
+    if args.render_saved:
+        renders = [{'sample': index, **measure_render(planner, path, args.style, output_for(index))}
+                   for index, path in enumerate(args.inputs, 1)]
+        print(json.dumps({'style': args.style, 'model': planner.MODEL, 'renders': renders},
+                         ensure_ascii=False, indent=2))
+        return
     suffix = ''
     if args.style:
         from render_style import load_render_style, script_planning_rules
@@ -216,18 +282,19 @@ def main(argv=None):
     for repeat in range(args.runs):
         for index, content in enumerate(samples, 1):
             script_path = args.scripts_dir / f'sample_{index:03}_run_{repeat + 1:03}.json' if args.scripts_dir else None
-            rows.append({'sample': index, 'run': repeat + 1, **run(content, script_path)})
+            rows.append({'sample': index, 'input': args.inputs[index - 1].name,
+                         'run': repeat + 1, **run(content, script_path)})
             print(f'Sample {index}, run {repeat + 1}: {rows[-1]["status"]}', file=sys.stderr, flush=True)
     renders = []
     if args.render_dir:
         for index in range(1, len(samples) + 1):
             selected = next((row for row in rows if row['sample'] == index and row['status'] == 'succeeded'), None)
             if selected:
-                output = args.render_dir / f'sample_{index:03}' / 'previews' / 'render'
-                renders.append({'sample': index, 'run': selected['run'], **measure_render(
-                    planner, args.scripts_dir / selected['script_file'], args.style, output)})
+                render = measure_render(planner, args.scripts_dir / selected['script_file'], args.style, output_for(index))
+                renders.append({'sample': index, 'input': selected['input'], 'run': selected['run'],
+                                **render, 'pipeline': measure_pipeline(selected, render)})
     print(json.dumps({
-        'single_call': args.single_call, 'style': args.style, 'warm_steps': args.warm_steps,
+        'single_call': args.single_call, 'style': args.style, 'warm_steps': args.warm_steps, 'model': planner.MODEL,
         'summary': summary(rows), 'samples': rows, 'renders': renders,
     }, ensure_ascii=False, indent=2))
 

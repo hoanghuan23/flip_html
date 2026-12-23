@@ -531,7 +531,7 @@ def prepare_composition(script, output, *, request=None):
     if len(script['assets']) == 1 and len(cues) == 1:
         return script
     from plant_kurzge import extract_json, request_text
-    from token_usage import usage_stage
+    from token_usage import retry_usage, usage_stage
     payload = copy.deepcopy(script)
     for key in ('character_static_composites', 'character_static_composite_inputs',
                 'character_composition_version', 'character_composition_planner_version', 'composition_changed_assets'):
@@ -568,7 +568,7 @@ def prepare_composition(script, output, *, request=None):
     prompt = PLANNING + '\nSCHEMA:\n' + json.dumps(OwnershipPlan.model_json_schema())
     prompt += '\nSCREENPLAY:\n' + json.dumps(payload, ensure_ascii=False)
     for attempt in range(2):
-        with usage_stage('character_plan'):
+        with usage_stage('character_plan'), retry_usage(attempt > 0):
             response = (request or request_text)(prompt)
         try:
             raw = extract_json(response)

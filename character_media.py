@@ -759,7 +759,7 @@ def motion_hold(cue, before):
 def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None):
     """Resolve and snapshot media; called before scenes are compiled."""
     from plant_kurzge import request_text
-    from token_usage import phase_usage
+    from token_usage import phase_usage, retry_usage
     request = request or request_text
     output = Path(output).resolve()
     assets = {a['id']: a for a in script['assets'] if a.get('animation_mode') == 'kit_media'}
@@ -952,7 +952,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                          'Review feedback is diagnostic, not a new requested action.',
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
-                    with phase_usage(phase['id']):
+                    with phase_usage(phase['id']), retry_usage():
                         entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
                                           request=request, known_config=config)
                 if entry.get('status') != 'review_passed':

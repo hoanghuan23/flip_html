@@ -16,8 +16,10 @@ do not set `.src` dynamically or create image sources through object properties.
 The trusted compiler embeds verified PNG bytes and preloads images before rendering.
 A code-only phase needs no images. No SVG component, SVG markup/files, Video,
 Audio, ShaderNode, browser/DOM access, dynamic imports, filesystem APIs, network,
-workers, eval or reflection. Use `Inter` for text; local
-Vietnamese and Latin fonts are loaded by the application before scene setup.
+workers, eval or reflection. It reserves names such as `top`, `parent` and
+`self` in every scope. Use local names such as `topY` and `parentNode`.
+Use `Inter` for text. The application loads the local Vietnamese and Latin
+fonts before scene setup.
 
 At module scope keep only imports and the default scene export. Declare constants,
 references, helpers and geometry inside the generator so seeking resets all state.

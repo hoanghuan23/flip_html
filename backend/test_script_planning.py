@@ -12,8 +12,8 @@ from backend.script_worker import run as run_worker
 from backend.test_analysis import classification, generated
 from backend.test_scene_design import designed_shot
 from scene_design import image_layers
-from token_usage import capture_calls
-from benchmark_script import measure, summary
+from token_usage import capture_calls, retry_usage, track_request, usage_stage
+from benchmark_script import measure, measure_pipeline, measure_render, summary
 
 
 SOURCE = ('# Lời mở đầu duy nhất\n'
@@ -201,6 +201,46 @@ class BenchmarkTests(unittest.TestCase):
         for field in ('classify_ms', 'generate_ms', 'retry_ms'):
             self.assertEqual(summary([row])[field],
                              {'count': 1, 'p50': row[field], 'p95': row[field]})
+
+    def test_render_metrics_track_retries_local_tts_and_reused_frames(self):
+        usage = {'usage': {'input_tokens': 10, 'output_tokens': 4, 'cached_input_tokens': 2},
+                 'metrics': {'tool_calls': 1, 'image_tool_calls': 1, 'model_steps': 2}}
+
+        def render(_script, output, _request, **_kwargs):
+            with usage_stage('character_images'), retry_usage(), track_request(operation='image') as record:
+                record(usage)
+            with track_request(provider='vieneu', aggregate=False):
+                pass
+            (output / 'index.html').write_text('<html></html>', encoding='utf-8')
+            (output / 'phase_1.check.json').write_text('{"passed":true}', encoding='utf-8')
+            (output / 'png_assets.json').write_text(json.dumps({'assets': [
+                {'id': 'FIN', 'sha256': 'abcd', 'role': 'kit_media_frame'},
+                {'id': 'PLANT', 'sha256': 'efgh', 'phase_ids': [1, 2, 3]},
+            ]}), encoding='utf-8')
+            (output / 'character_media.json').write_text(json.dumps({
+                'ACTOR': {'cues': {'motion': {'frames': ['FIN']}, 'hold': {'frames': ['FIN']}}},
+            }), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as directory, patch('generate_kurzge.build_preview', render):
+            root = Path(directory)
+            script = root / 'script.json'
+            script.write_text('{"phases":[{"id":1}]}', encoding='utf-8')
+            row = measure_render(planner, script, 'character-cartoon', root / 'render')
+        self.assertEqual(row['status'], 'succeeded')
+        self.assertFalse(row['first_pass'])
+        self.assertEqual(row['local_tts_calls'], 1)
+        self.assertEqual(row['resource_reuse']['character_frames'],
+                         {'references': 2, 'unique': 1, 'reuse_rate': .5})
+        self.assertEqual(row['resource_reuse']['pngs']['unique'], 1)
+        self.assertEqual(row['resource_reuse']['pngs']['references'], 3)
+        image = row['stages']['character_images']
+        self.assertEqual((image['retry_count'], image['image_request_count'], image['total_tokens']), (1, 1, 14))
+        self.assertGreaterEqual(image['api_ms'], 0)
+        self.assertEqual(row['stages']['character_review']['request_count'], 0)
+        pipeline = measure_pipeline({'total_ms': 30, 'requests': []}, row)
+        self.assertEqual(pipeline['total_tokens'], 14)
+        self.assertEqual(pipeline['image_request_count'], 1)
+        self.assertEqual(pipeline['stages']['script']['request_count'], 0)
 
 
 class VisualTimingTests(unittest.TestCase):

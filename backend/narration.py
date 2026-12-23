@@ -150,9 +150,50 @@ def synthesize_at_cues(text, cues, cache):
     return target, saved
 
 
+def retime_visuals(phase, duration, cue_times, alignment):
+    from script_analysis import extend_pose_holds
+
+    old = phase['duration']
+    items = [*phase['actions'], *phase.get('character_media', [])]
+    boundaries = sorted({item[field] for item in items for field in ('start', 'end')})
+    ratio = min(1, duration / old)
+    times = [duration if boundary == old and duration < old else boundary * ratio
+             for boundary in boundaries]
+    index_by_time = {boundary: index for index, boundary in enumerate(boundaries)}
+    pending = {}
+    for action in phase['actions']:
+        cue = action.get('cue')
+        anchor = cue_times.get(cue)
+        if anchor is None:
+            anchor = cue_time(alignment, cue)
+        if anchor is not None and 0 <= anchor < duration:
+            pending.setdefault(index_by_time[action['start']], anchor)
+
+    # An adjacent anchor can make room for a previously blocked anchor.
+    # Resolve all such moves in one pass through narration, including on resume.
+    while pending:
+        applied = []
+        for index, anchor in pending.items():
+            previous = times[index - 1] if index else -1
+            following = times[index + 1] if index + 1 < len(times) else duration
+            if previous < anchor < following:
+                times[index] = anchor
+                applied.append(index)
+        if not applied:
+            break
+        for index in applied:
+            pending.pop(index)
+
+    # Only phase-second boundaries change. Interactions retain cue fractions.
+    for item in items:
+        for field in ('start', 'end'):
+            item[field] = times[index_by_time[item[field]]]
+    extend_pose_holds(phase, old, duration)
+
+
 def prepare_narration(script, output, cache, on_progress=None):
     from token_usage import phase_usage, usage_stage
-    from script_analysis import extend_pose_holds, separate_voiceover_requirements
+    from script_analysis import reading_seconds, separate_voiceover_requirements
     # Older saved screenplays can still contain a document instruction footer.
     # Clean the text before the TTS cache key and the measured timeline are built.
     separate_voiceover_requirements(script, repair_timing=True)
@@ -167,38 +208,17 @@ def prepare_narration(script, output, cache, on_progress=None):
         with usage_stage('narration'), phase_usage(phase['id']):
             audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
                             synthesize(phase['voiceover'], cache))
-        duration = math.ceil(saved['duration'] * 30) / 30
+        duration = math.ceil(max(saved['duration'], reading_seconds(phase)) * 30) / 30
         if duration > 120:
-            raise ValueError(f"Lời đọc cảnh {index + 1} dài hơn 120 giây. Hãy chia thành các cảnh ngắn hơn.")
+            raise ValueError(f"Cảnh {index + 1} cần hơn 120 giây cho lời đọc hoặc chú giải. "
+                             "Hãy chia thành các cảnh ngắn hơn.")
         directory = output / 'assets' / 'audio'
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / audio.name
         shutil.copy2(audio, target)
         metadata = target.with_suffix('.json')
         metadata.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
-        old = phase['duration']
-        # A longer narration can hold the result of the action. Shorter narration
-        # uses the existing proportional timing, with one mapping for both collections.
-        items = [*phase['actions'], *phase.get('character_media', [])]
-        boundaries = sorted({item[field] for item in items for field in ('start', 'end')})
-        ratio = min(1, duration / old)
-        times = {boundary: boundary * ratio for boundary in boundaries}
-        # Use measured speech anchors when they fit the ordered visual timeline.
-        # Moving a shared boundary also keeps its corresponding kit cue in sync.
-        for action in phase['actions']:
-            anchor = saved.get('cue_times', {}).get(action.get('cue'))
-            if anchor is None:
-                anchor = cue_time(saved['alignment'], action.get('cue'))
-            if anchor is not None:
-                at = boundaries.index(action['start'])
-                previous = times[boundaries[at - 1]] if at else -1
-                following = times[boundaries[at + 1]] if at + 1 < len(boundaries) else duration
-                if 0 <= anchor < duration and previous < anchor < following:
-                    times[action['start']] = anchor
-        for item in items:
-            item['start'] = times[item['start']]
-            item['end'] = times[item['end']]
-        extend_pose_holds(phase, old, duration)
+        retime_visuals(phase, duration, saved.get('cue_times', {}), saved.get('alignment'))
         for event in events:
             if event['operation'] == 'hide':
                 event['time'] = event.get('fraction', 0) * duration
@@ -212,4 +232,4 @@ def prepare_narration(script, output, cache, on_progress=None):
             on_progress('narration', index + 1, len(phases))
     script['total_duration'] = math.fsum(p['duration'] for p in phases)
     if script['total_duration'] > 1800:
-        raise ValueError('Tổng thuyết minh vượt quá thời lượng hỗ trợ 30 phút.')
+        raise ValueError('Tổng thời lượng vượt quá giới hạn 30 phút.')
