@@ -216,9 +216,14 @@ ASSET VÀ DỰNG HÌNH
   màu và điểm neo liên quan để vẽ riêng tài nguyên. Pose và motion mô tả trạng thái
   có thể vẽ được, kể cả khi đối tượng tương tác ở lớp khác. Giữ nhận diện và điểm neo
   giữa các pose; chỉ nêu chi tiết ảnh hưởng đến hình ảnh hoặc diễn biến.
-- Chọn render_mode theo vật thể và chuyển động. PNG cho hình minh họa chi tiết,
-  code cho chữ, số, biểu đồ, hình đơn giản hoặc biến dạng liên tục.
-  render_reason nêu lý do ngắn. Tái sử dụng asset và pose qua các cảnh.
+- Chọn render_mode theo yêu cầu nguồn, độ chi tiết và khả năng phong cách.
+  Ưu tiên PNG cho hình minh họa nhiều chi tiết (bản đồ địa lý, cảnh quan, vật thể
+  phức tạp); dùng code cho chữ, số, biểu đồ dữ liệu, hình học/icon đơn giản và
+  biến dạng liên tục cần hình học. Với đồ họa hỗn hợp, đặt ảnh minh họa thành lớp
+  PNG riêng (object cho nội dung trên bảng/màn hình, background cho nền cảnh),
+  chừa vùng cho chữ, số, icon đơn giản và hiệu ứng code.
+  Kể cả khi ảnh cần di chuyển, phóng to hoặc xuất hiện, giữ hình chi tiết là PNG
+  và điều khiển bằng animation. render_reason ngắn; tái sử dụng asset và pose.
 - style.palette mô tả vai trò nhận diện, style.notes ghi yêu cầu nguồn về bố cục,
   vùng chữ và khả năng đọc. Phong cách quyết định màu sắc và cách trình bày theo
   preset nếu nguồn không chỉ định. Không đổi phương pháp dựng do mặc định phong cách.

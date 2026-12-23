@@ -21,6 +21,8 @@ HTML, player UI, file operations, network calls or separate project/config files
 
 Follow the validated render_mode for each layer and the selected style's capabilities.
 Draw code assets with native geometry. Compose PNGs from the supplied manifest.
+Animate detailed PNG artwork with transforms; place independent text, numbers,
+simple icons and effects on separate native layers, including inside displays.
 Use Img only with src={asset("EXACT_ID")} after importing {asset} from @flip/assets.
 The application provides verified PNG assets, logical sizes and visible alpha bounds.
 Do not output URLs, raster data URLs, SVG markup/files or the SVG component.
