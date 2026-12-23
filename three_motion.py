@@ -15,15 +15,11 @@ ROOT = shared.ROOT
 ENGINE_ROOT = ROOT / 'skills/render-engine/three-js'
 TOOLCHAIN = ENGINE_ROOT / 'build.mjs'
 SCRIPT_RULES = '''
-THREE.JS: Plan each asset with the shared render_mode "code" or "png" and render_reason.
-Within code, describe geometry, scale, material, pivots and labels; specify an approved
-model ID in the description when a local model fits. Choose PNG for authored photo planes,
-editorial inserts and textures, and preserve supplied illustration and character kit IDs.
-Use a consistent world scale, lighting and coordinates across beats. The script's x/y
-coordinates are projected placements on the 1920x1080 stage. Describe the actual view,
-camera target and relative depth in scene_design, and preserve units and source data.
-Distinguish geographic positions from a schematic, and actual dimensions from illustrative
-proportions. Keep actions, narration and cue times on the shared phase clock.
+THREE.JS: Stage x/y are projected placements. In scene_design note the camera target
+and meaningful depth. Keep geographic and measured positions distinct from schematics.
+Use an approved local model ID only if supplied or known to fit; otherwise describe the
+required shape and interactions. Leave construction and rendering details to the renderer.
+PNG can supply photo planes, editorial inserts and textures.
 '''
 
 load_assets = shared.load_assets

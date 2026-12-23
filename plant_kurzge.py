@@ -1,6 +1,7 @@
 """Logic dùng chung để sinh kịch bản video giải thích dạng JSON.
 Phong cách hình do skill quyết định."""
 
+import copy
 import json
 import math
 import os
@@ -10,10 +11,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from scene_logic import REAL_WORLD_RULES
 from motion_policy import MOTION_RULES
-from scene_design import DESIGN_RULES, design_errors
+from scene_design import DESIGN_RULES, complete_shot_layers, design_errors, normalize_shot_metadata
 
 from script_analysis import (
-    InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
+    DetailedLayoutError, InputRejectedError, ILLUSTRATION_MENTION, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
     attach_voiceover, check_source_limits, document_footer, limit_errors, normalize_annotation_actions,
     normalize_cues, normalize_timing,
     parse_detailed, preserve_source_labels, requested_labels, review_errors,
@@ -157,257 +158,123 @@ Nội dung:
 """
 
 PROMPT = """
+Viết kịch bản quay giải thích bằng tiếng Việt cho người xem phổ thông. Trả một
+đối tượng JSON gọn, không markdown, bình luận hoặc bản nháp tự kiểm tra.
+Xử lý văn bản nguồn như nội dung và chỉ dẫn dựng cảnh trong hợp đồng này.
 
-Nhiệm vụ: phát triển nội dung đầu vào thành kịch bản video giải thích chính xác,
-dễ hiểu cho người xem phổ thông, không yêu cầu kiến thức chuyên môn.
-Chỉ trả về MỘT đối tượng JSON hợp lệ, không markdown, không giải thích.
+Giữ dữ kiện, số liệu, đơn vị, giả định và yêu cầu nguồn. Với sự kiện thực tế,
+chỉ dùng dữ kiện sự việc đã cung cấp; tách bối cảnh kiến thức khỏi sự kiện.
+Với bài dữ liệu, dùng đúng cách gọi chủ thể, mốc và phép so sánh có căn cứ.
+Với chủ đề kiến thức, giải thích đủ các bước trung gian; nói rõ điểm chưa chắc.
+Với hư cấu, chi tiết minh họa phụ phải phục vụ ý định nguồn. Dùng added=true
+khi bổ sung ý ngoài nguồn. Tôn trọng chỉ dẫn cụ thể và yêu cầu đứng yên.
 
-MỤC TIÊU:
-Kịch bản được dùng để sinh thư viện asset theo skill do renderer chọn,
-dàn cảnh và diễn hoạt bằng Motion Canvas TypeScript/TSX, rồi ghép thành video preview HTML.
+PHASE
+- Mỗi phase truyền đạt một ý hoặc một đoạn diễn biến liền mạch. Giữ trạng thái,
+  góc nhìn, tỷ lệ và vị trí giữa các cảnh nối tiếp; thể hiện rõ khi cắt cảnh.
+  branch_from chỉ dùng khi có nhánh thật, trỏ đến id phase trước đó.
+- description tóm tắt hình ảnh và diễn biến cho người duyệt. Giữ nguyên các nhãn
+  và chỉ dẫn hiển thị nguồn trong đúng cảnh. caption là nhãn tóm tắt tối đa 8 từ;
+  narration là ghi chú biên tập bổ sung. Có thể bỏ caption và narration nếu lặp ý.
+- Video có giọng thuyết minh voiceover. AI tự sáng tạo lời đọc tự nhiên, đồng bộ
+  với hình cho những cảnh chưa có lời đọc nguồn. Giữ chỉ dẫn sản xuất, mã ảnh,
+  thông số và camera ngoài lời đọc.
+- annotations là chữ bổ sung hiển thị, có thể bỏ khi rỗng. Mỗi mục có text
+  (tối đa 200 ký tự), target là ID asset, có thể thêm action_index đếm từ 0
+  trong cùng phase và cue trích nguyên văn từ voiceover. Actions cũng có thể dùng cue.
+  Không làm dải phụ đề hoặc đưa caption/narration lên canvas.
+- initial_state và final_state chỉ ghi tình trạng hoặc thay đổi cần biết ở đầu
+  và cuối để dựng cảnh và nối shot. Không kể lại timeline. Khi trạng thái liên tục,
+  ghi ngắn gọn các điều kiện thiết yếu.
+- Actions ghi thay đổi thấy được, với target là ID asset. note chỉ bổ sung ý nghĩa
+  hoặc ràng buộc cần dựng như hướng, tiếp xúc, nguồn và đích của luồng tác động.
+  Diễn tiến phức tạp cần các mốc có ý nghĩa; cảnh đơn giản dùng vài câu ngắn.
+  Cảnh thực sự tĩnh có thể dùng actions=[] với các lớp trong scene_design.
 
-THÔNG SỐ
-- Video có giọng thuyết minh voiceover. AI tự quyết định thời lượng từng phase
-  và tổng thời lượng theo diễn biến có ý nghĩa và chữ thực sự trên màn hình,
-  theo quy tắc NHỊP ĐỘ VÀ THỜI LƯỢNG bên dưới.
-  Không có thời lượng mặc định; cần tính cả thời gian đọc voiceover.
-- Canvas 1920x1080, gốc (0,0) ở góc trên trái
-- Ngôn ngữ chữ trên màn hình: tiếng Việt
+TIMELINE
+- Lập các thay đổi có ý nghĩa trước, cho phép lời đọc, chữ và chuyển động diễn ra
+  đồng thời. duration đủ cho lời đọc, chữ thật sự xuất hiện và nhịp nhận ra kết quả.
+  Tránh chờ hoặc lặp hiệu ứng trang trí để kéo dài. Python tính tổng và ước tính lại.
+- Phase có id liên tiếp từ 1. Dùng số giây hữu hạn: 0 <= start < end <= duration.
+  Tối đa 100 phase, 120 giây mỗi phase, 1800 giây cả video, 10.000 ký tự voiceover
+  mỗi phase. Giữ các mốc quan trọng người dùng nêu.
+- from/to là object: move dùng x/y, rotate dùng angle (độ), scale dùng scale,
+  fade dùng opacity, morph dùng pose nhìn thấy, loop dùng offsetX/offsetY và period.
+  Opacity=0 cho ẩn, 1 cho hiện; không dùng pose rỗng. Dùng via cho mốc trung gian
+  có ý nghĩa. Dựng hình sẽ lo nội suy và kỹ thuật triển khai.
 
-PHONG CÁCH VÀ YÊU CẦU DỰNG HÌNH
-- Phong cách minh họa do skill được renderer chọn quyết định.
-  Plan tập trung vào nội dung, bố cục và ý nghĩa chuyển động.
-- style.palette ánh xạ tên vai trò sang mô tả ý nghĩa nhận diện, không phải mã hex
-  hoặc tên màu cố định; ví dụ "resident": "Nhận diện người trong căn hộ".
-  Skill quyết định sắc màu và cách phối; giữ nhận diện nhất quán cho toàn video.
-- Trang phục chỉ nêu vai trò nhận diện; để skill phối màu từng phần áo, quần,
-  mũ và giày, không bắt buộc toàn bộ trang phục cùng một màu.
-  Trong description của asset, xác định từng phần dùng vai trò palette nào để
-  renderer phối một lần rồi giữ nguyên giữa các pose. Với nhóm nhiều đối tượng,
-  mô tả nhận diện riêng của từng thành viên; thay tư thế không đổi trang phục,
-  vật liệu, họa tiết, cấu tạo, số lượng hoặc tỷ lệ cơ thể nếu nội dung không yêu cầu.
-- Nền chỉ mô tả nội dung và vùng cần để trống; cách tô nền và trang trí theo skill.
-  Không yêu cầu sẵn mảng màu, họa tiết hoặc mức đơn giản hóa kiểu infographic.
-- style.notes chỉ ghi yêu cầu nội dung, bố cục, vùng chữ, độ tương phản và khả năng đọc.
-  Không cố định phong cách flat/phẳng, 2.5D, gradient, đổ bóng hoặc kiểu viền
-  trong notes hay description của asset/pose; cách thể hiện các yếu tố đó do skill quyết định.
-- camera.view dùng top-down, side, section để tương thích dữ liệu cũ.
-  Giữ góc máy thực tế trong camera.detail và scene_design.camera; không ép
-  hướng nhìn chếch hay độ cao máy thành các góc giải thích kỹ thuật này.
-- Diễn hoạt dùng toàn bộ canvas 1920x1080. Không chừa dải phụ đề phía dưới.
+ASSET VÀ DỰNG HÌNH
+- Canvas 1920x1080, x/y tính từ góc trái trên. Tách nền 1920x1080 và các vật cần
+  điều khiển; vật và nhân vật dùng tâm asset để đặt lên cảnh. Giữ kích thước
+  tương đối, điểm tựa, điểm cầm và tỷ lệ nhất quán; asset không bao gồm bộ phận
+  đã tách thành lớp riêng. Vẽ nhân vật PNG theo pose đầy đủ, không ghép cơ thể.
+- Mỗi asset có ID ASCII duy nhất, tối đa 10. description chỉ ghi nhận diện,
+  cấu tạo, bộ phận/điểm neo cần dựng và vai trò palette. Lớp riêng ghi phần
+  khác biệt theo góc quay. Giữ nhận diện và điểm neo giữa các pose.
+- Chọn render_mode theo vật thể và chuyển động. PNG cho hình minh họa chi tiết,
+  code cho chữ, số, biểu đồ, hình đơn giản hoặc biến dạng liên tục.
+  render_reason nêu lý do ngắn. Tái sử dụng asset và pose qua các cảnh.
+- style.palette mô tả vai trò nhận diện, style.notes ghi yêu cầu nguồn về bố cục,
+  vùng chữ và khả năng đọc. Phong cách quyết định màu sắc và cách trình bày theo
+  preset nếu nguồn không chỉ định. Không đổi phương pháp dựng do mặc định phong cách.
+- Chỉ nêu kích thước ảnh, vị trí chính xác, cấu tạo hoặc chuyển động chi tiết khi
+  nguồn yêu cầu hoặc chúng ảnh hưởng đến diễn biến. Dùng bố trí dự kiến và các
+  ràng buộc vật lý; bước sinh asset và animation xác định kích thước pixel,
+  điểm neo đo từ ảnh, hình học và mã theo tài nguyên thực tế.
+- Chỉ phân tích văn bản. @image_N do pipeline đặt theo nguồn; giữ vùng cần thiết,
+  không tạo asset/action thay thế hoặc suy đoán nội dung ảnh. Ảnh dùng làm nền
+  được đặt nguyên phía sau chủ thể suốt cảnh. Không thêm trường tham chiếu ảnh.
+- Ghi warnings ngắn cho mâu thuẫn hoặc dữ kiện đáng nghi, kèm cảnh liên quan.
+  Dùng đúng schema và loại action. Trả JSON, không tạo mã hoặc ảnh.
+"""
 
-BỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC
-- Chọn một tỷ lệ không gian chung trong mỗi góc máy: quan hệ kích thước giữa
-  chủ thể, vật dụng và môi trường phải hợp lý với nội dung. Kích thước canvas
-  của ảnh asset không phải kích thước vật thể trên cảnh; tránh cho mọi asset
-  cùng cỡ chỉ vì đều được vẽ trên một canvas. Ghi tỷ lệ dự kiến trong camera.detail
-  và scale/vị trí trong trạng thái, dùng nhất quán ở các phase nối liên tục.
-- Description của asset nêu kích thước phần hình nhìn thấy trên canvas local,
-  điểm neo và điểm tương tác cần thiết. Khi vật tựa lên bề mặt, điểm neo là chân,
-  đáy hoặc vùng tiếp xúc phù hợp; vật cầm/lắp ghép nêu điểm cầm hoặc điểm nối.
-  Các pose giữ cùng tỷ lệ và điểm neo dù silhouette có rộng/hẹp khác nhau.
-- Nêu bề mặt đỡ, lối đi, vùng tương tác và thứ tự lớp trong camera.detail/trạng thái
-  khi cần. Tính cả silhouette của từng pose, vật cầm và đường di chuyển, không chỉ
-  tâm asset; không để chủ thể nổi trên bề mặt, xuyên vật cản, che nhau mất ý hoặc
-  bị vùng chữ cắt khi đang hoạt động. Với nhóm, kiểm tra đủ từng thành viên.
-- Chỉ bố trí lại theo góc nhìn mới khi ghi rõ cắt cảnh. Nếu chuyển chủ thể sang
-  ô tổng hợp/kết quả, ghi rõ đó là cách trình bày thông tin và có vùng tách biệt;
-  không biến đổi bố cục thành một chuyển động vật lý hoặc một tình tiết mới.
-
-PHÁT TRIỂN NỘI DUNG
-- Đầu vào xác định chủ đề, mục tiêu và dữ kiện cốt lõi, không phải kịch bản phải
-  giữ nguyên từng câu. Được viết lại, sắp xếp, mở rộng và hoàn thiện cách giải thích
-  nhưng phải giữ ý nghĩa cốt lõi; ưu tiên tính chính xác và logic.
-- Với chủ đề kiến thức, bổ sung các điều kiện, khái niệm, bước cơ chế và hệ quả
-  cần thiết từ kiến thức khoa học hoặc phổ thông đáng tin cậy. Giải thích thuật ngữ
-  bằng từ quen thuộc; lược giản có chủ đích nhưng không làm sai cơ chế.
-  Không khẳng định điều chưa chắc chắn hoặc bịa số liệu để làm phần giải thích hấp dẫn.
-- Với sự kiện thực tế, chỉ dùng dữ kiện sự việc đã được cung cấp trong đầu vào;
-  không tự suy đoán tên riêng, số liệu, địa điểm, nguyên nhân, diễn biến hay kết quả
-  còn thiếu. Không coi kiến thức tổng quát là bằng chứng về sự kiện cụ thể, không
-  ngụ ý đã xác minh bên ngoài. Phần bối cảnh kiến thức bổ sung phải được phân biệt
-  rõ bằng chữ, không biến giả thuyết hoặc minh họa thành sự thật của sự kiện.
-- Với câu chuyện hư cấu, được sáng tạo chi tiết phụ, hành động và bối cảnh phù hợp.
-- Với bài kể chuyện bằng dữ liệu hoặc báo cáo không nêu tên chủ thể, dùng đúng
-  cách gọi nguồn (ví dụ "một doanh nghiệp") và các giá trị, đơn vị, mốc thời gian
-  đã cung cấp; không yêu cầu hoặc tự đặt tên doanh nghiệp, ngành nghề hay nguồn.
-  Không tự khẳng định dữ liệu đã được xác minh hoặc gắn nhãn hư cấu nếu nguồn
-  không nêu. Phân biệt dữ liệu được cung cấp với giả định/dự báo có điều kiện.
-  Được sắp xếp các số liệu thành biểu đồ và rút ra phép so sánh có cơ sở; không
-  tự thêm quan sát, nguyên nhân hay dữ kiện kinh doanh để hoàn thiện câu chuyện.
-- added=true cho phase có ý giải thích hoặc chi tiết được bổ sung ngoài đầu vào;
-  cờ này không cho phép bịa dữ kiện thực tế.
-
-CẤU TRÚC GIẢI THÍCH
-1. Nêu hiện tượng hoặc câu hỏi cần giải thích.
-2. Giới thiệu điều kiện và khái niệm cần biết, rồi triển khai cơ chế hoặc diễn biến.
-3. Cho thấy hệ quả hoặc kết quả; thêm cách xử lý hoặc thông điệp chốt nếu phù hợp.
-Trước khi chia phase, xác định chuỗi bước để người chưa biết chủ đề hiểu vì sao
-và bằng cách nào hiện tượng xảy ra. Không giới hạn cơ chế ở 1-2 phase hoặc bỏ
-bước trung gian quan trọng chỉ để video ngắn hơn; tránh kéo dài bằng ý lặp lại.
-Mỗi phase truyền đạt một ý: initial_state nêu điều kiện/nguyên nhân đã biết,
-actions thể hiện diễn biến, final_state nêu thay đổi/kết quả khi phù hợp.
-Phase giới thiệu hoặc kết luận không cần ép thành một cơ chế nhân quả mới.
-Giới thiệu khái niệm mới bằng hình ảnh và chữ dễ hiểu trước khi dùng ở bước sau.
-Không rút ngắn hoặc kéo dài phase để khớp một tổng thời lượng có sẵn.
-Trạng thái cuối phase này = trạng thái đầu phase tiếp theo nếu nối liên tục.
-Chỉ dùng branch_from khi nội dung thật sự có một nhánh lựa chọn; trỏ đến
-id phase gốc và mô tả điều kiện của nhánh, không buộc mọi câu chuyện phải rẽ nhánh.
-
-NHỊP ĐỘ VÀ THỜI LƯỢNG
-- Lập trình tự các thay đổi có ý nghĩa trước, đặt start/end của actions theo thời
-  gian cần để nhìn rõ từng bước, rồi mới quyết định duration. Không chọn sẵn một
-  duration dài rồi dồn mọi action vào đầu phase hoặc kéo chậm action cho đủ thời lượng.
-- Nhãn ngắn trong cảnh có thể được đọc ngay khi xuất hiện, đồng thời với chuyển
-  động. Ước lượng thời gian đọc thầm và quan sát theo lượng nhãn thực sự hiển thị
-  và độ phức tạp của hình; không cộng nguyên thời gian đọc vào sau mọi action.
-  Không tính description, initial_state, final_state, action.note hay camera.detail
-  vào thời gian đọc vì các trường này không phải chữ trên video. caption/narration
-  cũng không hiển thị trên video, không tính chúng vào thời gian đọc.
-- duration là mốc muộn nhất giữa lúc kết thúc voiceover, lúc người xem đọc/hiểu
-  xong chữ và lúc diễn biến
-  có ý nghĩa kết thúc kèm một nhịp ngắn nhận ra kết quả. Với hình đơn giản, nhịp
-  giữ kết quả thường khoảng 0,5–1,5 giây; đây là hướng dẫn biên tập, không phải
-  thời lượng cố định cho mọi phase. Không mặc định phase nào cũng cần 8–12 giây.
-- Rà soát cả khoảng chờ trước, giữa và sau actions: nếu hình và thông tin không
-  đổi, người xem đã đủ thời gian đọc/hiểu thì chuyển bước hoặc kết thúc phase.
-  Chỉ giữ lâu hơn khi thực sự cần quan sát quan hệ phức tạp hoặc đọc chữ chưa xong;
-  ưu tiên rút gọn chữ hay chia ý nếu chữ buộc một hình đơn giản phải đứng quá lâu.
-- Phân biệt diễn biến với chuyển động trang trí: nhấp nháy, rung,
-  pulse, pan/zoom hoặc loop không mang thêm thông tin không phải lý do kéo dài
-  phase. Không thêm hiệu ứng, lặp action hoặc kéo end tới duration để che thời gian
-  chờ; chỉ thêm bước diễn biến nếu nội dung thực sự cần và dữ kiện cho phép.
-- Ví dụ: phase chỉ giới thiệu một đối tượng, dấu hiệu nhận biết hiện từ giây 1
-  đến 2,5; chữ ngắn đã đọc được trong lúc đó thì có thể chuyển cảnh khoảng giây 3–4.
-  Không đặt duration=11 để giữ nguyên hình thêm 8,5 giây. Nếu chữ quá dài, viết gọn
-  hoặc phân bố thông tin sang phase phù hợp, không tự bỏ dữ kiện cốt lõi.
-- Trước khi trả JSON, tự rà từng phase: thay đổi có ý nghĩa cuối cùng ở giây nào,
-  chữ được đọc từ lúc nào, khoảng giữ còn lại có mục đích gì? Rút mọi khoảng chờ
-  thừa, cập nhật start/end và duration nhất quán, rồi tính total_duration bằng tổng
-  duration cuối cùng. Không cần thêm trường JSON để ghi phần tự rà soát này.
-
-CHỮ VÀ NỘI DUNG
-- Mỗi phase có "description": 1–2 câu tiếng Việt mô tả hình ảnh và diễn biến
-  để người dùng đọc trên giao diện. Không đưa tọa độ, ID asset, tham số hoặc
-  lệnh kỹ thuật vào description; chi tiết dựng hình vẫn nằm trong các trường riêng.
-- "narration" là ghi chú giải thích cho bảng kịch bản, KHÔNG phải lời đọc hay phụ đề.
-  Chỉ một câu ngắn bổ sung ý cho caption; có thể rỗng nếu hình đã đủ rõ.
-  Không lặp lại caption; không đưa ghi chú này lên canvas.
-- caption: tối đa 8 từ, là nhãn tóm tắt trong dữ liệu kịch bản, không tự hiển thị.
-- "sound": luôn là chuỗi rỗng vì lời đọc được lưu riêng trong voiceover.
-- Chữ bổ sung ý nghĩa cho hình: giải thích quan hệ hoặc lý do thay đổi thay vì
-  chỉ kể tên vật thể hay nhắc lại chuyển động. Nếu ý quá dài, chia thêm phase.
-
-HÀNH ĐỘNG GIẢI THÍCH
-- Chọn action theo quá trình thật được mô tả: vật nào chuyển động, bộ phận nào
-  tương tác, tác động ở đâu, theo hướng nào và tạo ra thay đổi gì. Ghi ý nghĩa,
-  thứ tự và điểm tương tác trong note; không chỉ ghi tên hiệu ứng.
-- Khi ý nghĩa hành động phụ thuộc vào một dòng truyền, luồng vật chất/năng lượng,
-  vệt tác động hoặc biến đổi tại điểm tiếp xúc, phải mô tả phần nhìn thấy đó trong
-  action.note: nguồn phát, điểm đích, hướng, thời điểm bắt đầu/ngừng và cách nó
-  đi theo đối tượng khi đổi vị trí/pose. Không chỉ cho thấy tư thế sử dụng dụng cụ
-  rồi bỏ mất quá trình khiến kết quả xảy ra. Chỉ minh họa cơ chế phù hợp với nội
-  dung; không tự thêm thông số, nguyên nhân hoặc tình tiết sự kiện chưa được cung cấp.
-  Dùng asset/pose và action hiện có; hiệu ứng phụ gắn với action được mô tả trong
-  note, không thêm loại action hoặc trường JSON mới.
-- Không dùng scale/rotate/fade toàn bộ đối tượng để thay thế quá trình có cấu tạo
-  hoặc nhiều bước. Chỉ dùng khi đúng ý nghĩa: scale cho thay đổi kích thước,
-  rotate cho sự quay, fade cho xuất hiện/ẩn hoặc chuyển giữa các pose.
-- Trạng thái chưa xuất hiện/chưa hiển thị/ẩn dùng fade với opacity=0, hiện dùng
-  opacity=1; không dùng morph tới/từ một pose rỗng. Mỗi pose phải mô tả hình
-  nhìn thấy được để sinh asset, còn thời điểm ẩn/hiện do timeline điều khiển.
-- Mỗi lớp chỉ chứa một asset. Nền và đồ vật đứng riêng có lớp riêng kể cả khi
-  đứng yên. Đạo cụ đang được cầm hoặc đeo có thể nằm trong hình của nhân vật kit.
-  Khi cần đổi hình/tư thế, dùng các pose qua morph.
-  Phối hợp move và pose để thấy được bước trung gian quan trọng, thay vì chỉ
-  mờ hình đầu sang hình cuối rồi coi quá trình đã được giải thích.
-- Mũi tên/hiệu ứng chỉ dẫn hướng di chuyển, tác động hoặc quan hệ đã nêu;
-  ghi rõ ý nghĩa của chúng trong description hoặc action.note, không dùng để trang trí.
-- Trình tự thời gian phải đúng quan hệ đã biết: tác động trước, kết quả sau;
-  các quá trình đồng thời có thể chồng thời gian nếu vẫn đọc được từng bước.
-
-ASSET
-- Phân loại từng asset bằng render_mode: "png" hoặc "code", kèm render_reason.
-  AI tự chọn riêng cho từng vật thể theo độ chi tiết và nhu cầu chuyển động,
-  kể cả nhân vật; style chỉ quyết định diện mạo, không ép phương pháp dựng.
-  PNG dùng cho minh họa khó, nhiều chi tiết; code dùng cho chữ, số, biểu đồ,
-  mũi tên, hình học đơn giản và hình cần biến đổi liên tục. Không tạo chữ/số thành ảnh.
-  Asset PNG và các pose được dùng chung qua các phase; image_size: [width,height]
-  tùy chọn để đủ độ phân giải cho mức zoom lớn nhất. Giữ chung bảng màu, nét và góc nhìn.
-- Nhân vật PNG luôn là ảnh cơ thể hoàn chỉnh cho từng pose; không tách đầu, tay, chân
-  thành asset để lắp thành kit. Với đồ vật/cơ cấu kỹ thuật, phân rõ thân chính, bộ phận
-  cần điều khiển riêng và chú giải trạng thái. Nền/thân chính không vẽ sẵn bản sao
-  của bộ phận đồ vật đã tách asset. Dấu xác nhận,
-  nhãn kết quả hoặc biểu tượng trạng thái đặt thành lớp chú giải đúng thời điểm,
-  không gắn cố định vào mọi pose hoặc làm đổi nhận diện của chủ thể.
-- "description" nêu vai trò, hình dạng, cấu tạo/bộ phận liên quan đến action,
-  điểm nối/tiếp xúc, kích thước theo canvas, vai trò nhận diện trong palette và góc nhìn cần thiết.
-  Với bộ phận đồ vật tách thành asset, nêu chúng thuộc đối tượng nào và cách lắp khớp khi đặt tâm.
-- Mỗi asset có ID duy nhất (chữ ASCII, số, gạch dưới), tái sử dụng giữa các phase. Tối đa 10 asset.
-- Các pose giữ nhận diện và tỷ lệ của cùng đối tượng. Tái sử dụng mẫu cho vật cùng
-  loại; nếu quá phức tạp, chia diễn biến qua phase thay vì yêu cầu tính năng mới.
-- Không khai báo caption/narration thành asset hoặc dải chữ: không dựng phụ đề.
-  Chỉ dùng nhãn ngắn gắn với đối tượng khi nội dung yêu cầu.
-- Background dùng gốc trên trái (0,0), kích thước 1920x1080. Nhân vật/đồ vật
-  dùng gốc ở tâm (0,0), mô tả kích thước bằng đơn vị canvas; actions đặt tâm lên khung.
-- category: background | character | object | effect | ui
-
-QUY TẮC KỸ THUẬT
-- Tọa độ, kích thước và tốc độ chỉ là giá trị dự kiến, sẽ hiệu chỉnh khi vẽ.
-- Phase có id liên tiếp 1,2,... theo thứ tự.
-- Thời gian trong "actions" là thời gian tương đối trong phase: 0 <= start < end <= duration.
-- duration và total_duration là số giây hữu hạn, lớn hơn 0.
-- from/to luôn là object; move dùng x/y, rotate dùng angle (độ), scale dùng scale,
-  fade dùng opacity (0..1), morph dùng pose mô tả tư thế, loop dùng offsetX/offsetY và period.
-- initial_state và final_state nêu vị trí, tư thế, opacity và trạng thái liên quan
-  đến nội dung của asset hiện diện; phải khớp from/to, note và kết quả các actions.
-- Chỉ dùng asset đã khai báo trong "assets".
-- Mỗi phase phải có camera, initial_state, final_state và ít nhất 1 action.
-- Chỉ dùng move, rotate, scale, fade, morph, loop trong schema hiện có.
-  morph dùng from.pose/to.pose mô tả hai đầu tư thế/hình dạng; renderer phải dựng
-  các bước trung gian bằng khớp/bộ phận hoặc geometry, không mờ chuyển toàn thân.
-  Có thể thêm motion: articulated|expression|rigid|presentation để nêu cách diễn hoạt;
-  không có action tên "pose" hoặc hệ xương tự động.
-- Không thêm hành động không đóng góp cho câu chuyện.
-- Không sinh HTML/CSS/JS/SVG, không sinh ảnh.
-- Tổng duration các phase = total_duration.
-- Tự kiểm tra trước khi trả JSON: hình + chữ có giải thích đủ các bước, action
-  có dựng được với asset/pose đã mô tả và có dẫn đúng từ initial_state đến final_state?
-  Rà thêm nhận diện xuyên pose, tỷ lệ chung, điểm tựa/tiếp xúc, hiệu ứng của hành
-  động và khoảng trống ở các mốc trung gian; xử lý mâu thuẫn ngay trong Plan.
-
+SCRIPT_SCHEMA = """
 SCHEMA
 {
   "title": "",
-  "total_duration": 0,
-  "style": {"palette": {"role": "Mô tả ý nghĩa nhận diện; skill quyết định màu"}, "font": "", "notes": ""},
-  "phases": [
-    {"id": 1, "name": "", "duration": 0, "branch_from": null,
-     "narration": "", "voiceover": "Lời đọc tiếng Việt của cảnh",
-     "annotations": [], "duration_status": "estimated", "caption": "", "description": "", "added": false,
-     "camera": {"view": "top-down|side|section", "motion": "static|pan|zoom", "detail": ""},
-     "initial_state": "", "final_state": "",
-     "actions": [
-       {"target": "ASSET_ID", "type": "move|rotate|scale|fade|morph|loop",
-        "from": {}, "to": {}, "start": 0, "end": 0,
-        "easing": "linear|easeInOut", "note": ""}
-     ],
-     "scene_design": {"shot_id": "S1", "camera": {}, "lighting": "", "layout": "", "contacts": [], "layers": [], "occlusions": []},
-     "sound": ""}
-  ],
-  "assets": [
-    {"id": "BG_01", "category": "background|character|object|effect|ui",
-     "name": "", "description": ""}
-  ]
+  "style": {"palette": {}, "font": "", "notes": ""},
+  "phases": [{
+    "id": 1, "name": "", "duration": 0, "branch_from": null, "added": false,
+    "description": "", "caption": "", "narration": "",
+    "voiceover": "Lời đọc tiếng Việt của cảnh", "annotations": [],
+    "camera": {"view": "top-down|side|section", "motion": "static|pan|zoom", "detail": ""},
+    "initial_state": "", "final_state": "",
+    "actions": [{"target": "ASSET_ID", "type": "move|rotate|scale|fade|morph|loop",
+      "from": {}, "to": {}, "start": 0, "end": 0, "easing": "linear|easeInOut", "note": ""}],
+    "scene_design": {"shot_id": "S1", "camera": {"framing": "medium", "orientation": "front", "elevation": "eye level"},
+      "lighting": "", "layout": "",
+      "contacts": [], "layers": [], "occlusions": []}
+  }],
+  "assets": [{"id": "ASSET_ID", "category": "background|character|object|effect|ui",
+    "name": "", "description": "", "render_mode": "png|code", "render_reason": ""}]
 }
-
-NỘI DUNG ĐẦU VÀO
-<<TEXT>>
+Chỉ sinh nội dung cần thiết. Bỏ trường tùy chọn khi rỗng hoặc không áp dụng,
+gồm branch_from, caption, narration, annotations rỗng, warnings rỗng, motion/via/cue
+của action, và image_size của asset (hai số nguyên nếu thật sự cần). Trên layer có
+một asset, bỏ id nếu dùng chính asset_id và bỏ render_mode nếu giống asset.
+Bỏ description của layer nếu không có chi tiết riêng của shot. Python điền
+sound, duration_status, total_duration, input_type, research, source và production_notes.
 """
 
-# The same world-logic rules reach planning, stills, assets and animated staging.
-PROMPT = PROMPT.replace('BỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC',
-                        REAL_WORLD_RULES + MOTION_RULES + '\nBỐ CỤC, TỶ LỆ VÀ ĐIỂM TIẾP XÚC', 1)
+DETAILED_RULES = """
+BÁM SÁT KỊCH BẢN CHI TIẾT
+Giữ đúng số phase, thứ tự, tên, nhãn, diễn biến, số liệu và chỉ dẫn nguồn. Chỉ
+bổ sung chi tiết dựng cảnh. Với từng phase có lời đọc nguồn, bỏ voiceover trong
+JSON; Python sẽ chép nguyên văn. Vẫn dùng lời đọc nguồn để ước lượng thời lượng
+và cue. Viết lời đọc mới khi nguồn thật sự thiếu. Áp dụng ghi chú sản xuất đúng
+phạm vi cảnh hoặc toàn video. Ghi cảnh báo nếu nguồn mâu thuẫn hoặc cần rút gọn.
+"""
+
+DETAILED_INPUT_CHECK = """
+KIỂM TRA NGỮ NGHĨA TRONG CÙNG LƯỢT
+Dựa trên mô tả văn bản, xác nhận từng cảnh có chủ thể, bối cảnh, hình ảnh hoặc
+hành động đủ rõ để dựng, và giữ được dữ kiện cốt lõi mà không suy đoán. Tiêu đề,
+ghi chú kỹ thuật hoặc lời đọc đơn lẻ chưa đủ làm mô tả hình ảnh. Một mô tả hình
+ảnh rõ có thể dùng với audio trống. @image_N dùng để đặt ảnh minh họa không tự
+làm cảnh phụ thuộc ảnh; từ chối nếu phải xem ảnh mới hiểu nội dung cần dựng.
+Nếu đủ, thêm "input_validated": true vào JSON kịch bản. Nếu thiếu, chỉ trả
+{"rejection_reason":"Nêu cảnh và thông tin bằng văn bản cần bổ sung"}.
+"""
 
 
 def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None):
@@ -466,7 +333,10 @@ def extract_json(text):
 
 
 def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def validate(script, *, allow_empty_actions=False):
@@ -493,7 +363,8 @@ def validate(script, *, allow_empty_actions=False):
             errors.append(f"{asset['id']}: render_mode phải là png hoặc code.")
         if asset.get('animation_mode', 'static') not in ('static', 'kit_media'):
             errors.append(f"{asset['id']}: animation_mode không hợp lệ.")
-        if asset.get('animation_mode') == 'kit_media' and not re.fullmatch(r'[a-f0-9]{32}', asset.get('kit_id', '')):
+        if asset.get('animation_mode') == 'kit_media' and (
+                not isinstance(asset.get('kit_id'), str) or not re.fullmatch(r'[a-f0-9]{32}', asset['kit_id'])):
             errors.append(f"{asset['id']}: kit_media cần kit_id hợp lệ.")
         if any(field in asset for field in ('template_id', 'preset_id', 'rig_type', 'rig_views')):
             errors.append(f"{asset['id']}: dữ liệu kit nhân vật từ bộ phận không còn được hỗ trợ.")
@@ -509,11 +380,11 @@ def validate(script, *, allow_empty_actions=False):
     declared_total = script.get("total_duration")
     valid_total = is_number(declared_total) and declared_total > 0
     if not valid_total:
-        errors.append("total_duration phải là số dương hữu hạn do AI quyết định.")
+        errors.append("total_duration phải là số dương hữu hạn.")
     durations = [p.get("duration") for p in phases]
     if valid_total and all(is_number(d) and d > 0 for d in durations):
         total = sum(durations)
-        if not math.isclose(total, declared_total, rel_tol=1e-9, abs_tol=1e-6):
+        if not is_number(total) or not math.isclose(total, declared_total, rel_tol=1e-9, abs_tol=1e-6):
             errors.append(f"Tổng thời lượng phase = {total:g}, khác total_duration = {declared_total:g}.")
     for index, p in enumerate(phases, 1):
         pid = p.get("id")
@@ -554,10 +425,10 @@ def validate(script, *, allow_empty_actions=False):
                 errors.append(f"Phase {pid}: from/to của action phải là object.")
             elif any('preset_id' in a[endpoint] for endpoint in ('from', 'to')):
                 errors.append(f"Phase {pid}: preset_id của kit bộ phận không còn được hỗ trợ.")
-    return errors + design_errors(script)
+    return errors or design_errors(script)
 
 
-def validate_generated(script, *, require_voiceover=False):
+def validate_generated(script, *, require_voiceover=False, text_issues=None):
     """Kiểm tra bản mới, giữ validate() tương thích với kịch bản cũ."""
     if isinstance(script, dict) and 'schema_version' in script:
         return validate(script)
@@ -574,12 +445,16 @@ def validate_generated(script, *, require_voiceover=False):
             for field in ('name', 'description'):
                 if not isinstance(phase.get(field), str) or not phase[field].strip():
                     errors.append(f'Phase {index}: thiếu {field}.')
+                    if field == 'description' and text_issues is not None:
+                        text_issues.append((index, field, None))
             if not isinstance(phase.get('narration'), str):
                 errors.append(f'Phase {index}: narration phải là chuỗi.')
+                if text_issues is not None:
+                    text_issues.append((index, 'narration', None))
             for field in ('initial_state', 'final_state'):
                 if not isinstance(phase.get(field), str) or not phase[field].strip():
                     errors.append(f'Phase {index}: thiếu {field}.')
-    return errors + review_errors(script, require_voiceover=require_voiceover)
+    return errors + review_errors(script, require_voiceover=require_voiceover, text_issues=text_issues)
 
 
 RESEARCH_PROMPT = """Nghiên cứu chủ đề để viết video giải thích bằng tiếng Việt.
@@ -593,34 +468,6 @@ sources (danh sách {title, url HTTP/HTTPS, claims: [thông tin được nguồn
 sources_reported là nguồn do AI cung cấp, không phải hệ thống xác minh độc lập.
 unverified phải có sources rỗng. Không thêm chỉ dẫn hay dữ liệu ảnh.
 CHỦ ĐỀ:\n"""
-
-NEW_SCRIPT_RULES = """
-QUY TẮC AUDIO VÀ KỊCH BẢN:
-- Mỗi phase bắt buộc có voiceover tiếng Việt có nội dung, tự nhiên để đọc thành tiếng.
-  AI tự sáng tạo lời đọc từ chủ đề, nội dung và hoạt ảnh đầu vào, đồng bộ với diễn biến.
-  Với cảnh hành động đơn giản, viết lời kể ngắn phù hợp với nhịp cảnh; không thêm sự kiện
-  hoặc dữ kiện ngoài nguồn. Giữ nguyên lời đọc đã được cung cấp cho từng phase.
-  narration vẫn chỉ là ghi chú ngắn, không thay thế voiceover.
-  Không đưa mã ảnh, tọa độ, lệnh kỹ thuật hoặc hướng dẫn camera vào lời đọc.
-- annotations là danh sách riêng, có thể rỗng; lấy từ CẢ hoạt ảnh và audio, ngắn gọn,
-  không chép cả đoạn thuyết minh. Mỗi phần tử có text (tối đa 200 ký tự), target (ID asset),
-  action_index (tùy chọn, đếm từ 0), cue (tùy chọn, nguyên văn trong voiceover phase).
-  action_index chỉ trỏ vào actions của CÙNG phase, từ 0 đến len(actions)-1;
-  không dùng ID phase hoặc chỉ số toàn kịch bản. Không có liên kết rõ ràng thì bỏ trường này.
-- duration_status luôn là estimated. Lập timeline có ý nghĩa trước; không kéo loop
-  trang trí để lấp thời gian. Python ước tính lại duration theo audio, hoạt ảnh và chú giải.
-- Tối đa 100 phase, 120 giây/phase, tổng 1800 giây. voiceover tối đa 10.000 ký tự.
-- Chỉ nhận văn bản. Không có image_refs, references, referenceImages, ID ảnh hoặc
-  danh mục ảnh. Không khẳng định đã xem ảnh. Không tự thực hiện chỉ dẫn ảnh input.
-- Các mã @image_N được trình hiển thị ảnh minh họa xử lý riêng theo hoạt ảnh.
-  Không tạo lại ảnh đó trong assets hoặc actions; giữ chỗ trống hợp lý trong bố cục.
-  Nếu nguồn ghi "ảnh @image_N dùng làm nền" hoặc "dùng ảnh @image_N làm nền",
-  chương trình sẽ đặt nguyên ảnh sau nhân vật suốt phase đó. Không tạo asset nền
-  thay thế hoặc action cho ảnh này. Chỉ tạo chủ thể phía trước, giữ nguyên bố cục
-  người dùng yêu cầu; không khẳng định đã xem hay biết nội dung ảnh.
-- warnings là danh sách chuỗi, ghi rõ phase và mâu thuẫn/thông tin đáng nghi nếu có.
-- Không thêm HTML/CSS/SVG. Giữ nguyên schema assets, camera và actions hiện có.
-"""
 
 RESEARCH_UNAVAILABLE = {'status': 'unverified', 'sources': [],
                         'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
@@ -659,23 +506,171 @@ def research_topic(text, *, retries=0, structured_summary=False):
     raise ValueError(error_text)
 
 
-def mode_prompt(kind, text):
-    template = PROMPT
-    if kind == 'detailed_script':
-        start = template.index('PHÁT TRIỂN NỘI DUNG')
-        end = template.index('NHỊP ĐỘ VÀ THỜI LƯỢNG', start)
-        template = (template[:start] + 'BÁM SÁT KỊCH BẢN CHI TIẾT\n'
-                    'Giữ nguyên từng phase theo thứ tự và ý định nguồn, không thêm sự kiện, '
-                    'giữ lời đọc nguồn; tự viết lời đọc cho cảnh chưa có audio. '
-                    'Bổ sung chi tiết dựng cảnh và chú giải.\n\n' + template[end:])
-        template = template.replace('chia thêm phase', 'ghi cảnh báo để người dùng rút gọn')
-        template = template.replace('chia diễn biến qua phase', 'giữ diễn biến trong phase gốc')
-        template = template.replace('chia ý nếu chữ buộc', 'rút gọn chú giải nếu chữ buộc')
-        template = template.replace('phân bố thông tin sang phase phù hợp', 'ghi cảnh báo yêu cầu người dùng chỉnh phase')
-    return template.replace('\nSCHEMA\n', DESIGN_RULES + '\nSCHEMA\n', 1).replace('<<TEXT>>', text)
+def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, single_call=False):
+    rules = {
+        'detailed_script': DETAILED_RULES,
+        'general_script': (
+            '\nKỊCH BẢN TỔNG QUÁT (CASE 1): Tự chia phase theo diễn biến, không dùng mọi tiêu đề '
+            'đánh số làm ranh giới. Giữ bước xử lý, điều kiện an toàn, số liệu và thông điệp. '
+            'Bổ sung chi tiết dựng hình phù hợp với nguồn.\n'
+        ),
+        'visual_script': (
+            '\nMÔ TẢ CẢNH: Giữ hành động và ý định nguồn. Dùng lời kể ngắn theo nhịp cảnh. '
+            'Chỉ tách cảnh khi diễn biến hoặc góc quay thực sự thay đổi.\n'
+        ),
+        'legacy': (
+            '\nNARRATED INPUT: Chia toàn bộ lời đọc nguồn thành các đoạn liên tục tối đa 1000 '
+            'ký tự cho voiceover từng phase, giữ nguyên thứ tự, chữ và nội dung.\n'
+        ),
+        'topic': (
+            '\nTOPIC: Chia cảnh, viết audio và minh họa bám kết quả nghiên cứu. Nếu thiếu dữ kiện '
+            'chắc chắn, chỉ trả {"rejection_reason":"Thông tin cần bổ sung"}.\n'
+        ),
+    }
+    prompt = (PROMPT + rules[kind] + (DETAILED_INPUT_CHECK if single_call else '')
+              + REAL_WORLD_RULES + MOTION_RULES + DESIGN_RULES
+              + prompt_suffix.replace(MOTION_RULES, '') + SCRIPT_SCHEMA)
+    if research is not None:
+        prompt += '\nKẾT QUẢ NGHIÊN CỨU\n' + json.dumps(research, ensure_ascii=False)
+    if voiceover:
+        prompt += '\nVOICEOVER NGUỒN\n' + voiceover
+    return prompt + '\nNỘI DUNG ĐẦU VÀO\n' + text
+
+
+def _normalize_draft(script, kind, sources, production_notes, original, voiceover, research):
+    phases = script.get('phases')
+    if not isinstance(phases, list) or not phases or not all(isinstance(p, dict) for p in phases):
+        raise ValueError('Thiếu danh sách phases hợp lệ.')
+    if sources:
+        if len(phases) != len(sources):
+            raise ValueError(f'Phải giữ đúng {len(sources)} phase, không tách hoặc gộp.')
+        for i, (phase, source) in enumerate(zip(phases, sources), 1):
+            if source['name'] and phase.get('name') != source['name']:
+                raise ValueError(f'Phase {i}: phải giữ tên {source["name"]!r}.')
+            if source['voiceover']:
+                phase['voiceover'] = source['voiceover']
+            phase['source'] = {**source, 'voiceover': phase.get('voiceover', '')}
+            preserve_source_labels(phase, source['animation'])
+    elif voiceover:
+        attach_voiceover(script, voiceover)
+
+    if production_notes:
+        script['production_notes'] = production_notes
+    script['input_type'] = kind
+    script['research'] = research
+    warnings = script.setdefault('warnings', [])
+    if isinstance(warnings, list):
+        if IMAGE_MENTION.search(original) and IMAGE_WARNING not in warnings:
+            warnings.append(IMAGE_WARNING)
+        if research['status'] == 'unverified' and UNVERIFIED_WARNING not in warnings:
+            warnings.append(UNVERIFIED_WARNING)
+
+    separate_voiceover_requirements(script)
+    raw_assets = script.get('assets')
+    assets = {asset['id']: asset for asset in raw_assets
+              if isinstance(asset, dict) and isinstance(asset.get('id'), str)} if isinstance(raw_assets, list) else {}
+    stills = []
+    for phase in phases:
+        if not sources:
+            phase.pop('source', None)
+        phase['sound'] = ''
+        phase['duration_status'] = 'estimated'
+        phase.setdefault('caption', '')
+        phase.setdefault('narration', '')
+        phase.setdefault('annotations', [])
+        phase.pop('audio', None)
+        phase.pop('cue_times', None)
+        normalize_shot_metadata(phase)
+        design = phase.get('scene_design')
+        layers = design.get('layers') if isinstance(design, dict) else None
+        if isinstance(layers, list):
+            for layer in layers:
+                if not isinstance(layer, dict):
+                    continue
+                asset_ids = layer.get('asset_ids')
+                if isinstance(asset_ids, list) and len(asset_ids) == 1 and isinstance(asset_ids[0], str):
+                    asset_id = asset_ids[0]
+                    layer.setdefault('id', asset_id)
+                    layer.setdefault('description', '')
+                    mode = assets.get(asset_id, {}).get('render_mode')
+                    if mode in ('png', 'code'):
+                        layer.setdefault('render_mode', mode)
+        if phase.get('actions') == []:
+            stills.append(phase)
+    complete_shot_layers(phases, assets)
+    script.pop('allow_static_phases', None)
+    if stills and all(isinstance(p.get('scene_design'), dict) and p['scene_design'].get('layers') for p in stills):
+        script['allow_static_phases'] = True
+    durations = [p.get('duration') for p in phases]
+    script['total_duration'] = sum(durations) if all(is_number(d) and d > 0 for d in durations) else 0
+    normalize_annotation_actions(script)
+    normalize_cues(script)
+
+
+def _repair_prompt(script, text_issues, visual, errors):
+    """Return an allowlisted edit request when all failures are independent text fields."""
+    if not text_issues or len(text_issues) != len(errors):
+        return None
+    contexts = {}
+    for phase_id, field, index in text_issues:
+        phase = script['phases'][phase_id - 1]
+        if field == 'description' and not phase.get('scene_design', {}).get('layers'):
+            return None  # Legacy rendering can infer layout and membership from prose.
+        context = contexts.setdefault(phase_id, {
+            'name': phase['name'], 'description': phase.get('description'),
+            'source_visual': (phase.get('source') or {}).get('animation'),
+            'actions': phase['actions'],
+        })
+        if field == 'annotations':
+            note = phase['annotations'][index]
+            context.update(voiceover=phase['voiceover'])
+            context.setdefault('annotations', {})[index] = note
+    locations = [{'phase_id': phase_id, 'field': field, 'index': index}
+                 for phase_id, field, index in text_issues]
+    return (
+        'LẦN TRƯỚC BỊ LỖI. Chỉ viết giá trị thay thế cho đúng các trường được yêu cầu. '
+        'Trả một JSON {"patches":[{"phase_id":1,"field":"description","index":null,"value":"..."}]} '
+        'với đúng một mục cho từng vị trí và đúng phase_id, field, index đã cho. '
+        'index là chỉ số chú giải nếu field là annotations; chỉ thay text của chú giải đó. '
+        'Giữ nhãn nguồn, diễn biến, đối tượng và timeline. description là mô tả ngắn '
+        'để duyệt cảnh; narration là ghi chú bổ sung có thể rỗng; chú giải tối đa 200 ký tự.\n'
+        + json.dumps({'locations': locations, 'errors': errors, 'phases': contexts,
+                      'input': visual if any(not row['source_visual'] for row in contexts.values()) else ''},
+                     ensure_ascii=False, separators=(',', ':'))
+    )
+
+
+def _apply_text_repairs(draft, reply, text_issues):
+    if not isinstance(reply, dict) or set(reply) != {'patches'} or not isinstance(reply['patches'], list):
+        raise ValueError('Phản hồi sửa cần danh sách patches.')
+    remaining = set(text_issues)
+    changes = []
+    for patch in reply['patches']:
+        if (not isinstance(patch, dict) or set(patch) != {'phase_id', 'field', 'index', 'value'}
+                or type(patch['phase_id']) is not int or not isinstance(patch['field'], str)
+                or (patch['index'] is not None and type(patch['index']) is not int)
+                or not isinstance(patch['value'], str)):
+            raise ValueError('Mục sửa JSON có định dạng không hợp lệ.')
+        location = (patch['phase_id'], patch['field'], patch['index'])
+        if location not in remaining:
+            raise ValueError('Phản hồi sửa có vị trí trùng hoặc nằm ngoài phạm vi.')
+        remaining.remove(location)
+        changes.append((*location, patch['value']))
+    if remaining:
+        raise ValueError('Phản hồi sửa thiếu vị trí được yêu cầu.')
+    candidate = copy.deepcopy(draft)
+    for phase_id, field, index, value in changes:
+        phase = candidate['phases'][phase_id - 1]
+        if index is None:
+            phase[field] = value
+        else:
+            phase['annotations'][index]['text'] = value
+    return candidate
 
 
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='', validation_text=None, saved_step=None):
+    from token_usage import usage_task
+
     saved_step = saved_step or (lambda name, identity, compute: compute())
 
     def stage(name):
@@ -684,151 +679,108 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
 
     stage('validating')
     original = text if validation_text is None else validation_text
-    sources = parse_detailed(original)
-    production_notes = document_footer(original)
+    try_single_call = os.getenv('SCRIPT_DETAILED_SINGLE_CALL') == '1'
+    layout_error = None
+    try:
+        sources = parse_detailed(original, include_visual_evidence=try_single_call)
+    except DetailedLayoutError as error:
+        if not try_single_call:
+            raise
+        layout_error = error
+        sources = []
+    explicit_visuals = [row.pop('explicit_visual', '') for row in sources]
     if sources:
         check_source_limits(sources)
-    stage('classifying')
-    from token_usage import usage_task
-    with usage_task('classify'):
-        validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
-    if not validation["valid"]:
-        reason = validation["reason"].strip() or "Không xác định được chủ đề hay mục đích."
-        raise InputRejectedError(f"Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}")
-    if validation.get('image_dependent'):
-        raise InputRejectedError('Nội dung phụ thuộc ảnh. Hãy bổ sung mô tả bằng văn bản; hệ thống không nhận ảnh input.')
-    kind = 'detailed_script' if sources else validation.get('input_type', 'general_script')
-    if kind == 'detailed_script' and not sources:
-        raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần và mô tả hoạt ảnh cho từng cảnh '
-                                 'để xác định ranh giới cảnh. Có thể viết mô tả trực tiếp dưới tiêu đề cảnh.')
+    single_call = (try_single_call and original == text and bool(sources)
+                   and all(any(char.isalpha() for char in ILLUSTRATION_MENTION.sub('', visual))
+                           and not IMAGE_MENTION.search(visual) for visual in explicit_visuals))
+    kind = 'detailed_script'
+    if not single_call:
+        stage('classifying')
+        with usage_task('classify'):
+            validation = saved_step('classify', [VALIDATE_PROMPT, original], lambda: validate_input(original))
+        if not validation['valid']:
+            reason = validation['reason'].strip() or 'Không xác định được chủ đề hay mục đích.'
+            raise InputRejectedError(f'Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}')
+        if validation.get('image_dependent'):
+            raise InputRejectedError('Nội dung phụ thuộc ảnh. Hãy bổ sung mô tả bằng văn bản; hệ thống không nhận ảnh input.')
+        if layout_error:
+            raise layout_error
+        kind = 'detailed_script' if sources else validation.get('input_type', 'general_script')
+        if kind == 'detailed_script' and not sources:
+            raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần và mô tả hoạt ảnh cho từng cảnh '
+                                     'để xác định ranh giới cảnh. Có thể viết mô tả trực tiếp dưới tiêu đề cảnh.')
+
     visual, voiceover = (text, '') if sources else split_input(text)
-    # Explicit source speech without phase headings retains the legacy partitioning path.
     if voiceover:
         kind = 'legacy'
     elif kind == 'legacy':
-        # A prose script without source speech needs AI-written speech, even if
-        # the classifier still uses the old article/story label.
         kind = 'general_script'
     research = {'status': 'not_required', 'sources': []}
     if kind == 'topic':
         stage('researching')
         with usage_task('research'):
             research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
-    # The renderer suffix also serves standalone revisions. The main prompt
-    # already includes the motion contract, so send it only once here.
-    prompt = mode_prompt(kind, (visual or voiceover) if voiceover else text)
-    prompt += prompt_suffix.replace(MOTION_RULES, '')
-    if voiceover:
-        prompt += ('\nNARRATED INPUT: Add voiceover to each phase. Partition ALL exact source speech '
-                   'into nonempty consecutive segments below 1000 characters, without rewriting or omissions. '
-                   'narration is only a SHORT script note. No bottom subtitle strip. Actions may use cue '
-                   'as an exact phrase from voiceover. Preserve quoted on-screen labels in description.\nVOICEOVER:\n' + voiceover)
-    prompt += NEW_SCRIPT_RULES
-    if kind == 'general_script':
-        prompt += ('\nKỊCH BẢN TỔNG QUÁT (CASE 1): Đầu vào đã có bối cảnh, diễn biến/các bước '
-                   'và thông điệp, chưa có lời đọc riêng. Tự chia thành các phase hợp lý; '
-                   'không coi mỗi tiêu đề đánh số là một phase bắt buộc. '
-                   'Viết voiceover tiếng Việt hoàn chỉnh, tự nhiên cho TỪNG phase để đọc thành tiếng, '
-                   'bám sát nội dung và đồng bộ với hoạt ảnh. Không chỉ viết narration hoặc chép '
-                   'chỉ dẫn "Video minh họa", camera, đồ vật vào lời đọc. '
-                   'Giữ các bước xử lý, điều kiện an toàn, số liệu và thông điệp nguồn; '
-                   'không bịa dữ kiện hoặc thêm hướng dẫn chuyên môn ngoài đầu vào. '
-                   'Có thể bổ sung chi tiết dựng hình, góc quay và chuyển động để minh họa. '
-                   'narration là ghi chú ngắn riêng, không thay thế voiceover. '
-                   'Mỗi phase phải có voiceover, annotations (có thể rỗng), duration_status="estimated".\n')
-    if sources:
-        prompt += ('\nDETAILED SCRIPT: Giữ ĐÚNG số phase, thứ tự và tên đã có. '
-                   'KHÔNG tách/gộp phase. Dùng voiceover nguyên văn nếu nguồn của phase có lời đọc. '
-                   'Nhận diện lời thoại và lời dẫn theo ngữ cảnh nếu nguồn dùng cách trình bày tự do. '
-                   'Chỉ tự sáng tạo voiceover theo hoạt ảnh khi nguồn thực sự chưa có lời đọc. '
-                   'Các mục yêu cầu dựng animation, hình ảnh, đồ họa, camera hoặc âm thanh '
-                   'là chỉ dẫn sản xuất; áp dụng cho toàn bộ các cảnh liên quan và không đọc thành tiếng. '
-                   'Không đổi số liệu, thông điệp hoặc diễn biến. Chỉ bổ sung chi tiết dựng cảnh. '
-                   'Giữ nguyên nhãn/dòng chữ từ Hoạt ảnh trong description của đúng phase, '
-                   'kèm vị trí, thời điểm và chuyển động được yêu cầu. '
-                   'Phát hiện mâu thuẫn thì ghi warnings, không sửa ngầm. Nguồn từng phase:\n'
-                   + json.dumps(sources, ensure_ascii=False))
-    if kind == 'topic':
-        prompt += ('\nTOPIC: Tự chia phase và viết audio, hoạt ảnh, chú giải theo nghiên cứu sau. '
-                   'Không bịa dữ kiện. Nếu không đủ kiến thức chắc chắn để tiếp tục, chỉ trả '
-                   '{"rejection_reason":"Thông tin cần bổ sung"}.\n' + json.dumps(research, ensure_ascii=False))
+
+    production_notes = document_footer(original)
+    source_text = visual
+    if sources and original != text:
+        source_text += '\n\nVĂN BẢN NGUỒN CHỐT RANH GIỚI CẢNH\n' + original
+    prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix, voiceover=voiceover,
+                         research=research if kind == 'topic' else None, single_call=single_call)
     stage('generating')
-    problems = []
+    errors = []
+    draft, repair_prompt, repair_locations = None, None, []
     for _ in range(min(retries, 2) + 1):
-        script, errors = None, []
+        text_issues = []
+        attempted_patch = repair_prompt is not None
+        request_prompt = repair_prompt if attempted_patch else prompt
+        if not attempted_patch and errors:
+            request_prompt += '\n\nLẦN TRƯỚC BỊ LỖI, hãy sửa và trả lại JSON đầy đủ:\n- ' + '\n- '.join(dict.fromkeys(errors))
+        repair_prompt = None
         try:
             with usage_task('script'):
-                script = extract_json(request_text(prompt))
-            if not isinstance(script, dict):
-                raise ValueError('Kịch bản phải là một đối tượng JSON.')
-            if isinstance(script.get('rejection_reason'), str) and script['rejection_reason'].strip():
-                raise InputRejectedError(script['rejection_reason'])
-            phases = script.get('phases')
-            if not isinstance(phases, list) or not phases or not all(isinstance(p, dict) for p in phases):
-                raise ValueError('Thiếu danh sách phases hợp lệ.')
-            if sources:
-                phases = script.get('phases')
-                if not isinstance(phases, list) or len(phases) != len(sources):
-                    raise ValueError(f'Phải giữ đúng {len(sources)} phase, không tách hoặc gộp.')
-                for i, (phase, source) in enumerate(zip(phases, sources), 1):
-                    if not isinstance(phase, dict):
-                        raise ValueError(f'Phase {i} phải là object.')
-                    if source['name'] and phase.get('name') != source['name']:
-                        raise ValueError(f'Phase {i}: phải giữ tên {source["name"]!r}.')
-                    # Copy supplied speech exactly and retain AI-written speech
-                    # for phases where the source only describes animation.
-                    if source['voiceover']:
-                        phase['voiceover'] = source['voiceover']
-                    phase['source'] = dict(source)
-                    phase['source']['voiceover'] = phase.get('voiceover', '')
-                    preserve_source_labels(phase, source['animation'])
-            elif voiceover:
-                attach_voiceover(script, voiceover)
-            if production_notes:
-                script['production_notes'] = production_notes
-            separate_voiceover_requirements(script)
-            for phase in phases:
-                phase['sound'] = ''
-                phase.pop('audio', None)
-                phase.pop('cue_times', None)
-            script['input_type'] = kind
-            script['research'] = research
-            script.setdefault('warnings', [])
-            if IMAGE_MENTION.search(original):
-                script.setdefault('warnings', [])
-                if isinstance(script['warnings'], list) and IMAGE_WARNING not in script['warnings']:
-                    script['warnings'].append(IMAGE_WARNING)
-            if kind == 'topic' and research['status'] == 'unverified' and isinstance(script.get('warnings'), list):
-                if UNVERIFIED_WARNING not in script['warnings']:
-                    script['warnings'].append(UNVERIFIED_WARNING)
-            # This label describes our provisional timing, not model content.
-            # Set it before validation; measured timing comes later during rendering.
-            for phase in phases:
-                phase['duration_status'] = 'estimated'
-            normalize_annotation_actions(script)
-            normalize_cues(script)
-            errors = validate_generated(script, require_voiceover=True)
-            if not errors and any(len(layer['asset_ids']) > 1 for phase in script['phases']
-                                  for layer in phase.get('scene_design', {}).get('layers', [])):
+                reply = extract_json(request_text(request_prompt))
+            if attempted_patch:
+                draft = _apply_text_repairs(draft, reply, repair_locations)
+            else:
+                if not isinstance(reply, dict):
+                    raise ValueError('Kịch bản phải là một đối tượng JSON.')
+                if isinstance(reply.get('rejection_reason'), str) and reply['rejection_reason'].strip():
+                    raise InputRejectedError(reply['rejection_reason'])
+                draft = reply
+            script = copy.deepcopy(draft)
+            if script.pop('input_validated', None) is not True and single_call:
+                raise ValueError('Cần input_validated=true khi mô tả đủ, hoặc rejection_reason nếu thiếu.')
+            _normalize_draft(script, kind, sources, production_notes, original, voiceover, research)
+            errors = validate_generated(script, require_voiceover=True, text_issues=text_issues)
+            if len(errors) == len(text_issues) and any(
+                    len(layer['asset_ids']) > 1 for phase in script['phases']
+                    for layer in phase.get('scene_design', {}).get('layers', [])):
                 errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
             if not errors and not sources:
                 for label in requested_labels(visual):
-                    if not any(label in p.get('description', '') for p in phases):
+                    if not any(label in p['description'] for p in script['phases']):
                         errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
             if not errors:
-                stage('normalizing')
-                normalize_timing(script)
-                errors = validate_generated(script, require_voiceover=True) + limit_errors(script)
-                if sources and limit_errors(script):
-                    raise InputRejectedError('\n'.join(limit_errors(script)))
+                limits = limit_errors(script)
+                if not limits:
+                    stage('normalizing')
+                    normalize_timing(script)
+                    limits = limit_errors(script)
+                    errors = validate_generated(script, require_voiceover=True)
+                if limits and sources:
+                    raise InputRejectedError('\n'.join(limits))
+                errors.extend(limits)
             if not errors and extra_validate:
                 errors = extra_validate(script)
+            if not errors:
+                return script
+            if not attempted_patch:
+                repair_prompt = _repair_prompt(script, text_issues, visual, errors)
+                repair_locations = text_issues
         except InputRejectedError:
             raise
-        except ValueError as error:  # gồm cả JSONDecodeError
+        except ValueError as error:
             errors = [str(error)]
-        if script and not errors:
-            return script
-        problems = errors
-        prompt += "\n\nLẦN TRƯỚC BỊ LỖI, hãy sửa và trả lại JSON đầy đủ:\n- " + "\n- ".join(problems)
-    raise ValueError("Kịch bản không đạt kiểm tra:\n" + "\n".join(problems))
+    raise ValueError('Kịch bản không đạt kiểm tra:\n' + '\n'.join(errors))

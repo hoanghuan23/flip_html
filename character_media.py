@@ -69,6 +69,11 @@ def catalog(style_id, templates=None):
 
 
 def mentions(text, style_id, templates=None):
+    from script_analysis import ILLUSTRATION_MENTION
+
+    text = ILLUSTRATION_MENTION.sub(' ', text)
+    if '@' not in text:
+        return {}
     found = {}
     rows = catalog(style_id, templates)
     # Match complete library names before single-token handles, so spaces in a
@@ -126,15 +131,16 @@ def script_prompt(text, style_id, templates=None):
             'generator can reproduce them without reading another scene. '
             'Use motion for running, walking, jumping or other changing actions; pose for still '
             'body positions or expressions. Camera pan/zoom alone is a pose, never a motion cue. '
-            'Plan across the take. A single unchanging pose may share its scene_design PNG '
-            'layer with fixed physical assets including generated scenery. Use a separate kit '
-            'layer for acting. Describe changing performance with timed motion cues, including '
+            'Use one separate layer for the kit. Describe changing performance with timed motion cues, including '
             'reaction and recovery where appropriate. Keep text/UI separate. '
             + KIT_ACTION_RULES +
-            'For separate kits include continuity {start,end,instruction} (posture: standing, '
-            'sitting, supine, prone, side_lying, crouching, airborne or unspecified) and '
-            'interactions [{assetId,relation,owner,start,end}] per cue, [] if none. '
-            'For each object cover the entire cue from 0 to 1 without gaps or overlaps. '
+            'Each kit cue also has continuity and interactions (use [] if no objects interact). '
+            'Use continuity like {"start":"standing","end":"standing","instruction":"Giữ tư thế đứng."}. '
+            'Both continuity.start and continuity.end are posture strings: standing, sitting, supine, '
+            'prone, side_lying, crouching, airborne or unspecified. Use unspecified when the posture is unknown. '
+            'Only the outer cue start/end use phase seconds. Only interactions[].start/end use fractions '
+            'from 0 to 1. Each interaction has assetId, relation, owner, start and end. '
+            'Cover the entire cue for each interacting object without gaps or overlaps. '
             'Include scene/independent before and after support contact. Split the object intervals at transfers. Use relation '
             'held/worn (actor), support/independent (scene), stored (hidden). '
             'Maintain posture, hand assignments and object design between '

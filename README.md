@@ -324,6 +324,29 @@ CODEX_MODEL=your-text-model
 `plant_kurzge.py` cung cấp hàm `generate_script(content)` dùng chung cho backend;
 module không có nội dung mẫu hoặc chế độ chạy độc lập.
 
+Trên staging, đặt `SCRIPT_DETAILED_SINGLE_CALL=1` trong môi trường backend
+hoặc `.env.docker` để dùng chung một lượt AI cho kiểm tra nội dung và sinh
+kịch bản đã chia cảnh rõ. Mỗi cảnh cần mục mô tả hình ảnh được parser nhận diện.
+Mô tả tự do và đầu vào chưa đủ rõ đi qua bước phân loại. Đặt cờ về `0` để
+quay lại phân loại riêng. Mặc định cờ tắt.
+
+Chạy ba cấu hình với cùng bộ đầu vào UTF-8, phong cách và cấu hình dịch vụ.
+
+```bash
+python3 benchmark_script.py --repo /path/to/baseline --style character-cartoon --runs 10 samples/*.txt
+python3 benchmark_script.py --single-call 0 --style character-cartoon --runs 10 samples/*.txt
+python3 benchmark_script.py --single-call 1 --style character-cartoon --runs 10 samples/*.txt
+```
+
+Các lệnh gọi dịch vụ văn bản đã cấu hình. Báo cáo ghi riêng thời gian phân loại,
+nghiên cứu, sinh JSON lần đầu, retry và tổng thời gian của planner, kèm P50, P95
+và token đo được. Xem số mẫu đi kèm mỗi thống kê; lượt đã bỏ qua hoặc thiếu
+số liệu từ nhà cung cấp được ghi là `null`. Chạy thêm với `--warm-steps` để đo
+khi dùng lại kết quả phân loại và nghiên cứu. Đối chiếu các kịch bản mẫu và dựng
+thử cả Motion Canvas lẫn Three.js trước khi bật mặc định. Dùng
+`--scripts-dir` với một thư mục trống riêng cho từng cấu hình để lưu đúng các
+JSON đã đo và dựng thử trực tiếp từ chúng.
+
 Web gọi `POST /api/scripts` với `{projectId, content}` để tạo tác vụ và
 `GET /api/scripts/<id>` để đọc trạng thái/kết quả. API key chỉ dùng ở backend.
 Tác vụ chưa hoàn thành khi backend dừng sẽ được đánh dấu lỗi để tạo lại;
@@ -338,7 +361,7 @@ bước xuất MP4 không làm gọi lại AI tạo kịch bản hoặc ảnh.
 Kiểm thử với dịch vụ AI giả lập (không tốn token):
 
 ```bash
-python3 -m unittest backend.test_scripts backend.test_analysis
+python3 -m unittest backend.test_scripts backend.test_analysis backend.test_script_planning
 cd frontend
 npm run build
 npm run test:analysis

@@ -190,6 +190,71 @@ class DetailedTests(unittest.TestCase):
         self.assertEqual(call.call_count, 2)
         self.assertIn('Không bắt buộc có tên mục riêng', call.call_args_list[0].args[0])
 
+    def test_weather_worker_repairs_shot_metadata_and_missing_layers_without_retry(self):
+        kit = {'id': 'a' * 32, 'name': 'xeko', 'description': 'MC thời tiết.'}
+        draft = generated('detailed_script', WEATHER)
+        draft['assets'][0]['render_mode'] = 'code'
+        draft['assets'].append({'id': 'HOST', 'name': 'xeko', 'category': 'character',
+                                'description': 'MC thời tiết.', 'render_mode': 'png',
+                                'kit_id': kit['id'], 'animation_mode': 'kit_media'})
+        draft['assets'].append({'id': 'CREDITS', 'name': 'Lời cảm ơn', 'category': 'ui',
+                                'description': 'Dòng chữ cảm ơn khán giả.'})
+        interaction = {'assetId': 'CLOUD', 'relation': 'independent', 'owner': 'scene', 'start': 0, 'end': 1}
+        instruction = 'MC đứng bên cạnh màn hình.'
+        for phase in draft['phases']:
+            phase['scene_design'] = {
+                'shot_id': 'studio',
+                'camera': {'framing': 'medium', 'focal_length_mm': 35},
+                'lighting': {'key': 'ánh sáng mềm'},
+                'layout': {'HOST': 'bên phải màn hình'},
+                'contacts': [{'actor': 'HOST', 'detail': 'hai chân chạm sàn'}],
+                'layers': [{'asset_ids': ['CLOUD']}, {'asset_ids': ['HOST'], 'image_variant': 'presenter'}],
+            }
+            phase['character_media'] = [{
+                'assetId': 'HOST', 'kind': 'pose', 'view': 'front', 'description': instruction,
+                'start': 0, 'end': 7, 'continuity': {'start': 0, 'end': 1, 'instruction': instruction},
+                'interactions': [interaction],
+            }]
+        closing = draft['phases'][-1]
+        closing['character_media'][0]['continuity'].update(start='standing', end='standing')
+        closing['scene_design']['layers'].pop()
+        closing['actions'].append({'target': 'CREDITS', 'type': 'fade', 'from': {'opacity': 0},
+                                   'to': {'opacity': 1}, 'start': 1, 'end': 2, 'easing': 'linear'})
+        errors = planner.validate_generated(draft)
+        self.assertTrue(any('character_media[0].continuity.start' in error for error in errors))
+        self.assertTrue(all('errors.pydantic.dev' not in error for error in errors))
+
+        with tempfile.TemporaryDirectory() as directory, patch.multiple(
+                planner, API_URL='fixture', API_KEY='fixture', MODEL='fixture'):
+            root = Path(directory)
+            (root / 'input.txt').write_text(WEATHER, encoding='utf-8')
+            (root / 'render_config.json').write_text('{"id":"character-cartoon"}', encoding='utf-8')
+            with patch('character_media.mentions', return_value={'xeko': kit}), patch.object(
+                    planner, 'request_text', side_effect=[classification('detailed_script'), json.dumps(draft)]) as call, \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout:
+                run_worker(root)
+            self.assertEqual(json.loads(stdout.getvalue().splitlines()[-1]), {'status': 'succeeded'})
+            result = json.loads((root / 'kich_ban.json').read_text(encoding='utf-8'))
+
+        self.assertEqual(call.call_count, 2)
+        self.assertIn('Both continuity.start and continuity.end are posture strings', call.call_args.args[0])
+        self.assertEqual([phase['voiceover'] for phase in result['phases']],
+                         [source['voiceover'] for source in parse_detailed(WEATHER)])
+        first, *_, last = result['phases']
+        cue, = first['character_media']
+        self.assertEqual(cue['continuity'], {'start': 'unspecified', 'end': 'unspecified', 'instruction': instruction})
+        self.assertEqual((cue['start'], cue['end'], cue['interactions']), (0, 7, [interaction]))
+        self.assertEqual(last['character_media'][0]['continuity']['start'], 'standing')
+        design = first['scene_design']
+        self.assertEqual(design['camera'], {'framing': 'medium', 'focal_length_mm': '35'})
+        self.assertEqual(json.loads(design['lighting']), {'key': 'ánh sáng mềm'})
+        self.assertEqual(json.loads(design['layout']), {'HOST': 'bên phải màn hình'})
+        self.assertEqual(json.loads(design['contacts'][0]), {'actor': 'HOST', 'detail': 'hai chân chạm sàn'})
+        self.assertEqual(last['scene_design']['layers'], [*design['layers'], {
+            'id': 'CREDITS', 'asset_ids': ['CREDITS'], 'render_mode': 'code', 'description': '',
+        }])
+        self.assertEqual(last['actions'][-1], closing['actions'][-1])
+
     def test_unlabeled_visual_only_and_natural_speech_headings(self):
         visual = 'Xeko chạy trong rừng, phía sau là một chú gấu đen.'
         source = parse_detailed(f'Cảnh 1 – Chạy trong rừng\n{visual}')[0]
@@ -676,7 +741,11 @@ Audio: Nước được giữ lại.
             correct = generated('detailed_script')
             broken = copy.deepcopy(correct)
             broken['phases'][0]['annotations'][0].update(delta)
-            with patch.object(planner, 'request_text', side_effect=[classification('detailed_script'), json.dumps(broken), json.dumps(correct)]) as call:
+            reply = (correct if 'target' in delta else {
+                'patches': [{'phase_id': 1, 'field': 'annotations', 'index': 0,
+                             'value': correct['phases'][0]['annotations'][0]['text']}],
+            })
+            with patch.object(planner, 'request_text', side_effect=[classification('detailed_script'), json.dumps(broken), json.dumps(reply)]) as call:
                 result = planner.generate_script(DETAIL)
                 self.assertEqual(call.call_count, 3)
                 self.assertEqual(planner.validate_generated(result), [])

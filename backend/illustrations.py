@@ -6,9 +6,9 @@ import re
 import io
 import math
 from PIL import Image, ImageOps
+from script_analysis import ILLUSTRATION_MENTION as MENTION
 
 
-MENTION = re.compile(r'@image_([1-9][0-9]*)\b')
 INTRO = re.compile(r'(?:khi\s+(?:nói|nhắc(?:\s+đến)?)\s+)([^,;.]+)', re.I)
 QUOTED_INTRO = re.compile(
     r'(?:khi\s+(?:nói|nhắc|đọc)(?:\s+đến)?|đến|từ)\s+[“"]([^”"]+)[”"]', re.I)

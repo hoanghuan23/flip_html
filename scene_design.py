@@ -4,101 +4,52 @@ import hashlib
 import json
 import re
 
+from pydantic import ValidationError
+
 
 DESIGN_RULES = '''
-Design the complete shot BEFORE deciding its assets, in this same response.
-Plan the performance across the whole take: intent, changing silhouette or
-expression, timing, reactions, pauses and motivated secondary/camera motion.
-Encode visible beats in timed actions and kit cues. Keep one phase for a
-continuous performance unless the screenplay or a real change needs a split.
-For each phase add scene_design: {"shot_id":"S1","camera":{"framing":"...","orientation":"...",
-"elevation":"..."},"lighting":"...","layout":"...","contacts":["..."],
-"layers":[{"id":"ASCII_ID","asset_ids":["ASSET_ID"],"render_mode":"png|code",
-"description":"...","visible_surfaces":"...","image_variant":"base"}],"occlusions":[]}. Keep these notes concise and specific to this shot.
-Order layers from far to near. Before grouping, trace lines of sight through
-each moving character over the entire take. Put fixed objects on opposite
-sides of a character in different layers, even if both are stationary. Use
-separate logical IDs for a seat behind the actor and a desk in front. Specify
-their sizes and screen positions. Maintain plausible knee space and floor contacts
-when shown. When the user asks to see the upper body at a desk, frame the head,
-hands and surface and let the desk and framing hide the lower body. Preserve
-unobstructed silhouettes on each layer.
-For separate seated kit poses describe body contacts by anatomy and supporting
-surface. Give approximate framing and furniture footprints in layout. Do not
-prescribe exact joint coordinates in the cue, contacts or individual assets.
-The compositor measures the approved pose and fits separate furniture to it.
-For a foreground PNG partially covering a separate kit character, add to
-scene_design.occlusions one entry per actor and foreground asset. For each
-entry, find the character_media cue in the same phase whose assetId equals
-actor. Its interactions must include an entry whose assetId equals occluder
-and whose owner is "scene". Use logical asset IDs. Use relation "support"
-when the foreground asset supports the actor and "independent" when it
-only blocks the view. This example shows the linked fields for a desk that
-supports the actor's elbow.
-{
-  "scene_design": {"occlusions": [{"actor":"PERSON","occluder":"DESK",
-    "behind":"thighs behind the desk apron","in_front":"elbow and forearm above the tabletop"}]},
-  "character_media": [{"assetId":"PERSON","kind":"pose","view":"front",
-    "description":"Ngồi tựa khuỷu tay lên bàn.","start":0,"end":4,
-    "continuity":{"start":"sitting","end":"sitting","instruction":"Giữ khuỷu tay tựa trên bàn."},
-    "interactions":[{"assetId":"DESK","relation":"support","owner":"scene","start":0,"end":1}]}]
-}
-Cue start/end are phase seconds. Interaction start/end are fractions of the
-cue. Put the foreground PNG after the kit in layers, on transparent pixels,
-separate from background and rear supports.
-Describe which features cover or remain visible, including body parts crossing
-edges. Keep the complete actor in the kit. The renderer masks it after measuring
-the actual images. For other layer types describe depth in layout and contacts.
-Use [] if no masking is needed.
-Reuse shot_id and layer IDs across consecutive beats with the same
-view and staging. Change shot_id for a cut or a new perspective, lighting or
-spatial arrangement. Choose layers from the union of motion across that shot.
-For every independently rendered PNG layer, assign image_variant, a short ASCII
-identifier scoped to that asset. Plan these variants across the ENTIRE video.
-Reuse the same identifier wherever the existing PNG can be composited, even in
-another shot. Pan, zoom, framing, screen position, scale, labels, and code-drawn
-effects use the existing image. A screen-space paper texture or other flat
-backdrop can keep "base" across every shot. Use a different descriptive identifier
-only when the pixels must change, such as a genuinely different object-facing
-view, a change of the scenery itself, or different baked lighting. Describe that
-visual change in the layer description and visible_surfaces. Keep morph poses in
-the actions. Reuse an earlier identifier when returning to the same artwork.
-Keep each variant's drawing requirements consistent across all appearances.
-Describe framing, orientation, elevation and lighting in optical terms only.
-Each layer description specifies just its visible contents, placement and
-empty contact anchors. Put cross-layer relationships in layout and contacts
-with exact asset IDs. Establish depth/occlusion, illumination and shared
-world coordinates, support/contact anchors, fixed regions and changing regions.
-For a directional asset whose front/back matters, write visible_surfaces on
-its layer. Name what the camera sees and what faces the other subject or stays
-hidden. Omit the field for assets without a meaningful facing. Keep the same
-wording across beats with the same view of that asset.
-For a front-facing character behind an open laptop aimed at them, show the
-outer lid to the camera and hide the display. Show the keyboard only where
-the camera angle actually reveals it beyond the lid. In a
-reverse angle from behind the user the display may be visible. Resolve the
-same geometry for screens, books, signs and other directional props. A frontal
-shot of the character does not imply a frontal product view of the prop.
-For a desktop workstation, give the monitor and keyboard separate IDs and
-layers when hands touch the keyboard. Position the keyboard under the hands,
-then place the monitor off the face sight line, with the screen facing the
-character. A laptop's screen and keyboard remain physically connected.
-Give every logical asset its own layer (one ID in asset_ids), including in still
-shots. Draw backgrounds and freestanding objects separately from the character.
-Keep uploaded images in their original form. Text and charts use editable code.
-The kit media may contain a prop only while the character holds or wears it.
-For a phone being used in hand or an umbrella being held, mark that interval
-owner="actor", relation="held". Supports and freestanding furniture use
-owner="scene". Keep a logical layer for every prop so it can be shown on its own
-when put down or released. A PNG may use expression poses; continuous
-articulation requires code or approved kit motion.
-Let emotions motivate appropriate physical acting without adding story events. Explicit stillness and concrete user directions take priority.
-Distinguish action.motion expression, articulated, rigid and presentation. A
-returning action may have intermediate states in action.via (list of state objects,
-including pose when needed), evenly spaced between from/to within existing timing.
-camera.view remains the legacy top-down/side/section value; camera.detail preserves
-the actual shot. scene_design.camera describes framing, orientation and elevation
-independently; a slightly elevated oblique view is not an overhead view.
+Design the complete shot BEFORE deciding its assets. Stage the performance across the take:
+intent, visible beats, and motivated changes in pose, expression, or camera. A continuous
+take can span existing phases; preserve source phases and avoid unnecessary cuts.
+
+Use scene_design.camera for optical framing, orientation and elevation, with lighting for
+visible illumination. camera.view stays top-down, side or section for compatibility;
+camera.motion gives the movement and camera.detail adds camera directions not in the shot.
+An elevated oblique view is not overhead. Use layout for relative scale, depth and placement,
+and contacts for named supports or interactions with exact asset IDs. Preserve readable
+silhouettes and clearances at the important beats.
+Use only string values inside scene_design.camera. Write lighting and layout as strings,
+and contacts as an array of strings, one description per contact (or [] if none).
+
+Layers run from far to near. In new scripts each logical asset has one layer, including still
+subjects and separate foreground furniture. In every phase include a layer for each asset
+referenced by actions[].target or character_media[].assetId, including final fades and poses.
+The layer fields are id, asset_ids, render_mode
+and description. Layer description gives only shot-specific
+placement, visible contents or empty anchors beyond the shared asset definition. When a prop
+has a meaningful facing, use visible_surfaces for the face shown to camera or hidden. For
+example, a laptop facing a character shows its outer lid to a camera facing the character.
+Keep keyboard and screen attached on a laptop; split them for a desktop when independently used.
+A kit contains a prop only while held or worn. Ownership changes belong in the kit cue.
+
+Reuse shot_id and layer IDs for the same staging, camera, lighting and perspective across beats.
+For each independent PNG use image_variant as an ASCII ID scoped to its asset. Reuse it across
+shots whenever the pixels can stay the same, including after pan, zoom, position, scale or
+label changes; use a new ID only for changed visual surfaces, scenery or baked lighting.
+Describe the change in that layer and reuse the same wording for repeated artwork.
+Morph poses belong in actions. A stationary pose stays stationary until the planned change.
+
+For a kit behind a separate foreground PNG, add one occlusion per affected actor and foreground
+asset only when masking is needed. Describe what is behind and what remains in front. Put the
+occluder after the actor, with transparent pixels around it. In the relevant kit cue the same
+asset must have owner="scene" and relation="support" or "independent". For example:
+{"actor":"PERSON","occluder":"DESK","behind":"thighs behind the apron",
+"in_front":"forearm above the tabletop"} pairs with
+{"assetId":"DESK","relation":"support","owner":"scene","start":0,"end":1}
+in the PERSON cue's interactions. Cue start/end are phase seconds; interaction start/end
+are fractions of that cue. Use [] when no masking is needed. Keep the complete actor;
+the compositor measures the pose and fits furniture and masks. Describe support anatomically
+and give approximate framing and footprints; let measured assets determine exact joints.
 '''
 
 
@@ -113,6 +64,129 @@ def camera_context(phase):
 def actor_occlusions(phase, actor):
     return [rule for rule in phase.get('scene_design', {}).get('occlusions', [])
             if rule['actor'] == actor]
+
+
+def _description(value):
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def normalize_shot_metadata(phase):
+    """Preserve generated descriptions when the model uses structured prose fields."""
+    design = phase.get('scene_design')
+    if isinstance(design, dict):
+        for field in ('camera', 'lighting', 'layout', 'contacts'):
+            if field in design and design[field] is None:
+                del design[field]
+        camera = design.get('camera')
+        if isinstance(camera, str):
+            design['camera'] = {'detail': camera}
+        elif isinstance(camera, dict):
+            design['camera'] = {key: _description(value) for key, value in camera.items() if value is not None}
+        for field in ('lighting', 'layout'):
+            if isinstance(design.get(field), (dict, list)):
+                design[field] = _description(design[field])
+        contacts = design.get('contacts')
+        if isinstance(contacts, (str, dict)):
+            contacts = [contacts]
+        if isinstance(contacts, list):
+            design['contacts'] = [_description(contact) if isinstance(contact, dict) else contact
+                                  for contact in contacts]
+
+    cues = phase.get('character_media')
+    if not isinstance(cues, list):
+        return
+    for cue in cues:
+        state = cue.get('continuity') if isinstance(cue, dict) else None
+        if not isinstance(state, dict):
+            continue
+        start, end = state.get('start'), state.get('end')
+        if type(start) in (int, float) and type(end) in (int, float) and (start, end) == (0, 1):
+            # Fractions describe time. The instruction and cue still describe the physical pose.
+            state.update(start='unspecified', end='unspecified')
+
+
+def _required_layer_assets(phase):
+    targets = set()
+    for collection, field in (('actions', 'target'), ('character_media', 'assetId')):
+        rows = phase.get(collection, [])
+        if isinstance(rows, list):
+            targets.update(row[field] for row in rows if isinstance(row, dict) and isinstance(row.get(field), str))
+    return targets
+
+
+def _asset_layer(asset, description=''):
+    aid = asset['id']
+    default = 'code' if asset.get('category') in ('ui', 'effect') else 'png'
+    return {'id': aid, 'asset_ids': [aid],
+            'render_mode': asset.get('render_source_mode', asset.get('render_mode', default)),
+            'description': description}
+
+
+def _layer_depth(asset):
+    category = asset.get('category')
+    return 0 if category == 'background' else 2 if category in ('ui', 'effect') else 1
+
+
+def complete_shot_layers(phases, assets):
+    """Fill omissions in authored layer lists using only declared, referenced assets."""
+    shots = []
+    templates = {}
+    for phase in phases:
+        design = phase.get('scene_design')
+        layers = design.get('layers') if isinstance(design, dict) else None
+        if not isinstance(layers, list) or not layers or any(
+                not isinstance(layer, dict) or not isinstance(layer.get('id'), str)
+                or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
+                or any(not isinstance(aid, str) or aid not in assets for aid in layer['asset_ids'])
+                for layer in layers):
+            continue
+        shot = design.get('shot_id')
+        shots.append((phase, layers, shot if isinstance(shot, str) else None))
+        if not isinstance(shot, str) or not shot:
+            continue
+        neighbors = [set(layer['asset_ids']) for layer in layers]
+        for index, layer in enumerate(layers):
+            if len(layer['asset_ids']) == 1 and layer.get('render_mode') in ('code', 'png'):
+                templates.setdefault((shot, layer['asset_ids'][0]),
+                                     (layer, set().union(*neighbors[:index]), set().union(*neighbors[index + 1:])))
+
+    for phase, layers, shot in shots:
+        missing = _required_layer_assets(phase) - {aid for layer in layers for aid in layer['asset_ids']}
+        used_ids = {layer['id'] for layer in layers}
+        for aid in (aid for aid in assets if aid in missing):
+            asset = assets[aid]
+            template = templates.get((shot, aid))
+            if template:
+                source, behind, in_front = template
+                layer = copy.deepcopy(source)
+                behind, in_front = behind.copy(), in_front.copy()
+            else:
+                layer, behind, in_front = _asset_layer(asset), set(), set()
+                if asset.get('category') in ('ui', 'effect'):
+                    layer['render_mode'] = 'code'
+                elif asset.get('animation_mode') == 'kit_media':
+                    layer['render_mode'] = 'png'
+            layer_id = layer['id']
+            while layer_id in used_ids:
+                layer_id += '_layer'
+            layer['id'] = layer_id
+            used_ids.add(layer_id)
+
+            occlusions = phase['scene_design'].get('occlusions')
+            if isinstance(occlusions, list):
+                for rule in occlusions:
+                    if isinstance(rule, dict) and rule.get('actor') == aid and isinstance(rule.get('occluder'), str):
+                        in_front.add(rule['occluder'])
+                    elif isinstance(rule, dict) and rule.get('occluder') == aid and isinstance(rule.get('actor'), str):
+                        behind.add(rule['actor'])
+            # Keep the authored depth within the same take, then fall back to category order.
+            depth = _layer_depth(asset)
+            position = next((i for i, row in enumerate(layers)
+                             if all(_layer_depth(assets[key]) > depth for key in row['asset_ids'])), len(layers))
+            before = min((i for i, row in enumerate(layers) if in_front.intersection(row['asset_ids'])), default=len(layers))
+            after = max((i + 1 for i, row in enumerate(layers) if behind.intersection(row['asset_ids'])), default=0)
+            position = max(after, min(before, position))
+            layers.insert(position, layer)
 
 
 def _occlusion_errors(design, assets, cues):
@@ -165,30 +239,36 @@ def design_errors(script):
             errors.append(prefix + 'shot_id phải là chuỗi khác rỗng.')
             continue
         camera = design.get('camera', {})
-        if (not isinstance(camera, dict) or any(not isinstance(v, str) for v in camera.values())
-                or any(not isinstance(design.get(k, ''), str) for k in ('lighting', 'layout'))
-                or not isinstance(design.get('contacts', []), list)
-                or any(not isinstance(v, str) for v in design.get('contacts', []))):
-            errors.append(prefix + 'camera, lighting, layout hoặc contacts không hợp lệ.')
+        if not isinstance(camera, dict) or any(not isinstance(v, str) for v in camera.values()):
+            errors.append(prefix + 'camera phải là object với các giá trị chuỗi.')
+        for field in ('lighting', 'layout'):
+            if not isinstance(design.get(field, ''), str):
+                errors.append(prefix + f'{field} phải là chuỗi mô tả.')
+        contacts = design.get('contacts', [])
+        if not isinstance(contacts, list) or any(not isinstance(v, str) for v in contacts):
+            errors.append(prefix + 'contacts phải là danh sách chuỗi mô tả.')
         layers = design.get('layers', [])
         if not isinstance(layers, list):
             errors.append(prefix + 'layers phải là danh sách.')
             continue
         seen, ids = set(), set()
         cues = phase.get('character_media', [])
-        if not isinstance(cues, list) or any(not isinstance(c, dict) for c in cues):
-            errors.append(prefix + 'character_media phải là danh sách cue.')
+        if not isinstance(cues, list) or any(not isinstance(c, dict) or not isinstance(c.get('assetId'), str)
+                                             for c in cues):
+            errors.append(prefix + 'character_media phải là danh sách cue có assetId.')
             continue
         invalid_cue = False
-        for cue in cues:
+        for index, cue in enumerate(cues):
             if 'interactions' in cue or 'continuity' in cue:
                 from character_composition import CuePlan
                 try:
                     CuePlan.model_validate({'phaseId': phase['id'], 'cueIndex': 0,
                                             'interactions': cue.get('interactions'),
                                             'continuity': cue.get('continuity')})
-                except ValueError as error:
-                    errors.append(prefix + str(error))
+                except ValidationError as error:
+                    for issue in error.errors(include_url=False, include_context=False, include_input=False):
+                        field = '.'.join(map(str, issue['loc']))
+                        errors.append(f"Phase {phase['id']}: character_media[{index}].{field}: {issue['msg']}")
                     invalid_cue = True
         if invalid_cue:
             continue
@@ -248,10 +328,9 @@ def design_errors(script):
                         break
         if len(errors) == layer_error_count:
             errors.extend(prefix + message for message in _occlusion_errors(design, assets, cues))
-        required = {a['target'] for a in phase.get('actions', [])}
-        required.update(cue['assetId'] for cue in phase.get('character_media', []))
-        if layers and required - seen:
-            errors.append(prefix + 'layers thiếu asset có action/cue trong cảnh.')
+        missing = _required_layer_assets(phase) - seen
+        if layers and missing:
+            errors.append(prefix + 'layers thiếu asset có action/cue trong cảnh: ' + ', '.join(sorted(missing)) + '.')
     return errors
 
 
@@ -326,9 +405,7 @@ def phase_layers(script, phase):
     from motion_policy import action_motion
     assets = {a['id']: a for a in script['assets']}
     layers = phase.get('scene_design', {}).get('layers') or [
-        {'id': a['id'], 'asset_ids': [a['id']], 'render_mode': a.get('render_source_mode', a.get('render_mode',
-         'code' if a.get('category') in ('ui', 'effect') else 'png')),
-         'description': a.get('description', '')} for a in script['assets']
+        _asset_layer(a, a.get('description', '')) for a in script['assets']
         if not a.get('phase_ids') or phase['id'] in a['phase_ids']]
     shot_id = phase.get('scene_design', {}).get('shot_id')
     take = [p for p in script['phases'] if p.get('scene_design', {}).get('shot_id') == shot_id] if shot_id else [phase]

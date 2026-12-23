@@ -9,6 +9,10 @@ class InputRejectedError(ValueError):
     """The user needs to supply or clarify content, rather than retry an API."""
 
 
+class DetailedLayoutError(InputRejectedError):
+    """Scene headings exist, but the visual or speech boundaries are incomplete."""
+
+
 PHASE_HEADER = re.compile(
     r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
     r'(?:phase|cảnh|phần)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\r\n]*')
@@ -39,6 +43,7 @@ SECTION = re.compile(
                                         'lời kể', 'voiceover', 'voice-over', 'narration', 'dialogue') + r'))'
     r'(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*')
 IMAGE_MENTION = re.compile(r'(?i)\b(?:ảnh|hình)[ \t]+(?:\d+|này|đính kèm|tham chiếu)\b')
+ILLUSTRATION_MENTION = re.compile(r'@image_([1-9][0-9]*)\b')
 IMAGE_WARNING = 'Chỉ dẫn ảnh chưa được thực hiện: hệ thống chỉ phân tích văn bản, không nhận hoặc xem ảnh input.'
 UNVERIFIED_WARNING = 'Nội dung chưa được kiểm chứng bằng nguồn web; hãy kiểm tra trước khi dựng video.'
 
@@ -114,7 +119,7 @@ def separate_voiceover_requirements(script, *, repair_timing=False):
         script['voiceoverText'], _ = split_document_requirements(script['voiceoverText'])
 
 
-def parse_detailed(text):
+def parse_detailed(text, *, include_visual_evidence=False):
     """Recognized headings lock phase boundaries before any model call."""
     headers = list(PHASE_HEADER.finditer(text))
     if not headers:
@@ -143,20 +148,24 @@ def parse_detailed(text):
                 continue
             key = 'animation' if marker.group('animation') is not None else 'voiceover'
             if key in sections:
-                raise InputRejectedError(f'Phase {index + 1}: có nhiều phần {key}, hãy làm rõ ranh giới.')
+                raise DetailedLayoutError(f'Phase {index + 1}: có nhiều phần {key}, hãy làm rõ ranh giới.')
             sections[key] = body[marker.end():section_end].strip()
+        explicit_visual = sections.get('animation', '')
         # A scene may describe its visuals directly under the heading, with
         # or without a separate animation label. Let the AI assess its content.
         visual_prefix = body[:markers[0].start() if markers else len(body)].strip()
         if visual_prefix or visual_notes:
             sections['animation'] = '\n'.join(filter(None, (visual_prefix, sections.get('animation'), *visual_notes)))
         if not sections.get('animation'):
-            raise InputRejectedError(f'Phase {index + 1}: chưa có nội dung mô tả hình ảnh hoặc diễn biến của cảnh.')
+            raise DetailedLayoutError(f'Phase {index + 1}: chưa có nội dung mô tả hình ảnh hoặc diễn biến của cảnh.')
         sections.setdefault('voiceover', '')
         heading = re.sub(r'^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?', '', header[0])
         heading = heading.replace('**', '').strip()
         title = re.sub(r'(?i)^(?:phase|cảnh|phần)\s+(?:\d+|[ivxlcdm]+)\b[ \t]*[:：.\-–—]?[ \t]*', '', heading).strip()
-        phases.append({**sections, 'name': title, 'heading': heading, 'block': text[header.start():end]})
+        source = {**sections, 'name': title, 'heading': heading, 'block': text[header.start():end]}
+        if include_visual_evidence:
+            source['explicit_visual'] = explicit_visual
+        phases.append(source)
     if len(phases) > 100:
         raise InputRejectedError('Kịch bản có hơn 100 phase. Hãy rút gọn trước khi tạo.')
     return phases
@@ -193,7 +202,7 @@ def safe_source_url(value):
         return False
 
 
-def review_errors(script, *, require_voiceover=False):
+def review_errors(script, *, require_voiceover=False, text_issues=None):
     """Optional metadata stays readable in legacy JSON; new metadata is checked."""
     errors = []
     kind = script.get('input_type')
@@ -247,12 +256,14 @@ def review_errors(script, *, require_voiceover=False):
             errors.append(f'Phase {index}: annotations phải là danh sách.')
             continue
         actions = phase.get('actions', [])
-        for note in notes:
+        for note_index, note in enumerate(notes):
             if not isinstance(note, dict):
                 errors.append(f'Phase {index}: chú giải phải là object.')
                 continue
             if not isinstance(note.get('text'), str) or not note['text'].strip() or len(note['text']) > 200:
                 errors.append(f'Phase {index}: chú giải cần text ngắn, tối đa 200 ký tự.')
+                if text_issues is not None:
+                    text_issues.append((index, 'annotations', note_index))
             if not isinstance(note.get('target'), str) or note['target'] not in asset_ids:
                 errors.append(f'Phase {index}: target chú giải không tồn tại.')
             action = note.get('action_index')
@@ -315,7 +326,7 @@ def normalize_timing(script):
     for phase in script['phases']:
         speech = speech_seconds(phase['voiceover'])
         # Existing action times describe the visual timeline. Never shrink it.
-        visual = max(phase['duration'], max(a['end'] for a in phase['actions']))
+        visual = max(phase['duration'], max((a['end'] for a in phase['actions']), default=0))
         labels = ' '.join(n['text'] for n in phase['annotations'])
         reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
         phase['duration'] = math.ceil(max(speech, visual, reading) * 100) / 100

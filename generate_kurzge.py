@@ -186,7 +186,7 @@ def main(argv=None):
             script = generate_script(content)
     else:
         script = json.loads(content)
-    errors = validate(script)
+    errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if errors:
         raise ValueError("Kịch bản không hợp lệ:\n- " + "\n- ".join(errors))
     phases = script["phases"]

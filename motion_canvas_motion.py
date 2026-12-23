@@ -19,27 +19,10 @@ ENGINE_ROOT = ROOT / 'skills/render-engine/motion-canvas'
 VERSION = 'motion-canvas-v1'
 SCENE_ATTEMPTS = 3
 RECOVERY_ATTEMPT = SCENE_ATTEMPTS + 1
-SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
-and render_reason explaining the choice for that specific subject's detail and motion.
-For @named kit characters use render_mode png and animation_mode kit_media.
-Use complete poses and motion frames in static PNG from the style kit library; never assemble
-body parts or redraw a named kit character with geometry.
-Choose independently for other assets in EVERY style, including characters. The selected
-style controls appearance, not the rendering method; ignore legacy style-wide code-only
-or PNG-only restrictions. Preserve these per-asset choices during animation generation.
-Screenplay x/y use top-left coordinates
-on the 1920x1080 frame; convert to Motion Canvas positions [x-960,y-540]. Use PNG for detailed illustration, architecture,
-plants and textured objects; use code for all text, numbers, chart marks, arrows and
-simple geometry. Do not generate text or charts as pictures. Choose code also when a
-shape must deform or be drawn progressively. Do not use SVG files, SVG markup or the
-SVG component. Render everything in the Motion Canvas scene with TypeScript nodes.
-Choose layer boundaries from the complete shot design; separate only what needs
-independent control and combine fixed illustration regions when appropriate.
-Keep a shared palette, line weight, camera perspective and subject scale across assets.
-For PNG optionally declare image_size: [width,height], allowing the maximum planned zoom.
-Keep pose anchors and visible bounds consistent; a rigid moving PNG is not walking.
-Preserve source timings, voiceover, contacts and phase boundaries. Images are generated
-once and reused across phases; a phase with only code must not call image generation.\n'''
+SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Choose independently for other assets in EVERY style.
+Motion Canvas uses native geometry for code layers, including charts and progressive drawing;
+do not plan SVG dependencies. Plan x/y in top-left stage coordinates; the renderer converts them.
+For an exceptional PNG zoom, image_size can request enough resolution for the closest view.\n'''
 
 
 def digest(value):
