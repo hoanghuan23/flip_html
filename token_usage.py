@@ -17,8 +17,11 @@ _operation = ContextVar('token_usage_operation', default=None)
 _step = ContextVar('token_usage_step', default=None)
 _calls = ContextVar('usage_calls', default=None)
 _task = ContextVar('usage_task', default=None)
+_pipeline_stage = ContextVar('pipeline_usage_stage', default=None)
+_character_pipeline = ContextVar('character_pipeline_usage', default=False)
 FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
 GENERATION_FIELDS = ('generation_attempts', 'generation_failures', 'generation_retries')
+METRIC_FIELDS = ('model_steps', 'tool_calls', 'image_tool_calls')
 
 
 def compact_usage(stages):
@@ -83,9 +86,8 @@ def collect_request_usage(directory, stage, emit, *, forward_to_parent=False):
                     row[key] = row[key] + measured[key] if measured and row[key] is not None else None
             publish()
             if parent and not initialize and not generation_event:
-                # Forward only newly completed API calls, in the video's context.
-                # Kit operation/stage changes must not change their attribution.
-                parent_context.run(parent, value, metrics=metrics)
+                # The video owns phase/operation attribution. The actual API step owns its stage.
+                parent_context.run(parent, value, metrics=metrics, pipeline_stage=_pipeline_stage.get())
 
     token = _collector.set(record)
     try:
@@ -98,6 +100,36 @@ def collect_request_usage(directory, stage, emit, *, forward_to_parent=False):
 def empty_usage():
     return {**dict.fromkeys((*FIELDS, 'total_tokens'), 0),
             'requests': 0, 'unknown_requests': 0}
+
+
+def merge_usage(base, additional):
+    """Combine disjoint call totals from a snapshot and a subsequent edit job."""
+    def merge_row(left, right):
+        row = {**left, **right}
+        for key in (*FIELDS, 'total_tokens', 'requests', 'unknown_requests'):
+            row[key] = left.get(key, 0) + right.get(key, 0)
+        row['fresh_input_tokens'] = row['input_tokens'] - row['cached_input_tokens']
+        for key in METRIC_FIELDS:
+            missing = 'unknown_' + key + '_requests'
+            row[missing] = sum(part.get(missing, part.get('requests', 0) if key not in part else 0)
+                               for part in (left, right))
+            if key in left or key in right:
+                row[key] = left.get(key, 0) + right.get(key, 0)
+        if 'model_profiles' in left or 'model_profiles' in right:
+            profiles = dict(left.get('model_profiles', {}))
+            for profile, count in right.get('model_profiles', {}).items():
+                profiles[profile] = profiles.get(profile, 0) + count
+            row['model_profiles'] = profiles
+        if 'phases' in left or 'phases' in right:
+            row['phases'] = merge_usage(left.get('phases', {}), right.get('phases', {}))
+        if 'shared' in left or 'shared' in right:
+            row['shared'] = merge_row(left.get('shared', {}), right.get('shared', {}))
+        return row
+
+    result = dict(base)
+    for stage, row in additional.items():
+        result[stage] = merge_row(result[stage], row) if stage in result else row
+    return result
 
 
 def measured_usage(value):
@@ -132,8 +164,14 @@ def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forwar
         temporary.replace(path)
         emit(tokenUsage=stages)
 
-    def record(value, *, initialize=False, metrics=None, metadata=None, existing_artifacts=False):
-        row = stages.setdefault(_stage.get() or stage, empty_usage())
+    def record(value, *, initialize=False, metrics=None, metadata=None, existing_artifacts=False, pipeline_stage=None):
+        active_stage = pipeline_stage or _pipeline_stage.get() or _stage.get() or stage
+        if active_stage not in stages:
+            stages[active_stage] = empty_usage()
+            if phase_ids:
+                stages[active_stage]['phases'] = {str(phase_id): empty_usage() for phase_id in phase_ids}
+                stages[active_stage]['shared'] = empty_usage()
+        row = stages[active_stage]
         phase_id = _phase.get()
         detail = (row.setdefault('phases', {}).setdefault(phase_id, empty_usage())
                   if phase_id is not None else row.setdefault('shared', empty_usage()))
@@ -157,7 +195,7 @@ def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forwar
         measured = measured_usage(value)
         for target in targets:
             target.setdefault('fresh_input_tokens', target['input_tokens'] - target['cached_input_tokens'])
-            for key in ('model_steps', 'image_tool_calls'):
+            for key in METRIC_FIELDS:
                 target.setdefault('unknown_' + key + '_requests', target['requests'] if key not in target else 0)
             target['requests'] += 1
             if measured is None:
@@ -165,13 +203,19 @@ def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forwar
             else:
                 for key, count in measured.items():
                     target[key] = target.get(key, 0) + count
-            for key in ('model_steps', 'image_tool_calls'):
+            for key in METRIC_FIELDS:
                 count = (metrics or {}).get(key)
                 if type(count) is int and count >= 0:
                     target[key] = target.get(key, 0) + count
                 else:
                     missing = 'unknown_' + key + '_requests'
                     target[missing] = target.get(missing, 0) + 1
+            model = (metrics or {}).get('model')
+            if model:
+                effort = (metrics or {}).get('reasoning_effort')
+                profile = model + (' · ' + effort if effort else '')
+                profiles = target.setdefault('model_profiles', {})
+                profiles[profile] = profiles.get(profile, 0) + 1
         update_average(operation)
         publish()
 
@@ -184,14 +228,14 @@ def collect_usage(directory, stage, emit, *, phase_ids=(), compact=False, forwar
 
     lock=threading.RLock()
     def serialized_record(value, *, initialize=False, metrics=None, metadata=None, existing_artifacts=False,
-                          generation_event=None):
+                          generation_event=None, pipeline_stage=None):
         # Rig parts can complete together. Persist/emit one absolute snapshot at
         # a time and retain the caller's phase/stage through copy_context().
         with lock:
             if generation_event:
                 return
             record(value, initialize=initialize, metrics=metrics, metadata=metadata,
-                   existing_artifacts=existing_artifacts)
+                   existing_artifacts=existing_artifacts, pipeline_stage=pipeline_stage)
     token = _collector.set(serialized_record)
     try:
         with worker_calls(directory, stage, emit):
@@ -246,12 +290,23 @@ def operation_usage(operation_id, *, existing_artifacts=False, **metadata):
 
 
 @contextmanager
-def step_usage(label):
-    """Attribute actual requests to a named step; cache hits add no tokens."""
-    token = _step.set(str(label))
+def character_pipeline_usage():
+    token = _character_pipeline.set(True)
     try:
         yield
     finally:
+        _character_pipeline.reset(token)
+
+
+@contextmanager
+def step_usage(label, *, character_stage=None):
+    """Attribute actual requests to a named step; cache hits add no tokens."""
+    token = _step.set(str(label))
+    stage = _pipeline_stage.set((character_stage if _character_pipeline.get() else None) or _pipeline_stage.get())
+    try:
+        yield
+    finally:
+        _pipeline_stage.reset(stage)
         _step.reset(token)
 
 
@@ -281,7 +336,7 @@ def usage_task(name):
 @contextmanager
 def capture_calls(stage, emit):
     def capture(call):
-        emit({**call, 'stage': _stage.get() or stage})
+        emit({**call, 'stage': _pipeline_stage.get() or _stage.get() or stage})
     token = _calls.set(capture)
     try:
         yield
@@ -350,7 +405,8 @@ def label(value):
 
 
 @contextmanager
-def track_request(*, operation='text', requested_model=None, endpoint_id=None, provider=None, aggregate=True):
+def track_request(*, operation='text', requested_model=None, requested_effort=None,
+                  endpoint_id=None, provider=None, aggregate=True):
     """Record each actual call once, including HTTP errors and missing measurements."""
     record = _collector.get() if aggregate else None
     capture = _calls.get()
@@ -373,13 +429,21 @@ def track_request(*, operation='text', requested_model=None, endpoint_id=None, p
                 pass
         raise
     finally:
+        raw_metrics = payload.get('metrics')
+        raw_metrics = raw_metrics if isinstance(raw_metrics, dict) else {}
+        metrics = {key: value for key in METRIC_FIELDS
+                   if type(value := raw_metrics.get(key)) is int and value >= 0}
+        effort = label(raw_metrics.get('reasoning_effort')) or label(payload.get('reasoning_effort'))
+        model = label(payload.get('model')) or label(raw_metrics.get('model'))
         if capture:
             capture({'id': uuid.uuid4().hex, 'created_at': datetime.now(timezone.utc).isoformat(),
                      'phase': _phase.get(), 'operation_id': _operation.get(),
                      'operation': _task.get() or _step.get() or operation,
                      'endpoint_id': label(endpoint_id), 'requested_model': label(requested_model),
                      'provider': label(payload.get('provider')) or label(provider),
-                     'model': label(payload.get('model')), 'outcome': 'failed' if failed or payload.get('success') is False else 'completed',
+                     'model': model, 'requested_effort': label(requested_effort), 'reasoning_effort': effort,
+                     **metrics, 'outcome': 'failed' if failed or payload.get('success') is False else 'completed',
                      **response_usage(payload)})
         if record:
-            record(payload.get('usage'), metrics=payload.get('metrics'))
+            record(payload.get('usage'), metrics={**metrics, 'model': model or label(requested_model),
+                                                 'reasoning_effort': effort})

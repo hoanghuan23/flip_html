@@ -14,30 +14,33 @@ take can span existing phases; preserve source phases and avoid unnecessary cuts
 
 Use scene_design.camera for optical framing, orientation and elevation, with lighting for
 visible illumination. camera.view stays top-down, side or section for compatibility;
-camera.motion gives the movement and camera.detail adds camera directions not in the shot.
-An elevated oblique view is not overhead. Use layout for relative scale, depth and placement,
-and contacts for named supports or interactions with exact asset IDs. Preserve readable
-silhouettes and clearances at the important beats.
+camera.motion describes the whole-scene camera; movement within a screen, diagram, or subject
+belongs to its actions. camera.detail adds optical directions. An elevated oblique view is
+not overhead. Use layout for relative scale, depth, placement and facing; contacts name relevant
+supports and interaction surfaces with exact asset IDs. Infer orientation from that staging:
+distinguish image-left/right, anatomical left/right, and direction of travel. Specify body facing,
+gaze, active limb, reach and contact only when they affect the visible result. Keep silhouettes
+and clearances readable at the important beats.
 Use only string values inside scene_design.camera. Write lighting and layout as strings,
 and contacts as an array of strings, one description per contact (or [] if none).
 
-Layers run from far to near. In new scripts each logical asset has one layer, including still
-subjects and separate foreground furniture. In every phase include a layer for each asset
-referenced by actions[].target or character_media[].assetId, including final fades and poses.
-The layer fields are id, asset_ids, render_mode
-and description. Layer description gives only shot-specific
-placement, visible contents or empty anchors beyond the shared asset definition. When a prop
-has a meaningful facing, use visible_surfaces for the face shown to camera or hidden. For
-example, a laptop facing a character shows its outer lid to a camera facing the character.
-Keep keyboard and screen attached on a laptop; split them for a desktop when independently used.
-A kit contains a prop only while held or worn. Ownership changes belong in the kit cue.
+Layers run from far to near. Use one logical asset per layer in new scripts; a fixed arrangement
+can be described as one asset when no member needs independent control, contact, occlusion,
+alignment or editing. Include all visible assets, including still subjects, foreground supports,
+and every action or kit cue target. Keep separately owned objects out of the other layers.
+Layer fields are id, asset_ids, render_mode and description. Description adds shot-specific
+placement, visible contents and empty anchors to the shared asset definition. Describe local
+orientation and contact geometry in terms a generator can draw without seeing the other layers.
+Use visible_surfaces when an object's facing matters (the face visible to camera, including a
+screen or surface that faces away). A kit contains props only while held or worn.
 
 Reuse shot_id and layer IDs for the same staging, camera, lighting and perspective across beats.
 For each independent PNG use image_variant as an ASCII ID scoped to its asset. Reuse it across
 shots whenever the pixels can stay the same, including after pan, zoom, position, scale or
 label changes; use a new ID only for changed visual surfaces, scenery or baked lighting.
-Describe the change in that layer and reuse the same wording for repeated artwork.
-Morph poses belong in actions. A stationary pose stays stationary until the planned change.
+Describe the actual pixel change in that layer; reuse wording for identical artwork. Morph poses
+belong in actions. Keep position, scale, orientation and appearance across continuous beats;
+a stationary pose stays stationary until the planned change.
 
 For a kit behind a separate foreground PNG, add one occlusion per affected actor and foreground
 asset only when masking is needed. Describe what is behind and what remains in front. Put the

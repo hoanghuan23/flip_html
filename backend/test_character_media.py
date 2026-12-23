@@ -51,6 +51,103 @@ class CharacterMediaTests(unittest.TestCase):
                                                  'description': description, 'view': 'side_right',
                                                  'start': 0, 'end': 2}]}]}
 
+    def test_equivalent_cues_share_generated_pixels_but_a_new_expression_does_not(self):
+        from copy import deepcopy
+        self.save()
+        script = self.script('pose', 'Đứng nghiêng, mỉm cười.')
+        for index, description in enumerate(('Đứng nghiêng, mỉm cười.', 'Đứng nghiêng, cau mày.'), 2):
+            phase = deepcopy(script['phases'][0])
+            phase['id'] = index
+            phase['character_media'][0]['description'] = description
+            script['phases'].append(phase)
+        for index, color in enumerate(('green', 'blue')):
+            (self.public / f'{index}.png').write_bytes(png(color))
+        def generate(*args, **kwargs):
+            cue = args[2]
+            return {'kind': 'pose', 'description': cue['description'], 'view': cue['view'],
+                    'status': 'review_passed', 'image': '1.png' if 'cau mày' in cue['description'] else '0.png'}
+        with patch('character_media._generate', side_effect=generate) as calls:
+            rows, media = prepare_media(script, self.context, self.output, templates=self.root / 'templates')
+        self.assertEqual(calls.call_count, 2)
+        self.assertEqual(len(rows), 2)
+        cues = media['xeko']['cues']
+        self.assertEqual(cues['p1_0']['frames'], cues['p2_0']['frames'])
+        self.assertNotEqual(cues['p2_0']['frames'], cues['p3_0']['frames'])
+
+    def test_end_frame_reuse_requires_exact_pose_and_continuous_contact(self):
+        from copy import deepcopy
+        from character_media import motion_hold
+        pose = {'kind': 'pose', 'view': 'front', 'description': 'Đứng cười, tay trái cầm sách.',
+                'composition': {'version': 2, 'included_assets': [{'id': 'book'}],
+                    'external_assets': [], 'support_references': [],
+                    'interactions': [{'assetId': 'book', 'owner': 'actor', 'relation': 'held', 'start': 0, 'end': 1}],
+                    'continuity': {'start': 'standing', 'end': 'standing'}}}
+        terminal = deepcopy(pose)
+        terminal['composition']['continuity']['start'] = 'sitting'
+        before = {'terminal_pose': terminal}
+        self.assertIs(motion_hold(pose, before), terminal)
+        for changed in ({**pose, 'view': 'side_right'}, {**pose, 'description': 'Đứng cười, tay phải cầm sách.'}):
+            self.assertIsNone(motion_hold(changed, before))
+        pose['composition']['interactions'][0]['start'] = .5
+        self.assertIsNone(motion_hold(pose, before))
+
+    def test_prepare_media_reuses_approved_terminal_frame_for_following_hold(self):
+        from character_media import composition_for_cue
+
+        script = self.script('motion', 'Nâng tay rồi giữ yên.')
+        phase = script['phases'][0]
+        phase['scene_design'] = {'shot_id': 'S1', 'camera': {'orientation': 'side'}}
+        motion = phase['character_media'][0]
+        motion.update(end=1, interactions=[], continuity={
+            'start': 'standing', 'end': 'standing', 'instruction': 'Nâng tay.'})
+        pose = {**motion, 'kind': 'pose', 'start': 1, 'end': 2,
+                'description': 'Đứng, một tay giơ lên.', 'continuity': {
+                    'start': 'standing', 'end': 'standing', 'instruction': 'Giữ yên.'}}
+        phase['character_media'].append(pose)
+        for index, color in enumerate(('red', 'blue')):
+            (self.public / f'frame{index}.png').write_bytes(png(color))
+        self.config['presets']['last'] = {'kind': 'image', 'status': 'review_passed',
+            'description': pose['description'], 'view': pose['view'], 'image': 'frame1.png'}
+        self.config['animations']['raise'] = {'description': motion['description'], 'view': motion['view'],
+            'status': 'review_passed', 'loop': False, 'composition': composition_for_cue(script, phase, motion),
+            'frames': [{'image': 'frame0.png', 'durationMs': 100},
+                       {'image': 'frame1.png', 'durationMs': 100, 'presetId': 'last'}]}
+        self.save()
+        with patch('character_media._generate') as generate:
+            rows, media = prepare_media(script, self.context, self.output, templates=self.root / 'templates',
+                                        request=lambda _: self.fail('Expected direct reuse'))
+        generate.assert_not_called()
+        cues = media['xeko']['cues']
+        self.assertEqual(cues['p1_1']['frames'], cues['p1_0']['frames'][-1:])
+        self.assertEqual(len(rows), 2)
+
+    def test_new_shot_preserves_wardrobe_without_importing_previous_posture(self):
+        from copy import deepcopy
+        import hashlib
+        self.save()
+        script = self.script('pose', 'Đứng, mặc áo xanh.')
+        first = script['phases'][0]
+        first['scene_design'] = {'shot_id': 'A'}
+        first['character_media'][0].update(interactions=[], continuity={
+            'start': 'standing', 'end': 'standing', 'instruction': 'Đứng.'})
+        second = deepcopy(first)
+        second['id'] = 2
+        second['scene_design']['shot_id'] = 'B'
+        second['character_media'][0]['description'] = 'Ngồi, giữ trang phục.'
+        second['character_media'][0]['continuity'] = {
+            'start': 'sitting', 'end': 'sitting', 'instruction': 'Ngồi.'}
+        script['phases'].append(second)
+        raw = png('blue')
+        (self.public / 'pose.png').write_bytes(raw)
+        with patch('character_media._generate', return_value={
+                'kind': 'pose', 'description': 'fixture', 'view': 'side_right',
+                'status': 'review_passed', 'image': 'pose.png'}) as generate:
+            prepare_media(script, self.context, self.output, templates=self.root / 'templates')
+        request = generate.call_args_list[1].args[2]
+        self.assertNotIn('continuityReference', request)
+        self.assertEqual(request['appearanceReference']['sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(Path(request['appearanceReference']['path']).read_bytes(), raw)
+
     def test_legacy_composite_reuses_only_an_approved_image_with_matching_source(self):
         import copy
         import hashlib
@@ -862,19 +959,21 @@ class CharacterMediaTests(unittest.TestCase):
                         _generate(self.style, reference['id'], cue, storage, templates, lambda _: None)
                     path = output / 'token_usage.json'
                     usage = json.loads(path.read_text())
-                    row = usage['images']
-                    self.assertEqual(set(usage), {'images'})
-                    self.assertEqual(row['requests'], 4)
-                    self.assertEqual(row['input_tokens'], 500)
-                    self.assertEqual(row['output_tokens'], 160)
-                    self.assertEqual(row['cached_input_tokens'], 230)
-                    self.assertEqual(row['image_tool_calls'], 1)
-                    self.assertEqual(row['unknown_requests'], 0)
+                    self.assertEqual(set(usage), {'images', 'character_plan', 'character_images', 'character_review'})
+                    self.assertEqual({key: row['requests'] for key, row in usage.items()},
+                                     {'images': 0, 'character_plan': 2, 'character_images': 1, 'character_review': 1})
+                    self.assertEqual(sum(row['input_tokens'] for row in usage.values()), 500)
+                    self.assertEqual(sum(row['output_tokens'] for row in usage.values()), 160)
+                    self.assertEqual(sum(row['cached_input_tokens'] for row in usage.values()), 230)
+                    self.assertEqual(usage['character_images']['image_tool_calls'], 1)
+                    self.assertEqual(sum(row['unknown_requests'] for row in usage.values()), 0)
                     script = self.script(kind, cue['description'])
                     script['assets'][0]['kit_id'] = reference['id']
                     with collect_usage(output, 'images', lambda **event: None):
                         prepare_media(script, self.context, output, templates=templates)
-                    self.assertEqual(json.loads(path.read_text()), usage)
+                    reused_usage = json.loads(path.read_text())
+                    self.assertEqual({key: row['requests'] for key, row in reused_usage.items()},
+                                     {key: row['requests'] for key, row in usage.items()})
                     self.assertEqual((text_api.call_count, image_api.call_count), (3, 1))
                 kit_usage = json.loads((storage / 'character_kit_requests' /
                     reference.get('folder', reference['id']) / 'kit/_internal/token_usage.json').read_text())

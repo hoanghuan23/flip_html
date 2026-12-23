@@ -35,10 +35,10 @@ class ChatFixtureService(FixtureService):
         if label == self.fail_at:
             raise ValueError('Fixture service failure')
         if label == 'chat_plan':
-            context = json.loads(prompt.split('\nCONTEXT:\n')[1])
+            context = json.loads(prompt.split('\nCONTEXT:\n')[1]) if '\nCONTEXT:\n' in prompt else {}
             value = self.plan or (new_plan(name='Buồn hơn', description='Buồn hơn, giữ nguyên tư thế.',
                     pose_instruction='Sadder face; keep the pose.')
-                    if context['available'] else new_plan())
+                    if context.get('available') else new_plan())
         else:
             value = self.review
         return schema.model_validate(value).model_dump()
@@ -156,6 +156,36 @@ class ChatTests(unittest.TestCase):
         saved = read_json(turn / 'context.json')
         self.assertNotIn('config', saved)
         self.assertEqual(saved['available'], [])
+
+    def test_complete_screenplay_pose_skips_planner_but_keeps_semantic_review(self):
+        text = 'Đứng nhìn sang trái, mặc áo xanh và mỉm cười.'
+        result = self.chat(text=text, sourceOnly=True,
+                           screenplayCue={'kind': 'pose', 'view': 'side_left', 'description': text, 'direct': True})
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertEqual(result['preset']['view'], 'side_left')
+        self.assertEqual([label for label, _ in self.service.calls], ['chat_pose', 'chat_review'])
+        self.assertIn(text, self.service.requests['chat_pose'][0])
+
+    def test_appearance_reference_reaches_generator_and_reviewer_for_new_shot(self):
+        import hashlib
+        text = 'Ngồi xuống, giữ trang phục hiện tại.'
+        reference = self.kit / 'source.png'
+        result = self.chat(text=text, sourceOnly=True,
+            screenplayCue={'kind': 'pose', 'view': 'front', 'description': text, 'direct': True},
+            appearanceReference={'path': str(reference), 'sha256': hashlib.sha256(reference.read_bytes()).hexdigest()})
+        self.assertEqual(result['status'], 'review_passed')
+        for label in ('chat_pose', 'chat_review'):
+            prompt, images = self.service.requests[label]
+            self.assertIn('APPEARANCE REFERENCE', prompt)
+            self.assertIn('current cue for posture, gesture', prompt)
+            self.assertEqual(images[-1].name, 'appearance_reference.png')
+
+    def test_technical_failure_does_not_call_semantic_reviewer(self):
+        with patch('backend.character_kit.chat.image_checks', return_value=[
+                {'severity': 'error', 'target': 'pose', 'detail': 'Invalid silhouette.'}]):
+            result = self.chat()
+        self.assertEqual(result['status'], 'needs_revision')
+        self.assertNotIn('chat_review', self.service.requests)
 
     def test_source_only_generation_references_original_and_optional_last_frame(self):
         import hashlib
@@ -607,7 +637,9 @@ class ChatTests(unittest.TestCase):
             self.assertIn('\nUSER REQUEST:\n' + text, prompt)
         review_prompt, _ = self.service.requests['chat_review']
         plan = json.loads(review_prompt.split('\nPLAN:\n')[1].split('\nUSER REQUEST:\n')[0])
+        self.assertEqual(plan['description'], self.service.plan['description'])
         self.assertEqual(plan['pose_instruction'], self.service.plan['pose_instruction'])
+        self.assertNotIn('assistant_message', plan)
 
     def test_expression_in_description_survives_incomplete_pose_instruction(self):
         # Regression: the failed hammock plan specified the mouth only in description.
@@ -680,6 +712,39 @@ class RunCycleTests(unittest.TestCase):
 
     def cycle(self):
         return self.chat(text='Tạo dáng chạy cho nhân vật.')
+
+    def test_long_authored_motion_keeps_all_frames_and_reviews_panel_join(self):
+        plan = motion_plan('Nhảy múa', [f'Nhịp {i + 1}' for i in range(13)], loop=False)
+        screenplay = {'kind': 'motion', 'description': plan['description'], 'view': 'front',
+                      'motion_plan': {'loop': plan['loop'], 'pose_set': plan['pose_set'], 'align_ground': False}}
+        painted, reviewed = [], []
+        original_review = self.service.vision
+
+        def paint(label, prompt, references, size):
+            grid = json.loads(prompt.split('\nGRID: ')[1].split('\nIDENTITY:')[0])
+            image = Image.new('RGBA', size)
+            draw = ImageDraw.Draw(image)
+            for i, frame in enumerate(grid['frames']):
+                width, height = grid['cell_size']
+                x, y = i % grid['columns'] * width, i // grid['columns'] * height
+                shade = int(round(frame['phase'] * 200)) + 10
+                draw.rectangle((x + 12, y + 10, x + 44, y + 56), fill=(shade, 80, 100, 255))
+            painted.append((label, len(grid['frames']), [p.name for p in references]))
+            return png_bytes(image)
+
+        def review(label, prompt, references, schema):
+            reviewed.append(prompt)
+            return original_review(label, prompt, references, schema)
+
+        with patch('backend.character_kit.chat.CANVAS', (64, 64)), \
+                patch.object(self.service, 'image', side_effect=paint), patch.object(self.service, 'vision', side_effect=review):
+            result = self.chat(text=screenplay['description'], sourceOnly=True, screenplayCue=screenplay)
+        self.assertEqual(result['status'], 'review_passed')
+        self.assertEqual(result['animation']['frameCount'], 13)
+        self.assertEqual([count for _, count, _ in painted], [7, 6])
+        self.assertIn('continuity_reference.png', painted[1][2])
+        self.assertEqual([name for name, _ in self.service.calls], ['chat_set_review', 'chat_set_review'])
+        self.assertIn('global frames 7–13', reviewed[1])
 
     def test_cycle_crops_the_authored_sheet_in_exact_order_with_three_calls(self):
         result = self.cycle()
@@ -922,15 +987,15 @@ class RunCycleTests(unittest.TestCase):
         self.assertIn('\nUSER REQUEST:\n' + text, review_prompt)
         self.assertEqual((self.kit / first['image']).read_bytes(), before)
 
-    def test_plan_rejects_incomplete_oversized_or_duplicate_motion(self):
+    def test_plan_rejects_incomplete_or_duplicate_motion_and_accepts_long_motion(self):
         plan = run_plan()
         ChatPlan.model_validate(plan)
         plan = motion_plan('Nhảy múa', [f'Pha {i}' for i in range(12)], loop=True)
         for count in range(2, 13):
             self.assertEqual(len(ChatPlan.model_validate({**plan, 'pose_set': plan['pose_set'][:count]}).pose_set), count)
-        oversized = [*plan['pose_set'], {'name': 'Extra', 'description': 'Extra phase', 'pose_instruction': 'Extra unique phase'}]
-        for changed in ({'pose_set': plan['pose_set'][:1]}, {'pose_set': oversized},
-                        {'pose_set': [plan['pose_set'][0]] * 12}):
+        extended = [*plan['pose_set'], {'name': 'Extra', 'description': 'Extra phase', 'pose_instruction': 'Extra unique phase'}]
+        self.assertEqual(len(ChatPlan.model_validate({**plan, 'pose_set': extended}).pose_set), 13)
+        for changed in ({'pose_set': plan['pose_set'][:1]}, {'pose_set': [plan['pose_set'][0]] * 12}):
             with self.assertRaises(ValidationError): ChatPlan.model_validate({**plan, **changed})
 
     def test_arbitrary_actions_use_their_planned_frame_count_and_playback_mode(self):

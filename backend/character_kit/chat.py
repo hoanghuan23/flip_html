@@ -94,6 +94,34 @@ def saved_plan(path):
     return ChatPlan.model_validate(value).model_dump()
 
 
+def screenplay_plan(request):
+    """Translate an explicit pose or authored frame plan without inferring new action."""
+    cue = request.get('screenplayCue')
+    if (not cue or not request.get('sourceOnly') or request.get('sceneReferences')
+            or request.get('composition', {}).get('shot', {}).get('fit_to_pose')
+            or 'CORRECTION AFTER REVIEW:' in request['text']):
+        return None
+    if cue['kind'] == 'motion':
+        authored = cue.get('motion_plan')
+        if (not isinstance(authored, dict) or not isinstance(authored.get('pose_set'), list)
+                or len(authored['pose_set']) < 2 or type(authored.get('loop')) is not bool):
+            return None
+        authored = {key: authored[key] for key in ('pose_set', 'loop', 'airborne', 'align_ground',
+                    'lock_feet', 'gait_cycle', 'frame_duration_ms') if key in authored}
+    elif cue.get('direct'):
+        authored = {'loop': False, 'align_ground': False}
+    else:
+        return None
+    try:
+        return ChatPlan.model_validate({
+            'operation': 'create', 'mode': 'new_pose', 'assistant_message': 'Chuẩn bị hình ảnh theo kịch bản.',
+            'name': cue['description'][:100].strip(), 'description': cue['description'],
+            'pose_instruction': request['text'], 'view': cue['view'], **authored,
+        }).model_dump()
+    except ValueError:
+        return None
+
+
 def motion_reference_prompt(references):
     for index, path in enumerate(references, 1):
         if path.name == 'motion_reference.png':
@@ -135,7 +163,16 @@ def scene_reference_prompt(references):
                    'previous pose, MASTER or identity image. Do not copy scene-owned furniture '
                    'into the actor PNG. CONTINUITY overrides incidental posture in references.\n'
                    for i, path in enumerate(references, 1) if path.name.startswith('scene_reference_'))
-    return scene + ''.join(f'\nCONTINUITY REFERENCE: Image {i} is the actual final frame of '
+    appearance = ''.join(
+        f'\nAPPEARANCE REFERENCE: Image {i} is the latest approved appearance of this actor '
+        'in the screenplay, possibly from a different shot. Preserve its clothing, colors, '
+        'accessories (including those absent from this image), and identity details unless '
+        'the current cue explicitly changes them. Use the current cue for posture, gesture, '
+        'direction, camera, and object ownership. Do not restore incidental apparel or props '
+        'from the original identity image when they have been removed in the approved appearance. '
+        'Check these constraints during visual review.\n'
+        for i, path in enumerate(references, 1) if path.name == 'appearance_reference.png')
+    return scene + appearance + ''.join(f'\nCONTINUITY REFERENCE: Image {i} is the actual final frame of '
                           'the preceding cue. Start with this posture, support contact, object '
                           'placement and identical character scale per cell. Keep skull size, '
                           'limb lengths and planted feet stable. Let the silhouette shorten when '
@@ -169,6 +206,8 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                         compact=True, forward_to_parent=True),
           operation_usage(turn_id)):
         service = service_factory(turn, resume=True)
+        if request.get('screenplayCue') and isinstance(service, Service):
+            service.plan_cache = turn.parent.parent / 'cache/plans'
         identity_path = root / '_internal/identity.json'
         identity_version_path = root / '_internal/direct_identity_version.json'
         cached_identity = read_json(identity_path) if identity_path.is_file() else None
@@ -232,16 +271,24 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
             path = turn / 'continuity_reference.png'
             write_bytes(path, raw)
             references.append(path)
+        elif request.get('appearanceReference'):
+            row = request['appearanceReference']
+            raw = Path(row['path']).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != row['sha256']:
+                raise ValueError('Ảnh tham chiếu ngoại hình nhân vật đã thay đổi.')
+            path = turn / 'appearance_reference.png'
+            write_bytes(path, raw)
+            references.append(path)
         if not source_only and (not reference_only or static_composite):
             references.extend(source_references(root)[1:])
-        emit('1. AI đang đọc mô tả và lập kế hoạch…')
-        planning = direct_reference_prompt(prompts.CHAT_PLAN, references)
+        screenplay = request.get('screenplayCue')
+        planning = direct_reference_prompt(prompts.SCREENPLAY_PLAN if screenplay else prompts.CHAT_PLAN, references)
         if reference_only:
             planning += prompts.DIRECT_ANIMAL_MOTION
         planning += prompts.composition_prompt(request.get('composition'), compact=source_only)
         planning += motion_reference_prompt(references)
         planning += scene_reference_prompt(references)
-        if request.get('sourceOnly') and request.get('composition', {}).get('shot') and explicitly_requests_motion(request['text']):
+        if not screenplay and request.get('sourceOnly') and request.get('composition', {}).get('shot') and explicitly_requests_motion(request['text']):
             planning += (
                 '\nTIMED PERFORMANCE: For a non-repeating seated action lasting a second or more, '
                 'prefer 8-12 distinct poses unless the user specified a count. Use smaller steps '
@@ -273,24 +320,34 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                          'identity and anatomy reference. Choose mode=new_pose; do not select '
                          'a previous preset as the base. Produce a complete '
                          'single-character pose or ordered motion frames as requested.')
-        planning += '\nCONTEXT:\n' + json.dumps({
-            **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
-            'original_view': identity.get('view', 'front')}, ensure_ascii=False)
+        if screenplay:
+            planning += '\nOUTPUT KIND: ' + screenplay['kind']
+            planning += '\nACTION FROM SCREENPLAY:\n' + context['request']
+            if screenplay.get('motion_plan'):
+                planning += '\nAUTHORED MOTION BEATS:\n' + json.dumps(screenplay['motion_plan'], ensure_ascii=False)
+        else:
+            planning += '\nCONTEXT:\n' + json.dumps({
+                **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
+                'original_view': identity.get('view', 'front')}, ensure_ascii=False)
         plan_path = turn / 'plan.json'
-        plan = saved_plan(plan_path) if plan_path.exists() else None
+        plan = saved_plan(plan_path) if plan_path.exists() else screenplay_plan(request)
         if plan is None:
+            emit('1. AI đang đọc mô tả và lập kế hoạch…')
             plan = service.vision('chat_plan', planning, references, ShotChatPlan if shot_supports else ChatPlan)
+        else:
+            emit('1. Dùng kế hoạch đã lưu hoặc mô tả kịch bản đủ dữ liệu…')
         if shot_supports:
             bad = plan.pop('invalid_support', None)
             if bad and bad <= len(shot_supports):
                 raise InvalidSupport(shot_supports[bad - 1])
         if static_composite and (plan['operation'] != 'create' or plan.get('pose_set')):
             raise ValueError('Cụm tĩnh cần đúng một ảnh tư thế, không phải chuỗi chuyển động.')
-        if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
+        motion_requested = screenplay['kind'] == 'motion' if screenplay else explicitly_requests_motion(request['text'])
+        if plan['operation'] == 'create' and not plan.get('pose_set') and motion_requested:
             emit('AI đang lập lại các pha chuyển động theo yêu cầu…')
             correction = (planning + '\nMOTION CORRECTION: The user explicitly requested an action/animation. '
                           'A single still pose does not fulfill this request. Return a create plan with '
-                          'mode=new_pose and 2 to 12 distinct ordered PoseSpec frames in pose_set. '
+                          'mode=new_pose and distinct ordered PoseSpec frames in pose_set. '
                           'Show the requested action progressing through preparation, execution and recovery; '
                           'choose loop based on the requested behavior. Preserve the original identity, '
                           'appearance, and requested view. Return only the corrected JSON plan.\n'
@@ -325,6 +382,10 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                 result['animation']['composition'] = request['composition']
                 write_json(root / result['animation']['manifest'], result['animation'])
             write_json(result_path, result)
+        if result.get('animation') and screenplay and screenplay.get('motion_plan'):
+            result['animation']['screenplayMotionPlan'] = screenplay['motion_plan']
+            write_json(root / result['animation']['manifest'], result['animation'])
+            write_json(result_path, result)
         if request.get('motionReferenceId'):
             result['motion_reference_id'] = request['motionReferenceId']
             if result.get('animation'):
@@ -354,6 +415,13 @@ def image_checks(raw, target, canvas=CANVAS):
     if touches(info['visible_bbox']):
         return [{'target': target, 'severity': 'warning', 'detail': 'Có điểm mờ ở mép khung (alpha dưới 32/255).'}]
     return []
+
+
+def review_validated_media(service, label, prompt, references, checks):
+    if any(issue['severity'] == 'error' for issue in checks):
+        return {'passed': False, 'summary': 'Ảnh chưa đạt kiểm tra kỹ thuật.', 'issues': []}
+    prompt += '\nPython verified PNG decoding, alpha, dimensions and layout. Assess visual semantics.'
+    return service.vision(label, prompt, references, Review)
 
 
 def image_result(request, preset_id, name, description, view, image, status, report):
@@ -453,8 +521,8 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
                           'elbow-to-wrist segment before judging whether hands are raised or dangling.')
     review_image = (static_review_reference(raw, turn / 'pose_review.png')
                     if static_composite or support_layout.is_file() else pose_path)
-    review = service.vision('chat_review', review_prompt,
-                            [root / 'source.png', review_image, *additional], Review)
+    review = review_validated_media(service, 'chat_review', review_prompt,
+                                    [root / 'source.png', review_image, *additional], checks)
     technical_passed = not any(issue['severity'] == 'error' for issue in checks)
     passed = technical_passed and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'
@@ -469,8 +537,8 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     return result
 
 
-def create_motion_sequence(root, request, turn, plan, identity, references, service, emit):
-    """Generate and review an action-specific sequence of 2-12 poses."""
+def author_motion_sheet(root, request, turn, plan, identity, references, service, emit, frame_states, panel=''):
+    """Generate one provider-sized sheet; global motion order is owned by the caller."""
     from image_asset_generator import validate_png
     count = len(plan['pose_set'])
     loop = plan['loop']
@@ -479,7 +547,6 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     size = (CANVAS[0] * columns, CANVAS[1] * rows)
     view = plan.get('view') or identity.get('view', 'front')
     author_path = turn / 'motion_sheet.png'
-    frame_states = prompts.motion_frame_states(count, loop, request.get('composition'))
     def frame_instruction(index, pose):
         state = frame_states[index]
         return {'index': index, 'phase': state['phase'], **pose,
@@ -503,6 +570,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     prompt += motion_reference_prompt(references)
     prompt += scene_reference_prompt(references)
     prompt += prompts.motion_ownership_prompt(frame_states)
+    prompt += panel
     if (root / '_internal/direct_identity_version.json').is_file():
         prompt += prompts.DIRECT_ANIMAL_MOTION
     from image_asset_generator import ImageServiceError
@@ -553,8 +621,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         write_bytes(author_path, raw)
     else:
         emit(f'2. Dùng lại sprite sheet {count} khung đã lưu…')
-    from .motion_grid import (align_ground_contacts, align_grounded_frames, align_stationary_feet,
-                              locomotion_shape_review, normalize_character_scale, slice_motion_sheet)
+    from .motion_grid import (align_grounded_frames, align_stationary_feet, locomotion_shape_review, slice_motion_sheet)
     grid_retry_marker = turn / 'motion_sheet_grid_retry.json'
     for attempt in range(3):
         try:
@@ -585,7 +652,6 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
             raw = service.image('chat_cycle_sheet_grid_retry', grid_prompt, references, size)
             validate_png(raw, transparent=True, expected_size=size)
             write_bytes(author_path, raw)
-    frame_duration_ms = plan.get('frame_duration_ms', 100)
     check_locomotion = bool(loop and plan.get('gait_cycle')
                             and all(pose.get('grounded') is not None for pose in plan['pose_set']))
     quality_retry_marker = turn / 'motion_sheet_quality_retry.json'
@@ -609,6 +675,54 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
             write_bytes(author_path, raw)
             sliced, source_grid = candidate, candidate_grid
             write_json(quality_retry_marker, {'attempt': 1, 'validGrid': True})
+    return sliced, source_grid
+
+
+# Limit the size of each provider sheet, while retaining every frame of the action.
+MOTION_SHEET_CAPACITY = 12
+
+
+def create_motion_sequence(root, request, turn, plan, identity, references, service, emit):
+    """Generate and review every frame of an action in playback order."""
+    from .motion_grid import (align_ground_contacts, align_grounded_frames, align_stationary_feet,
+                              locomotion_shape_review, normalize_character_scale)
+    count = len(plan['pose_set'])
+    loop = plan['loop']
+    view = plan.get('view') or identity.get('view', 'front')
+    frame_duration_ms = plan.get('frame_duration_ms', 100)
+    frame_states = prompts.motion_frame_states(count, loop, request.get('composition'))
+    panel_count = math.ceil(count / MOTION_SHEET_CAPACITY)
+    panel_size = math.ceil(count / panel_count)
+    spans = [(start, min(start + panel_size, count)) for start in range(0, count, panel_size)]
+    if panel_count == 1:
+        sliced, source_grid = author_motion_sheet(root, request, turn, plan, identity, references,
+                                                  service, emit, frame_states)
+    else:
+        sliced, grids = [], []
+        for start, end in spans:
+            directory = turn / f'panel_{start + 1}'
+            panel_references = references
+            if sliced:
+                preceding = directory / 'continuity_reference.png'
+                write_bytes(preceding, png_bytes(sliced[-1]))
+                panel_references = [path for path in references
+                                    if path.name not in (preceding.name, 'appearance_reference.png')] + [preceding]
+            panel = (f'\nThis sheet is frames {start + 1} through {end} of the full {count}-frame action. '
+                     'Draw only this segment. Use the supplied global phase fractions and ownership states. '
+                     'Keep character scale, facing, clothing, and physical continuity between sheets.')
+            local_states = [{**state, 'index': index}
+                            for index, state in enumerate(frame_states[start:end])]
+            frames, grid = author_motion_sheet(root, request, directory, {
+                **plan, 'pose_set': plan['pose_set'][start:end], 'loop': False,
+            }, identity, panel_references, service, emit, local_states, panel)
+            sliced.extend(frames)
+            grids.append({'firstFrame': start, 'frameCount': end - start, **grid})
+        source_grid = {'panels': grids}
+    columns = min(3, count) if panel_count == 1 else math.ceil(math.sqrt(count * CANVAS[1] / CANVAS[0]))
+    rows = math.ceil(count / columns)
+    size = (CANVAS[0] * columns, CANVAS[1] * rows)
+    check_locomotion = bool(loop and plan.get('gait_cycle')
+                            and all(pose.get('grounded') is not None for pose in plan['pose_set']))
     contact_alignment_failed = False
     if plan.get('airborne', False) and plan.get('align_ground', True):
         sliced, offsets = align_ground_contacts(sliced, plan['pose_set'], loop=loop)
@@ -635,7 +749,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         emit('3. Căn cùng tỷ lệ nhân vật cho mọi khung chuyển động…')
     if source_grid.get('recoveredGutters'):
         emit(f'3. Tách đủ {count} khung theo khoảng trong suốt giữa các ô; giữ thứ tự và cùng tỷ lệ…')
-    elif source_grid['adjusted']:
+    elif source_grid.get('adjusted'):
         emit(f'3. Nhận diện lưới thực tế {source_grid["columns"]}×{source_grid["rows"]}; '
              f'lấy {count} pha cách đều và giữ cùng tỷ lệ…')
     frames, images, checks, seen = [], [], [], {}
@@ -651,7 +765,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         # Preserve scale and planned movement; planted-foot gestures are aligned above.
         image = sliced[index]
         raw = png_bytes(image)
-        checks.extend(image_checks(raw, str(index + 1)))
+        checks.extend(image_checks(raw, str(index + 1), CANVAS))
         digest = sha(image.tobytes())
         returns_to_start = not loop and count > 2 and index == count - 1 and seen.get(digest) == 0
         if digest in seen and not returns_to_start:
@@ -675,8 +789,12 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     contact_path = output / 'contact_sheet.png'
     write_bytes(contact_path, png_bytes(sheet([(str(i + 1), image) for i, image in enumerate(images)])))
     comparison = turn / ('loop_closure.png' if loop else 'endpoints.png')
-    comparison_frames = ([(str(i + 1), image) for i, image in enumerate(images)] + [('1 (loop)', images[0])]
-                         if loop else [('1 (start)', images[0]), (f'{count} (end)', images[-1])])
+    if loop:
+        comparison_frames = ([(str(i + 1), image) for i, image in enumerate(images)]
+                             if panel_count == 1 else [(str(count), images[-1])])
+        comparison_frames.append(('1 (loop)', images[0]))
+    else:
+        comparison_frames = [('1 (start)', images[0]), (f'{count} (end)', images[-1])]
     write_bytes(comparison, png_bytes(sheet(comparison_frames)))
     emit('4. Kiểm tra các pha chuyển động' + (' và đoạn nối cuối về đầu…' if loop else ' và tư thế kết thúc…'))
     additional = [path for path in references[1:] if path.name != 'master.png']
@@ -692,8 +810,35 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
         review_prompt += prompts.LOCOMOTION_REVIEW
     if (root / '_internal/direct_identity_version.json').is_file():
         review_prompt += prompts.DIRECT_ANIMAL_MOTION
-    review = service.vision('chat_set_review', review_prompt,
-                            [root / 'source.png', contact_path, comparison, *additional], Review)
+    if panel_count == 1 or any(issue['severity'] == 'error' for issue in checks):
+        review = review_validated_media(service, 'chat_set_review', review_prompt,
+                                        [root / 'source.png', contact_path, comparison, *additional], checks)
+    else:
+        verdicts = []
+        for start, end in spans:
+            first = max(0, start - 1)
+            board = turn / f'review_{start + 1}.png'
+            write_bytes(board, png_bytes(sheet([(str(i + 1), images[i]) for i in range(first, end)])))
+            segment = prompts.chat_review_prompt(prompts.CHAT_SET_REVIEW, request['text'], {
+                **plan, 'pose_set': plan['pose_set'][first:end],
+            }, selected_reference_index=4 if selected else None)
+            segment += prompts.composition_prompt(request.get('composition'), compact=True)
+            attachments = [root / 'source.png', board, comparison, *additional]
+            segment += motion_reference_prompt(attachments) + scene_reference_prompt(attachments)
+            segment += prompts.motion_ownership_prompt(frame_states[first:end]) + prompts.PRACTICAL_REVIEW
+            if check_locomotion:
+                segment += prompts.LOCOMOTION_REVIEW
+            if (root / '_internal/direct_identity_version.json').is_file():
+                segment += prompts.DIRECT_ANIMAL_MOTION
+            segment += (f'\nThis board shows global frames {first + 1}–{end} of {count}. '
+                        'Assess these frames and their visible transitions. '
+                        'The previous frame, when present, is the join from the preceding board. '
+                        + ('Assess the full sequence endpoints in Image 3.' if end == count else
+                           'Image 3 is the full-action endpoint reference; judge only this segment.'))
+            verdicts.append(review_validated_media(service, 'chat_set_review', segment, attachments, checks))
+        review = {'passed': all(verdict['passed'] for verdict in verdicts),
+                  'summary': '\n'.join(verdict['summary'] for verdict in verdicts),
+                  'issues': [issue for verdict in verdicts for issue in verdict['issues']]}
     technical_passed = not any(issue['severity'] == 'error' for issue in checks)
     passed = technical_passed and review['passed'] and not any(issue['severity'] == 'error' for issue in review['issues'])
     status = 'review_passed' if passed else 'needs_revision'

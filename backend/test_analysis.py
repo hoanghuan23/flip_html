@@ -237,7 +237,7 @@ class DetailedTests(unittest.TestCase):
             result = json.loads((root / 'kich_ban.json').read_text(encoding='utf-8'))
 
         self.assertEqual(call.call_count, 2)
-        self.assertIn('Both continuity.start and continuity.end are posture strings', call.call_args.args[0])
+        self.assertIn('continuity.start and continuity.end are posture strings', call.call_args.args[0])
         self.assertEqual([phase['voiceover'] for phase in result['phases']],
                          [source['voiceover'] for source in parse_detailed(WEATHER)])
         first, *_, last = result['phases']

@@ -105,9 +105,7 @@ def separate_voiceover_requirements(script, *, repair_timing=False):
         if (repair_timing and not measured and phase.get('duration_status') == 'estimated'
                 and isinstance(duration, (int, float))
                 and math.isclose(duration, math.ceil(speech_seconds(speech) * 100) / 100, abs_tol=.01)):
-            ends = [item.get('end') for key in ('actions', 'character_media')
-                    for item in phase.get(key, []) if isinstance(item, dict)]
-            visual = max((value for value in ends if isinstance(value, (int, float))), default=0)
+            visual = visual_end(phase)
             labels = ' '.join(note['text'] for note in phase.get('annotations', [])
                               if isinstance(note, dict) and isinstance(note.get('text'), str))
             reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
@@ -322,14 +320,47 @@ def normalize_cues(script):
                     item.pop('cue')
 
 
+def visual_end(phase):
+    """Latest valid visual boundary, including independently authored character cues."""
+    ends = []
+    for key in ('actions', 'character_media'):
+        items = phase.get(key, [])
+        if isinstance(items, list):
+            for item in items:
+                end = item.get('end') if isinstance(item, dict) else None
+                try:
+                    if type(end) in (int, float) and math.isfinite(end):
+                        ends.append(end)
+                except OverflowError:
+                    continue  # The cue validator reports an out-of-range value.
+    return max(ends, default=0)
+
+
+def extend_pose_holds(phase, old_duration, duration):
+    """Extend a terminal still through a longer phase without changing motion windows."""
+    if duration <= old_duration:
+        return
+    cues = phase.get('character_media', [])
+    if not isinstance(cues, list):
+        return
+    for cue in cues:
+        if (isinstance(cue, dict) and cue.get('kind') == 'pose' and cue.get('end') == old_duration
+                and not any(isinstance(other, dict) and other.get('assetId') == cue.get('assetId')
+                            and type(other.get('start')) in (int, float) and other['start'] >= old_duration
+                            for other in cues)):
+            cue['end'] = duration
+
+
 def normalize_timing(script):
     for phase in script['phases']:
         speech = speech_seconds(phase['voiceover'])
         # Existing action times describe the visual timeline. Never shrink it.
-        visual = max(phase['duration'], max((a['end'] for a in phase['actions']), default=0))
+        visual = max(phase['duration'], visual_end(phase))
         labels = ' '.join(n['text'] for n in phase['annotations'])
         reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
-        phase['duration'] = math.ceil(max(speech, visual, reading) * 100) / 100
+        duration = math.ceil(max(speech, visual, reading) * 100) / 100
+        extend_pose_holds(phase, phase['duration'], duration)
+        phase['duration'] = duration
         phase['duration_status'] = 'estimated'
     script['total_duration'] = round(math.fsum(p['duration'] for p in script['phases']), 2)
 

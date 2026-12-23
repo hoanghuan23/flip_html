@@ -28,17 +28,23 @@ describe("AI usage reporting", () => {
   });
   it("reports image generation separately from HTML and retains model/tool counters", () => {
     const images = { ...usage, fresh_input_tokens: 40, model_steps: 2, image_tool_calls: 1 };
-    const value = { images, animation: { ...usage, model_steps: 1, image_tool_calls: 0 } };
+    const review = { ...usage, model_steps: 1, tool_calls: 0, image_tool_calls: 0,
+      model_profiles: { "fixture · high": 1 } };
+    const value = { images, character_review: review, animation: { ...usage, model_steps: 1, image_tool_calls: 0 } };
     expect(validTokenUsage(value)).toBe(true);
     expect(validTokenUsage({ images: { ...images, fresh_input_tokens: 120 } })).toBe(false);
     expect(validTokenUsage({ images: { ...images, model_steps: -1 } })).toBe(false);
     const html = renderToStaticMarkup(<TokenSummary usage={value} />);
-    expect(html).toContain("Sinh ảnh (PNG)");
+    expect(html).toContain("Sinh ảnh đồ họa");
+    expect(html).toContain("Kiểm duyệt ảnh nhân vật");
+    expect(html).toContain("fixture · high");
+    expect(html).toContain("Request HTTP");
+    expect(html).toContain("Gọi công cụ");
     expect(html).toContain("Input mới");
     expect(html).toContain("Cached input");
     expect(html).toContain("Bước model");
     expect(html).toContain("Lần sinh ảnh");
-    expect(html).toContain(">300<");
+    expect(html).toContain(">450<");
   });
   it("persists usage across reloads and drops malformed imported data", () => {
     expect(parseDraft({ ...newProject(), tokenUsage: { script: usage } }).tokenUsage).toEqual({ script: usage });

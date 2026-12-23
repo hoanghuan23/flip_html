@@ -482,14 +482,17 @@ class PgState:
         with database.pool().connection() as db:
             db.execute(
                 'INSERT INTO usage_calls (id,job_id,attempt,stage,operation,part_key,operation_id,endpoint_id,provider,'
-                ' requested_model,model,outcome,input_tokens,output_tokens,cached_tokens,cost,currency,created_at)'
-                ' SELECT %s,j.id,a.number,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s FROM jobs j'
+                ' requested_model,model,outcome,input_tokens,output_tokens,cached_tokens,cost,currency,created_at,'
+                ' requested_effort,reasoning_effort,model_steps,tool_calls,image_tool_calls)'
+                ' SELECT %s,j.id,a.number,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s FROM jobs j'
                 ' JOIN job_attempts a ON a.job_id=j.id AND a.number=coalesce(%s,j.attempt)'
                 ' WHERE j.id=%s AND j.user_id=%s AND j.kind=%s ON CONFLICT (id) DO NOTHING',
                 (uuid.UUID(call['id']), call['stage'], call['operation'], call.get('phase') or '', call.get('operation_id'),
                  call.get('endpoint_id'), call.get('provider'), call.get('requested_model'), call.get('model'), call['outcome'],
                  call.get('input_tokens'), call.get('output_tokens'), call.get('cached_input_tokens'), call.get('cost'),
-                 call.get('currency'), moment(call.get('created_at')), call.get('attempt'), uuid.UUID(job_id), self.user, self.kind))
+                 call.get('currency'), moment(call.get('created_at')), call.get('requested_effort'),
+                 call.get('reasoning_effort'), call.get('model_steps'), call.get('tool_calls'),
+                 call.get('image_tool_calls'), call.get('attempt'), uuid.UUID(job_id), self.user, self.kind))
 
     def saved_steps(self, project_id):
         with database.pool().connection() as db:

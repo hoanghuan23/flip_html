@@ -152,7 +152,7 @@ def synthesize_at_cues(text, cues, cache):
 
 def prepare_narration(script, output, cache, on_progress=None):
     from token_usage import phase_usage, usage_stage
-    from script_analysis import separate_voiceover_requirements
+    from script_analysis import extend_pose_holds, separate_voiceover_requirements
     # Older saved screenplays can still contain a document instruction footer.
     # Clean the text before the TTS cache key and the measured timeline are built.
     separate_voiceover_requirements(script, repair_timing=True)
@@ -177,15 +177,28 @@ def prepare_narration(script, output, cache, on_progress=None):
         metadata = target.with_suffix('.json')
         metadata.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
         old = phase['duration']
+        # A longer narration can hold the result of the action. Shorter narration
+        # uses the existing proportional timing, with one mapping for both collections.
+        items = [*phase['actions'], *phase.get('character_media', [])]
+        boundaries = sorted({item[field] for item in items for field in ('start', 'end')})
+        ratio = min(1, duration / old)
+        times = {boundary: boundary * ratio for boundary in boundaries}
+        # Use measured speech anchors when they fit the ordered visual timeline.
+        # Moving a shared boundary also keeps its corresponding kit cue in sync.
         for action in phase['actions']:
-            start = cue_time(saved['alignment'], action.get('cue'))
-            action['start'] = start if start is not None else action['start'] / old * duration
-            action['end'] = min(duration, max(action['start'] + 1 / 30,
-                                            action['end'] / old * duration))
-        # Kit cues use phase seconds too; keep them on the measured timeline.
-        for cue in phase.get('character_media', []):
-            cue['start'] = cue['start'] / old * duration
-            cue['end'] = cue['end'] / old * duration
+            anchor = saved.get('cue_times', {}).get(action.get('cue'))
+            if anchor is None:
+                anchor = cue_time(saved['alignment'], action.get('cue'))
+            if anchor is not None:
+                at = boundaries.index(action['start'])
+                previous = times[boundaries[at - 1]] if at else -1
+                following = times[boundaries[at + 1]] if at + 1 < len(boundaries) else duration
+                if 0 <= anchor < duration and previous < anchor < following:
+                    times[action['start']] = anchor
+        for item in items:
+            item['start'] = times[item['start']]
+            item['end'] = times[item['end']]
+        extend_pose_holds(phase, old, duration)
         for event in events:
             if event['operation'] == 'hide':
                 event['time'] = event.get('fraction', 0) * duration

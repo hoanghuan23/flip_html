@@ -2,20 +2,20 @@
 
 MOTION_RULES = '''
 ACTION ANIMATION (takes priority over generic sprite/presentation advice):
-Plan preparation -> contact/action -> follow-through/settle within each action's
-existing start/end. Describe the moving joints, support anchors, source/destination
-and the instant a prop attaches or releases in action.note. Keep the subject visible
-through the action. A physical process is not a fade, a pose dissolve or a rigid
-character sliding across the frame. Fade is for editorial transitions, UI and
-genuinely appearing/disappearing effects, not picking, cooking, walking or sitting.
+Plan meaningful preparation, execution and settling within the action window. Use
+action.note for direction, source/destination, moving parts, contact or release when
+they affect the visible result. Describe simple actions briefly; complex actions need
+distinct drawable states at changes of direction, contact or shape. Keep the subject
+visible throughout. Fade is for editorial reveals or genuinely appearing/disappearing
+subjects and effects; physical actions require visible physical motion.
 Choose render_mode per subject, independently of style. Characters named with @ use
 complete reviewed PNG poses and motion frames through KitMedia. Do not assemble their body parts.
 Other characters use connected native geometry when required.
 PNG characters can hold a pose, move rigidly or change expression through matched poses.
-Deforming code objects still use native geometry. Separate props needing independent control, respecting kit ownership.
+Deforming code objects use native geometry. Separate props needing independent control,
+respecting kit ownership.
 For walking: alternate stance/swing legs, plant the supporting foot in world
-space, swing the other with toe clearance, transfer weight, then settle. Choose
-stride cadence from distance and duration. For reaching: shoulder/elbow/wrist
+space, swing the other with toe clearance, transfer weight, then settle. For reaching: shoulder/elbow/wrist
 move toward the actual contact; grasp before carrying, release before withdrawing.
 For sitting/bending: flex hips/knees while feet stay planted; seat contact precedes
 the hold. For hinged props rotate about the actual hinge. Bind held props to hand
@@ -28,11 +28,10 @@ states. It does NOT mean crossfade two full-body stills. Use action.motion:
 rotation, "expression" for expression-only poses, "presentation" for editorial reveals/labels.
 An expression-only PNG swap may use a short dissolve; it cannot stand in for a
 physical action.
-Do not add story events or change measured timing to demonstrate these rules.
-When a subject explicitly stays in the same physical state, keep its pose for
-that interval using the initial state and description. Do not plan a morph made
-of two descriptions of the same held pose. Plan the following physical change
-as a separate action that starts when the subject begins to move.
+Preserve story events and timing. Each motion has its own active interval; coordinate
+other assets with it and hold its final visible state until the next planned change.
+Use one stable pose for a hold, including after a one-shot action or across phase
+boundaries. Animate secondary motion only when requested or motivated by the action.
 '''
 
 

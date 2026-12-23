@@ -4,8 +4,11 @@ import s from "./Studio.module.css";
 const stages = [
   ["script", "Tạo kịch bản"],
   ["graphics", "Preview phong cách đồ họa (cũ)"],
-  ["images", "Sinh ảnh (PNG)"],
-  ["animation", "Preview HTML animation"],
+  ["images", "Sinh ảnh đồ họa"],
+  ["character_plan", "Lập kế hoạch nhân vật"],
+  ["character_images", "Sinh ảnh nhân vật"],
+  ["character_review", "Kiểm duyệt ảnh nhân vật"],
+  ["animation", "Dựng HTML animation"],
   ["phase_edits", "Chỉnh sửa animation"],
 ] as const;
 const number = (value: number) => value.toLocaleString("vi-VN");
@@ -17,9 +20,9 @@ function count(usage: TokenCounts | undefined, field: "input_tokens" | "fresh_in
   return `${partial || usage.unknown_requests ? "≥ " : ""}${number(value)}`;
 }
 
-function metric(usage: TokenCounts | undefined, field: "model_steps" | "image_tool_calls") {
+function metric(usage: TokenCounts | undefined, field: "model_steps" | "tool_calls" | "image_tool_calls") {
   if (usage?.[field] === undefined) return "—";
-  const missing = field === "model_steps" ? usage.unknown_model_steps_requests : usage.unknown_image_tool_calls_requests;
+  const missing = usage[`unknown_${field}_requests`];
   if (usage.requests > 0 && missing === usage.requests) return "—";
   return `${missing ? "≥ " : ""}${number(usage[field])}`;
 }
@@ -33,7 +36,9 @@ function sumUsage(rows: TokenCounts[]): TokenCounts | undefined {
     requests: sum.requests + row.requests,
     unknown_requests: sum.unknown_requests + row.unknown_requests,
     model_steps: (sum.model_steps || 0) + (row.model_steps || 0),
+    tool_calls: (sum.tool_calls || 0) + (row.tool_calls || 0),
     image_tool_calls: (sum.image_tool_calls || 0) + (row.image_tool_calls || 0),
+    unknown_tool_calls_requests: (sum.unknown_tool_calls_requests || 0) + (row.unknown_tool_calls_requests ?? (row.tool_calls === undefined ? row.requests : 0)),
     unknown_model_steps_requests: (sum.unknown_model_steps_requests || 0) + (row.unknown_model_steps_requests ?? (row.model_steps === undefined ? row.requests : 0)),
     unknown_image_tool_calls_requests: (sum.unknown_image_tool_calls_requests || 0) + (row.unknown_image_tool_calls_requests ?? (row.image_tool_calls === undefined ? row.requests : 0)),
   }), { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0,
@@ -46,17 +51,17 @@ export function StageUsage({ label, usage, codeOnly = false }: { label: string; 
     <div><span>Input <b>{count(usage, "input_tokens")}</b></span>
       <span>Output <b>{count(usage, "output_tokens")}</b></span></div>
     {!usage ? <small>Chưa có dữ liệu token cho giai đoạn này.</small> :
-      <small>{number(usage.requests)} lần gọi AI
+      <small>{number(usage.requests)} request HTTP
         {usage.cached_input_tokens > 0 && ` · ${number(usage.cached_input_tokens)} input token từ cache`}
         {usage.unknown_requests > 0 && ` · ${usage.unknown_requests} lần chưa có số liệu`}
         {` · Bước model: ${metric(usage, "model_steps")}`}
+        {` · Gọi công cụ: ${metric(usage, "tool_calls")}`}
         {!codeOnly && ` · Lần sinh ảnh: ${metric(usage, "image_tool_calls")}`}</small>}
   </div>;
 }
 
 export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseId: string; label: string; usage?: PipelineUsage; codeOnly?: boolean }) {
-  const phaseStages = ([["graphics", "Preview cũ"], ["images", "Ảnh PNG"], ["animation", "Animation"], ["phase_edits", "Chỉnh sửa"]] as const)
-    .filter(([key]) => !codeOnly || key !== "images");
+  const phaseStages = stages.filter(([key]) => key !== "script" && (!codeOnly || key !== "images") && usage?.[key]);
   const rows = phaseStages.flatMap(([key]) => usage?.[key]?.phases?.[phaseId] ? [usage[key]!.phases![phaseId]] : []);
   const total = sumUsage(rows);
   const unattributed = phaseStages.some(([key]) => {
@@ -87,7 +92,8 @@ export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseI
 }
 
 export function TokenSummary({ usage, codeOnly = false, queued = false }: { usage?: PipelineUsage; codeOnly?: boolean; queued?: boolean }) {
-  const visibleStages = stages.filter(([key]) => (key !== "graphics" || usage?.graphics) && (key !== "phase_edits" || usage?.phase_edits) && (!codeOnly || key !== "images"));
+  const visibleStages = stages.filter(([key]) => key === "script" || key === "animation" ||
+    (!codeOnly && key === "images") || (key !== "images" && usage?.[key]));
   const rows = visibleStages.flatMap(([key]) => usage?.[key] ? [usage[key]!] : []);
   const total = sumUsage(rows);
   const incomplete = !usage?.script || !usage?.animation || (!codeOnly && !(usage?.graphics || usage?.images)) || !!total?.unknown_requests;
@@ -95,20 +101,23 @@ export function TokenSummary({ usage, codeOnly = false, queued = false }: { usag
     <h3>Thống kê token AI</h3>
     {queued && !total?.requests && <p role="status">Video đang xếp hàng, chưa phát sinh lượt gọi AI. Token sẽ cập nhật khi tác vụ bắt đầu xử lý.</p>}
     <div className={s.tokenTableScroll}><table>
-      <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Bước model</th>{!codeOnly && <th scope="col">Lần sinh ảnh</th>}</tr></thead>
+      <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Request HTTP</th><th scope="col">Bước model</th><th scope="col">Gọi công cụ</th>{!codeOnly && <th scope="col">Lần sinh ảnh</th>}<th scope="col">Model và effort</th></tr></thead>
       <tbody>{visibleStages.map(([key, label]) => <tr key={key}>
         <th scope="row">{label}</th><td>{count(usage?.[key], "fresh_input_tokens")}</td>
         <td>{count(usage?.[key], "cached_input_tokens")}</td>
         <td>{count(usage?.[key], "output_tokens")}</td><td>{count(usage?.[key], "total_tokens")}</td>
-        <td>{metric(usage?.[key], "model_steps")}</td>{!codeOnly && <td>{metric(usage?.[key], "image_tool_calls")}</td>}
+        <td>{usage?.[key]?.requests ?? "—"}</td><td>{metric(usage?.[key], "model_steps")}</td>
+        <td>{metric(usage?.[key], "tool_calls")}</td>{!codeOnly && <td>{metric(usage?.[key], "image_tool_calls")}</td>}
+        <td>{Object.keys(usage?.[key]?.model_profiles || {}).join(", ") || "—"}</td>
       </tr>)}</tbody>
       <tfoot><tr><th scope="row">{incomplete ? "Tổng đã ghi nhận" : "Tổng pipeline"}</th>
         <td>{count(total, "fresh_input_tokens")}</td><td>{count(total, "cached_input_tokens")}</td><td>{count(total, "output_tokens")}</td><td>{count(total, "total_tokens")}</td>
-        <td>{metric(total, "model_steps")}</td>{!codeOnly && <td>{metric(total, "image_tool_calls")}</td>}
+        <td>{total?.requests ?? "—"}</td><td>{metric(total, "model_steps")}</td>
+        <td>{metric(total, "tool_calls")}</td>{!codeOnly && <td>{metric(total, "image_tool_calls")}</td>}<td>—</td>
       </tr></tfoot>
     </table></div>
     <p>Input mới và cached input được tách riêng; tổng token = input mới + cached input + output.
-      {!codeOnly && " Sinh ảnh PNG được tách khỏi HTML animation từ các lượt gọi mới. Dữ liệu cũ giữ nguyên giai đoạn đã ghi nhận."}
+      {!codeOnly && " Các lượt gọi mới ghi riêng từng công đoạn chuẩn bị ảnh nhân vật. Tổng cũ giữ nhóm đã lưu."}
       {incomplete && " Tổng sẽ đầy đủ khi các giai đoạn có số liệu. Dấu ≥ chỉ phần token đã ghi nhận khi có lần gọi thiếu dữ liệu."}</p>
   </div>;
 }

@@ -174,8 +174,10 @@ class NarrationTests(unittest.TestCase):
                     prepare_narration(script, output, self.root / 'cache')
                     validate_cues(script)
                     duration = phase['duration']
-                    self.assertAlmostEqual(phase['character_media'][0]['end'], duration * .75)
-                    self.assertAlmostEqual(phase['character_media'][1]['start'], duration * .75)
+                    active_duration = min(old_duration, duration)
+                    self.assertAlmostEqual(phase['character_media'][0]['end'], active_duration * .75)
+                    self.assertAlmostEqual(phase['character_media'][1]['start'], active_duration * .75)
+                    self.assertAlmostEqual(phase['actions'][0]['end'], active_duration)
                     self.assertEqual(phase['character_media'][0]['start'], 0)
                     self.assertEqual(phase['character_media'][1]['end'], duration)
                     for before, after in zip(original, phase['character_media']):

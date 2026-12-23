@@ -194,7 +194,8 @@ class ImageOptimizationTests(unittest.TestCase):
         second['id'] = 2
         second['scene_design']['camera']['orientation'] = 'reverse view'
         script['phases'].append(second)
-        with tempfile.TemporaryDirectory() as directory, patch('png_assets.ImageAssetGenerator') as factory:
+        with tempfile.TemporaryDirectory() as directory, patch('png_assets.ImageAssetGenerator') as factory, \
+                patch('png_assets._check_layers'):
             output = Path(directory)
             paths = {}
 

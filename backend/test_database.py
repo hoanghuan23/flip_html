@@ -461,7 +461,9 @@ class DatabaseTests(unittest.TestCase):
             state = job_state(storage, 'scripts')
             call = {'id': uuid.uuid4().hex, 'stage': 'script', 'operation': 'image', 'phase': '1',
                     'provider': 'images', 'model': 'actual-image', 'requested_model': 'image-alias',
-                    'outcome': 'failed', 'cost': '0.02', 'currency': 'EUR'}
+                    'outcome': 'failed', 'cost': '0.02', 'currency': 'EUR',
+                    'requested_effort': 'high', 'reasoning_effort': 'high',
+                    'model_steps': 1, 'tool_calls': 0, 'image_tool_calls': 0}
             state.save_call(job['id'], call)
             state.save_call(job['id'], call)
             rows = self.rows("SELECT model, count(*) AS count, sum(cost) AS cost, sum(input_tokens) AS tokens"
@@ -469,6 +471,9 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual([(row['model'], row['count'], row['tokens']) for row in rows],
                              [('actual-image', 1, None), ('resolved-text', 3, 36)])
             self.assertEqual({row['currency'] for row in self.rows('SELECT currency FROM token_usage')}, {'USD', 'EUR'})
+            self.assertEqual(self.rows("SELECT model_steps, tool_calls, image_tool_calls, reasoning_effort "
+                                       "FROM usage_calls WHERE model='actual-image'"),
+                             [{'model_steps': 1, 'tool_calls': 0, 'image_tool_calls': 0, 'reasoning_effort': 'high'}])
 
     def test_style_chat_and_image_usage_persist_under_distinct_models(self):
         image_url = f'http://127.0.0.1:{self.ai.server_port}/generate-image'

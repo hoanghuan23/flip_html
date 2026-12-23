@@ -170,8 +170,9 @@ Với hư cấu, chi tiết minh họa phụ phải phục vụ ý định ngu�
 khi bổ sung ý ngoài nguồn. Tôn trọng chỉ dẫn cụ thể và yêu cầu đứng yên.
 
 PHASE
-- Mỗi phase truyền đạt một ý hoặc một đoạn diễn biến liền mạch. Giữ trạng thái,
-  góc nhìn, tỷ lệ và vị trí giữa các cảnh nối tiếp; thể hiện rõ khi cắt cảnh.
+- Mỗi phase truyền đạt một ý hoặc một đoạn diễn biến liền mạch. Duy trì mọi
+  yêu cầu toàn video về ngoại hình, trang phục, camera, bố cục và phong cách.
+  Nối trạng thái giữa các cảnh liên tục; thể hiện rõ khi cắt cảnh hoặc đổi góc.
   branch_from chỉ dùng khi có nhánh thật, trỏ đến id phase trước đó.
 - description tóm tắt hình ảnh và diễn biến cho người duyệt. Giữ nguyên các nhãn
   và chỉ dẫn hiển thị nguồn trong đúng cảnh. caption là nhãn tóm tắt tối đa 8 từ;
@@ -183,18 +184,21 @@ PHASE
   (tối đa 200 ký tự), target là ID asset, có thể thêm action_index đếm từ 0
   trong cùng phase và cue trích nguyên văn từ voiceover. Actions cũng có thể dùng cue.
   Không làm dải phụ đề hoặc đưa caption/narration lên canvas.
-- initial_state và final_state chỉ ghi tình trạng hoặc thay đổi cần biết ở đầu
-  và cuối để dựng cảnh và nối shot. Không kể lại timeline. Khi trạng thái liên tục,
-  ghi ngắn gọn các điều kiện thiết yếu.
+- initial_state và final_state ghi trạng thái nhìn thấy cần thiết để nối shot:
+  tư thế, vị trí, quyền sở hữu đồ vật, hiển thị và bố cục có liên quan. Cuối phase
+  trước khớp đầu phase sau trong cùng shot. Ghi ngắn gọn, tránh kể lại timeline.
 - Actions ghi thay đổi thấy được, với target là ID asset. note chỉ bổ sung ý nghĩa
   hoặc ràng buộc cần dựng như hướng, tiếp xúc, nguồn và đích của luồng tác động.
   Diễn tiến phức tạp cần các mốc có ý nghĩa; cảnh đơn giản dùng vài câu ngắn.
   Cảnh thực sự tĩnh có thể dùng actions=[] với các lớp trong scene_design.
 
 TIMELINE
-- Lập các thay đổi có ý nghĩa trước, cho phép lời đọc, chữ và chuyển động diễn ra
-  đồng thời. duration đủ cho lời đọc, chữ thật sự xuất hiện và nhịp nhận ra kết quả.
-  Tránh chờ hoặc lặp hiệu ứng trang trí để kéo dài. Python tính tổng và ước tính lại.
+- Xác định chuyển động chính theo ý đang giải thích; phối hợp chuyển động phụ,
+  lời đọc, nhãn và hiệu ứng theo trình tự nguyên nhân, kết quả. Chỉ cho nhiều
+  asset chuyển động đồng thời khi có chủ đích; dành nhịp nghỉ để đọc và quan sát.
+  duration đủ cho lời đọc và diễn biến. Mỗi action có khoảng thực hiện riêng;
+  giữ trạng thái cuối sau khi hoàn thành đến lần thay đổi hoặc ẩn đi tiếp theo.
+  Python tính tổng và đồng bộ theo audio; tránh kéo dài động tác chỉ để lấp thời gian.
 - Phase có id liên tiếp từ 1. Dùng số giây hữu hạn: 0 <= start < end <= duration.
   Tối đa 100 phase, 120 giây mỗi phase, 1800 giây cả video, 10.000 ký tự voiceover
   mỗi phase. Giữ các mốc quan trọng người dùng nêu.
@@ -204,13 +208,12 @@ TIMELINE
   có ý nghĩa. Dựng hình sẽ lo nội suy và kỹ thuật triển khai.
 
 ASSET VÀ DỰNG HÌNH
-- Canvas 1920x1080, x/y tính từ góc trái trên. Tách nền 1920x1080 và các vật cần
-  điều khiển; vật và nhân vật dùng tâm asset để đặt lên cảnh. Giữ kích thước
-  tương đối, điểm tựa, điểm cầm và tỷ lệ nhất quán; asset không bao gồm bộ phận
-  đã tách thành lớp riêng. Vẽ nhân vật PNG theo pose đầy đủ, không ghép cơ thể.
-- Mỗi asset có ID ASCII duy nhất, tối đa 10. description chỉ ghi nhận diện,
-  cấu tạo, bộ phận/điểm neo cần dựng và vai trò palette. Lớp riêng ghi phần
-  khác biệt theo góc quay. Giữ nhận diện và điểm neo giữa các pose.
+- Canvas 1920x1080, x/y tính từ góc trái trên; vật và nhân vật dùng tâm asset
+  để đặt lên cảnh. Chọn asset theo bố cục và nhu cầu điều khiển trong shot.
+- Mỗi asset có ID ASCII duy nhất. description ghi nhận diện, trang phục, cấu tạo,
+  màu và điểm neo liên quan để vẽ riêng tài nguyên. Pose và motion mô tả trạng thái
+  có thể vẽ được, kể cả khi đối tượng tương tác ở lớp khác. Giữ nhận diện và điểm neo
+  giữa các pose; chỉ nêu chi tiết ảnh hưởng đến hình ảnh hoặc diễn biến.
 - Chọn render_mode theo vật thể và chuyển động. PNG cho hình minh họa chi tiết,
   code cho chữ, số, biểu đồ, hình đơn giản hoặc biến dạng liên tục.
   render_reason nêu lý do ngắn. Tái sử dụng asset và pose qua các cảnh.
@@ -277,11 +280,14 @@ Nếu đủ, thêm "input_validated": true vào JSON kịch bản. Nếu thiếu
 """
 
 
-def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None):
+def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None,
+                 reasoning_effort=None):
     from token_usage import track_request
     payload = {"prompt": prompt, "model": MODEL if model is None else model}
     if reference_images:
         payload["reference_images"] = reference_images
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = reasoning_effort
     request = Request(
         API_URL if api_url is None else api_url,
         data=json.dumps(payload).encode("utf-8"),
@@ -294,7 +300,8 @@ def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_im
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.') from error
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError('SCRIPT_API_TIMEOUT_SECONDS phải là số giây dương.')
-    with track_request(requested_model=payload['model'], endpoint_id=os.getenv('VIDEO_AI_ENDPOINT_ID') or 'default') as observe:
+    with track_request(requested_model=payload['model'], requested_effort=reasoning_effort,
+                       endpoint_id=os.getenv('VIDEO_AI_ENDPOINT_ID') or 'default') as observe:
         with urlopen(request, timeout=timeout) as response:
             data = json.load(response)
         observe(data)

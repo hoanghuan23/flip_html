@@ -754,13 +754,26 @@ workflow; server ngắt khi đạt ngân sách mặc định 3 bước model. Re
 giải mã PNG, kiểm tra kích thước và alpha đều chạy bằng Python/Pillow. Server lưu
 response thành công vào cache bền vững để retry không gọi sinh ảnh thêm lần nữa.
 
-`token_usage.json` và giao diện ghi ảnh preview cùng ảnh nhân vật tham chiếu của bước duyệt
-vào `graphics`; PNG dùng dựng animation nằm trong `images`, tách khỏi `animation`. Số liệu gồm input
-mới, cached input, output, tổng token, số bước model và số lần sinh ảnh quan sát
-được. Số liệu không có được hiển thị là chưa biết. Cached input đã nằm trong input;
-không cộng thêm vào tổng lần nữa. Snapshot usage tích lũy thay thế snapshot trước,
-không cộng các snapshot. Số liệu lịch sử giữ nguyên mục đã ghi nhận vì thiếu event
-để phân loại lại an toàn.
+Kiểm duyệt tư thế và chuyển động gọi `/review-image` trên cùng gateway, dùng
+thread multimodal độc lập có schema JSON. Python kiểm tra file, alpha, ô lưới
+và frame trước khi gửi ảnh để đánh giá ngữ nghĩa. `CHARACTER_REVIEW_EFFORT`
+mặc định là `high`; có thể đặt `low` hoặc `medium` để benchmark. Gateway cần
+được cập nhật cùng phiên bản phần dựng video.
+
+Khi cue tĩnh đã đủ dữ liệu, Python dựng chỉ dẫn vẽ từ kịch bản. Cue motion
+có thể cung cấp `motion_plan` gồm các tư thế theo thứ tự và chế độ phát.
+Kế hoạch cần bổ sung được cache theo nội dung và ảnh tham chiếu. Một chuyển động
+dài dùng nhiều sprite sheet phù hợp kích thước ảnh của provider, rồi ghép đủ
+các frame để kiểm duyệt thứ tự và điểm nối.
+
+`token_usage.json` và bảng thống kê ghi các lượt mới theo sáu công đoạn:
+`script`, `images`, `character_plan`, `character_images`,
+`character_review` và `animation`. Số liệu gồm input mới, cached input, output,
+tổng token, request HTTP, bước model, lượt dùng công cụ và lượt sinh ảnh,
+cùng model/effort khi gateway ghi nhận được. Giá trị thiếu được hiển thị là
+chưa biết. Cached input đã nằm trong input. Số liệu lịch sử giữ nguyên mục đã
+lưu. Các lần sửa video cộng thêm usage theo công đoạn từ các lượt mới.
+Xem [benchmark chuẩn bị nhân vật](docs/character-media-benchmark.md).
 
 Prompt dựng animation gửi định nghĩa asset, metadata PNG có bounds alpha,
 code TSX đã kiểm tra của cảnh tham chiếu và timeline đã đồng bộ lời đọc. Compiler

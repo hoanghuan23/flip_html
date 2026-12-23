@@ -282,7 +282,12 @@ def publish(storage, output, session, script, context, changed_index, code, emit
         write_json(output / f'phase_{index}.check.json', report)
         (output / f'phase_{index}.html').write_text(page, encoding='utf-8')
     write_index(script, output, fingerprint)
-    usage = {**session['snapshot'].get('tokenUsage', {}), **read_json(storage / 'phase_edits' / session['id'] / 'token_usage.json')}
+    from token_usage import merge_usage
+    # The session journal is cumulative across edits. Always add it to the
+    # original snapshot, so a second edit cannot charge the first edit twice.
+    root_preview = resolve_output(storage / 'previews', session['rootSnapshotId'])
+    root_usage = read_json(root_preview / 'snapshot.json').get('tokenUsage', {})
+    usage = merge_usage(root_usage, read_json(storage / 'phase_edits' / session['id'] / 'token_usage.json'))
     write_json(output / 'token_usage.json', usage)
     config = {key: session['snapshot'][key] for key in ('projectId', 'scriptId', 'categoryId', 'styleId')}
     snapshot = completed_snapshot(storage, {'id': output_id(output), 'config': config}, fingerprint)

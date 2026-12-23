@@ -176,7 +176,8 @@ class BenchmarkTests(unittest.TestCase):
         replies = [classification('detailed_script'), 'invalid json', json.dumps(accepted_draft())]
         responses = [io.BytesIO(json.dumps({
             'success': True, 'result': reply, 'usage': {'input_tokens': index * 10, 'output_tokens': index,
-                                                       'cached_input_tokens': 0},
+                                                       'cached_input_tokens': index},
+            'metrics': {'model_steps': index, 'tool_calls': 0, 'image_tool_calls': 0},
         }).encode()) for index, reply in enumerate(replies, 1)]
         with tempfile.TemporaryDirectory() as directory, patch.dict(
                 os.environ, {'SCRIPT_DETAILED_SINGLE_CALL': '0'}), patch.multiple(
@@ -190,8 +191,42 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(row['script_file'], 'script.json')
         self.assertEqual(row['output_tokens'], 6)
         self.assertEqual(row['input_tokens'], 60)
+        self.assertEqual(row['cached_input_tokens'], 6)
+        self.assertEqual(row['fresh_input_tokens'], 54)
+        self.assertEqual(row['total_tokens'], 66)
+        self.assertEqual(row['model_steps'], 6)
+        self.assertEqual(row['tool_calls'], 0)
         self.assertEqual(row['retry_count'], 1)
         self.assertEqual([call['operation'] for call in row['requests']], ['classify', 'script', 'script'])
         for field in ('classify_ms', 'generate_ms', 'retry_ms'):
             self.assertEqual(summary([row])[field],
                              {'count': 1, 'p50': row[field], 'p95': row[field]})
+
+
+class VisualTimingTests(unittest.TestCase):
+    def test_estimate_includes_character_motion_and_extends_only_terminal_pose(self):
+        phase = {'duration': 1, 'voiceover': 'Một.', 'annotations': [], 'actions': [],
+                 'character_media': [{'assetId': 'A', 'kind': 'motion', 'start': 0, 'end': 2}]}
+        script = {'phases': [phase]}
+        planner.normalize_timing(script)
+        self.assertEqual(phase['duration'], 2)
+        self.assertEqual(phase['character_media'][0]['end'], 2)
+        pose = {'assetId': 'A', 'kind': 'pose', 'start': 2, 'end': 3}
+        phase.update(duration=3, voiceover=' '.join(['Thuyết minh'] * 20))
+        phase['character_media'].append(pose)
+        planner.normalize_timing(script)
+        self.assertGreater(phase['duration'], 3)
+        self.assertEqual(phase['character_media'][0]['end'], 2)
+        self.assertEqual(pose['end'], phase['duration'])
+        self.assertEqual(script['total_duration'], phase['duration'])
+
+    def test_strict_kit_layers_require_a_pose_even_without_actions(self):
+        from character_media import validate_cues
+        script = {'assets': [{'id': 'A', 'animation_mode': 'kit_media'}],
+                  'phases': [{'id': 1, 'duration': 2, 'actions': [], 'scene_design': {
+                      'layers': [{'asset_ids': ['A']}]}}]}
+        with self.assertRaisesRegex(ValueError, 'thiếu mô tả'):
+            validate_cues(script, require_layers=True)
+        script['phases'][0]['character_media'] = [{'assetId': 'A', 'kind': 'pose',
+            'description': 'Đứng quay lưng về máy.', 'view': 'back', 'start': 0, 'end': 2}]
+        self.assertIs(validate_cues(script, require_layers=True), script)

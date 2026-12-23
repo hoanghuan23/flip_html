@@ -60,7 +60,7 @@ class ChatPlan(StrictModel):
     lock_feet: bool = False
     gait_cycle: bool = False
     frame_duration_ms: int = Field(default=100, ge=50, le=1000)
-    pose_set: list[PoseSpec] = Field(default_factory=list, max_length=12)
+    pose_set: list[PoseSpec] = Field(default_factory=list)
 
     @model_validator(mode='after')
     def consistent_plan(self):
@@ -68,7 +68,7 @@ class ChatPlan(StrictModel):
             raise ValueError('Chỉ khóa vị trí chân khi chân đứng yên trên cùng mặt đất.')
         if self.pose_set:
             if self.operation != 'create' or self.mode != 'new_pose' or len(self.pose_set) < 2:
-                raise ValueError('Chuyển động cần từ 2 đến 12 khung hình trong một yêu cầu tạo.')
+                raise ValueError('Chuyển động cần ít nhất hai khung hình khác nhau.')
             for key in ('name', 'pose_instruction'):
                 if len({getattr(pose, key).strip().casefold() for pose in self.pose_set}) != len(self.pose_set):
                     raise ValueError('Các tư thế trong bộ phải có tên và chỉ dẫn khác nhau.')

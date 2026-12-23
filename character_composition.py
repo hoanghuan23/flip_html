@@ -568,7 +568,7 @@ def prepare_composition(script, output, *, request=None):
     prompt = PLANNING + '\nSCHEMA:\n' + json.dumps(OwnershipPlan.model_json_schema())
     prompt += '\nSCREENPLAY:\n' + json.dumps(payload, ensure_ascii=False)
     for attempt in range(2):
-        with usage_stage('images'):
+        with usage_stage('character_plan'):
             response = (request or request_text)(prompt)
         try:
             raw = extract_json(response)

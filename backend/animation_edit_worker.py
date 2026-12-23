@@ -26,7 +26,7 @@ from png_assets import PNGAssetLibrary, embedded_assets, image_specs, normalize_
 from render_style import code_only_script
 from scene_design import shot_keys
 from asset_review import review_specs
-from token_usage import collect_usage, phase_usage
+from token_usage import collect_usage, merge_usage, phase_usage
 from .graphics import completed_snapshot
 from .narration import prepare_narration
 from .output_paths import resolve_output
@@ -378,7 +378,7 @@ def execute(directory, emit, request=None):
         config = {**{key: snapshot[key] for key in ('projectId', 'categoryId', 'styleId')}, 'scriptId': job['editedScriptId']}
         usage_path = directory / 'token_usage.json'
         if usage_path.is_file():
-            write_json(output / 'token_usage.json', {**snapshot.get('tokenUsage', {}), **read_json(usage_path)})
+            write_json(output / 'token_usage.json', merge_usage(snapshot.get('tokenUsage', {}), read_json(usage_path)))
         result = completed_snapshot(storage, {'id': job['id'], 'config': config,
             'snapshotFields': {'animationEditId': job['id'], 'baseSnapshotId': snapshot['id'],
                                'scriptTitleChanged': script['title'] != original['title'],

@@ -8,8 +8,11 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
+from urllib.error import HTTPError
+from urllib.parse import urlsplit, urlunsplit
 
 from PIL import Image, ImageDraw, ImageOps
 from token_usage import step_usage
@@ -162,6 +165,7 @@ class Service:
         self.output = work_dir(output)
         self.resume = resume
         self.regenerate = set(regenerate)
+        self.plan_cache = None
         # Attribute images to the active collector (master, chat or repair).
         self.images = ImageAssetGenerator(self.output / 'cache/images', resume=resume,
                                           usage_stage=None)
@@ -170,22 +174,42 @@ class Service:
         prompt = reference_view_prompt(prompt, references)
         prompt, references = fit_reference_attachments(
             prompt, references, self.output / 'prompts' / (label + '_references.png'))
-        prompt += '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        options = {}
+        review = label in ('chat_review', 'chat_set_review')
+        if review:
+            endpoint = urlsplit(self.planner.API_URL)
+            options['api_url'] = urlunsplit(endpoint._replace(
+                path=endpoint.path.rstrip('/').rsplit('/', 1)[0] + '/review-image', fragment=''))
+            options['reasoning_effort'] = os.getenv('CHARACTER_REVIEW_EFFORT', 'high').strip()
+            if options['reasoning_effort'] not in ('low', 'medium', 'high'):
+                raise ValueError('CHARACTER_REVIEW_EFFORT phải là low, medium hoặc high.')
+        else:
+            prompt += '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        reference_data = [path.read_bytes() for path in references]
         recipe = {'version': prompts.VERSION, 'prompt': prompt,
-                  'model': self.planner.MODEL, 'endpoint': self.planner.API_URL,
-                  'references': [sha(Path(path).read_bytes()) for path in references]}
+                  'model': self.planner.MODEL, 'endpoint': options.get('api_url', self.planner.API_URL),
+                  'references': [sha(data) for data in reference_data]}
+        if review:
+            recipe.update(effort=options['reasoning_effort'], schema=schema.model_json_schema())
         key = sha(json.dumps(recipe, sort_keys=True).encode())
         cached = self.output / 'cache/vision' / (key + '.json')
+        if label == 'chat_plan' and self.plan_cache is not None:
+            cached = self.plan_cache / (key + '.json')
         prompt_path = self.output / 'prompts' / (label + '.txt')
         write_bytes(prompt_path, prompt.encode())
         if self.resume and label not in self.regenerate and cached.exists():
             saved = json.loads(cached.read_text())
             if saved.get('recipe') == recipe:
                 return schema.model_validate(saved['result']).model_dump()
-        attachments = ['data:image/png;base64,' + base64.b64encode(Path(path).read_bytes()).decode()
-                       for path in references]
-        with step_usage(label):
-            response = self.planner.request_text(prompt, reference_images=attachments)
+        attachments = ['data:image/png;base64,' + base64.b64encode(data).decode('ascii')
+                       for data in reference_data]
+        with step_usage(label, character_stage='character_review' if review else 'character_plan'):
+            try:
+                response = self.planner.request_text(prompt, reference_images=attachments, **options)
+            except HTTPError as error:
+                if review and error.code == 404:
+                    raise ValueError('Gateway AI cần endpoint /review-image để kiểm duyệt ảnh nhân vật.') from error
+                raise
         write_bytes(self.output / 'responses' / (label + '.txt'), response.encode())
         result = schema.model_validate(self.planner.extract_json(response)).model_dump()
         write_json(cached, {'recipe': recipe, 'result': result})
@@ -207,7 +231,7 @@ class Service:
         ) if label.startswith('chat_') else None
         if reference_instructions and 'STATIC FOREGROUND COMPOSITE' in prompt:
             reference_instructions += prompts.STATIC_COMPOSITE_IDENTITY
-        with step_usage(label):
+        with step_usage(label, character_stage='character_images'):
             path, _ = self.images.generate(prompt, transparent=True, requested_size=list(canvas),
                                           reference_images=references, reference_instructions=reference_instructions)
         return Path(path).read_bytes()

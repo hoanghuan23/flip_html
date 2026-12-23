@@ -134,6 +134,8 @@ For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
 KitMedia root concurrently when the character travels. Intermediate action beats
 may change the root path or effects while the same motion cue keeps playing.
+After the window ends, keep the last displayed frame and root state until the next
+cue or planned hide. A narration tail is a hold; do not restart or stretch the motion.
 KitMedia switches the reviewed static PNG frames according to the seekable
 scene timeline. Keep the character as one layer and let KitMedia select the frames.
 For a locked shot preserve the preceding KitMedia height and root position for
@@ -187,7 +189,7 @@ AVAILABLE CHARACTER MEDIA:\n'''
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
             + '\nSHOT CONTRACT: scene_design establishes the complete composition before resources. '
               'Carry the preceding shot pose, scale and anchors through matching shot_id beats. '
-              'Let the action timing drive anticipation, response and settling where motivated. '
+              'Follow the planned timing of principal and supporting movements, reveals, holds and settling. '
               'render_plan gives the effective method for THIS phase; it overrides shared asset defaults. '
               'The PNG manifest maps physical image IDs to logical asset_ids and phase_ids. '
               'Use those exact physical IDs, including view/pose variants. A combined image replaces '
