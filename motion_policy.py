@@ -9,7 +9,7 @@ through the action. A physical process is not a fade, a pose dissolve or a rigid
 character sliding across the frame. Fade is for editorial transitions, UI and
 genuinely appearing/disappearing effects, not picking, cooking, walking or sitting.
 Choose render_mode per subject, independently of style. Characters named with @ use
-complete reviewed kit PNG/GIF through KitMedia. Do not assemble their body parts.
+complete reviewed PNG poses and motion frames through KitMedia. Do not assemble their body parts.
 Other characters use connected native geometry when required.
 PNG characters can hold a pose, move rigidly or change expression through matched poses.
 Deforming code objects still use native geometry. Separate props needing independent control, respecting kit ownership.

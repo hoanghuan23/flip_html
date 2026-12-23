@@ -12,7 +12,6 @@ import subprocess
 from urllib.error import HTTPError, URLError
 import contact_alignment as contacts
 from motion_policy import MOTION_RULES, motion_checks
-from scene_fallback import storyboard
 from scene_logic import REAL_WORLD_RULES
 
 ROOT = Path(__file__).resolve().parent
@@ -23,7 +22,7 @@ RECOVERY_ATTEMPT = SCENE_ATTEMPTS + 1
 SCRIPT_RULES = '''\nMOTION CANVAS + PNG: Plan each asset with render_mode: "png" or "code"
 and render_reason explaining the choice for that specific subject's detail and motion.
 For @named kit characters use render_mode png and animation_mode kit_media.
-Use complete PNG poses and GIF motion from the style kit library; never assemble
+Use complete poses and motion frames in static PNG from the style kit library; never assemble
 body parts or redraw a named kit character with geometry.
 Choose independently for other assets in EVERY style, including characters. The selected
 style controls appearance, not the rendering method; ignore legacy style-wide code-only
@@ -48,14 +47,13 @@ def digest(value):
 
 
 def runtime_fingerprint():
-    sources = [Path(__file__), ROOT / 'scene_fallback.py', ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
+    sources = [Path(__file__), ENGINE_ROOT / 'runtime/adapter.js', ENGINE_ROOT / 'toolchain/build.mjs',
                ENGINE_ROOT / 'toolchain/package.json', ENGINE_ROOT / 'toolchain/package-lock.json',
                ROOT / 'frontend/scripts/check-motion-canvas.cjs', ROOT / 'png_assets.py',
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'render_style.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
-               ENGINE_ROOT / 'runtime/gif.ts', ROOT / 'backend/character_kit_gif.py',
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
@@ -122,8 +120,7 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                    'Do not import Img or @flip/assets.\n'
                    if code_only_script(script) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
-                   + json.dumps([row for row in assets if row.get('role') not in
-                                 ('kit_media_gif', 'kit_media_frame')], ensure_ascii=False)
+                   + json.dumps([row for row in assets if row.get('role') != 'kit_media_frame'], ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
                      'visible_bbox is [left,top,right,bottom] of visible alpha in source pixels. '
                      'Use these bounds for scale, support/contact points and pose transitions. '
@@ -150,10 +147,9 @@ Its default key is subject:EXACT_ASSET_ID. Position is the image centre in
 Motion Canvas coordinates. Never draw or assemble this character from parts.
 For a still cue call actor().show("CUE_ID"); for a motion cue use
 yield* actor().play("CUE_ID", seconds) for its full action window. Move the
-KitMedia root concurrently when the character travels; the supplied GIF provides
-the body movement. Use the existing GIF as one moving character layer; do not
-select PNG frames, slice a sprite sheet or animate individual body parts.
-GIF playback is tied to the scene timeline and seekable.
+KitMedia root concurrently when the character travels. KitMedia switches the
+reviewed static PNG frames according to the seekable scene timeline. Keep the
+character as one layer and let KitMedia select the frames.
 For a locked shot preserve the preceding KitMedia height and root position for
 a seated actor. Registration is already applied to frames and contact boards.
 Do not compensate for a shorter silhouette during a nod or a raised hand during
@@ -190,7 +186,7 @@ furniture. Keep it fixed when a character moves away from it.
 For every separately drawn interacting object use its own persistent root with
 key="subject:OBJECT_ID" and opacity={() => actor().sceneOpacity("OBJECT_ID")}.
 Multiply that gate by any intentional opacity animation. This trusted gate follows
-the displayed GIF frame and stays correct when seeking; do not approximate it
+the displayed PNG frame and stays correct when seeking; do not approximate it
 with a parallel fade. Do not wrap an entire mixed UI panel in this physical-object
 gate; separate notifications and diagrams from the physical object first.
 The available cues for this phase are listed below. Use their exact IDs and
@@ -257,10 +253,6 @@ class SceneCheckError(ValueError):
     def __init__(self, renderer, report):
         errors = report.get('errors') or ['Browser check failed']
         super().__init__(renderer + ': ' + '; '.join(errors))
-        failed = [check for check in report.get('motionReports', []) if not check['passed']]
-        # A render can be retained only if every error concerns motion. Browser,
-        # layout and seeking failures still require a replacement scene.
-        self.failed_motion = failed if set(errors) == {check['error'] for check in failed} else []
 
 
 def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
@@ -376,9 +368,9 @@ def validate_published(output, script, fingerprint, context, completed=None, *, 
     from png_assets import embedded_assets, normalize_assets
     script = normalize_assets(script, context)
     assets = load_assets(output)
-    embedded_assets(output, assets)
     from character_media import load_media
     load_media(output, script, assets)
+    embedded_assets(output, assets)
     fingerprint_for = engine.scene_fingerprint if engine else scene_fingerprint
     check_phase = engine.validate_phase if engine else validate_phase
     if fingerprint != fingerprint_for(script, context, assets):
@@ -419,14 +411,13 @@ def previous_scene_error(output, index, signature, old_prompt):
     return '', ''
 
 
-def recover_scene(phase, index, version, prompt, references, reference_assets, checks, contact_plan,
+def recover_scene(phase, index, prompt, references, checks, contact_plan,
                   request, compile_candidate, verify_candidate, output, on_stage, *, resume_repair=False,
                   old_prompt=False):
     from image_asset_generator import atomic_write
     from plant_kurzge import extract_json
     from token_usage import phase_usage
 
-    best = None
     prompts = output / 'prompts'
     signature = repair_prompt_signature(prompt)
     checkpoint = prompts / f'phase_{index}_repair.json'
@@ -450,7 +441,7 @@ def recover_scene(phase, index, version, prompt, references, reference_assets, c
                         'source explicitly describes a hold, keep that state fixed instead of inventing motion. '
                         'Keep the same assets, narration and action windows. Return the complete JSON.\n'
                         + '\n'.join(diagnostics))
-        raw = candidate = None
+        raw = None
         try:
             with phase_usage(phase['id']):
                 raw = request(prompt + feedback, reference_images=references) if references else request(prompt + feedback)
@@ -463,14 +454,9 @@ def recover_scene(phase, index, version, prompt, references, reference_assets, c
                 raise ValueError('Response must be a JSON object with exactly one code string')
             candidate = compile_candidate(result['code'])
             report = verify_candidate(candidate, checks, contact_plan, f'attempt_{attempt}')
-            return candidate, report, None
+            return candidate, report
         except (ValueError, KeyError, URLError, TimeoutError) as error:
             detail = str(error)
-            if (candidate is not None and isinstance(error, SceneCheckError) and error.failed_motion
-                    and not any(check.get('rigErrors') for check in error.failed_motion)):
-                failed = error.failed_motion
-                if best is None or len({item['action'] for item in failed}) <= len(best[1]):
-                    best = candidate, {item['action']: item for item in failed}
             if isinstance(error, contacts.ContactMismatch):
                 references = contact_plan['images'] + [error.preview]
                 detail += ('\nThe last image shows the failed composite. Correct whole-actor placement, scale '
@@ -478,32 +464,13 @@ def recover_scene(phase, index, version, prompt, references, reference_assets, c
             (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
             save_error(detail)
             diagnostics.append(f'Attempt {attempt}: {detail[-4500:]}')
-            if isinstance(error, HTTPError) and 400 <= error.code < 500 and error.code not in (408, 429):
-                break
+            permanent_http_error = (isinstance(error, HTTPError) and 400 <= error.code < 500
+                                    and error.code not in (408, 429))
+            if attempt == RECOVERY_ATTEMPT or permanent_http_error:
+                raise ValueError(f'Phase {index}: dựng HTML thất bại sau {attempt} lượt. {error}') from error
             if isinstance(raw, str):
                 feedback = ('\nPREVIOUS RESPONSE:\n' + raw[-200000:]
                             + '\nREPAIR THIS ERROR AND RETURN COMPLETE JSON:\n' + detail)
-
-    on_stage('fallback')
-    if best is not None:
-        candidate, failed = best
-        try:
-            # Keep sampling the rejected actions for layout/runtime failures.
-            sample_times = sorted({check['start'] + (check['end'] - check['start']) * fraction
-                                   for check in failed.values()
-                                   for fraction in (*check['sample_fractions'], .13, .29, .47, .67, .83)})
-            report = verify_candidate(candidate, [check for check in checks if check['action'] not in failed],
-                                      contact_plan, 'limited_motion', sample_times=sample_times)
-            return candidate, report, {'kind': 'limited_motion', 'unverifiedMotion': list(failed.values())}
-        except (ValueError, KeyError, URLError, TimeoutError) as error:
-            (prompts / f'phase_{index}_error_limited_motion.txt').write_text(str(error), encoding='utf-8')
-    try:
-        candidate = compile_candidate(storyboard(phase, reference_assets, version), include_media=False)
-        report = verify_candidate(candidate, [], None, 'storyboard')
-    except (ValueError, KeyError) as error:
-        save_error((diagnostics[-1] + '\n' if diagnostics else '') + 'Fallback: ' + str(error))
-        raise ValueError(f'Phase {index}: không dựng được cảnh dự phòng. {error}') from error
-    return candidate, report, {'kind': 'storyboard', 'unverifiedMotion': checks}
 
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
@@ -621,7 +588,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         visible_frames = set()
         for cue in phase.get('character_media', []):
             saved = media[cue['assetId']]['cues'][cue['media_id']]
-            visible_frames.update([saved['gif']] if saved.get('gif') else saved['frames'])
+            visible_frames.update(saved['frames'])
         reference_assets = [row for row in assets if not row.get('role', '').startswith('kit_media')
                             or row['id'] in visible_frames]
         with phase_usage(phase['id']):
@@ -642,31 +609,25 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         overlays = illustration_overlays(output, phase)
         checks = motion_checks(script, index)
 
-        stage_name = None
-
         def on_stage(stage):
-            nonlocal stage_name
-            if stage_name == 'fallback':
-                return
-            stage_name = stage
             if on_progress:
                 on_progress(stage, index - 1, len(script['phases']))
 
-        def compile_candidate(code, *, include_media=True):
+        def compile_candidate(code):
             on_stage('compiling')
             if images or overlays or media:
                 compiled = compile_phase(code, phase['duration'], output, assets=images, overlays=overlays,
-                                         media=media if include_media else {})
+                                         media=media)
             else:
                 compiled = compile_phase(code, phase['duration'], output, code_only=code_only_script(script))
             return code, compiled, make_page(phase, compiled['bundle'], fingerprint)
 
-        def verify_candidate(candidate, checks, plan, label, **options):
+        def verify_candidate(candidate, checks, plan, label):
             on_stage('checking')
             with phase_usage(phase['id']):
                 return verify_page(candidate[2], phase, output, motion=checks,
                                    review_dir=output / 'checks' / f'phase_{index}' / label,
-                                   contact_plan=plan, request=request, **options)
+                                   contact_plan=plan, request=request)
 
         candidate = None
         if old_prompt_matches:
@@ -677,18 +638,16 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 source = check_phase(output, index, phase, saved['fingerprint'])
                 cached = compile_candidate(source)
                 report = verify_candidate(cached, checks, contact_plan, 'restored')
-                candidate, fallback = cached, None
+                candidate = cached
             except (OSError, ValueError, KeyError, TypeError, URLError, TimeoutError):
                 pass
         if candidate is None:
-            candidate, report, fallback = recover_scene(
-                phase, index, version, prompt, references, reference_assets, checks, contact_plan,
+            candidate, report = recover_scene(
+                phase, index, prompt, references, checks, contact_plan,
                 request, compile_candidate, verify_candidate, output, on_stage, resume_repair=resume and not redo,
                 old_prompt=old_prompt_matches)
         code, compiled, page = candidate
         bundle = compiled['bundle']
-        if fallback:
-            decisions['fallback'] = fallback
         if report.get('visualReview') == 'contacts_passed':
             decisions['visualReview'] = 'contacts_passed'
         report['renderDecisions'] = decisions
@@ -701,8 +660,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         atomic_write(output / f'phase_{index}.tsx', code.encode())
         atomic_write(output / f'phase_{index}.html', page.encode())
         (prompts / f'phase_{index}_repair.json').unlink(missing_ok=True)
-        # A reference card carries no shot continuity for the following phase.
-        previous = None if fallback and fallback['kind'] == 'storyboard' else code
+        previous = code
         completed = index
         if on_progress:
             on_progress('phases', completed, len(script['phases']))

@@ -111,7 +111,7 @@ actions/sceneChanges; it must not collide with existing IDs. Other new PNG IDs
 are allocated by the application. Native text/shapes need no PNG asset request.
 Only request new assets when existing assets/code cannot meet the request. Text,
 numbers and charts must remain code. Never redraw original kit character parts.
-For an @named character use complete reviewed kit PNG/GIF and preserve kit_id.
+For an @named character use complete reviewed kit PNGs and preserve kit_id.
 When changing its pose or action provide characterMedia entries with assetId, kind
 (pose or motion), Vietnamese description, view, start and end. A motion cue covers
 the entire action interval. Do not add an AssetChange for the kit character.
@@ -223,7 +223,8 @@ def refresh_media(output, script, context):
         return {}
     from png_assets import refresh_kit_layers
     existing = [row for row in mc.load_assets(output)
-                if row.get('role') not in ('kit_media_frame', 'kit_media_gif') or row.get('reviewed_layer')]
+                if Path(row['file']).suffix == '.png'
+                and (row.get('role') != 'kit_media_frame' or row.get('reviewed_layer'))]
     existing = refresh_kit_layers(script, context, output, existing)
     rows, definitions = prepare_media(script, context, output)
     write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})

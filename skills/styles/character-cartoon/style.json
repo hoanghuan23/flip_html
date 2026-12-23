@@ -112,7 +112,7 @@
     ]
   },
   "animation": {
-    "character": "complete reviewed character kit PNG poses and GIF actions via KitMedia; preserve original identity",
+    "character": "complete reviewed character kit PNG poses and motion frames via KitMedia; preserve original identity",
     "supporting_objects": "independent transforms for mosquitoes, wings, sweat, hearts and diagrams",
     "timing": "seekable deterministic timeline synchronized to measured narration segments",
     "camera": "brief punch-in or shake only for story reactions"

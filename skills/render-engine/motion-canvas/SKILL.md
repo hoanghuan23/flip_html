@@ -31,7 +31,7 @@ or continuous geometry, with preparation, contact and follow-through. Keep feet
 planted during stance and bind carried props to moving hand anchors. Full-body PNG
 pose crossfades are only suitable for presentation or expression changes, never as
 a replacement for walking, reaching, bending or sitting. Characters named with @
-use complete reviewed PNG poses and GIF actions through KitMedia. Other characters
+use complete reviewed PNG poses and motion frames through KitMedia. Other characters
 use native connected geometry for physical joint motion.
 Match PNG and code line weights at the final screen size.
 For each supplied motion check, use a persistent root key="subject:EXACT_ID" with

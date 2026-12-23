@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { KitImage } from './characterKitApi';
+import KitFrameImage from './KitFrameImage';
 import k from './CharacterKitPanel.module.css';
 
 export default function KitThumbnail({ kit }: { kit: KitImage }) {
@@ -25,6 +26,6 @@ export default function KitThumbnail({ kit }: { kit: KitImage }) {
     };
   }
   return <div ref={viewport} className={k.thumbnailArtwork}>
-    <img src={kit.imageUrl} alt={kit.name} loading="lazy" style={style} />
+    <KitFrameImage animation={kit.animation} src={kit.imageUrl} alt={kit.name} loading="lazy" style={style} />
   </div>;
 }

@@ -524,7 +524,7 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         if not (root / 'source.png').is_file():
             raise ValueError(f'Kit {kit_id} thiếu ảnh gốc. Hãy tải lại ảnh gốc cho nhân vật trước khi dựng.')
         request = {'id': uuid.uuid4().hex,
-                   'text': ('Tạo GIF hành động: ' if cue['kind'] == 'motion' else 'Tạo ảnh tư thế tĩnh: ')
+                   'text': ('Tạo chuyển động: ' if cue['kind'] == 'motion' else 'Tạo ảnh tư thế tĩnh: ')
                            + cue['description'],
                    'basePresetId': None, 'sourceOnly': True, 'history': [], 'createdAt': now()}
         if cue.get('composition'):
@@ -573,7 +573,7 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         manager.prepare_source(directory, read_json(directory / 'image.json'))
         result = run_direct_chat(root, request, emit=emit)
         if result.get('operation') != 'create' or bool(result.get('animation')) != (cue['kind'] == 'motion'):
-            raise ValueError('AI chưa tạo đúng loại ảnh/GIF được yêu cầu.')
+            raise ValueError('AI chưa tạo đúng loại tư thế hoặc chuyển động được yêu cầu.')
         manager.publish(style_id, kit_id, result)
         manager.rebuild_index(style_id)
         config = read_json(root / 'character_presets.json')
@@ -587,41 +587,19 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         manager.close()
 
 
-def _frames(root, entry):
+def _frames(entry):
     if entry['kind'] == 'pose':
         return [entry['image']], [100]
-    return [frame['image'] for frame in entry['frames']], [frame.get('durationMs', 100) for frame in entry['frames']]
+    frames = entry.get('frames', [])
+    return [frame['image'] for frame in frames], [frame.get('durationMs', 100) for frame in frames]
 
 
 def _entry_files_available(root, entry):
     try:
-        if entry['kind'] == 'motion' and safe_file(root, _gif_relative(entry)).is_file():
-            return True
-        paths, _ = _frames(root, entry)
+        paths, _ = _frames(entry)
         return bool(paths) and all(safe_file(root, relative).is_file() for relative in paths)
     except (KeyError, ValueError, FileNotFoundError):
         return False
-
-
-def _gif_relative(entry):
-    if entry.get('gif'):
-        return entry['gif']
-    manifest = entry.get('manifest') or f'previews/animations/{entry["id"]}/animation.json'
-    return (Path(manifest).parent / 'animation.gif').as_posix()
-
-
-def _continuity_reference(output, previous):
-    """Only create a still from a GIF when the next cue needs an AI reference."""
-    from PIL import Image
-    path = Path(previous['path'])
-    if path.suffix == '.gif':
-        destination = output / '_internal/character_media' / (previous['sha256'] + '-last.png')
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(path) as image:
-            image.seek(image.n_frames - 1)
-            image.convert('RGBA').save(destination, format='PNG')
-        path = destination
-    return {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def _motion_reference_available(root, entry):
@@ -735,7 +713,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             before = previous.get(cue['assetId'])
             if (composition and composition.get('version') == 2 and not composition.get('static_composite')
                     and before and abs(before['end'] - cue['start']) < 1e-6):
-                media_cue['continuityReference'] = _continuity_reference(output, before)
+                media_cue['continuityReference'] = {key: before[key] for key in ('path', 'sha256')}
             kit_id = assets[aid]['kit_id']
             library_id = SHARED_LIBRARY
             public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
@@ -782,42 +760,18 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 config = json.loads(config_file.read_text(encoding='utf-8'))
             cue_id = f'p{phase["id"]}_{index}'
             target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
-            if cue['kind'] == 'motion':
-                from backend.character_kit_gif import export_motion_gif, validate_motion_gif
-                relative = _gif_relative(entry)
-                source = safe_file(public, relative)
-                if not source.is_file():
-                    # Older kits only saved reviewed PNGs. Encode once locally,
-                    # then use the same GIF path as newly published kits.
-                    export_motion_gif(public, {**entry, 'manifest':
-                        (Path(relative).parent / 'animation.json').as_posix()})
-                raw = source.read_bytes()
-                info = validate_motion_gif(raw)
-                digest = hashlib.sha256(raw).hexdigest()
-                gif_id = 'kitmedia_' + kit_id[:8] + '_' + digest[:16]
-                destination = output / 'assets/characters/media' / (digest + '.gif')
-                atomic_write(destination, raw)
-                if not any(row['id'] == gif_id for row in rows):
-                    rows.append({**info, 'id': gif_id, 'assetId': aid,
-                                 'file': destination.relative_to(output).as_posix(), 'sha256': digest,
-                                 'display_size': info['size'], 'transparent': True,
-                                 'role': 'kit_media_gif', 'pose': entry['description']})
-                target['cues'][cue_id] = {'kind': 'motion', 'description': entry['description'],
-                    'gif': gif_id, 'durations': info['durations'], 'loop': bool(entry.get('loop', False)),
-                    'start': cue['start'], 'end': cue['end']}
-                if composition:
-                    target['cues'][cue_id]['composition'] = composition
-                previous[aid] = {'end': cue['end'], 'path': str(destination), 'sha256': digest}
-                cue['media_id'] = cue_id
-                continue
             frame_ids = []
-            paths, durations = _frames(public, entry)
+            paths, durations = _frames(entry)
+            if not paths or any(type(ms) is not int or ms <= 0 for ms in durations):
+                raise ValueError('Kit cần có các khung PNG với thời lượng hợp lệ.')
+            size = None
             for relative in paths:
                 source = safe_file(public, relative)
-                raw = source.read_bytes()
-                info = validate_png(raw, transparent=True) if source.suffix == '.png' else None
-                if info is None:
+                if source.suffix != '.png':
                     raise ValueError('Khung hình kit phải là PNG.')
+                raw = source.read_bytes()
+                info = validate_png(raw, transparent=True, expected_size=size)
+                size = info['size']
                 digest = hashlib.sha256(raw).hexdigest()
                 frame_id = 'kitmedia_' + kit_id[:8] + '_' + digest[:16]
                 destination = output / 'assets/characters/media' / (digest + '.png')
@@ -827,14 +781,13 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     rows.append({**info, 'id': frame_id, 'assetId': aid, 'file': destination.relative_to(output).as_posix(),
                                  'sha256': digest, 'display_size': info['size'], 'transparent': True,
                                  'role': 'kit_media_frame', 'pose': entry['description']})
-            previous[aid] = {'end': cue['end'], 'path': str(safe_file(public, paths[-1])),
-                             'sha256': hashlib.sha256(safe_file(public, paths[-1]).read_bytes()).hexdigest()}
+            previous[aid] = {'end': cue['end'], 'path': str(destination), 'sha256': digest}
             target['cues'][cue_id] = {'kind': cue['kind'], 'description': entry['description'],
                                        'frames': frame_ids, 'durations': durations,
                                        'loop': bool(entry.get('loop', False))}
             if composition:
                 target['cues'][cue_id]['composition'] = composition
-            target['cues'][cue_id].update(start=cue['start'], end=cue['end'], size=info['size'])
+            target['cues'][cue_id].update(start=cue['start'], end=cue['end'], size=size)
             cue['media_id'] = cue_id
         previous = {a: {**row, 'end': 0} for a, row in previous.items()
                     if abs(row['end'] - phase['duration']) < 1e-6}
@@ -846,15 +799,17 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
 
 
 def load_media(output, script, metadata):
-    """Verify saved GIFs/poses and restore cue bindings lost across script copies."""
+    """Verify saved PNG frames and restore cue bindings lost across script copies."""
     output = Path(output).resolve()
     if not any(a.get('animation_mode') == 'kit_media' for a in script['assets']):
         return {}
     definitions = json.loads((output / MANIFEST).read_text(encoding='utf-8'))
-    rows = {row['id']: row for row in metadata if row.get('role') in ('kit_media_frame', 'kit_media_gif')}
+    rows = {row['id']: row for row in metadata if row.get('role') == 'kit_media_frame'}
     for aid, definition in definitions.items():
         for cue in definition['cues'].values():
-            for frame_id in ([cue['gif']] if cue.get('gif') else cue['frames']):
+            if not cue.get('frames'):
+                raise ValueError('Thiếu khung PNG cho chuyển động kit. Hãy chuẩn bị lại đồ họa.')
+            for frame_id in cue['frames']:
                 row = rows[frame_id]
                 path = (output / row['file']).resolve()
                 if not path.is_relative_to(output / 'assets') or hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:

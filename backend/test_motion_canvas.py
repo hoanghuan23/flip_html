@@ -90,45 +90,42 @@ class PipelineTests(unittest.TestCase):
         report = json.loads((self.output / 'phase_1.check.json').read_text())
         self.assertNotIn('fallback', report['renderDecisions'])
 
-    def test_storyboard_continues_after_bad_scene_and_is_reusable(self):
-        storage = self.output
-        job_id = 'd' * 32
-        self.output = resolve_output(storage / 'previews', job_id)
-        script = short_script(two=True)
-        request = Mock(side_effect=['bad'] * 4 + [json.dumps({'code': CODE})])
-        fingerprint = self.build(request, script)
-        self.assertIn('Mây', json.loads((self.output / 'phase_1.scene.json').read_text())['phase']['name'])
-        self.assertNotIn('PREVIOUS VALIDATED SCENE CODE', request.call_args.args[0])
-        self.assertEqual(self.check.call_args_list[0].kwargs['motion'], [])
-        snapshot = completed_snapshot(storage, {'id': job_id, 'config': {'styleId': 'data-visualization'}}, fingerprint)
-        self.assertEqual([phase.get('fallback') for phase in snapshot['phases']], ['storyboard', None])
-        self.assertEqual([scene.duration for scene in collect_scenes([self.output])], [1.25, 1.25])
-        self.build(request, script)
-        self.assertEqual(request.call_count, 5)
+    def test_bad_responses_stop_after_four_attempts(self):
+        request = Mock(return_value='bad')
+        with self.assertRaisesRegex(ValueError, 'Phase 1.*4 lượt.*Không tìm thấy JSON'):
+            self.build(request, short_script(two=True))
+        self.assertEqual(request.call_count, 4)
+        self.compile.assert_not_called()
+        self.check.assert_not_called()
+        self.assertFalse((self.output / 'phase_1.html').exists())
+        self.assertFalse((self.output / 'prompts/phase_2.txt').exists())
 
-    def test_motion_only_failure_keeps_playable_candidate_and_rechecks_other_actions(self):
+    def test_motion_only_failure_keeps_all_checks_and_fails(self):
         script = short_script()
         second = copy.deepcopy(script['phases'][0]['actions'][0])
         second['from']['y'], second['to']['y'] = 440, 540
         script['phases'][0]['actions'].append(second)
-        failed, passed = mc.motion_checks(script, 1)
+        checks = mc.motion_checks(script, 1)
         diagnostic = 'no visible geometric motion'
         error = mc.SceneCheckError(mc.VERSION, {
-            'errors': [diagnostic], 'motionReports': [{**failed, 'passed': False, 'error': diagnostic}]})
+            'errors': [diagnostic], 'motionReports': [{**checks[0], 'passed': False, 'error': diagnostic}]})
         self.check.side_effect = [error] * 4 + [{'passed': True}]
-        self.build(Mock(return_value=json.dumps({'code': CODE})), script)
-        report = json.loads((self.output / 'phase_1.check.json').read_text())
-        self.assertEqual(report['renderDecisions']['fallback']['kind'], 'limited_motion')
-        self.assertEqual(self.check.call_args.kwargs['motion'], [passed])
-        self.assertTrue(self.check.call_args.kwargs['sample_times'])
-        self.assertEqual((self.output / 'phase_1.tsx').read_text(), CODE)
-
-    def test_unplayable_storyboard_leaves_first_phase_valid_and_can_resume(self):
-        script = short_script(two=True)
-        request = Mock(side_effect=[json.dumps({'code': CODE})] + ['bad'] * 4)
-        self.check.side_effect = [{'passed': True}, ValueError('Browser unavailable')]
-        with self.assertRaisesRegex(ValueError, 'Phase 2.*cảnh dự phòng.*Browser unavailable'):
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        with self.assertRaisesRegex(ValueError, 'Phase 1.*4 lượt.*no visible geometric motion'):
             self.build(request, script)
+        self.assertEqual(request.call_count, 4)
+        self.assertEqual(self.compile.call_count, 4)
+        self.assertEqual(self.check.call_count, 4)
+        self.assertTrue(all(call.kwargs['motion'] == checks for call in self.check.call_args_list))
+        self.assertFalse((self.output / 'phase_1.html').exists())
+
+    def test_failed_phase_leaves_first_phase_valid_and_can_resume(self):
+        script = short_script(two=True)
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        self.check.side_effect = [{'passed': True}] + [ValueError('Browser unavailable')] * 4
+        with self.assertRaisesRegex(ValueError, 'Phase 2.*4 lượt.*Browser unavailable'):
+            self.build(request, script)
+        self.assertEqual(request.call_count, 5)
         self.assertTrue((self.output / 'phase_1.html').is_file())
         self.assertFalse((self.output / 'phase_2.html').exists())
         self.check.side_effect = None
@@ -145,8 +142,7 @@ class PipelineTests(unittest.TestCase):
     def test_retry_after_upgrade_rechecks_completed_phase_and_uses_legacy_error_for_failed_phase(self):
         script = short_script(two=True)
         request = Mock(side_effect=[json.dumps({'code': CODE})] + ['bad'] * 4)
-        self.check.side_effect = [{'passed': True}, ValueError('Browser unavailable')]
-        with self.assertRaisesRegex(ValueError, 'cảnh dự phòng'):
+        with self.assertRaisesRegex(ValueError, 'Phase 2.*4 lượt'):
             self.build(request, script)
         (self.output / 'prompts/phase_2_repair.json').unlink()
         self.check.reset_mock(side_effect=True)

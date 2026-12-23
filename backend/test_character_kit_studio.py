@@ -253,20 +253,20 @@ class CharacterKitStudioTests(unittest.TestCase):
             self.assertEqual(service.calls, [('identity', 1), ('chat_plan', 1), ('chat_cycle_sheet', 1), ('chat_set_review', 3)])
             self.assertFalse((self.path(kit) / 'kit/master.png').exists())
             message = view['chat'][-1]
-            self.assertIsNone(message.get('animation'))
-            self.assertTrue(message['image'].endswith('/animation.gif'))
+            frames = message['animation']['frames']
+            self.assertEqual(len(frames), 3)
+            self.assertEqual(message['image'], frames[0]['image'])
             response = self.client.get(message['image'])
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.headers['content-type'], 'image/gif')
-            with Image.open(io.BytesIO(response.content)) as gif:
-                self.assertEqual(gif.n_frames, 3)
-                self.assertEqual(gif.size, (768, 1024))
-                self.assertEqual(gif.info.get('loop'), 0)
-                for index in range(gif.n_frames):
-                    gif.seek(index)
-                    self.assertEqual(gif.info['duration'], 100)
-                    self.assertEqual(gif.convert('RGBA').getpixel((0, 0))[3], 0)
-            self.assertEqual(view['kit']['format'], 'gif')
+            self.assertEqual(response.headers['content-type'], 'image/png')
+            for frame in frames:
+                self.assertEqual(frame['durationMs'], 100)
+                with Image.open(io.BytesIO(self.client.get(frame['image']).content)) as png:
+                    self.assertEqual(png.format, 'PNG')
+                    self.assertFalse(png.is_animated)
+                    self.assertEqual(png.size, (768, 1024))
+                    self.assertEqual(png.convert('RGBA').getpixel((0, 0))[3], 0)
+            self.assertEqual(view['kit']['format'], 'png')
             self.assertEqual(self.client.get(view['kit']['imageUrl']).content, response.content)
             animation = view['animations'][-1]
             self.assertEqual(animation['loop'], loop)
@@ -279,17 +279,18 @@ class CharacterKitStudioTests(unittest.TestCase):
             library = self.manager.generated_items('shared')
             self.assertEqual(any(row['outputId'] == turn for item in library for row in item['outputs']),
                              not revision)
-            self.assertTrue(config['animations'][turn]['gif'].endswith('/animation.gif'))
+            self.assertNotIn('gif', config['animations'][turn])
+            self.assertFalse(list(self.path(kit).rglob('*.gif')))
             for frame, spec in zip(animation['frames'], plan['pose_set']):
                 saved = config['presets'][frame['presetId']]
                 self.assertEqual(saved['description'], spec['description'])
                 self.assertEqual(saved['status'], expected)
 
-    def test_gif_retry_uses_cached_frames_without_another_generation(self):
+    def test_publication_retry_uses_cached_frames_without_another_generation(self):
         kit = self.reference()
         service = DirectCycleService(self.root)
         self.manager.chat_runner = lambda *a, **kw: run_chat(*a, **kw, service_factory=lambda *a, **kw: service, reference_only=True)
-        with patch('backend.character_kit_studio.export_motion_gif', side_effect=OSError('GIF export interrupted')):
+        with patch.object(self.manager, 'publish', side_effect=OSError('Publication interrupted')):
             failed = self.chat(kit, 'Chạy liên tục')
         self.assertEqual(failed['status'], 'failed')
         calls = service.calls.copy()
@@ -297,10 +298,10 @@ class CharacterKitStudioTests(unittest.TestCase):
         resumed = self.wait(kit)
         self.assertEqual(resumed['status'], 'review_passed', resumed.get('error'))
         self.assertEqual(service.calls, calls)
-        self.assertTrue(resumed['chat'][-1]['image'].endswith('/animation.gif'))
+        self.assertEqual(resumed['chat'][-1]['image'], resumed['animations'][0]['frames'][0]['image'])
         self.assertEqual(resumed['chat'][-1]['turnId'], failed['chat'][-1]['turnId'])
 
-    def test_motion_gif_survives_cache_removal_and_supports_followup(self):
+    def test_motion_png_frames_survive_cache_removal_and_support_followup(self):
         import shutil
         kit = self.reference()
         self.manager.chat_runner = offline_motion
@@ -308,12 +309,12 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(view['status'], 'review_passed', view.get('error'))
         original = self.client.get(view['chat'][-1]['image']).content
         image_response = self.client.get(self.url + '/' + kit['id'] + '/image')
-        self.assertEqual(image_response.headers['content-type'], 'image/gif')
+        self.assertEqual(image_response.headers['content-type'], 'image/png')
         self.assertEqual(image_response.content, original)
         shutil.rmtree(self.manager.directory(self.style, kit['id']))
         reloaded = self.client.get(self.url + '/' + kit['id']).json()
         self.assertEqual(self.client.get(reloaded['kit']['imageUrl']).content, original)
-        self.assertEqual(reloaded['kit']['format'], 'gif')
+        self.assertEqual(reloaded['kit']['format'], 'png')
         self.manager.chat_runner = offline_pose
         edited = self.chat(kit, 'Thêm sách ở tay trái')
         self.assertEqual(edited['status'], 'review_passed', edited.get('error'))
@@ -334,7 +335,8 @@ class CharacterKitStudioTests(unittest.TestCase):
             return items[0]['outputs']
         cards = outputs()
         self.assertEqual([card['outputId'] for card in cards], ['original', *turns])
-        self.assertEqual([card['format'] for card in cards], ['png', 'png', 'gif', 'png'])
+        self.assertEqual([card['format'] for card in cards], ['png'] * 4)
+        self.assertEqual([bool(card.get('animation')) for card in cards], [False, False, True, False])
         self.assertEqual(len({card['imageUrl'] for card in cards}), 4)
         self.assertTrue(all(card['id'] == kit['id'] for card in cards))
         for card in cards:
@@ -400,8 +402,10 @@ class CharacterKitStudioTests(unittest.TestCase):
         turn = motion['chat'][-1]['turnId']
         animation = motion['animations'][0]
         published = self.path(kit)
-        gif = published / 'kit/previews/animations' / turn / 'animation.gif'
-        self.assertTrue(gif.is_file())
+        frames = [Path(frame['image'].split('/files/', 1)[1]) for frame in animation['frames']]
+        self.assertTrue(all((published / 'kit' / frame).is_file() for frame in frames))
+        old_file = published / 'kit/previews/animations' / turn / 'animation.gif'
+        old_file.write_bytes(b'archived file')
 
         response = self.client.post(self.url + '/' + kit['id'] + '/outputs/' + turn + '/delete')
         self.assertEqual(response.status_code, 200, response.text)
@@ -409,9 +413,11 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertNotIn(turn, config.get('animations', {}))
         self.assertNotIn(turn, json.loads((published / 'outputs.json').read_text()))
         self.assertTrue(all(frame['presetId'] not in config['presets'] for frame in animation['frames']))
-        self.assertFalse(gif.exists())
-        self.assertTrue((self.manager.directory(self.style, kit['id']) / 'kit/previews/animations' / turn / 'animation.gif').is_file())
-        self.assertEqual(self.client.get(motion['chat'][-1]['image']).headers['content-type'], 'image/gif')
+        self.assertTrue(all(not (published / 'kit' / frame).exists() for frame in frames))
+        workspace = self.manager.directory(self.style, kit['id']) / 'kit'
+        self.assertTrue(all((workspace / frame).is_file() for frame in frames))
+        self.assertEqual(old_file.read_bytes(), b'archived file')
+        self.assertEqual(self.client.get(motion['chat'][-1]['image']).headers['content-type'], 'image/png')
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).json()['chat'][-1]['image'], motion['chat'][-1]['image'])
         self.assertEqual([item['format'] for item in self.client.get(self.url + '?origin=ai').json()['kits'][0]['outputs']], ['png', 'png'])
 
@@ -439,7 +445,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(self.client.get(f'/api/styles/{self.style}/characters').json()['characters'], [])
         self.assertEqual(self.client.get(self.url + '/' + kit['id']).status_code, 200)
 
-    def test_saved_sprite_chat_is_served_as_a_single_gif(self):
+    def test_saved_motion_uses_png_frames_from_its_turn_config(self):
         kit = self.upload()
         self.manager.chat_runner = offline_motion
         view = self.chat(kit, 'Chạy liên tục')
@@ -447,16 +453,17 @@ class CharacterKitStudioTests(unittest.TestCase):
         chat_path = directory / 'chat.json'
         saved = json.loads(chat_path.read_text())
         turn = saved['messages'][-1]['turnId']
-        result = json.loads((directory / f'kit/_internal/chat/{turn}/result.json').read_text())
-        saved['messages'][-1].update(image=result['image'], animation=result['animation'])
+        archived_path = f'previews/animations/{turn}/animation.gif'
+        saved['messages'][-1].update(image=archived_path, animation=None)
         write_json(chat_path, saved)
-        relative = f'previews/animations/{turn}/animation.gif'
-        (directory / 'kit' / relative).unlink()
-        (self.path(kit) / 'kit' / relative).unlink(missing_ok=True)
+        archive = directory / 'kit' / archived_path
+        archive.write_bytes(b'archived file')
         reloaded = self.client.get(self.url + '/' + kit['id']).json()
-        self.assertNotIn('animation', reloaded['chat'][-1])
-        self.assertTrue(reloaded['chat'][-1]['image'].endswith('/animation.gif'))
-        self.assertEqual(self.client.get(reloaded['chat'][-1]['image']).headers['content-type'], 'image/gif')
+        message = reloaded['chat'][-1]
+        self.assertEqual(message['animation'], view['chat'][-1]['animation'])
+        self.assertEqual(message['image'], message['animation']['frames'][0]['image'])
+        self.assertEqual(self.client.get(message['image']).headers['content-type'], 'image/png')
+        self.assertEqual(archive.read_bytes(), b'archived file')
 
     def test_retry_reuses_identity_image_and_turn_after_review_failure(self):
         kit = self.upload()
@@ -505,7 +512,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         def image(label, prompt, references, canvas):
             if label.startswith('chat_cycle_sheet'):
                 attempts.append((label, prompt))
-                if len(attempts) <= 2:
+                if len(attempts) <= 3:
                     invalid = Image.new('RGBA', canvas)
                     ImageDraw.Draw(invalid).rectangle((10, 10, canvas[0] - 10, canvas[1] - 10), fill='#ff0000')
                     return png_bytes(invalid)
@@ -519,7 +526,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(failed['status'], 'failed')
         self.assertTrue(failed['canResume'])
         turn = failed['chat'][-1]['turnId']
-        self.assertEqual(len(attempts), 2)
+        self.assertEqual(len(attempts), 3)
 
         response = self.client.post(self.url + '/' + kit['id'] + '/resume')
         self.assertEqual(response.status_code, 202, response.text)
@@ -527,8 +534,8 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(resumed['status'], 'review_passed', resumed.get('error'))
         self.assertEqual(resumed['chat'][-1]['turnId'], turn)
         self.assertEqual(len(resumed['chat']), 2)
-        self.assertEqual(len(attempts), 3)
-        self.assertIn('GRID CORRECTION ATTEMPT 2', attempts[-1][1])
+        self.assertEqual(len(attempts), 4)
+        self.assertIn('GRID CORRECTION ATTEMPT 3', attempts[-1][1])
         self.assertEqual(self.client.get(resumed['chat'][-1]['image']).status_code, 200)
 
     def test_busy_conflicts_and_queue_serialization(self):
@@ -603,7 +610,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(service.calls, [('identity', 1)])
         self.assertFalse((self.path(kit) / 'kit/master.png').exists())
 
-    def test_legacy_rejected_quadruped_can_retry_and_create_motion_gif(self):
+    def test_legacy_rejected_quadruped_can_retry_and_create_motion_frames(self):
         kit = self.upload()
         rejected = DirectPoseService(self.path(kit) / 'kit')
         rejected.supported = False
@@ -622,7 +629,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertTrue(result['canChat'])
         self.assertEqual(len(result['animations']), 1)
         self.assertEqual(result['animations'][0]['view'], 'side_right')
-        self.assertEqual(self.client.get(result['animations'][0]['gif']).status_code, 200)
+        self.assertEqual(self.client.get(result['animations'][0]['frames'][0]['image']).status_code, 200)
         self.assertEqual(service.calls[0], ('identity', 1))
         self.assertIn(('chat_cycle_sheet', 1), service.calls)
 
@@ -747,7 +754,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(len(cards), 1)
         self.assertNotEqual(cards[0]['outputId'], 'original')
 
-    def test_uploaded_reference_stays_unchanged_after_static_and_gif_results(self):
+    def test_uploaded_reference_stays_unchanged_after_pose_and_motion_results(self):
         kit = self.reference()
         initial = self.client.get(self.url + '/' + kit['id']).json()
         source_url = initial['reference']['imageUrl']
@@ -771,7 +778,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         reloaded = self.client.get(self.url + '/' + kit['id']).json()
         self.assertEqual(reloaded['reference']['imageUrl'], source_url)
         self.assertEqual(self.client.get(reloaded['reference']['imageUrl']).content, original)
-        self.assertEqual(reloaded['kit']['format'], 'gif')
+        self.assertEqual(reloaded['kit']['format'], 'png')
 
     def test_existing_uploaded_kit_keeps_its_original_preview(self):
         kit = self.upload()

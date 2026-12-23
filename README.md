@@ -123,19 +123,18 @@ Motion Canvas cho toàn bộ nội dung, kể cả minh họa phụ; không sinh
 Character Cartoon có thể sinh PNG cho đồ họa chi tiết. Dự án không còn engine SVG,
 luồng ghép PNG bằng SVG/CSS hoặc bước build runtime SVG.
 
-Nhân vật được gọi bằng `@tên` dùng ảnh PNG/GIF hoàn chỉnh trong thư viện kit.
+Nhân vật được gọi bằng `@tên` dùng ảnh PNG hoàn chỉnh trong thư viện kit.
 Các tư thế và chuyển động được chốt theo từng tác vụ để dựng preview và video.
-Chuyển động dùng trực tiếp file GIF đã tạo, chép nguyên file vào
-`assets/characters/media/`; không chép từng PNG chuyển động vào cảnh.
-`KitMedia` phát GIF theo timeline và di chuyển cả nhân vật bằng `x/y`.
-Runtime giải mã GIF trong bộ nhớ để preview, tua và xuất video dùng cùng khung hình.
+Các khung PNG đã duyệt được chép vào `assets/characters/media/`.
+Code chọn khung theo timeline và di chuyển cả nhân vật bằng `x/y`.
+Preview, thao tác tua và video xuất ra đều dùng cùng thứ tự khung và thời lượng.
 
 Với nhân vật giữ tư thế tĩnh, bước composition có thể gộp nhân vật và các đạo cụ
 cố định thành một PNG nền trong 1536×1024, giữ nền cảnh riêng. Ảnh gốc của nhân vật
 là chuẩn nhận diện; không tự thêm trang phục theo bối cảnh. Cụm đã duyệt được dùng
 lại khi chỉ pan/zoom camera; đổi ảnh gốc, tư thế hoặc thiết kế đạo cụ sẽ tạo ảnh mới.
 Các vật đã nằm trong cụm không được gen hay vẽ thêm bản sao. Cảnh đổi tư thế, trao
-đồ hoặc có chuyển động độc lập vẫn dùng các lớp riêng và quy trình PNG/GIF hiện có.
+đồ hoặc có chuyển động độc lập dùng các lớp PNG riêng.
 
 Cài toolchain: `cd skills/render-engine/motion-canvas/toolchain && npm ci`.
 Scene trả JSON `{"code":"...module TSX..."}`. Runtime ứng dụng quản lý seek,
@@ -510,12 +509,10 @@ và chỉnh tiếp. Lượt đầu phân tích nhận diện từ ảnh nguồn,
 sinh một ảnh tư thế hoặc sprite sheet rồi kiểm tra; không sinh ảnh tham chiếu
 trung gian. Các lượt sau dùng lại phân tích nhận diện. Sprite và manifest được
 lưu cùng kết quả; báo cáo và cache xử lý nằm riêng ngoài thư viện.
-Trong luồng chính, mỗi kết quả chuyển động được ghép thành một GIF trong suốt
-(`previews/animations/<turn>/animation.gif`) từ các khung đã kiểm tra, không gọi AI thêm.
-Chat chỉ hiển thị một ảnh GIF tự phát, không có bộ phát khung hoặc bảng hành động trùng lặp;
-thumbnail và đường dẫn ảnh của kit cũng dùng GIF. GIF xem trước luôn phát lặp;
-cấu hình vẫn giữ loại hành động lặp hay một lần cho các bước xử lý khác.
-Các ảnh khung PNG và config vẫn lưu để chỉnh tiếp.
+Mỗi kết quả chuyển động lưu danh sách ảnh PNG tĩnh cùng thời lượng từng khung.
+Chat, thumbnail và cửa sổ xem lớn phát lặp dãy khung bằng JavaScript. Khi dựng cảnh,
+timeline dùng cấu hình của từng hành động để phát lặp hoặc phát một lần. Ảnh đại diện
+của kết quả dùng khung PNG đầu tiên.
 Khi dựng video có nhân vật kit, `character_composition.json` lưu kế hoạch đồ vật
 theo từng cue trước khi sinh PNG. Điện thoại, sách, bản đồ hoặc ô đang cầm được
 vẽ cùng nhân vật; chữ, thông báo và sơ đồ thuộc lớp code riêng. Vật đỡ đã có trong
@@ -528,17 +525,17 @@ nhặt, đặt hoặc cất đồ, kể cả khi tua. AI duyệt theo độ dễ
 nhịp bấm chưa rõ hoàn hảo và nhiễu alpha dưới 32/255 ở mép chỉ là cảnh báo.
 Luồng xem trước riêng của experiments giữ nguyên.
 Thư viện **Kit do AI tạo** hiển thị từng kết quả thành một thẻ riêng: ảnh tĩnh là
-một thẻ PNG, mỗi chuyển động là một thẻ GIF; không đưa từng khung chuyển động
-thành các thẻ riêng. Mở một thẻ để tiếp tục hội thoại với kết quả đó làm tham chiếu.
+một thẻ PNG, mỗi chuyển động là một thẻ phát dãy khung PNG tương ứng.
+Mở một thẻ để tiếp tục hội thoại với kết quả đó làm tham chiếu.
 Tên thẻ và lựa chọn xóa khỏi thư viện được lưu riêng trong `outputs.json`;
 xóa một thẻ vẫn giữ các kết quả khác và lịch sử hội thoại của nhân vật.
 Ảnh mẫu trong hội thoại dùng đường dẫn ảnh nguồn riêng, giữ nguyên sau khi AI
 tạo kết quả hoặc khi chọn một thẻ kết quả để chỉnh tiếp.
 Thumbnail căn giữa vùng có nhân vật thay vì toàn bộ canvas trong suốt để ảnh tĩnh
-và GIF có kích thước hiển thị đồng đều. GIF dùng vùng bao chung của toàn bộ chu kỳ,
-giữ nguyên một mức thu phóng cho mọi khung; file kết quả và ảnh mẫu không bị thay đổi.
+và chuyển động có kích thước hiển thị đồng đều. Bộ phát dùng vùng bao chung của
+toàn bộ chuyển động để giữ một mức thu phóng cho mọi khung.
 Giao diện thư viện nhóm các thẻ theo nhân vật; mỗi nhóm tách **Tư thế PNG** và
-**Chuyển động GIF**. Có bộ lọc theo nhân vật, loại kết quả và tìm tên/hành động
+**Chuyển động**. Có bộ lọc theo nhân vật, loại kết quả và tìm tên/hành động
 không phân biệt dấu tiếng Việt. Bộ lọc thư viện không đổi nhân vật đang chat.
 Thư viện có một `character_kits/index.json` chung, dựng lại được từ config.
 
@@ -546,7 +543,7 @@ Hàng đợi xử lý tuần tự; đóng trang không hủy công việc. Sau r
 chạy được đánh dấu gián đoạn và có thể bấm **Tạo lại** để dùng cache cùng lượt. Không
 đổi tên hoặc xóa nhân vật khi đang xử lý. Lựa chọn nhân vật được nhớ chung
 trên trình duyệt cho mọi style. Trong văn bản tạo kịch bản và yêu cầu sửa cảnh, `@tên_nhân_vật`
-chọn kit trong thư viện dùng chung. Mỗi cảnh khai báo tư thế PNG hoặc hành động GIF bằng mô tả,
+chọn kit trong thư viện dùng chung. Mỗi cảnh khai báo tư thế hoặc chuyển động bằng mô tả,
 góc nhìn và khoảng thời gian. Hệ thống đối chiếu `presets`/`animations` theo ý nghĩa;
 kết quả đạt `review_passed` được chép vào preview và phát theo timeline. Mục chưa có
 được tạo từ `source.png`, kiểm tra rồi lưu về thư viện. Mục `needs_revision` và kit
@@ -634,7 +631,8 @@ vẫn lấy mẫu trạng thái giữa khi from/to giống nhau. Cảnh đứng 
 
 Ảnh kiểm tra trước/trong/sau hành động nằm trong `checks/phase_N/attempt_K/`;
 `phase_N.check.json` có `reviewFrames`, `motionReports` và trạng thái đánh giá bằng mắt.
-`phase_N.decisions.json` ghi phương pháp, fallback và trạng thái ảnh tham chiếu.
+`phase_N.decisions.json` ghi phương pháp và trạng thái ảnh tham chiếu.
+Nếu một phase HTML thất bại cả bốn lượt dựng, tác vụ dừng và báo lỗi của phase đó.
 Kiểm tra chuyển động biểu cảm nhận biết ảnh đổi nội dung pixel hoặc geometry;
 không thay cho kiểm tra thẩm mỹ hay chứng minh mọi tiếp xúc cơ thể chính xác.
 
@@ -810,7 +808,7 @@ hoặc chọn mã ảnh khác để đổi nền. Với nội dung không chia p
 thẻ ở góc phải và có thể dùng đồng thời với nền.
 
 Nhân vật trong thư viện kit có thể dùng ảnh gốc làm tham chiếu, các ảnh PNG tư thế
-hoàn chỉnh và hoạt ảnh GIF. Kịch bản nhắc đến nhân vật bằng `@tên`; mỗi phase ghi
+hoàn chỉnh và dãy khung chuyển động PNG. Kịch bản nhắc đến nhân vật bằng `@tên`; mỗi phase ghi
 các cue tư thế hoặc chuyển động cùng khoảng thời gian. Bộ dựng dùng ảnh đã duyệt
 trong thư viện hoặc tạo đầu ra mới theo yêu cầu và lưu hash từng khung hình.
 

@@ -281,7 +281,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                           'REJECTED STATIC PLAN:\n' + json.dumps(plan, ensure_ascii=False))
             plan = service.vision('chat_plan_motion_retry', correction, references, ChatPlan)
             if plan['operation'] != 'create' or not plan.get('pose_set'):
-                raise ValueError('AI chưa lập được các pha chuyển động để tạo GIF. Hãy gửi lại yêu cầu với các pha cụ thể hơn.')
+                raise ValueError('AI chưa lập được dãy khung hình chuyển động. Hãy gửi lại yêu cầu với các pha cụ thể hơn.')
         if plan['operation'] == 'create' and not plan.get('view'):
             base = context['config']['presets'].get(chosen, {})
             plan = {**plan, 'view': base.get('view') or identity.get('view', 'front')}

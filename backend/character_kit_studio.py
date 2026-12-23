@@ -18,8 +18,7 @@ from backend.character_kit import prompts
 from backend.character_kit.catalog import custom_results, safe_file
 from character_library import SHARED_LIBRARY, allocate_character_folder, kit_metadata, kit_path, library_root, migrate_character_storage
 from .jobs import now
-from .character_kit_gif import export_motion_gif
-from .character_kit_artwork import artwork_framing
+from .character_kit_artwork import artwork_framing, motion_framing
 from .users import run_in_slot
 from .state import PgState, job_state
 from token_usage import capture_calls
@@ -51,7 +50,7 @@ def allowed_file(relative):
     if relative in {'source.png', 'master.png', 'character_presets.json', 'report.json'}:
         return True
     return bool(re.fullmatch(
-        r'previews/[^/.][^/]*\.png|previews/animations/[a-f0-9]{32}/(?:sprites\.png|contact_sheet\.png|animation\.json|animation\.gif)',
+        r'previews/[^/.][^/]*\.png|previews/animations/[a-f0-9]{32}/(?:sprites\.png|contact_sheet\.png|animation\.json)',
         relative))
 
 
@@ -64,9 +63,41 @@ def published_preview_paths(config):
     paths = {preset['image'] for preset in config.get('presets', {}).values()
              if preset.get('kind') == 'image' and preset.get('image') != 'master.png'}
     for animation in config.get('animations', {}).values():
-        paths.update((animation['sprite'], animation['manifest'],
-                      animation.get('gif') or (Path(animation['manifest']).parent / 'animation.gif').as_posix()))
+        paths.update(animation_preview_paths(animation))
     return paths
+
+
+def animation_preview_paths(animation):
+    return {animation['sprite'], animation['manifest'], *(frame['image'] for frame in animation['frames'])}
+
+
+def prune_previews(root, paths):
+    previews = root / 'previews'
+    if previews.is_symlink() or not previews.is_dir():
+        return
+    for path in previews.rglob('*'):
+        if path.is_file():
+            relative = path.relative_to(root).as_posix()
+            if allowed_file(relative) and relative not in paths:
+                path.unlink()
+    for path in sorted((path for path in previews.rglob('*') if not path.is_symlink() and path.is_dir()),
+                       key=lambda path: len(path.parts), reverse=True):
+        if not any(path.iterdir()):
+            path.rmdir()
+    if not any(previews.iterdir()):
+        previews.rmdir()
+
+
+def animation_urls(animation, prefix):
+    result = {key: value for key, value in animation.items() if key != 'gif'}
+    return {**result, 'sprite': prefix + animation['sprite'], 'manifest': prefix + animation['manifest'],
+            'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
+
+
+def chat_animation(message, animations):
+    if message['role'] == 'assistant' and message.get('image'):
+        return message.get('animation') or animations.get(message['id'].removeprefix('assistant-'))
+    return message.get('animation')
 
 
 def run_direct_chat(*args, **kwargs):
@@ -210,7 +241,7 @@ class CharacterKitStudio:
                     # An incomplete old kit must not hide newer, usable kits.
                     continue
                 if outputs:
-                    if item.get('status') == 'needs_revision':
+                    if item.get('status') == 'needs_revision' or not allowed_file(item.get('preview') or ''):
                         item = {**item, **{key: outputs[-1][key] for key in
                                 ('preview', 'imageUrl', 'format', 'size', 'filename', 'status')}}
                     items.append({**item, 'outputs': outputs})
@@ -267,26 +298,31 @@ class CharacterKitStudio:
                                 'framing': artwork_framing(original), 'preview': 'source.png', 'status': 'review_passed',
                                 'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/source.png'})
 
-        def append(output_id, preset_id, relative, spec):
+        def append(output_id, preset_id, relative, spec, *, motion=False):
             saved = metadata.get(output_id, {})
             if saved.get('hidden'):
                 return
             path = safe_file(root, relative)
             result = results.get(preset_id, {})
+            prefix = f'/api/styles/{style_id}/kits/{kit_id}/files/'
+            motion_paths = [safe_file(root, frame['image']) for frame in spec['frames']] if motion else []
+            framing = motion_framing(motion_paths) if motion else artwork_framing(path)
+            size = sum(frame.stat().st_size for frame in set(motion_paths)) if motion else path.stat().st_size
             outputs.append({**character, 'id': kit_id, 'outputId': output_id, 'presetId': preset_id,
                             'name': saved.get('name') or spec.get('name') or result.get('name') or spec['description'][:80],
                             'createdAt': saved.get('createdAt') or result.get('createdAt') or character['createdAt'],
-                            'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
-                            'framing': artwork_framing(path), 'status': spec.get('status', 'review_passed'),
+                            'filename': path.name, 'format': path.suffix[1:], 'size': size,
+                            'framing': framing, 'status': spec.get('status', 'review_passed'),
                             'preview': relative,
-                            'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/{relative}'})
+                            'imageUrl': prefix + relative,
+                            **({'animation': animation_urls(spec, prefix)} if motion else {})})
 
         for key, preset in config.get('presets', {}).items():
             if key != 'master' and key not in frame_ids and preset.get('kind') == 'image':
                 append(preset_output_id(kit_id, key), key, preset['image'], preset)
         for turn, animation in config.get('animations', {}).items():
-            gif = export_motion_gif(root, animation)
-            append(turn, animation['frames'][0]['presetId'], gif, animation)
+            first = animation['frames'][0]
+            append(turn, first['presetId'], first['image'], animation, motion=True)
         return sorted(outputs, key=lambda item: (item['createdAt'], item['outputId']))
 
     def update_output(self, style_id, kit_id, output_id, *, name=None, hidden=False):
@@ -376,10 +412,14 @@ class CharacterKitStudio:
         if not has_outputs and not has_reference:
             (target / 'ai.json').unlink(missing_ok=True)
             if public_kit.is_dir():
-                shutil.rmtree(public_kit)
+                prune_previews(public_kit, set())
+                for relative in ('source.png', 'master.png', 'character_presets.json', 'report.json'):
+                    (public_kit / relative).unlink(missing_ok=True)
+                if not any(public_kit.iterdir()):
+                    public_kit.rmdir()
             return
         for animation in visible.get('animations', {}).values():
-            animation['gif'] = export_motion_gif(source, animation)
+            animation.pop('gif', None)
         paths = published_preview_paths(visible)
         write_json(public_kit / 'character_presets.json', visible)
         published_reference = public_kit / 'source.png'
@@ -400,20 +440,11 @@ class CharacterKitStudio:
                 if path.is_file():
                     content = read_json(path)
                     content.pop('composition', None)
+                    content.pop('gif', None)
                     if 'composition' in animation:
                         content['composition'] = animation['composition']
                     write_json(path, content)
-        previews = public_kit / 'previews'
-        if previews.is_dir():
-            for path in previews.rglob('*'):
-                if path.is_file():
-                    relative = path.relative_to(public_kit).as_posix()
-                    if allowed_file(relative) and relative not in paths:
-                        path.unlink()
-            for path in sorted((path for path in previews.rglob('*') if path.is_dir()),
-                               key=lambda path: len(path.parts), reverse=True):
-                if not any(path.iterdir()):
-                    path.rmdir()
+        prune_previews(public_kit, paths)
         outputs = self.output_items(style_id, kit_id)
         latest = next((output for output in reversed(outputs) if output['outputId'] != 'original'), None)
         if latest:
@@ -426,7 +457,7 @@ class CharacterKitStudio:
 
     def generated_metadata(self, style_id, kit_id, directory, relative):
         style_id = self.library_style(style_id, kit_id)
-        image = read_json(directory / 'image.json')
+        image = read_json(directory / 'image.json') or read_json(directory / 'ai.json')
         path = safe_file(directory / 'kit', relative)
         return {**image, 'origin': 'ai', 'filename': path.name, 'format': path.suffix[1:], 'size': path.stat().st_size,
                 'preview': relative, 'imageUrl': f'/api/styles/{style_id}/kits/{kit_id}/files/{relative}'}
@@ -548,8 +579,11 @@ class CharacterKitStudio:
             config = read_json(public / 'character_presets.json', {})
             chat = self.get_chat(self.directory(style_id, kit_id), kit_id)['messages']
             chat_previews = {message['image'] for message in chat if message.get('image')}
-            chat_previews.update((Path(message['animation']['manifest']).parent / 'animation.gif').as_posix()
-                                 for message in chat if message.get('animation'))
+            animations = read_json(root / 'character_presets.json', {}).get('animations', {})
+            for message in chat:
+                animation = chat_animation(message, animations)
+                if animation:
+                    chat_previews.update(animation_preview_paths(animation))
             if relative not in published_preview_paths(config) and relative not in chat_previews:
                 raise FileNotFoundError
         path = safe_file(public, relative) if relative not in {'source.png', 'master.png'} and (public / relative).is_file() else safe_file(root, relative)
@@ -577,27 +611,27 @@ class CharacterKitStudio:
                                  'size': (root / 'source.png').stat().st_size}
                 elif (directory / ('original.' + original['format'])).is_file():
                     reference = original
-            def animation_urls(animation):
-                gif = animation.get('gif') or (Path(animation['manifest']).parent / 'animation.gif').as_posix()
-                return {**animation, 'sprite': prefix + animation['sprite'],
-                        'gif': prefix + gif,
-                        'manifest': prefix + animation['manifest'],
-                        'frames': [{**frame, 'image': prefix + frame['image']} for frame in animation['frames']]}
-            chat = self.get_chat(directory, kit_id)['messages']
+            chat = copy.deepcopy(self.get_chat(directory, kit_id)['messages'])
             for message in chat:
                 if message['role'] == 'assistant' and message.get('status') in {'failed', 'interrupted'}:
                     message['text'] = message['text'].replace('Bấm Chạy tiếp', 'Bấm Tạo lại')
-                # Older saved chats also display a single GIF on their next read.
-                if message.get('animation'):
-                    message['image'] = export_motion_gif(root, message.pop('animation'))
-                if message.get('image'):
+                animation = chat_animation(message, config.get('animations', {}))
+                if animation:
+                    message['animation'] = animation_urls(animation, prefix)
+                    message['image'] = animation['frames'][0]['image']
+                if message.get('image') and allowed_file(message['image']):
                     message['image'] = prefix + message['image']
+                else:
+                    message.pop('image', None)
             names = {result['presetId']: result['name'] for result in custom_results(root)}
             presets = [{'id': key, 'name': names.get(key, key),
                         **value, 'imageUrl': prefix + value['image']}
                        for key, value in visible.get('presets', {}).items() if value.get('kind') == 'image' and key != 'master']
-            animations = [{'id': key, **animation_urls(value)}
+            animations = [{'id': key, **animation_urls(value, prefix)}
                           for key, value in visible.get('animations', {}).items()]
+            if image.get('origin') == 'ai' and not allowed_file(image.get('preview') or '') and animations:
+                animation = next(reversed(visible['animations'].values()))
+                image = self.generated_metadata(style_id, kit_id, directory, animation['frames'][0]['image'])
             retry_identity = (job['status'] == 'unsupported'
                               and read_json(root / '_internal/direct_identity_version.json', {}).get('version')
                               != prompts.DIRECT_IDENTITY_VERSION)
@@ -743,9 +777,6 @@ class CharacterKitStudio:
                         result = self.chat_runner(root, request, emit=emit)
             else:
                 result = self.chat_runner(root, request, emit=emit)
-            if result.get('animation'):
-                result = {**result, 'image': export_motion_gif(root, result['animation']),
-                          'message': f'Đã tạo “{result["name"]}”.'}
             with self.lock:
                 chat = self.get_chat(directory, kit_id)
                 if result['operation'] == 'reply':
@@ -755,9 +786,11 @@ class CharacterKitStudio:
                                           text=result['message'])
                 else:
                     self.publish(style_id, kit_id, result)
+                    animation = result.get('animation')
+                    image = animation['frames'][0]['image'] if animation else result['image']
                     self.set_assistant(job, chat['messages'], status=result['status'], text=result['message'],
-                                          presetId=result['presetId'], name=result['name'], image=result['image'],
-                                          review=result['report']['visual_review'], animation=None,
+                                          presetId=result['presetId'], name=result['name'], image=image,
+                                          review=result['report']['visual_review'], animation=animation,
                                           cycleChecks=result['report'].get('cycle_checks', []))
                     status = result['status']
                 current = self.get_job(directory, kit_id)

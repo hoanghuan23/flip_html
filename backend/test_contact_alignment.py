@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 import contact_alignment as contacts
 import motion_canvas_motion as mc
-from backend.test_character_media import gif_bytes, png
+from backend.test_character_media import png
 from backend.test_motion_canvas import fake_compile
 from backend.test_scripts import ACCEPTED
 from backend.test_shot_pipeline import kit_shot
@@ -43,14 +43,15 @@ class ContactTests(unittest.TestCase):
         self.phase = self.script['phases'][0]
         self.cue = self.phase['character_media'][0]
         self.cue['media_id'] = 'p1_0'
-        self.saved = {'gif': 'gif', 'composition': {'version': 2}}
+        self.saved = {'frames': ['actor_red', 'actor_blue'], 'composition': {'version': 2}}
         self.media = {'actor': {'cues': {'p1_0': self.saved}}}
         self.assets = [
-            self.asset('gif', 'actor', gif_bytes(), role='kit_media_gif'),
+            self.asset('actor_red', 'actor', png('red'), role='kit_media_frame'),
+            self.asset('actor_blue', 'actor', png('blue'), role='kit_media_frame'),
             self.asset('tableau', 'layer', png('orange'), asset_ids=['room', 'support'], phase_ids=[1])]
 
     def asset(self, name, aid, data, **extra):
-        file = 'assets/' + name + ('.gif' if name == 'gif' else '.png')
+        file = 'assets/' + name + '.png'
         (self.root / file).write_bytes(data)
         return dict(id=name, assetId=aid, file=file, sha256=hashlib.sha256(data).hexdigest(), **extra)
 
@@ -103,7 +104,7 @@ class ContactTests(unittest.TestCase):
 
     def test_foreground_obligations_and_masked_runtime_inspection(self):
         self.depth_design()
-        self.assets[1:] = [self.asset('room', 'room', png('green')),
+        self.assets[2:] = [self.asset('room', 'room', png('green')),
                            self.asset('table_view', 'support', png('orange'))]
         mask = dict(image='table_view', polygon=[[0, 500], [1000, 500], [1000, 900], [0, 900]])
         measured = json.dumps(dict(json.loads(MEASURED), occlusions=[mask]))
@@ -125,7 +126,7 @@ class ContactTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 contacts.Occlusion(image='room', polygon=polygon)
 
-    def test_contact_intervals_gif_margins_and_cache(self):
+    def test_contact_intervals_png_margins_and_cache(self):
         self.cue.update(start=1, end=5)
         self.cue['interactions'][0].update(start=.25, end=.75)
         self.phase['actions'] = [dict(target='actor', start=2, end=3, via=[{}])]
@@ -137,10 +138,10 @@ class ContactTests(unittest.TestCase):
         self.assertEqual(measurement['fit'], {'height': 800, 'position': [0, 0], 'residual_px': [0, 0]})
         self.assertEqual(self.plan(request), plan)
         self.assertEqual(request.call_count, 2)
-        self.assets[1] = self.asset('room', 'room', png('yellow'))
+        self.assets[2] = self.asset('room', 'room', png('yellow'))
         self.plan(request)
         self.assertEqual(request.call_count, 3)
-        (self.root / self.assets[1]['file']).write_bytes(png('purple'))
+        (self.root / self.assets[2]['file']).write_bytes(png('purple'))
         with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
             self.plan(request)
 
@@ -152,7 +153,7 @@ class ContactTests(unittest.TestCase):
         self.saved['composition'] = {}
         with patch.dict(os.environ, CODEX_SUPPORTS_REFERENCE_IMAGES='0'):
             self.assertIsNone(self.plan(request))
-        self.assets[1]['phase_ids'] = [2]
+        self.assets[2]['phase_ids'] = [2]
         self.assertIsNone(self.plan(request))
         request.assert_not_called()
 
@@ -249,14 +250,13 @@ class ContactTests(unittest.TestCase):
         self.build(request)
         self.assertEqual(request.call_count, 5)
 
-    def test_contact_rejections_use_storyboard_instead_of_publishing_rejected_composite(self):
+    def test_contact_rejections_fail_after_four_attempts(self):
         request = Mock(side_effect=[MEASURED] + ['{"code":"low"}', FAIL]*4)
-        self.build(request)
-        self.assertTrue((self.root / 'phase_1.html').exists())
+        with self.assertRaisesRegex(ValueError, 'Phase 1.*4 lượt.*Raise elbow 90px'):
+            self.build(request)
+        self.assertEqual(request.call_count, 9)
         self.assertTrue((self.root / 'checks/phase_1/attempt_4/contacts.json').exists())
-        report = json.loads((self.root / 'phase_1.check.json').read_text())
-        self.assertEqual(report['renderDecisions']['fallback']['kind'], 'storyboard')
-        self.assertNotIn('contactReviews', report)
+        self.assertFalse((self.root / 'phase_1.html').exists())
 
     def test_late_motion_is_reviewed_even_when_first_board_passes(self):
         self.cue.update(start=0, end=6)
@@ -281,7 +281,7 @@ class ContactTests(unittest.TestCase):
 const {reviewMotion} = require('./frontend/scripts/motion-quality.cjs');
 const assert = require('node:assert/strict');
 const check = JSON.parse(process.argv[1]);
-const frame = (t, opacity) => ({t, subjects: {[check.key]: [{key:'gif', opacity}]},
+const frame = (t, opacity) => ({t, subjects: {[check.key]: [{key:'frame', opacity}]},
   media: {[check.key]: {assetId:check.target, frame:t}}});
 const samples = [frame(0,0), frame(.03,.002), frame(.25,.6), frame(1,1)];
 assert.ok(reviewMotion(check, samples).passed);

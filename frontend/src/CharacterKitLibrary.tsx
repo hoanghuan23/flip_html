@@ -7,15 +7,15 @@ import s from './CharacterKitLibrary.module.css';
 // Frame poses before applying search filters so the same pose never changes size.
 export function framePoses(outputs: KitImage[]) {
   const sizes = new Map<string, [number, number]>();
-  for (const {framing: f, format} of outputs) {
-    if (!f || format !== 'png') continue;
+  for (const {framing: f, format, animation} of outputs) {
+    if (!f || format !== 'png' || animation) continue;
     const key = f.width + 'x' + f.height;
     const [w, h] = sizes.get(key) ?? [0, 0];
     sizes.set(key, [Math.max(w, f.bounds[2]), Math.max(h, f.bounds[3])]);
   }
   return outputs.map(output => {
     const f = output.framing;
-    if (!f || output.format !== 'png') return output;
+    if (!f || output.format !== 'png' || output.animation) return output;
     const [x, y, w, h] = f.bounds;
     const [width, height] = sizes.get(f.width + 'x' + f.height)!;
     const bounds: typeof f.bounds = [x + (w - width) / 2, y + h - height, width, height];
@@ -26,7 +26,7 @@ export function framePoses(outputs: KitImage[]) {
 const searchable = (value: string) => value.toLocaleLowerCase('vi').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 const types = [{ id: 'all', name: 'Tất cả' }, { id: 'pose', name: 'Tư thế PNG' },
-  { id: 'motion', name: 'Chuyển động GIF' }] as const;
+  { id: 'motion', name: 'Chuyển động' }] as const;
 
 export default function CharacterKitLibrary({ characters, loading, failed, renderCard }: {
   characters: KitImage[]; loading: boolean; failed: boolean; renderCard: (kit: KitImage) => ReactNode;
@@ -43,7 +43,7 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
   const terms = searchable(query).trim().split(/\s+/).filter(Boolean);
   const visible = groups.filter(group => selected === 'all' || group.kit.id === selected)
     .map(group => ({ ...group, outputs: group.outputs.filter(output =>
-      (type === 'all' || (output.format === 'gif' ? 'motion' : 'pose') === type)
+      (type === 'all' || (output.animation ? 'motion' : 'pose') === type)
       && terms.every(term => searchable(`${group.kit.name} ${output.name}`).includes(term))) }))
     .filter(group => group.outputs.length);
 
@@ -78,12 +78,12 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
     {visible.map(group => <section key={group.kit.id} className={s.character} data-character-id={group.kit.id}
       aria-label={`Kit nhân vật ${group.kit.name}`}>
       <div className={s.characterHeading}>
-        <img src={(group.outputs.find(output => output.format !== 'gif') || group.outputs[0]).imageUrl}
+        <img src={(group.outputs.find(output => !output.animation) || group.outputs[0]).imageUrl}
           alt="" aria-hidden="true" loading="lazy" />
         <div><h5>{group.kit.name}</h5><p>{group.outputs.length} kit</p></div>
       </div>
       {types.filter(item => item.id !== 'all').map(item => {
-        const outputs = group.outputs.filter(output => (output.format === 'gif' ? 'motion' : 'pose') === item.id);
+        const outputs = group.outputs.filter(output => (output.animation ? 'motion' : 'pose') === item.id);
         return outputs.length > 0 && <section key={item.id} className={s.outputType} data-kit-type={item.id}
           aria-label={`${item.name} của ${group.kit.name}`}>
           <h6>{item.name} <span>{outputs.length}</span></h6>

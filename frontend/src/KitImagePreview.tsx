@@ -1,8 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import type { KitAnimation } from './characterKitApi';
+import KitFrameImage from './KitFrameImage';
 import k from './CharacterKitPanel.module.css';
 
-export default function KitImagePreview({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export default function KitImagePreview({ src, alt, animation, onClose }: {
+  src: string; alt: string; animation?: KitAnimation; onClose: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current!;
@@ -22,6 +26,6 @@ export default function KitImagePreview({ src, alt, onClose }: { src: string; al
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
     }}>
     <button type="button" className={k.previewClose} aria-label="Đóng ảnh" onClick={onClose}><X size={20} /></button>
-    <img className={k.previewImage} src={src} alt={alt} />
+    <KitFrameImage className={k.previewImage} src={src} alt={alt} animation={animation} />
   </dialog>;
 }

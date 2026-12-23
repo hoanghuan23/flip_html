@@ -4,7 +4,6 @@ import {
   ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {gifAnimation} from '../motion-canvas/runtime/gif.ts';
 import land from './data/land-path.js';
 
 const width = 1920;
@@ -242,11 +241,10 @@ export function mount(setup, config) {
     function show(cueID, elapsed = 0, length = 0) {
       const cue = loaded.cues[cueID];
       if (!cue) throw Error('Không có động tác đã duyệt: ' + cueID);
-      const animated = cue.gif && gifAnimation(config.assets[cue.gif]);
-      const durations = animated ? animated.durations : cue.durations;
+      const {durations} = cue;
       const index = frameNumber(durations, elapsed, length, cue.loop);
       if (state.frame === index && state.cue === cueID) return;
-      pixels = animated ? animated.frames[index] : assets.get(cue.frames[index]);
+      pixels = assets.get(cue.frames[index]);
       canvas.width = pixels.width;
       canvas.height = pixels.height;
       canvas.getContext('2d').drawImage(pixels, 0, 0);
@@ -347,8 +345,7 @@ export function mount(setup, config) {
   const ready = async () => {
     await Promise.all([
       document.fonts.load('650 42px Inter'), document.fonts.load('650 42px Inter', 'ăếộĐ'),
-      ...Object.entries(config.assets).filter(([, src]) => !src.startsWith('data:image/gif;'))
-        .map(async ([id, src]) => assets.set(id, await loadImage(src))),
+      ...Object.entries(config.assets).map(async ([id, src]) => assets.set(id, await loadImage(src))),
       ...config.overlays.filter(row => row.src).map(async row => overlays.set(row.src, await loadImage(row.src))),
       ...Object.entries(config.models).map(async ([id, contents]) => {
         const bytes = Uint8Array.from(atob(contents), char => char.charCodeAt(0));

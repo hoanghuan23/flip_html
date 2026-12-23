@@ -156,13 +156,6 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     for (const cue of Object.values(definition.cues)) {
       if (!['pose','motion'].includes(cue.kind) || !Array.isArray(cue.durations) || !cue.durations.length ||
           cue.durations.some(ms=>!Number.isFinite(ms)||ms<=0)) throw Error('Invalid character media cue');
-      if (cue.gif) {
-        if (cue.kind !== 'motion' || typeof assets[cue.gif] !== 'string' ||
-            !/^data:image\/gif;base64,[A-Za-z0-9+/]+=*$/.test(assets[cue.gif])) throw Error('Missing trusted character GIF');
-        used.add(cue.gif);
-        continue;
-      }
-      // Existing saved previews may still contain PNG frame sequences.
       if (!Array.isArray(cue.frames) || !cue.frames.length || cue.frames.length !== cue.durations.length)
         throw Error('Invalid character media frames');
       for (const id of cue.frames) {
@@ -173,7 +166,7 @@ export async function compileScene({code, duration, output, assets = {}, overlay
   }
   const images = Object.fromEntries([...used].map(id => [id, assets[id]]));
   for (const src of [...Object.values(images), ...overlays.filter(o => o.src).map(o => o.src)]) {
-    if (typeof src !== 'string' || !/^data:image\/(?:png|gif|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) throw Error('Invalid trusted image');
+    if (typeof src !== 'string' || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) throw Error('Invalid trusted image');
   }
   if (!Number.isFinite(duration) || duration <= 0 || duration > 120) throw Error('Invalid phase duration');
   const work = await fs.mkdtemp(path.join(here, '.work/scene-'));
@@ -187,7 +180,6 @@ export async function compileScene({code, duration, output, assets = {}, overlay
       + 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
       + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');
     await fs.copyFile(path.join(here,'../runtime/media.tsx'), mediaPath);
-    await fs.copyFile(path.join(here,'../runtime/gif.ts'), path.join(work, 'gif.ts'));
     await fs.writeFile(mediaDataPath, 'export {images, decoded} from "./assets";\n'
       + 'export const definitions: Record<string,any> = '+safeJSON(selectedMedia)+';\n'
       + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');

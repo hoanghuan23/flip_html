@@ -279,13 +279,12 @@ No stretching. Report guidance in Vietnamese. Return JSON only.
 """
 
 
-def _measure(output, folder, phase, cue, actor, supports, request, rules, fit_ids=()):
-    with _read(output, actor) as image:
-        size = image.size
-        count = image.n_frames
-        tiles = []
-        for n in sorted({0, count//2, count-1}):
-            image.seek(n)
+def _measure(output, folder, phase, cue, frames, supports, request, rules, fit_ids=()):
+    count = len(frames)
+    tiles = []
+    for n in sorted({0, count//2, count-1}):
+        with _read(output, frames[n]) as image:
+            size = image.size
             frame = image.convert('RGBA')
             if cue.get('registration'):
                 scale, x, y = cue['registration']
@@ -377,10 +376,10 @@ def prepare(output, phase, index, assets, media, request):
             raise ValueError('Thiếu ảnh PNG tiền cảnh ' + ', '.join(sorted(missing)))
         if not supports:
             continue
-        actor = by_id[saved.get('gif') or saved['frames'][0]]
+        frames = [by_id[frame_id] for frame_id in saved['frames']]
         if 'registration' in saved:
             cue = {**cue, 'registration': saved['registration']}
-        result, images = _measure(Path(output), folder, phase, cue, actor, supports, request, rules,
+        result, images = _measure(Path(output), folder, phase, cue, frames, supports, request, rules,
                                   composition.get('shot', {}).get('fit_to_pose', []))
         measurements.append(dict(result, cueId=cue['media_id']))
         if len(attachments) < 4:
@@ -419,7 +418,7 @@ def instructions(plan):
                  'Place the exact PNG once as a sibling Img BEFORE KitMedia in the same parent. '
                  'The runtime masks only the actor using that Img transform and alpha. Polygon points '
                  'are relative to the complete PNG in 0..1000. Refine the near edges if needed. '
-                 'Never split or duplicate a GIF. Example prop with measured values: occlusions={'
+                 'Keep the KitMedia layer intact. Use the measured occlusions={'
                  + json.dumps(masks) + '}\n')
     if any(m.get('placements') for m in plan['measurements']):
         depth += ('\nFor fitToPose, use fit.height and fit.position on KitMedia and the computed '
@@ -490,7 +489,7 @@ def _review_frames(output, folder, plan, report, request, times, name):
               'where applicable. Only judge contacts active and expected to be visible at that time. '
               'For an upper-body shot the desk and framing can hide the legs; do not treat a fully '
               'hidden contact as floating. Check that the actor face and acting hands stay readable '
-              'and that a separate monitor does not block them. For a complete kit GIF give only '
+              'and that a separate monitor does not block them. For a complete kit character give only '
               'whole-node placement, uniform scale, framing or mask corrections; do not suggest '
               'moving or extending individual painted limbs. Allow intentional motion, '
               'perspective, and foot lift during a gait. '

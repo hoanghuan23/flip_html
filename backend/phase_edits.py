@@ -71,8 +71,8 @@ def validate_edit_source(output, snapshot):
     from png_assets import embedded_assets
     from character_media import load_media
     assets = engine.load_assets(output)
-    embedded_assets(output, assets)
     load_media(output, script, assets)
+    embedded_assets(output, assets)
     for index, (phase, row) in enumerate(zip(phases, published), 1):
         if (row['id'] != str(phase['id']) or row['duration'] != phase['duration']
                 or row['name'] != phase['name']):

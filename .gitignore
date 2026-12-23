@@ -36,3 +36,5 @@ skills/templates/character_kits/
 skills/templates/.character-library.lock
 
 # docs/
+
+test/

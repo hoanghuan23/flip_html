@@ -7,6 +7,7 @@ export interface KitImage {
   outputId?: string;
   presetId?: string;
   outputs?: KitImage[];
+  animation?: KitAnimation;
   framing?: { width: number; height: number; bounds: [number, number, number, number] };
   origin?: "upload" | "reference" | "ai" | "local";
   styleId: string;
@@ -83,7 +84,6 @@ export interface KitAnimation {
   status: KitStatus;
   sprite: string;
   manifest: string;
-  gif?: string;
   loop: boolean;
   frames: { presetId: string; name: string; image: string; durationMs: number }[];
 }

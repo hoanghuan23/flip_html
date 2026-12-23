@@ -10,7 +10,7 @@ const {build} = require('esbuild');
 const ts = require('typescript');
 const frontendModules = path.resolve(dir, '../../../frontend/node_modules');
 const motionModules = path.resolve(dir, '../motion-canvas/toolchain/node_modules');
-const imagePattern = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+const imagePattern = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 const models = {impeller: 'impeller.glb'};
 const imports = new Set(('AmbientLight BoxGeometry BufferAttribute BufferGeometry CatmullRomCurve3 ' +
   'CircleGeometry Color ConeGeometry Curve CylinderGeometry DirectionalLight DoubleSide EdgesGeometry ' +
@@ -82,7 +82,15 @@ async function compile({code, duration, output, assets = {}, overlays = [], medi
   const selectedMedia = Object.fromEntries([...used.kit].map(id => [id, media[id]]));
   for (const definition of Object.values(selectedMedia)) {
     for (const cue of Object.values(definition.cues)) {
-      for (const image of cue.gif ? [cue.gif] : cue.frames) used.image.add(image);
+      if (!Array.isArray(cue.frames) || !cue.frames.length || !Array.isArray(cue.durations)
+          || cue.frames.length !== cue.durations.length || cue.durations.some(ms => !Number.isFinite(ms) || ms <= 0)) {
+        throw Error('Invalid character media frames');
+      }
+      for (const image of cue.frames) {
+        const src = assets[image];
+        if (typeof src !== 'string' || !src.startsWith('data:image/png;base64,')) throw Error('Missing trusted character frame');
+        used.image.add(image);
+      }
     }
   }
   const selectedImages = Object.fromEntries([...used.image].map(id => [id, assets[id]]));

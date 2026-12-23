@@ -116,26 +116,28 @@ class ThreeRendererTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'exact local manifest ID'):
                 three.compile_scene(broken, 1.25, Path(temporary))
 
-    def test_character_gif_follows_scene_time(self):
+    def test_character_png_frames_follow_scene_time(self):
         frames = [Image.new('RGB', (36, 46), '#134052') for _ in range(2)]
+        assets = {}
         for index, frame in enumerate(frames):
             paint = ImageDraw.Draw(frame)
             paint.ellipse((6, 5, 31, 27), fill='#eca756')
             paint.line((20, 26, 4+23*index, 36), fill='white', width=7)
-        output = io.BytesIO()
-        frames[0].save(output, format='GIF', save_all=True, append_images=frames[1:], duration=[200, 200], loop=0)
-        gif = 'data:image/gif;base64,' + base64.b64encode(output.getvalue()).decode()
+            output = io.BytesIO()
+            frame.save(output, format='PNG')
+            assets[str(index)] = 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode()
         media = {'actor': {'assetId': 'actor', 'kitId': 'fixture',
-                           'cues': {'wave': {'kind': 'motion', 'gif': 'gesture', 'durations': [200, 200]}}}}
+                           'cues': {'wave': {'kind': 'motion', 'frames': list(assets),
+                                             'durations': [200, 200], 'loop': True}}}}
         code = '''export default stage => {
           const kit = stage.kit("actor", 2.6);
           stage.scene.add(stage.subject("actor", kit.root));
           return t => { kit.show("wave", t, 1.25); };
         };'''
-        phase = {'name': 'Kit GIF', 'duration': 1.25}
+        phase = {'name': 'Kit motion', 'duration': 1.25}
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
-            compiled = three.compile_scene(code, 1.25, folder, assets={'gesture': gif}, media=media)
+            compiled = three.compile_scene(code, 1.25, folder, assets=assets, media=media)
             page = three.scene_page(phase, compiled['bundle'], '0' * 64)
             report = three.check_page(page, phase, folder, motion=[{
                 'action': 1, 'key': 'subject:actor', 'target': 'actor', 'start': 0, 'end': 1.25,

@@ -11,26 +11,31 @@ def artwork_framing(path):
     return _framing(str(path), stat.st_mtime_ns, stat.st_size)
 
 
+def motion_framing(paths):
+    frames = [artwork_framing(path) for path in paths]
+    x = min(frame['bounds'][0] for frame in frames)
+    y = min(frame['bounds'][1] for frame in frames)
+    right = max(left + width for left, _, width, _ in (f['bounds'] for f in frames))
+    bottom = max(top + height for _, top, _, height in (f['bounds'] for f in frames))
+    return {**frames[0], 'bounds': [x, y, right - x, bottom - y]}
+
+
 @lru_cache(maxsize=256)
 def _framing(path, modified, size):
-    bounds = None
     with Image.open(path) as image:
         width, height = image.size
-        # One union for the entire action keeps its scale and movement stable.
-        for index in range(getattr(image, 'n_frames', 1)):
-            image.seek(index)
-            alpha = image.convert('RGBA').getchannel('A').point(lambda value: 255 if value >= 128 else 0)
-            box = alpha.getbbox()
-            if box:
-                bounds = box if bounds is None else (min(bounds[0], box[0]), min(bounds[1], box[1]),
-                                                     max(bounds[2], box[2]), max(bounds[3], box[3]))
+        bounds = _alpha(image).getbbox()
     x, y, right, bottom = bounds or (0, 0, width, height)
     return {'width': width, 'height': height, 'bounds': [x, y, right - x, bottom - y]}
 
 
+def _alpha(image):
+    return image.convert('RGBA').getchannel('A').point(lambda a: 255 if a >= 128 else 0)
+
+
 def _footprint(image):
     """Use the feet of a full-body seated drawing, never its changing head height."""
-    alpha = image.convert('RGBA').getchannel('A').point(lambda a: 255 if a >= 128 else 0)
+    alpha = _alpha(image)
     box = alpha.getbbox()
     if not box or box[3] - box[1] < image.height * .45:
         return None
@@ -44,7 +49,7 @@ def _footprint(image):
 
 
 def align_seated_media(script, shots, definitions, rows, output):
-    """Register comparable seated drawings once per cue, leaving the source GIF intact."""
+    """Register comparable seated drawings once per cue."""
     paths = {r['id']: output / r['file'] for r in rows}
     anchors = {}
     for phase in script['phases']:
@@ -61,28 +66,21 @@ def align_seated_media(script, shots, definitions, rows, output):
             saved = definitions[cue['assetId']]['cues'][cue['media_id']]
             if not supports or saved.get('composition', {}).get('fixed_layer'):
                 continue
-            path = paths[saved.get('gif') or saved['frames'][0]]
-            with Image.open(path) as image:
-                w, h = image.size
-                if h < 100:
-                    continue
-                feet = _footprint(image)
-                if not feet:
-                    continue
-                x, y, span = feet
-                bounds = []
-                stable = True
-                for index in range(getattr(image, 'n_frames', 1)):
-                    image.seek(index)
-                    current = _footprint(image)
-                    if (not current or abs(current[0] - x) > .03*w
-                            or abs(current[1] - y) > .025*h or abs(current[2] - span) > .18*span):
-                        stable = False
+            bounds, feet = [], None
+            for frame in saved['frames']:
+                with Image.open(paths[frame]) as image:
+                    w, h = image.size
+                    current = _footprint(image) if h >= 100 else None
+                    if not current:
                         break
-                    bounds.append(image.convert('RGBA').getchannel('A')
-                                  .point(lambda value: 255 if value >= 128 else 0).getbbox())
-                if not stable:
-                    continue
+                    feet = feet or current
+                    x, y, span = feet
+                    if (abs(current[0] - x) > .03*w or abs(current[1] - y) > .025*h
+                            or abs(current[2] - span) > .18*span):
+                        break
+                    bounds.append(_alpha(image).getbbox())
+            if not bounds or len(bounds) != len(saved['frames']):
+                continue
             key = (shots[phase['id']], cue['assetId'], cue['view'], w, h)
             if key not in anchors:
                 anchors[key] = (supports, feet)

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ImagePlus, Sparkles } from 'lucide-react';
-import { chatKit, getKit, isKitWorking, resumeKit, type KitDetail, type KitImage } from './characterKitApi';
+import { chatKit, getKit, isKitWorking, resumeKit, type KitAnimation, type KitDetail, type KitImage } from './characterKitApi';
 import ImagePreview from './KitImagePreview';
+import KitFrameImage from './KitFrameImage';
 import k from './CharacterKitPanel.module.css';
 
 const suggestions = ['Nhân vật cười mỉm, hai tay buông, góc nhìn chính diện', 'Tạo chuyển động chạy sang phải', 'Nhân vật nhìn từ phía sau'];
@@ -22,7 +23,7 @@ export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uplo
   const [refresh, setRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState('');
-  const [preview, setPreview] = useState<{ src: string; alt: string }>();
+  const [preview, setPreview] = useState<{ src: string; alt: string; animation?: KitAnimation }>();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
@@ -104,9 +105,9 @@ export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uplo
       </div>}
       {detail?.chat.map(message => <div key={message.id} className={message.role === 'user' ? k.userMessage : k.assistantMessage}>
         <div className={message.role === 'user' ? k.userBubble : k.assistantBubble}>
-          {message.image ? <button type="button" className={k.previewTrigger} aria-label={`Xem lớn ${message.animation ? 'GIF' : 'ảnh'} ${message.text || ''}`.trim()}
-            onClick={() => setPreview({ src: message.image!, alt: message.text || 'Ảnh kết quả' })}>
-            <img className={k.resultImage} src={message.image} alt={message.text} />
+          {message.image ? <button type="button" className={k.previewTrigger} aria-label={`Xem lớn ${message.animation ? 'chuyển động' : 'ảnh'} ${message.text || ''}`.trim()}
+            onClick={() => setPreview({ src: message.image!, alt: message.text || 'Ảnh kết quả', animation: message.animation })}>
+            <KitFrameImage className={k.resultImage} src={message.image} alt={message.text} animation={message.animation} />
           </button> : <>
             <p>{message.text}</p>
             {message.status && <span className={k.badge}>{statusLabels[message.status] || ''}</span>}
@@ -119,7 +120,7 @@ export default function CharacterKitChat({ styleId, kit, onSaved, onUpload, uplo
         }}>{suggestion}</button>)}
       </div>}
     </div>
-    {preview && <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(undefined)} />}
+    {preview && <ImagePreview {...preview} onClose={() => setPreview(undefined)} />}
     <div className={k.composerArea}>
       {kit && !detail && !error && <p className={k.message} role="status">Đang tải nhân vật…</p>}
       {detail && working && <p className={k.message} role="status">{statusLabels[detail.status]}{detail.events.length ? ` · ${detail.events.at(-1)?.message}` : ''}</p>}

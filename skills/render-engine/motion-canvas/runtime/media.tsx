@@ -1,25 +1,15 @@
-/** Trusted PNG poses and GIF animations from a character kit. */
-import {Img, Node, NodeProps, Rect, RectProps} from '@motion-canvas/2d';
+/** Play trusted character PNGs against the scene timeline. */
+import {Img, Node, NodeProps} from '@motion-canvas/2d';
 import {ThreadGenerator, createSignal, tween} from '@motion-canvas/core';
 import {definitions, images, decoded} from '@flip/media-data';
-import {gifAnimation} from './gif';
 
 interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
-interface Cue {size?: [number, number]; kind: 'pose'|'motion'; gif?: string; frames?: string[]; durations: number[]; loop: boolean;
+interface Cue {size?: [number, number]; kind: 'pose'|'motion'; frames: string[]; durations: number[]; loop: boolean;
   registration?: [number, number, number];
   composition?: {version: number; interactions?: Interaction[]}}
 interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
 interface Occlusion {cue: string; image: string; polygon: [number, number][]}
 interface Props extends NodeProps {media: Definition; cue?: string; height?: number; occlusions?: Occlusion[]}
-
-class GifImage extends Rect {
-  constructor(props: RectProps, private readonly frame: () => HTMLCanvasElement | null) {super(props);}
-  protected draw(context: CanvasRenderingContext2D): void {
-    super.draw(context);
-    const frame = this.frame();
-    if (frame) context.drawImage(frame, -this.width() / 2, -this.height() / 2, this.width(), this.height());
-  }
-}
 
 export function characterMedia(id: string): Definition {
   const value = definitions[id];
@@ -30,7 +20,6 @@ export function characterMedia(id: string): Definition {
 export class KitMedia extends Node {
   private readonly definition: Definition;
   private readonly image: Img;
-  private readonly gifImage: GifImage;
   private readonly displayHeight: number;
   private readonly cueId = createSignal('');
   private readonly frameIndex = createSignal(0);
@@ -52,12 +41,7 @@ export class KitMedia extends Node {
     this.displayHeight = height;
     const initialCue = cue ?? Object.keys(media.cues)[0];
     this.image = new Img({key: this.key + ':frame', height, width: height, src: null});
-    this.gifImage = new GifImage({key: this.key + ':gif', height, width: height}, () => {
-      const cue = this.definition.cues[this.cueId()];
-      return cue?.gif ? gifAnimation(images[cue.gif]).frames[this.frameIndex()] : null;
-    });
     this.add(this.image);
-    this.add(this.gifImage);
     this.show(initialCue);
   }
 
@@ -66,21 +50,12 @@ export class KitMedia extends Node {
     if (!cue) throw Error('Unknown planned character cue: ' + id);
     this.cueId(id);
     this.frameIndex(0);
-    this.image.opacity(cue.gif ? 0 : 1);
-    this.gifImage.opacity(cue.gif ? 1 : 0);
     const [scale, x, y] = cue.registration ?? [1, 0, 0];
-    const frame = cue.gif ? this.gifImage : this.image;
-    frame.scale(scale);
-    frame.position([x * this.displayHeight, y * this.displayHeight]);
-    if (cue.gif) {
-      const animation = gifAnimation(images[cue.gif]);
-      this.gifImage.size([this.displayHeight * animation.width / animation.height, this.displayHeight]);
-      this.image.src('');
-    } else {
-      const [width, height] = cue.size ?? [1, 1];
-      this.image.size([this.displayHeight * width / height, this.displayHeight]);
-      this.image.src(images[cue.frames![0]]);
-    }
+    this.image.scale(scale);
+    this.image.position([x * this.displayHeight, y * this.displayHeight]);
+    const [width, height] = cue.size ?? [1, 1];
+    this.image.size([this.displayHeight * width / height, this.displayHeight]);
+    this.image.src(images[cue.frames[0]]);
   }
 
   *play(id: string, duration: number): ThreadGenerator {
@@ -88,7 +63,7 @@ export class KitMedia extends Node {
     if (!cue || cue.kind !== 'motion') throw Error('play requires a planned motion cue');
     if (!Number.isFinite(duration) || duration <= 0) throw Error('Invalid motion duration');
     this.show(id);
-    const durations = cue.gif ? gifAnimation(images[cue.gif]).durations : cue.durations;
+    const {durations} = cue;
     const total = durations.reduce((sum, value) => sum + value, 0);
     yield* tween(duration, progress => {
       const elapsed = cue.loop ? (progress * duration * 1000) % total : Math.min(progress * total, total - 1);
@@ -100,7 +75,7 @@ export class KitMedia extends Node {
       }
       if (index !== this.frameIndex()) {
         this.frameIndex(index);
-        if (!cue.gif) this.image.src(images[cue.frames![index]]);
+        this.image.src(images[cue.frames[index]]);
       }
     });
   }
@@ -151,7 +126,7 @@ export class KitMedia extends Node {
    */
   sceneOpacity(assetId: string): number {
     const cue = this.definition.cues[this.cueId()];
-    const count = cue.gif ? gifAnimation(images[cue.gif]).frames.length : cue.frames!.length;
+    const count = cue.frames.length;
     const phase = count < 2 ? 0 : this.frameIndex() / (cue.loop ? count : count - 1);
     const state = cue.composition?.interactions?.find(row => row.assetId === assetId &&
       phase >= row.start && (phase < row.end || (phase === 1 && row.end === 1)));

@@ -47,16 +47,17 @@ def grouped_shot():
 
 class ShotPipelineTests(unittest.TestCase):
     def test_motion_beats_are_relative_to_the_cue(self):
-        from backend.test_character_media import gif_bytes
         script = kit_shot()
         phase = script['phases'][0]
         phase['duration'] = 4
         phase['character_media'][0].update(kind='motion', start=1, end=3)
         phase['actions'] = [dict(target='actor', start=.9, end=1.5, note='Lift'),
                             dict(target='actor', start=2, end=4, note='Lower')]
-        (self.public / 'move.gif').write_bytes(gif_bytes())
+        for i, color in enumerate(('red', 'blue')):
+            (self.public / f'move{i}.png').write_bytes(png(color))
         with patch('character_media._generate', return_value=dict(status='review_passed',
-                   kind='motion', gif='move.gif', description='Stretch')) as generate:
+                   kind='motion', frames=[{'image': f'move{i}.png'} for i in range(2)],
+                   description='Stretch')) as generate:
             prepare_media(script, self.context, self.output)
         self.assertEqual(generate.call_args.args[2]['performance'], {
             'duration': 2, 'beats': [{'start': 0, 'end': .5, 'action': 'Lift'},

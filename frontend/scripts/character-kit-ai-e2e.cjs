@@ -167,28 +167,35 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     assert.deepEqual((await (await fetch(url + '/api/styles/character-cartoon/kits')).json()).kits, [], 'AI references never enter the uploaded-kit library');
     assert.equal(await page.$('[aria-label="Dựa trên"]'), null);
     await send('Tạo chuyển động nhảy một lần');
-    const gifs = '[aria-label="Hội thoại bộ kit"] img[class*="resultImage"][src$="/animation.gif"]';
-    await page.waitForSelector(gifs);
+    const motions = '[aria-label="Hội thoại bộ kit"] button[aria-label^="Xem lớn chuyển động"] img';
+    await page.waitForSelector(motions);
     await waitComposer();
     await page.waitForFunction(() => document.querySelectorAll('#phong-cach article').length === 2);
     assert.equal(await page.$eval(firstCard + ' img', node => node.src), firstImage, 'New motion preserves the earlier static result card');
     assert.ok(await page.$eval(firstCard, node => node.textContent.includes('Ảnh tĩnh')));
     detail = await (await fetch(url + base)).json();
-    assert.equal(detail.kit.format, 'gif');
-    assert.equal(await page.$eval(referenceSelector, node => node.src), referenceUrl, 'GIF output does not replace the uploaded reference bubble');
+    assert.equal(detail.kit.format, 'png');
+    assert.equal(await page.$eval(referenceSelector, node => node.src), referenceUrl, 'Motion output does not replace the uploaded reference bubble');
     assert.deepEqual(Buffer.from(await (await fetch(referenceUrl)).arrayBuffer()), originalReference, 'Source bytes stay unchanged after generation');
-    assert.equal(detail.chat.at(-1).animation, null);
-    const gifResponse = await fetch(url + detail.chat.at(-1).image);
-    assert.equal(gifResponse.headers.get('content-type'), 'image/gif');
-    assert.ok(Buffer.from(await gifResponse.arrayBuffer()).subarray(0, 6).equals(Buffer.from('GIF89a')));
-    assert.ok(await page.$eval(gifs, node => node.complete && node.naturalWidth === 768));
-    assert.equal(await page.$eval(gifs, node => node.parentElement.children.length), 1,
-      await page.$eval(gifs, node => node.parentElement.outerHTML));
+    const animation = detail.chat.at(-1).animation;
+    assert.ok(animation.frames.length > 1);
+    assert.equal(detail.chat.at(-1).image, animation.frames[0].image);
+    const frameResponse = await fetch(url + animation.frames[0].image);
+    assert.equal(frameResponse.headers.get('content-type'), 'image/png');
+    assert.ok(Buffer.from(await frameResponse.arrayBuffer()).subarray(0, 8)
+      .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
+    await page.$eval(motions, node => node.scrollIntoView({block: 'nearest'}));
+    const firstFrame = await page.$eval(motions, node => node.src);
+    await page.waitForFunction((selector, src) => {
+      const frame = document.querySelector(selector);
+      return frame.src !== src && frame.complete && frame.naturalWidth === 768;
+    }, {}, motions, firstFrame);
+    assert.equal(await page.$eval(motions, node => node.parentElement.children.length), 1);
     await send('Tạo chuyển động chạy sang phải');
-    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, gifs);
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, motions);
     await waitComposer();
     await page.waitForFunction(() => document.querySelectorAll('#phong-cach article').length === 3);
-    assert.equal(await page.$$eval('#phong-cach article img[src$="/animation.gif"]', nodes => nodes.length), 2, 'Each action has its own GIF card');
+    assert.equal(await page.$$eval('#phong-cach [data-kit-type="motion"] article', nodes => nodes.length), 2, 'Each action has its own card');
     const libraryOutputs = (await (await fetch(url + '/api/styles/character-cartoon/kits?origin=ai')).json()).kits[0].outputs;
     for (const output of libraryOutputs) {
       const selector = `#phong-cach article[data-output-id="${output.outputId}"] img`;
@@ -204,11 +211,10 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
       assert.ok(Math.abs(framed.heightRatio - .9) < .02, 'Static and animated artwork use the same visible thumbnail height');
       assert.ok(Math.abs(framed.centerX) < 1 && Math.abs(framed.centerY) < 1, 'Visible artwork is centered, including transparent margins');
     }
-    assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] button', nodes => nodes.length), 0, 'GIF results have no frame playback controls');
     assert.ok(await page.$eval('#phong-cach', node => !node.textContent.includes('Bộ hành động đã lưu')));
     await page.reload({waitUntil: 'networkidle0'});
     await waitComposer();
-    assert.equal(await page.$$eval(gifs, nodes => nodes.length), 2, 'GIF history survives reload');
+    assert.equal(await page.$$eval(motions, nodes => nodes.length), 2, 'Motion history survives reload');
     assert.equal(await page.$eval(referenceSelector, node => node.src), referenceUrl, 'Reload restores the original uploaded reference');
     assert.equal(await selectedId(), selected);
     assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] > div', nodes => nodes.filter(node => node.textContent.includes('Tạo chuyển động chạy sang phải')).length), 1);
@@ -283,11 +289,11 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await clickText('chihiro (1)', characterFilters);
     assert.equal(await page.$$eval('#phong-cach article', nodes => nodes.length), 1);
     assert.equal(await page.$(firstGroup), null, 'Selecting a character hides other character groups');
-    await clickText('Chuyển động GIF', typeFilters);
+    await clickText('Chuyển động', typeFilters);
     assert.equal(await page.$$eval('#phong-cach article', nodes => nodes.length), 0);
     await clickText('Xóa bộ lọc', '[aria-label="Thư viện kit nhân vật"]');
     assert.equal(await page.$$eval('#phong-cach article', nodes => nodes.length), 6);
-    await clickText('Chuyển động GIF', typeFilters);
+    await clickText('Chuyển động', typeFilters);
     assert.equal(await page.$$eval('#phong-cach article', nodes => nodes.length), 2);
     assert.equal(await page.$(secondGroup), null, 'Motion filter excludes characters without animations');
     await page.type('[aria-label="Tìm kit nhân vật"]', 'chay');
@@ -306,7 +312,8 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await (await page.$('[aria-label="Thư viện kit nhân vật"]')).screenshot({path: path.join(temporary, 'character-library-mobile.png')});
     const config = await (await fetch(url + detail.configUrl)).json();
     assert.equal(Object.keys(config.animations).length, 2);
-    assert.ok(Object.values(config.animations).every(animation => animation.description && animation.gif.endsWith('/animation.gif')));
+    assert.ok(Object.values(config.animations).every(animation => animation.description && animation.frames.length > 1
+      && animation.frames.every(frame => frame.image.endsWith('.png') && frame.durationMs > 0)));
     assert.ok(fs.existsSync(path.join(temporary, 'templates/style_kits/character-cartoon/index.json')));
     const secondPublished = path.join(temporary, 'templates/style_kits/character-cartoon', secondJob.kit.id);
     assert.ok(path.relative(temporary, secondPublished) && !path.relative(temporary, secondPublished).startsWith('..'));
@@ -333,7 +340,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     assert.equal(await page.$$eval('[aria-label="Hội thoại bộ kit"] img', nodes => nodes.length), 0,
       'Deleting history clears the open conversation');
     assert.deepEqual(errors, []);
-    console.log('Character kit AI E2E passed: character groups, PNG/GIF sections, character/type/search filters, immutable reference, per-output editing, reload, retry, style isolation, mobile. Artifacts: ' + temporary);
+    console.log('Character kit AI E2E passed: character groups, pose and motion sections, character/type/search filters, immutable reference, per-output editing, reload, retry, style isolation, mobile. Artifacts: ' + temporary);
   } catch (error) {
     if (page) await page.screenshot({path: path.join(temporary, 'failure.png')}).catch(() => {});
     throw Error(error.stack + '\nBackend: ' + logs + '\nArtifacts: ' + temporary);

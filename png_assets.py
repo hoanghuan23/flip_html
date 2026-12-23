@@ -793,23 +793,18 @@ class PNGAssetLibrary:
 
 
 def embedded_assets(output, metadata):
-    """Only verified PNG/GIF bytes reach the compiler; no URLs from scene code."""
+    """Only verified static PNG bytes reach the compiler."""
     root = Path(output).resolve()
     result = {}
     for row in metadata:
         path = (root / row['file']).resolve()
-        is_gif = row.get('role') == 'kit_media_gif' and path.suffix == '.gif'
-        if not path.is_relative_to(root / 'assets') or (path.suffix != '.png' and not is_gif):
+        if not path.is_relative_to(root / 'assets') or path.suffix != '.png':
             raise ValueError('Đường dẫn PNG không hợp lệ.')
         data = path.read_bytes()
-        if is_gif:
-            from backend.character_kit_gif import validate_motion_gif
-            validate_motion_gif(data)
-        else:
-            validate_png(data)
+        validate_png(data)
         if hashlib.sha256(data).hexdigest() != row['sha256']:
-            raise ValueError(('GIF' if is_gif else 'PNG') + ' đã thay đổi sau khi dựng cảnh.')
-        result[row['id']] = ('data:image/gif;base64,' if is_gif else 'data:image/png;base64,') + base64.b64encode(data).decode('ascii')
+            raise ValueError('PNG đã thay đổi sau khi dựng cảnh.')
+        result[row['id']] = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
     return result
 
 

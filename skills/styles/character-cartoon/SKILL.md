@@ -104,7 +104,7 @@ consistent character identity, professional digital illustration.
 
 ## Motion Canvas animation adaptation
 
-Use complete reviewed PNG poses and GIF actions through KitMedia for characters
+Use complete reviewed PNG poses and motion frames through KitMedia for characters
 named with @. Keep their original identity, clothing and expressions. Other
 characters may use transparent sprites for still portraits or expression changes;
 physical actions use connected geometry.

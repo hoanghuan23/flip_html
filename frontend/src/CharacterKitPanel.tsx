@@ -290,7 +290,8 @@ export default function CharacterKitPanel() {
         ? activeKit?.id === kit.id && (selectedOutput ? selectedOutput === kit.outputId : activeKit?.imageUrl === kit.imageUrl)
         : activeKit?.id === kit.id}
         disabled={busy} onClick={() => { selectKit(kit.id, kit.outputId); setMode("ai"); }}>{mode === "ai" ? "Mở bộ kit" : "Dùng làm ảnh tham chiếu"}</button>
-      <p>{kit.outputId ? kit.format === "gif" ? "GIF chuyển động · " : "Ảnh tĩnh · " : ""}{kit.format.toUpperCase()} · {Math.max(1, Math.round(kit.size / 1024))} KB</p>
+      <p>{kit.animation ? `${kit.animation.frames.length} khung PNG`
+        : `${kit.outputId ? "Ảnh tĩnh · " : ""}${kit.format.toUpperCase()}`} · {Math.max(1, Math.round(kit.size / 1024))} KB</p>
     </article>
   );
 
@@ -393,7 +394,8 @@ export default function CharacterKitPanel() {
         {!loading && !loadFailed && !kits.length && <p className={k.message}>Chưa có ảnh trong bộ kit. Tải ảnh lên để bắt đầu.</p>}
         <div className={k.grid}>{kits.map(renderCard)}</div>
       </>}
-      {preview && <KitImagePreview src={preview.imageUrl} alt={preview.name} onClose={() => setPreview(undefined)} />}
+      {preview && <KitImagePreview src={preview.imageUrl} alt={preview.name} animation={preview.animation}
+        onClose={() => setPreview(undefined)} />}
     </section>
   );
 }

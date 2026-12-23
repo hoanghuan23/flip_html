@@ -114,16 +114,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/previews/' + snapshot['id'] + '/index.html').status_code, 200)
         self.assertEqual(self.export(snapshot).status_code, 202)
 
-    def test_preview_serves_character_gif_with_its_original_bytes_and_mime_type(self):
-        from backend.test_character_media import gif_bytes
+    def test_preview_serves_character_png_with_its_original_bytes_and_mime_type(self):
+        from backend.test_character_media import png
         snapshot = self.preview()
-        path = self.root / 'previews' / snapshot['id'] / 'assets/characters/media/run.gif'
+        path = self.root / 'previews' / snapshot['id'] / 'assets/characters/media/run.png'
         path.parent.mkdir(parents=True)
-        raw = gif_bytes()
+        raw = png('red')
         path.write_bytes(raw)
-        response = self.client.get('/api/previews/' + snapshot['id'] + '/assets/characters/media/run.gif')
+        response = self.client.get('/api/previews/' + snapshot['id'] + '/assets/characters/media/run.png')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers['content-type'], 'image/gif')
+        self.assertEqual(response.headers['content-type'], 'image/png')
         self.assertEqual(response.content, raw)
 
     def test_partial_preview_serves_only_published_phases_and_cannot_export(self):

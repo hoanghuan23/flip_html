@@ -296,7 +296,7 @@ def install_style_kit_routes(app, templates):
 
     @app.get('/api/styles/{style_id}/kits/{kit_id}/files/{relative:path}', tags=[CHARACTER_KITS],
              summary='Mở một tệp kết quả của bộ kit',
-             description='Dùng URL từ chi tiết bộ kit để mở tệp được trả về, ví dụ ảnh tư thế hoặc GIF chuyển động.')
+             description='Dùng URL từ chi tiết bộ kit để mở ảnh tư thế, khung PNG hoặc cấu hình chuyển động.')
     def kit_file(style_id: str, kit_id: str, relative: str):
         def serve():
             path = studio(style_id, kit_id).file(style_id, kit_id, relative)
@@ -310,7 +310,7 @@ def install_style_kit_routes(app, templates):
         def image():
             metadata, item = read_item(style_id, kit_id)
             extension = item['format']
-            media_type = {**MIME, 'svg': 'image/svg+xml', 'gif': 'image/gif'}.get(extension)
+            media_type = {**MIME, 'svg': 'image/svg+xml'}.get(extension)
             if media_type is None:
                 raise FileNotFoundError
             if item.get('origin') == 'ai':

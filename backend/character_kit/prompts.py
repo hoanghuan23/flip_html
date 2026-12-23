@@ -777,8 +777,8 @@ def composition_prompt(composition):
                 + json.dumps(composition, ensure_ascii=False))
     if composition.get('static_composite'):
         return ('\nSTATIC FOREGROUND COMPOSITE (overrides generic isolated-character, no-floor '
-                'and prop-separation instructions): Generate exactly ONE still PNG, not frames '
-                'or a GIF. Draw the complete original character together with ALL included_assets '
+                'and prop-separation instructions): Generate exactly ONE still PNG. '
+                'Draw the complete original character together with ALL included_assets '
                 'as one coherent fixed arrangement. actor ownership here means painted in this '
                 'PNG, not held or carried: tables, umbrellas and supports stand independently. '
                 'Keep natural body/support contact and object-on-table contact. Small support '

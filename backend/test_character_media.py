@@ -23,14 +23,6 @@ def png(color):
     return stream.getvalue()
 
 
-def gif_bytes(colors=('red', 'blue'), durations=(100, 100)):
-    stream = io.BytesIO()
-    frames = [Image.open(io.BytesIO(png(color))).convert('RGBA') for color in colors]
-    frames[0].save(stream, format='GIF', save_all=True, append_images=frames[1:],
-                   duration=list(durations), disposal=2, transparency=0, loop=0, optimize=False)
-    return stream.getvalue()
-
-
 class CharacterMediaTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -195,70 +187,37 @@ class CharacterMediaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Có nhiều nhân vật'):
             mentions('@gấu nâu chạy', self.style, self.root / 'templates')
 
-    def test_legacy_reviewed_frames_are_encoded_once_and_snapshotted_as_one_gif(self):
-        folder = self.public / 'previews/animations' / ('c' * 32)
-        folder.mkdir(parents=True)
-        for i, color in enumerate(('red', 'blue')):
-            (folder / f'{i}.png').write_bytes(png(color))
-        self.config['animations']['c' * 32] = {
-            'name': 'Chạy phải', 'kind': 'character-motion-v1', 'description': 'chạy sang phải',
-            'view': 'side_right', 'status': 'review_passed', 'loop': True,
-            'frames': [{'image': f'previews/animations/{"c" * 32}/{i}.png', 'durationMs': 100}
-                       for i in range(2)]}
-        self.save()
-        script = self.script('motion', 'chạy sang phải')
-        rows, definitions = prepare_media(script, self.context, self.output,
-                                          request=lambda _: self.fail('Unexpected AI lookup'),
-                                          templates=self.root / 'templates')
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]['role'], 'kit_media_gif')
-        cue = definitions['xeko']['cues']['p1_0']
-        self.assertEqual(cue['gif'], rows[0]['id'])
-        self.assertEqual(cue['durations'], [100, 100])
-        self.assertNotIn('frames', cue)
-        self.assertFalse(list((self.output / 'assets/characters/media').glob('*.png')))
-        self.assertTrue((self.output / 'character_media.json').is_file())
-
-    def test_existing_gif_is_used_byte_for_byte_without_sprite_or_png_frames(self):
+    def test_reviewed_png_frames_are_snapshotted_with_their_original_timing(self):
         from png_assets import embedded_assets
-        raw = gif_bytes(durations=(80, 220))
         folder = self.public / 'previews'
         folder.mkdir()
-        (folder / 'existing.gif').write_bytes(raw)
+        originals = [png('red'), png('blue')]
+        for i, raw in enumerate(originals):
+            (folder / f'run{i}.png').write_bytes(raw)
         self.config['animations']['run'] = {
             'description': 'chạy sang phải', 'view': 'side_right', 'status': 'review_passed',
-            'loop': True, 'gif': 'previews/existing.gif', 'frames': []}
+            'loop': True, 'frames': [{'image': f'previews/run{i}.png', 'durationMs': ms}
+                                     for i, ms in enumerate((83, 217))]}
         self.save()
         script = self.script('motion', 'chạy sang phải')
-        with patch('character_media._generate', side_effect=AssertionError('No generation')):
-            rows, media = prepare_media(script, self.context, self.output,
-                templates=self.root / 'templates', request=lambda _: self.fail('Unexpected AI lookup'))
-        self.assertEqual(len(rows), 1)
-        row = rows[0]
-        self.assertEqual((self.output / row['file']).read_bytes(), raw)
-        self.assertEqual(media['xeko']['cues']['p1_0']['durations'], [80, 220])
+        rows, media = prepare_media(script, self.context, self.output,
+            templates=self.root / 'templates', request=lambda _: self.fail('Unexpected AI lookup'))
+        self.assertEqual([row['role'] for row in rows], ['kit_media_frame', 'kit_media_frame'])
+        cue = media['xeko']['cues']['p1_0']
+        self.assertEqual(cue['frames'], [row['id'] for row in rows])
+        self.assertEqual(cue['durations'], [83, 217])
+        self.assertEqual(cue['size'], [32, 32])
         self.assertEqual(load_media(self.output, script, rows), media)
-        encoded = embedded_assets(self.output, rows)[row['id']]
-        self.assertEqual(encoded, 'data:image/gif;base64,' + base64.b64encode(raw).decode())
-        (self.output / row['file']).write_bytes(gif_bytes())
+        encoded = embedded_assets(self.output, rows)
+        for row, raw in zip(rows, originals):
+            self.assertEqual((self.output / row['file']).read_bytes(), raw)
+            self.assertEqual(encoded[row['id']], 'data:image/png;base64,' + base64.b64encode(raw).decode())
+        self.assertFalse(list(self.output.rglob('*.gif')))
+        (self.output / rows[-1]['file']).write_bytes(png('green'))
         with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
             load_media(self.output, script, rows)
         with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
             embedded_assets(self.output, rows)
-
-    def test_adjacent_pose_receives_last_gif_frame_as_continuity_reference(self):
-        from character_media import _continuity_reference
-        import hashlib
-        raw = gif_bytes()
-        path = self.output / 'motion.gif'
-        path.write_bytes(raw)
-        reference = _continuity_reference(self.output, {
-            'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest()})
-        with Image.open(path) as gif, Image.open(reference['path']) as still:
-            gif.seek(gif.n_frames - 1)
-            self.assertEqual(still.convert('RGBA').tobytes(), gif.convert('RGBA').tobytes())
-        self.assertEqual(reference['sha256'], hashlib.sha256(Path(reference['path']).read_bytes()).hexdigest())
-        self.assertFalse(list((self.output / 'assets').rglob('*.png')))
 
     def test_loading_media_restores_cue_ids_for_each_phase_prompt(self):
         from copy import deepcopy
@@ -351,10 +310,10 @@ class CharacterMediaTests(unittest.TestCase):
                         templates=self.root / 'templates', request=choose)
                 generate.assert_not_called()
                 self.assertEqual(len(prompts), 3)
-                self.assertEqual(len(rows), 1)
+                self.assertEqual(len(rows), 2)
                 cues = list(definitions['xeko']['cues'].values())
                 self.assertEqual(len(cues), 3)
-                self.assertTrue(all(item['gif'] == cues[0]['gif'] for item in cues))
+                self.assertTrue(all(item['frames'] == cues[0]['frames'] for item in cues))
                 self.assertEqual(cues[2]['composition']['continuity']['instruction'], 'Vẫn chạy khi cảnh dừng.')
 
     def test_reuse_keeps_props_handoffs_posture_and_support_geometry_distinct(self):
@@ -833,7 +792,7 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertTrue((published / entry['image']).is_file())
         self.assertIn(entry['id'], json.loads((published / 'character_presets.json').read_text())['presets'])
 
-    def test_generated_motion_is_published_as_gif(self):
+    def test_generated_motion_is_published_as_png_frames(self):
         from backend.character_kit_studio import CharacterKitStudio
         from backend.test_character_kit_studio import offline_motion
         from backend.character_kit.test_pipeline import fixture_image
@@ -848,12 +807,15 @@ class CharacterMediaTests(unittest.TestCase):
         published = templates / 'character_kits' / reference.get('folder', reference['id']) / 'kit'
         self.assertEqual(entry['status'], 'review_passed')
         config = json.loads((published / 'character_presets.json').read_text())
-        gif = published / config['animations'][entry['id']]['gif']
-        self.assertTrue(gif.is_file())
-        with Image.open(gif) as opened:
-            self.assertGreater(opened.n_frames, 1)
+        animation = config['animations'][entry['id']]
+        self.assertGreater(len(animation['frames']), 1)
+        for frame in animation['frames']:
+            with Image.open(published / frame['image']) as opened:
+                self.assertEqual(opened.format, 'PNG')
+                self.assertFalse(opened.is_animated)
+        self.assertFalse(list(published.rglob('*.gif')))
 
-    def test_new_reference_pose_and_gif_count_toward_video_images_once(self):
+    def test_new_reference_pose_and_motion_count_toward_video_images_once(self):
         import plant_kurzge as planner
         from backend.character_kit_studio import CharacterKitStudio
         from backend.character_kit.pipeline import CANVAS
@@ -945,29 +907,20 @@ export default makeScene2D(function* (view) {
         report = check_page(page, phase, self.output, motion=[check])
         self.assertTrue(report['passed'], report['errors'])
 
-    def test_gif_playback_and_translation_match_decoded_pixels_at_all_export_rates(self):
-        from backend.character_kit_gif import export_motion_gif
+    def test_png_playback_and_translation_at_all_export_rates(self):
         from backend.app import chrome_available
         from motion_canvas_motion import ENGINE_ROOT, compile_scene, run_tool, scene_page
         from backend.jobs import ROOT
         from PIL import ImageDraw
         if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
             self.skipTest('Motion Canvas or Chrome is unavailable')
-        frames = []
-        for index, duration in enumerate((80, 120, 200)):
+        images = {}
+        for index in range(3):
             image = Image.new('RGBA', (32, 32))
             ImageDraw.Draw(image).rectangle((2 + 8 * index, 10, 7 + 8 * index, 20), fill='black')
-            image.save(self.root / f'{index}.png')
-            frames.append({'image': f'{index}.png', 'durationMs': duration})
-        relative = export_motion_gif(self.root, {'manifest': 'motion/animation.json', 'frames': frames})
-        images = {'run': 'data:image/gif;base64,' + base64.b64encode((self.root / relative).read_bytes()).decode()}
-        # Pillow is an independent decoder; match its full RGBA frames pixel for pixel.
-        with Image.open(self.root / relative) as gif:
-            for index in range(gif.n_frames):
-                gif.seek(index)
-                stream = io.BytesIO()
-                gif.convert('RGBA').save(stream, format='PNG')
-                images[str(index)] = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
+            stream = io.BytesIO()
+            image.save(stream, format='PNG')
+            images[str(index)] = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
         code = '''import {makeScene2D} from '@motion-canvas/2d';
 import {all,createRef,waitFor} from '@motion-canvas/core';
 import {KitMedia,characterMedia} from '@flip/media';
@@ -978,29 +931,30 @@ export default makeScene2D(function* (view) {
  yield* all(actor().play("run",1),actor().position.x(200,1));
  yield* waitFor(.1);
 });'''
-        phase = {'id': 1, 'name': 'GIF motion', 'duration': 1.2}
+        phase = {'id': 1, 'name': 'PNG motion', 'duration': 1.2}
         for loop in (True, False):
-            reports = []
-            for source in ({'gif': 'run'}, {'frames': ['0', '1', '2']}):
-                media = {'xeko': {'assetId': 'xeko', 'kitId': self.kit, 'cues': {
-                    'run': {'kind': 'motion', **source, 'durations': [80, 120, 200], 'loop': loop}}}}
-                compiled = compile_scene(code, 1.2, self.output, assets=images, media=media)
-                page = scene_page(phase, compiled['bundle'], 'gif-motion')
-                report = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
-                    'html': page, 'root': str(self.output.resolve()), 'duration': 1.2,
-                    'fpses': [24, 30, 60], 'sampleTimes': [.08, .18, .22, .3, .5, .7, 1.15],
-                    'inspectionTargets': ['subject:xeko'],
-                    'motionChecks': [{'action': 0, 'target': 'xeko', 'key': 'subject:xeko',
-                        'type': 'move', 'start': .1, 'end': 1.1, 'articulated': True, 'kit_media': True}]})
-                self.assertTrue(report['passed'], report['errors'])
-                reports.append(report)
-            for gif_sample, png_sample in zip(reports[0]['samples'], reports[1]['samples']):
-                self.assertEqual(gif_sample['hash'], png_sample['hash'],
-                                 (loop, gif_sample['t'], gif_sample['fps']))
-                self.assertEqual(gif_sample['media'], png_sample['media'])
-            roots = [next(node for node in sample['subjects']['subject:xeko'] if node['root'])['geometry']
-                     for sample in reports[0]['samples']]
-            self.assertGreater(len(set(roots)), 1, 'The whole GIF must move along the scene path')
+            media = {'xeko': {'assetId': 'xeko', 'kitId': self.kit, 'cues': {
+                'run': {'kind': 'motion', 'frames': list(images), 'size': [32, 32],
+                        'durations': [80, 120, 200], 'loop': loop}}}}
+            compiled = compile_scene(code, 1.2, self.output, assets=images, media=media)
+            page = scene_page(phase, compiled['bundle'], 'png-motion')
+            report = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
+                'html': page, 'root': str(self.output.resolve()), 'duration': 1.2,
+                'fpses': [24, 30, 60], 'sampleTimes': [.08, .24, .35, .44, .54, .85, 1.15],
+                'inspectionTargets': ['subject:xeko'],
+                'motionChecks': [{'action': 0, 'target': 'xeko', 'key': 'subject:xeko',
+                    'type': 'move', 'start': .1, 'end': 1.1, 'articulated': True, 'kit_media': True}]})
+            self.assertTrue(report['passed'], report['errors'])
+            for fps in (24, 30, 60):
+                samples = [sample for sample in report['samples'] if sample['fps'] == fps]
+                indices = [sample['media']['subject:xeko']['frame'] for sample in samples]
+                self.assertEqual(set(indices), {0, 1, 2})
+                if not loop:
+                    self.assertEqual(indices, sorted(indices))
+                    self.assertEqual(indices[-1], 2)
+                roots = [next(node for node in sample['subjects']['subject:xeko'] if node['root'])['geometry']
+                         for sample in samples]
+                self.assertGreater(len(set(roots)), 1)
 
     def test_object_ownership_gate_follows_frames_through_pickup_release_storage_and_seek(self):
         from backend.app import chrome_available
@@ -1008,13 +962,13 @@ export default makeScene2D(function* (view) {
         from backend.jobs import ROOT
         if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
             self.skipTest('Motion Canvas or Chrome is unavailable')
-        images = {'pickup': 'data:image/gif;base64,' + base64.b64encode(
-            gif_bytes(('red', 'blue', 'green', 'orange'), (100,) * 4)).decode()}
+        images = {color: 'data:image/png;base64,' + base64.b64encode(png(color)).decode()
+                  for color in ('red', 'blue', 'green', 'orange')}
         interactions = [{'assetId': 'PHONE', 'owner': owner, 'start': start, 'end': end}
                         for owner, start, end in [('scene', 0, .25), ('actor', .25, .5),
                                                    ('scene', .5, .75), ('hidden', .75, 1)]]
         media = {'xeko': {'assetId': 'xeko', 'kitId': self.kit, 'cues': {
-            'pickup': {'kind': 'motion', 'gif': 'pickup', 'durations': [100] * 4,
+            'pickup': {'kind': 'motion', 'frames': list(images), 'durations': [100] * 4,
                        'loop': False, 'composition': {'version': 2, 'interactions': interactions}}}}}
         code = '''import {makeScene2D,Rect,Txt} from '@motion-canvas/2d';
 import {createRef} from '@motion-canvas/core';
@@ -1102,7 +1056,7 @@ export default makeScene2D(function* (view) {
                 style_context=load_render_context(self.style), resume=True)
         self.assertEqual(resumed, result)
 
-    def test_preview_and_export_use_one_existing_gif_without_image_generation(self):
+    def test_preview_and_export_reuse_png_frames_without_image_generation(self):
         from backend.app import chrome_available
         from backend.test_scripts import screenplay
         from generate_kurzge import build_preview
@@ -1113,10 +1067,12 @@ export default makeScene2D(function* (view) {
             self.skipTest('Motion Canvas or Chrome is unavailable')
         folder = self.public / 'previews'
         folder.mkdir()
-        raw = gif_bytes()
-        (folder / 'run.gif').write_bytes(raw)
+        originals = [png('red'), png('blue')]
+        for index, raw in enumerate(originals):
+            (folder / f'run{index}.png').write_bytes(raw)
         self.config['animations']['run'] = {'description': 'chạy sang phải', 'view': 'side_right',
-            'status': 'review_passed', 'loop': True, 'gif': 'previews/run.gif'}
+            'status': 'review_passed', 'loop': True,
+            'frames': [{'image': f'previews/run{index}.png', 'durationMs': 100} for index in range(2)]}
         self.save()
         script = screenplay()
         script['assets'] = self.script('motion', 'chạy sang phải')['assets']
@@ -1140,9 +1096,9 @@ export default makeScene2D(function* (view) {
                 style_context=load_render_context(self.style), resume=False)
         self.assertTrue(fingerprint)
         assets = list((self.output / 'assets/characters/media').iterdir())
-        self.assertEqual(len(assets), 1)
-        self.assertEqual(assets[0].suffix, '.gif')
-        self.assertEqual(assets[0].read_bytes(), raw)
+        self.assertEqual(len(assets), 2)
+        self.assertTrue(all(path.suffix == '.png' for path in assets))
+        self.assertCountEqual([path.read_bytes() for path in assets], originals)
         preview = json.loads((self.output / 'phase_1.check.json').read_text())
         export = self.root / 'export'
         prepare_project(collect_scenes([self.output]), export, 30)
@@ -1152,7 +1108,8 @@ export default makeScene2D(function* (view) {
         self.assertTrue(report['passed'], report)
         self.assertEqual([sample['hash'] for sample in report['samples']],
                          [sample['hash'] for sample in preview['samples']])
-        self.assertEqual(next((exported / 'assets/characters/media').glob('*.gif')).read_bytes(), raw)
+        self.assertCountEqual([path.read_bytes() for path in
+                               (exported / 'assets/characters/media').glob('*.png')], originals)
 
 
 if __name__ == '__main__':
