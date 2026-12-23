@@ -125,6 +125,27 @@ class NarrationTests(unittest.TestCase):
         self.assertEqual(progress.call_args_list[0].args, ('narration', 0, 2))
         self.assertEqual(progress.call_args_list[-1].args, ('narration', 1, 2))
 
+    def test_saved_screenplay_production_notes_are_removed_before_tts(self):
+        script = screenplay()
+        phase = script['phases'][0]
+        speech = 'Xin chào và hẹn gặp lại!'
+        notes = 'Yêu cầu dựng animation\nGiữ camera cố định.'
+        contaminated = speech + '\n' + notes
+        phase.update(voiceover=contaminated, source={'voiceover': contaminated,
+                     'block': 'Cảnh 1\nLời thoại: ' + contaminated, 'animation': 'Xeko vẫy tay.'})
+        phase['actions'][0]['cue'] = 'Giữ camera cố định.'
+        output = self.root / 'output'
+        with self.engine() as factory:
+            prepare_narration(script, output, self.root / 'cache')
+            factory.return_value.infer.assert_called_once_with(text=speech, voice='Hải Đăng')
+            prepare_narration(script, output, self.root / 'cache')
+            self.assertEqual(factory.return_value.infer.call_count, 1)
+        self.assertEqual(phase['voiceover'], speech)
+        self.assertEqual(phase['source']['voiceover'], speech)
+        self.assertNotIn(notes, phase['source']['block'])
+        self.assertNotIn('cue', phase['actions'][0])
+        self.assertEqual(script['production_notes'], notes)
+
     def test_kit_cues_follow_measured_timeline_and_remain_valid_on_retry(self):
         from character_media import validate_cues
 

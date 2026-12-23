@@ -12,9 +12,15 @@ class InputRejectedError(ValueError):
 PHASE_HEADER = re.compile(
     r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
     r'(?:phase|cảnh|phần)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\r\n]*')
-DOCUMENT_AUDIO_HEADER = re.compile(
-    r'(?im)^[ \t]*(?P<level>#{1,6})[ \t]+(?:\*\*)?yêu cầu âm thanh'
-    r'(?:\*\*)?[ \t]*[:：]?(?:\*\*)?[ \t]*#*[ \t]*\r?$')
+DOCUMENT_REQUIREMENTS_HEADER = re.compile(
+    r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
+    r'(?:(?:yêu cầu|ghi chú|chỉ dẫn|lưu ý)[ \t]+'
+    r'(?:(?:dựng|tạo|thiết kế)[ \t]+)?'
+    r'(?:animation|hoạt ảnh|hoạt hình|video|hình ảnh|đồ họa|âm thanh|camera|dựng cảnh|'
+    r'kỹ thuật|sản xuất|hậu kỳ|chung)'
+    r'(?:[ \t]+(?:chung|tổng thể|toàn video))?|'
+    r'(?:animation|rendering|production|audio|visual)[ \t]+(?:requirements|instructions|notes))'
+    r'(?:\*\*)?[ \t]*(?:[:：](?:\*\*)?[^\r\n]*|#*[ \t]*\r?$)')
 
 
 def _section_labels(*labels):
@@ -29,11 +35,83 @@ SECTION = re.compile(
     r'(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
     r'(?:(?P<animation>' + _section_labels('hoạt ảnh', 'diễn biến', 'mô tả', 'hình ảnh và chuyển động') + r')'
     r'|(?P<voiceover>' + _section_labels('audio', 'thuyết minh', 'lời thuyết minh',
-                                        'lời đọc', 'lời bình', 'voiceover') + r'))'
+                                        'lời đọc', 'lời bình', 'lời thoại', 'thoại', 'lời dẫn',
+                                        'lời kể', 'voiceover', 'voice-over', 'narration', 'dialogue') + r'))'
     r'(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*')
 IMAGE_MENTION = re.compile(r'(?i)\b(?:ảnh|hình)[ \t]+(?:\d+|này|đính kèm|tham chiếu)\b')
 IMAGE_WARNING = 'Chỉ dẫn ảnh chưa được thực hiện: hệ thống chỉ phân tích văn bản, không nhận hoặc xem ảnh input.'
 UNVERIFIED_WARNING = 'Nội dung chưa được kiểm chứng bằng nguồn web; hãy kiểm tra trước khi dựng video.'
+
+
+def split_document_requirements(text):
+    """A standalone production heading starts a document instruction block."""
+    marker = DOCUMENT_REQUIREMENTS_HEADER.search(text)
+    if marker:
+        return text[:marker.start()].rstrip(), text[marker.start():].strip()
+    return text, ''
+
+
+def trailing_document_requirements(text, *, phase_level=0):
+    """Find a production block following the last scene/audio section."""
+    last_section = max((marker.start() for marker in SECTION.finditer(text)), default=-1)
+    return next((marker for marker in DOCUMENT_REQUIREMENTS_HEADER.finditer(text)
+                 if marker.start() > last_section and (not marker.group('level') or not phase_level
+                     or len(marker.group('level')) <= phase_level)), None)
+
+
+def document_footer(text):
+    header = list(PHASE_HEADER.finditer(text))
+    if header:
+        level = len(header[-1].group('level') or '')
+        text = text[header[-1].end():]
+    else:
+        level = 0
+    marker = trailing_document_requirements(text, phase_level=level)
+    return text[marker.start():].strip() if marker else ''
+
+
+def separate_voiceover_requirements(script, *, repair_timing=False):
+    """Recover explicit production notes that leaked into older or AI-written speech."""
+    notes = script.get('production_notes', '')
+    if not isinstance(notes, str):
+        notes = ''
+    for phase in script.get('phases', []):
+        speech = phase.get('voiceover')
+        if not isinstance(speech, str):
+            continue
+        spoken, requirements = split_document_requirements(speech)
+        if not requirements:
+            continue
+        measured = bool(phase.get('audio'))
+        phase.pop('audio', None)
+        phase['voiceover'] = spoken
+        source = phase.get('source')
+        if isinstance(source, dict):
+            for key in ('voiceover', 'block'):
+                value = source.get(key)
+                if isinstance(value, str) and value.rstrip().endswith(requirements):
+                    source[key] = value.rstrip()[:-len(requirements)].rstrip()
+        if requirements not in notes:
+            notes = '\n\n'.join(filter(None, (notes, requirements)))
+        normalize_cues({'phases': [phase]})
+        # Legacy analysis may have expanded the phase solely to fit the leaked
+        # speech estimate. Restore the visual timeline before measuring clean TTS.
+        duration = phase.get('duration')
+        if (repair_timing and not measured and phase.get('duration_status') == 'estimated'
+                and isinstance(duration, (int, float))
+                and math.isclose(duration, math.ceil(speech_seconds(speech) * 100) / 100, abs_tol=.01)):
+            ends = [item.get('end') for key in ('actions', 'character_media')
+                    for item in phase.get(key, []) if isinstance(item, dict)]
+            visual = max((value for value in ends if isinstance(value, (int, float))), default=0)
+            labels = ' '.join(note['text'] for note in phase.get('annotations', [])
+                              if isinstance(note, dict) and isinstance(note.get('text'), str))
+            reading = len(labels.split()) * 60 / 210 + (.5 if labels else 0)
+            phase['duration'] = math.ceil(max(speech_seconds(spoken), visual, reading, .1) * 100) / 100
+            script['total_duration'] = round(math.fsum(p['duration'] for p in script['phases']), 2)
+    if notes:
+        script['production_notes'] = notes
+    if isinstance(script.get('voiceoverText'), str):
+        script['voiceoverText'], _ = split_document_requirements(script['voiceoverText'])
 
 
 def parse_detailed(text):
@@ -44,27 +122,37 @@ def parse_detailed(text):
     phases = []
     for index, header in enumerate(headers):
         end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
-        if index == len(headers) - 1 and header.group('level'):
-            level = len(header.group('level'))
-            for footer in DOCUMENT_AUDIO_HEADER.finditer(text, header.end(), end):
-                if len(footer.group('level')) <= level:
-                    end = footer.start()
-                    break
         body = text[header.end():end]
         markers = list(SECTION.finditer(body))
+        requirements = list(DOCUMENT_REQUIREMENTS_HEADER.finditer(body))
+        # A trailing document-level footer is outside the scene. A production
+        # heading inside the scene still ends the preceding speech section.
+        level = len(header.group('level') or '')
+        footer = trailing_document_requirements(body, phase_level=level)
+        if footer:
+            end = header.end() + footer.start()
+            body = body[:footer.start()]
+            requirements = [m for m in requirements if m.start() < footer.start()]
+        markers = sorted([*markers, *requirements], key=lambda marker: marker.start())
         sections = {}
+        visual_notes = []
         for j, marker in enumerate(markers):
+            section_end = markers[j + 1].start() if j + 1 < len(markers) else len(body)
+            if marker.re is DOCUMENT_REQUIREMENTS_HEADER:
+                visual_notes.append(body[marker.start():section_end].strip())
+                continue
             key = 'animation' if marker.group('animation') is not None else 'voiceover'
             if key in sections:
                 raise InputRejectedError(f'Phase {index + 1}: có nhiều phần {key}, hãy làm rõ ranh giới.')
-            sections[key] = body[marker.end():markers[j + 1].start() if j + 1 < len(markers) else len(body)].strip()
+            sections[key] = body[marker.end():section_end].strip()
+        # A scene may describe its visuals directly under the heading, with
+        # or without a separate animation label. Let the AI assess its content.
+        visual_prefix = body[:markers[0].start() if markers else len(body)].strip()
+        if visual_prefix or visual_notes:
+            sections['animation'] = '\n'.join(filter(None, (visual_prefix, sections.get('animation'), *visual_notes)))
         if not sections.get('animation'):
-            raise InputRejectedError(f'Phase {index + 1}: cần bổ sung phần Hoạt ảnh, Diễn biến, Mô tả '
-                                     'hoặc Hình ảnh và chuyển động.')
+            raise InputRejectedError(f'Phase {index + 1}: chưa có nội dung mô tả hình ảnh hoặc diễn biến của cảnh.')
         sections.setdefault('voiceover', '')
-        # Text before the first section must not be silently dropped.
-        if markers and body[:markers[0].start()].strip():
-            sections['animation'] = body[:markers[0].start()].strip() + '\n' + sections['animation']
         heading = re.sub(r'^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?', '', header[0])
         heading = heading.replace('**', '').strip()
         title = re.sub(r'(?i)^(?:phase|cảnh|phần)\s+(?:\d+|[ivxlcdm]+)\b[ \t]*[:：.\-–—]?[ \t]*', '', heading).strip()
@@ -114,6 +202,8 @@ def review_errors(script, *, require_voiceover=False):
     warnings = script.get('warnings', [])
     if not isinstance(warnings, list) or any(not isinstance(w, str) or not w.strip() for w in warnings):
         errors.append('warnings phải là danh sách chuỗi có nội dung.')
+    if 'production_notes' in script and not isinstance(script['production_notes'], str):
+        errors.append('production_notes phải là chuỗi chỉ dẫn dựng video.')
     research = script.get('research')
     if research is not None:
         if not isinstance(research, dict) or research.get('status') not in ('sources_reported', 'unverified', 'not_required'):
@@ -246,13 +336,19 @@ def limit_errors(script):
 
 
 def split_input(text):
-    matches = list(SECTION.finditer(text))
-    if not any(m.group('voiceover') for m in matches):
+    sections = list(SECTION.finditer(text))
+    if not any(m.group('voiceover') for m in sections):
         return text, ''
+    matches = sorted([*sections, *DOCUMENT_REQUIREMENTS_HEADER.finditer(text)],
+                     key=lambda marker: marker.start())
     visual = [text[:matches[0].start()].strip()]
     voices = []
     for index, match in enumerate(matches):
-        section = text[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(text)].strip()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        if match.re is DOCUMENT_REQUIREMENTS_HEADER:
+            visual.append(text[match.start():end].strip())
+            continue
+        section = text[match.end():end].strip()
         if match.group('voiceover'):
             if len(section) >= 2 and (section[0], section[-1]) in [('"', '"'), ('“', '”')]:
                 section = section[1:-1]

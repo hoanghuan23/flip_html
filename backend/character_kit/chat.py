@@ -28,15 +28,27 @@ def explicitly_requests_motion(message):
 def prepare_context(root, request, turn, *, reference_only=False):
     context_path = turn / 'context.json'
     config_path = root / 'character_presets.json'
+    if request.get('sourceOnly') or (request.get('motionReferenceId') and not request.get('basePresetId')):
+        # Automatic scene generation already resolves reusable media before
+        # creating a new pose. Fresh artwork needs no local preset catalog.
+        # An explicit motion edit needs just that one animation internally.
+        config = {'presets': {}}
+        if request.get('motionReferenceId') and config_path.exists():
+            motion_id = request['motionReferenceId']
+            animation = read_json(config_path).get('animations', {}).get(motion_id)
+            if animation:
+                config['animations'] = {motion_id: animation}
+        context = {'request': request['text'], 'history': [],
+                   'selected_preset_id': None, 'available': []}
+        write_json(context_path, context)
+        return {**context, 'config': config}
     config = read_json(config_path) if config_path.exists() else {'presets': {}}
     available = {key: value for key, value in config['presets'].items()
                  if value.get('kind') == 'image' and value.get('image')
                  and (root / value['image']).is_file()}
     names = {row['presetId']: row['name'] for row in custom_results(root)}
     chosen = request.get('basePresetId')
-    if reference_only and request.get('sourceOnly'):
-        chosen = None
-    elif not chosen:
+    if not chosen:
         previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in available]
         chosen = previous[-1] if previous else config.get('default_preset')
         if reference_only and chosen == 'master':
@@ -137,6 +149,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
     """The request is persisted by the job manager; retry uses the same turn/cache."""
     from token_usage import collect_usage, operation_usage
     root = Path(root).resolve()
+    source_only = bool(request.get('sourceOnly'))
     turn_id = request['id']
     if not re.fullmatch(r'[a-f0-9]{32}', turn_id):
         raise ValueError('ID lượt chat không hợp lệ.')
@@ -183,9 +196,9 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         if 'view' not in identity:
             identity = service.vision('chat_identity_view',
                                       prompts.DIRECT_IDENTITY if reference_only else prompts.IDENTITY,
-                                      source_references(root), Identity)
+                                      [root / 'source.png'] if source_only else source_references(root), Identity)
             write_json(root / '_internal/identity.json', identity)
-        references = [root / 'source.png'] if reference_only else [root / 'source.png', root / 'master.png']
+        references = [root / 'source.png'] if reference_only or source_only else [root / 'source.png', root / 'master.png']
         chosen = context['selected_preset_id']
         if chosen:
             path = turn / 'selected_reference.png'
@@ -219,13 +232,13 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
             path = turn / 'continuity_reference.png'
             write_bytes(path, raw)
             references.append(path)
-        if not reference_only or static_composite:
+        if not source_only and (not reference_only or static_composite):
             references.extend(source_references(root)[1:])
         emit('1. AI đang đọc mô tả và lập kế hoạch…')
         planning = direct_reference_prompt(prompts.CHAT_PLAN, references)
         if reference_only:
             planning += prompts.DIRECT_ANIMAL_MOTION
-        planning += prompts.composition_prompt(request.get('composition'))
+        planning += prompts.composition_prompt(request.get('composition'), compact=source_only)
         planning += motion_reference_prompt(references)
         planning += scene_reference_prompt(references)
         if request.get('sourceOnly') and request.get('composition', {}).get('shot') and explicitly_requests_motion(request['text']):
@@ -245,9 +258,15 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                                  "This membership overrides exclusions in individual asset descriptions. "
                                  "assetId names just one contact. Other members of this group are expected "
                                  "here, never grounds for invalid_support. Keep them out of the actor cutout.")
+                else:
+                    planning += (f"\nSCENE REFERENCE #{index} belongs to layer {ref['assetId']}. "
+                                 "Its declared environment or support geometry belongs in this reference.")
             planning += ('\nInspect SCENE REFERENCEs in order. If one already depicts the separately '
                          'supplied actor or objects assigned to other layers, set invalid_support to '
-                         'its 1-based index among scene references. Otherwise use null. Infer contact '
+                         'its 1-based index among scene references. Require visible evidence of the '
+                         'other subject itself. Empty contact regions, architectural recesses, a blank '
+                         'mounting area, the declared support, and the separate identity/continuity '
+                         'attachments are not evidence of contamination. Otherwise use null. Infer contact '
                          'geometry from those references for the pose instructions.')
         if request.get('sourceOnly'):
             planning += ('\nSOURCE-ONLY MEDIA GENERATION: Use the uploaded original as the sole '
@@ -265,9 +284,6 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
             bad = plan.pop('invalid_support', None)
             if bad and bad <= len(shot_supports):
                 raise InvalidSupport(shot_supports[bad - 1])
-            # Only the existing planning call needs external geometry. Sending
-            # scenery into the cutout generator can bake it into the actor.
-            references = [p for p in references if not p.name.startswith('scene_reference_')]
         if static_composite and (plan['operation'] != 'create' or plan.get('pose_set')):
             raise ValueError('Cụm tĩnh cần đúng một ảnh tư thế, không phải chuỗi chuyển động.')
         if plan['operation'] == 'create' and not plan.get('pose_set') and explicitly_requests_motion(request['text']):
@@ -292,6 +308,10 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
         write_json(plan_path, plan)
         if plan['operation'] == 'reply':
             return {'operation': 'reply', 'message': plan['assistant_message']}
+        if shot_supports or source_only:
+            # Support geometry is useful to the planner. The approved plan
+            # carries that geometry to the cutout generator as text.
+            references = [p for p in references if not p.name.startswith('scene_reference_')]
         if plan.get('pose_set'):
             result = create_motion_sequence(root, request, turn, plan, identity, references, service, emit)
         else:
@@ -373,7 +393,7 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     if not pose_path.exists():
         emit('2. Tạo ảnh tư thế hoàn chỉnh…')
         prompt = direct_reference_prompt(prompts.chat_pose_prompt(plan, identity, request['text']), references)
-        prompt += prompts.composition_prompt(request.get('composition'))
+        prompt += prompts.composition_prompt(request.get('composition'), compact=bool(request.get('sourceOnly')))
         prompt += motion_reference_prompt(references)
         prompt += scene_reference_prompt(references)
         if (root / '_internal/direct_identity_version.json').is_file():
@@ -410,7 +430,7 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     selected = any(path.name == 'selected_reference.png' for path in additional)
     review_prompt = prompts.chat_review_prompt(prompts.IMAGE_POSE_REVIEW, request['text'], plan,
                                               selected_reference_index=3 if selected else None)
-    review_prompt += prompts.composition_prompt(request.get('composition'))
+    review_prompt += prompts.composition_prompt(request.get('composition'), compact=bool(request.get('sourceOnly')))
     if static_composite:
         review_prompt += prompts.STATIC_COMPOSITE_REVIEW
     review_prompt += motion_reference_prompt([root / 'source.png', pose_path, *additional])
@@ -479,7 +499,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     if selected_index:
         prompt += f'\nReference {selected_index} is the selected previous pose; preserve its current clothing and props unless changed by USER REQUEST.'
     prompt = direct_reference_prompt(prompt, references)
-    prompt += prompts.composition_prompt(request.get('composition'))
+    prompt += prompts.composition_prompt(request.get('composition'), compact=bool(request.get('sourceOnly')))
     prompt += motion_reference_prompt(references)
     prompt += scene_reference_prompt(references)
     prompt += prompts.motion_ownership_prompt(frame_states)
@@ -663,7 +683,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     selected = any(path.name == 'selected_reference.png' for path in additional)
     review_prompt = prompts.chat_review_prompt(prompts.CHAT_SET_REVIEW, request['text'], plan,
                                               selected_reference_index=4 if selected else None)
-    review_prompt += prompts.composition_prompt(request.get('composition'))
+    review_prompt += prompts.composition_prompt(request.get('composition'), compact=bool(request.get('sourceOnly')))
     review_prompt += motion_reference_prompt([root / 'source.png', contact_path, comparison, *additional])
     review_prompt += scene_reference_prompt([root / 'source.png', contact_path, comparison, *additional])
     review_prompt += prompts.PRACTICAL_REVIEW

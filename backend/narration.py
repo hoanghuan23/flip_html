@@ -152,6 +152,10 @@ def synthesize_at_cues(text, cues, cache):
 
 def prepare_narration(script, output, cache, on_progress=None):
     from token_usage import phase_usage, usage_stage
+    from script_analysis import separate_voiceover_requirements
+    # Older saved screenplays can still contain a document instruction footer.
+    # Clean the text before the TTS cache key and the measured timeline are built.
+    separate_voiceover_requirements(script, repair_timing=True)
     phases = script['phases']
     for index, phase in enumerate(phases):
         if not phase.get('voiceover'):

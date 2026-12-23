@@ -89,6 +89,8 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
             + '\nEXAMPLES (adapt the technique to this screenplay):\n'
             + '\n'.join(context.get('examples', {}).values())
             + '\nSCREENPLAY ASSETS:\n' + json.dumps(script['assets'], ensure_ascii=False)
+            + ('\nVIDEO-WIDE PRODUCTION INSTRUCTIONS (visual direction only):\n' + script['production_notes']
+               if script.get('production_notes') else '')
             + '\nVERIFIED IMAGE MANIFEST:\n' + json.dumps(visible, ensure_ascii=False)
             + '\nVERIFIED CHARACTER CUES:\n' + json.dumps(cues, ensure_ascii=False)
             + '\nCURRENT PHASE (aligned to narration):\n' + json.dumps(phase, ensure_ascii=False)

@@ -14,9 +14,10 @@ from scene_design import DESIGN_RULES, design_errors
 
 from script_analysis import (
     InputRejectedError, IMAGE_MENTION, IMAGE_WARNING, UNVERIFIED_WARNING,
-    attach_voiceover, check_source_limits, limit_errors, normalize_annotation_actions,
+    attach_voiceover, check_source_limits, document_footer, limit_errors, normalize_annotation_actions,
     normalize_cues, normalize_timing,
-    parse_detailed, preserve_source_labels, requested_labels, review_errors, split_input,
+    parse_detailed, preserve_source_labels, requested_labels, review_errors,
+    separate_voiceover_requirements, split_input,
 )
 
 
@@ -127,12 +128,15 @@ QUY TẮC:
   lời đọc ngắn gọn bám sát diễn biến;
   detailed_script = đã chia Phase/Cảnh/Phần, mỗi phase đủ hoạt ảnh;
   legacy = Mô tả/Thuyết minh có lời đọc riêng nhưng chưa chia phase.
-- Kịch bản chi tiết có cấu trúc rõ, không cần suy đoán phase từ văn bản tự do.
-  Tên mục hình ảnh tương đương: Hoạt ảnh, Diễn biến, Mô tả, Hình ảnh và chuyển động.
-  Tên mục lời đọc tương đương: Audio, Thuyết minh, Lời thuyết minh, Lời đọc, Lời bình, Voiceover.
+- Nhận diện kịch bản chi tiết theo nội dung và ngữ cảnh từng cảnh. Mô tả nhân vật,
+  bối cảnh, hành động hoặc đồ họa viết trực tiếp dưới tiêu đề cảnh đều là mô tả hình ảnh.
+  Không bắt buộc có tên mục riêng. Ví dụ tên mục hình ảnh: Hoạt ảnh, Diễn biến,
+  Mô tả, Hình ảnh và chuyển động. Ví dụ tên mục lời đọc: Audio, Thuyết minh,
+  Lời thuyết minh, Lời đọc, Lời bình, Lời thoại, Lời dẫn, Voiceover.
   Chấp nhận tên mục ghép cùng nhóm như "Audio / Thuyết minh", "Lời bình / Audio",
-  "Hoạt ảnh / Diễn biến"; không từ chối chỉ vì đổi tên mục hoặc định dạng Markdown.
-- Có phase nhưng thiếu hoạt ảnh: valid=false, không chuyển sang legacy.
+  "Hoạt ảnh / Diễn biến"; không từ chối chỉ vì đổi tên mục, thiếu nhãn mục hoặc cách trình bày.
+- Có phase nhưng thực sự thiếu nội dung mô tả hình ảnh hay diễn biến: valid=false,
+  không chuyển sang legacy. Đánh giá ý nghĩa của nội dung, không dựa vào từ khóa tên mục.
 - Thiếu audio hoặc mục audio để trống vẫn hợp lệ; AI tự viết lời đọc cho cảnh đó.
 - Mọi video phải có audio thuyết minh; người dùng có thể chỉ nhập nội dung hình ảnh.
 - Chỉ nhận văn bản. Không xem hoặc suy đoán nội dung ảnh. Nếu phụ thuộc ảnh mà
@@ -681,6 +685,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     stage('validating')
     original = text if validation_text is None else validation_text
     sources = parse_detailed(original)
+    production_notes = document_footer(original)
     if sources:
         check_source_limits(sources)
     stage('classifying')
@@ -695,7 +700,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     kind = 'detailed_script' if sources else validation.get('input_type', 'general_script')
     if kind == 'detailed_script' and not sources:
         raise InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần và mô tả hoạt ảnh cho từng cảnh '
-                                 'trong mục Hoạt ảnh hoặc Hình ảnh và chuyển động. Mục Lời thuyết minh là tùy chọn.')
+                                 'để xác định ranh giới cảnh. Có thể viết mô tả trực tiếp dưới tiêu đề cảnh.')
     visual, voiceover = (text, '') if sources else split_input(text)
     # Explicit source speech without phase headings retains the legacy partitioning path.
     if voiceover:
@@ -734,7 +739,10 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     if sources:
         prompt += ('\nDETAILED SCRIPT: Giữ ĐÚNG số phase, thứ tự và tên đã có. '
                    'KHÔNG tách/gộp phase. Dùng voiceover nguyên văn nếu nguồn của phase có lời đọc. '
-                   'Nếu nguồn thiếu hoặc để trống audio, tự sáng tạo voiceover theo hoạt ảnh của phase. '
+                   'Nhận diện lời thoại và lời dẫn theo ngữ cảnh nếu nguồn dùng cách trình bày tự do. '
+                   'Chỉ tự sáng tạo voiceover theo hoạt ảnh khi nguồn thực sự chưa có lời đọc. '
+                   'Các mục yêu cầu dựng animation, hình ảnh, đồ họa, camera hoặc âm thanh '
+                   'là chỉ dẫn sản xuất; áp dụng cho toàn bộ các cảnh liên quan và không đọc thành tiếng. '
                    'Không đổi số liệu, thông điệp hoặc diễn biến. Chỉ bổ sung chi tiết dựng cảnh. '
                    'Giữ nguyên nhãn/dòng chữ từ Hoạt ảnh trong description của đúng phase, '
                    'kèm vị trí, thời điểm và chuyển động được yêu cầu. '
@@ -776,6 +784,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                     preserve_source_labels(phase, source['animation'])
             elif voiceover:
                 attach_voiceover(script, voiceover)
+            if production_notes:
+                script['production_notes'] = production_notes
+            separate_voiceover_requirements(script)
             for phase in phases:
                 phase['sound'] = ''
                 phase.pop('audio', None)

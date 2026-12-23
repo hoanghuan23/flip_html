@@ -9,6 +9,7 @@ import time
 import unicodedata
 import uuid
 from contextlib import contextmanager
+from itertools import accumulate
 from pathlib import Path
 
 from character_library import SHARED_LIBRARY, character_catalog, kit_path, library_root, migrate_character_storage
@@ -105,6 +106,8 @@ def script_prompt(text, style_id, templates=None):
             '("pose" or "motion"), description in Vietnamese, view '
             '(front, side_left or side_right), start and end in phase seconds. '
             'Describe each requested pose or full action, including direction and expression. '
+            'Repeat the character appearance and requested clothing in each cue so the pose '
+            'generator can reproduce them without reading another scene. '
             'Use motion for running, walking, jumping or other changing actions; pose for still '
             'body positions or expressions. Camera pan/zoom alone is a pose, never a motion cue. '
             'Plan across the take. A single unchanging pose may share its scene_design PNG '
@@ -229,6 +232,19 @@ def composition_for_phase(script, phase):
     return {'version': 1, 'external_assets': sorted(external, key=lambda row: row['id'])} if external else None
 
 
+def _standing_ground_ids(composition):
+    """A standing character's ordinary ground plane does not define its artwork."""
+    continuity = composition.get('continuity', {})
+    if continuity.get('start') != 'standing' or continuity.get('end') != 'standing':
+        return set()
+    backgrounds = {row['id'] for row in composition.get('external_assets', [])
+                   if row.get('category') == 'background'}
+    return {row['assetId'] for row in composition.get('interactions', [])
+            if row['assetId'] in backgrounds and row.get('owner') == 'scene'
+            and row.get('relation') == 'support'
+            and row.get('start') == 0 and row.get('end') == 1}
+
+
 def _actor_contract(composition):
     """Compare what is baked into the actor, rather than all scene prose.
 
@@ -248,12 +264,7 @@ def _actor_contract(composition):
                 'posture': composition.get('continuity', {}).get('start')}
     continuity = composition.get('continuity', {})
     standing = continuity.get('start') == continuity.get('end') == 'standing'
-    backgrounds = {row['id'] for row in composition.get('external_assets', [])
-                   if row.get('category') == 'background'}
-    ground = {row['assetId'] for row in composition.get('interactions', [])
-              if standing and row['assetId'] in backgrounds
-              and row.get('owner') == 'scene' and row.get('relation') == 'support'
-              and row.get('start') == 0 and row.get('end') == 1}
+    ground = _standing_ground_ids(composition)
     interactions = [row for row in composition.get('interactions', [])
                     if row['assetId'] not in ground
                     and not (row.get('owner') == 'scene' and row.get('relation') == 'independent')]
@@ -554,6 +565,9 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
             request['text'] += REVIEW_CORRECTION + revision
         if cue.get('motionReferenceId'):
             request['motionReferenceId'] = cue['motionReferenceId']
+            # Reauthoring a specific approved animation is a reference edit;
+            # a fresh source-only request never carries an older sprite sheet.
+            request['sourceOnly'] = False
         if cue.get('sceneReferences'):
             request['sceneReferences'] = cue['sceneReferences']
         if (revision and shot and cue['kind'] == 'pose' and not cue.get('continuityReference')
@@ -686,11 +700,15 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 support_ids = {row['assetId'] for row in cue['interactions']
                                if row['relation'] == 'support'
                                and (row['owner'] == 'scene' or not composition.get('static_composite'))}
+                ground = _standing_ground_ids(composition)
                 refs = []
                 for row in phase_rows:
                     members = row.get('asset_ids') or [row['assetId']]
                     matches = support_ids.intersection(members)
-                    if not matches or row.get('role') or any(r['sha256'] == row['sha256'] for r in refs):
+                    # The ordinary studio floor is aligned when composing the scene.
+                    # A full-frame background is unnecessary for authoring a standing
+                    # cutout, but a grouped PNG with another physical support still is.
+                    if not matches - ground or row.get('role') or any(r['sha256'] == row['sha256'] for r in refs):
                         continue
                     path = safe_file(output, row['file'])
                     if hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
@@ -711,9 +729,25 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         for row in refs[:2]]}
                     media_cue['composition'] = composition
             before = previous.get(cue['assetId'])
-            if (composition and composition.get('version') == 2 and not composition.get('static_composite')
-                    and before and abs(before['end'] - cue['start']) < 1e-6):
-                media_cue['continuityReference'] = {key: before[key] for key in ('path', 'sha256')}
+            if before and composition and composition.get('version') == 2 and not composition.get('static_composite'):
+                posture = composition.get('continuity', {}).get('start')
+                previous_posture = before.get('posture')
+                same_posture = posture == previous_posture and posture not in (None, 'unspecified')
+                posture_matches = (same_posture or posture in (None, 'unspecified')
+                                   or previous_posture in (None, 'unspecified'))
+                adjacent = abs(before['end'] - cue['start']) < 1e-6
+                holds = same_posture and before['end'] < cue['start']
+                if posture_matches and (adjacent or holds):
+                    media_cue['continuityReference'] = {key: before[key] for key in ('path', 'sha256')}
+            if (script.get('production_notes') and assets[aid].get('description')
+                    and not (composition or {}).get('static_composite')
+                    and not media_cue.get('continuityReference')):
+                # Establish the shared wardrobe at the start of a take. Later
+                # cues with a continuity frame can preserve it from that image.
+                media_cue['description'] += (
+                    '\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, '
+                    'giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: '
+                    + assets[aid]['description'])
             kit_id = assets[aid]['kit_id']
             library_id = SHARED_LIBRARY
             public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
@@ -728,7 +762,11 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             if entry is None:
                 if composition and composition.get('static_composite'):
                     raise ValueError('Cảnh cũ dùng ảnh gộp. Hãy tạo lại đồ họa để dựng từng lớp.')
-                if composition and cue['kind'] == 'motion':
+                if (composition and composition.get('version') != 2 and cue['kind'] == 'motion'
+                        and not media_cue.get('motionReferenceId')):
+                    # Older scene contracts may need to reauthor an approved
+                    # animation after changing layer ownership. Current shot
+                    # cues already describe the action and continuity in full.
                     reference = _choose(cue, [row for row in _entries(config)
                                              if row.get('status') == 'review_passed'
                                              and _motion_reference_available(public, row)], request)
@@ -781,7 +819,14 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     rows.append({**info, 'id': frame_id, 'assetId': aid, 'file': destination.relative_to(output).as_posix(),
                                  'sha256': digest, 'display_size': info['size'], 'transparent': True,
                                  'role': 'kit_media_frame', 'pose': entry['description']})
-            previous[aid] = {'end': cue['end'], 'path': str(destination), 'sha256': digest}
+            endpoint = len(frame_ids) - 1
+            if entry.get('loop') and len(frame_ids) > 1:
+                elapsed = (cue['end'] - cue['start']) * 1000 % sum(durations)
+                endpoint = next(i for i, end in enumerate(accumulate(durations)) if elapsed < end)
+            final_frame = next(row for row in rows if row['id'] == frame_ids[endpoint])
+            previous[aid] = {'end': cue['end'], 'path': str(output / final_frame['file']),
+                             'sha256': final_frame['sha256'],
+                             'posture': (composition or {}).get('continuity', {}).get('end')}
             target['cues'][cue_id] = {'kind': cue['kind'], 'description': entry['description'],
                                        'frames': frame_ids, 'durations': durations,
                                        'loop': bool(entry.get('loop', False))}
@@ -789,8 +834,23 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 target['cues'][cue_id]['composition'] = composition
             target['cues'][cue_id].update(start=cue['start'], end=cue['end'], size=size)
             cue['media_id'] = cue_id
-        previous = {a: {**row, 'end': 0} for a, row in previous.items()
-                    if abs(row['end'] - phase['duration']) < 1e-6}
+        # The last displayed pose holds through a narration tail. A continuous
+        # shot may therefore start the next cue from it even if its authored
+        # motion ended before the preceding phase's measured duration.
+        current_actors = {cue['assetId'] for cue in phase.get('character_media', [])}
+        carried = {}
+        for aid, row in previous.items():
+            if aid not in current_actors:
+                continue
+            if row['end'] < phase['duration'] - 1e-6 and row.get('posture') in (None, 'unspecified'):
+                continue
+            visibility = [action for action in phase.get('actions', [])
+                          if action.get('target') == aid and isinstance(action.get('to'), dict)
+                          and 'opacity' in action['to'] and action.get('end', 0) >= row['end']]
+            if visibility and max(visibility, key=lambda action: action['end'])['to']['opacity'] == 0:
+                continue
+            carried[aid] = {**row, 'end': 0}
+        previous = carried
     if definitions:
         from backend.character_kit_artwork import align_seated_media
         align_seated_media(script, shots, definitions, rows, output)

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from image_asset_generator import ImageServiceError
 
 from .catalog import read_json
-from .chat import explicitly_requests_motion, image_checks, run_chat, saved_plan
+from .chat import explicitly_requests_motion, image_checks, prepare_context, run_chat, saved_plan
 from .models import ChatPlan
 from .pipeline import CANVAS, png_bytes, run
 from .test_pipeline import FixtureService, fixture_image
@@ -136,6 +136,69 @@ class ChatTests(unittest.TestCase):
         value['mode'] = 'invalid'
         path.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
         self.assertIsNone(saved_plan(path))
+
+    def test_source_only_context_does_not_send_saved_presets_or_history(self):
+        first = self.chat()
+        config_path = self.kit / 'character_presets.json'
+        config = read_json(config_path)
+        for index in range(238):
+            config['presets'][f'old_{index}'] = first['preset']
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        turn = self.kit / '_internal/chat' / ('f' * 32)
+        request = {'text': 'Tạo chuyển động nâng tay.', 'sourceOnly': True,
+                   'basePresetId': first['presetId'],
+                   'history': [{'role': 'assistant', 'text': 'Old pose', 'presetId': first['presetId']}]}
+        context = prepare_context(self.kit, request, turn, reference_only=True)
+        self.assertEqual(context['available'], [])
+        self.assertEqual(context['history'], [])
+        self.assertIsNone(context['selected_preset_id'])
+        self.assertEqual(context['config'], {'presets': {}})
+        saved = read_json(turn / 'context.json')
+        self.assertNotIn('config', saved)
+        self.assertEqual(saved['available'], [])
+
+    def test_source_only_generation_references_original_and_optional_last_frame(self):
+        import hashlib
+        first = self.chat()
+        other_view = self.kit / '_internal/references/back.png'
+        other_view.parent.mkdir(parents=True, exist_ok=True)
+        other_view.write_bytes(fixture_image('master'))
+        prior = self.kit / first['image']
+        composition = {'version': 2, 'external_assets': [
+            {'id': 'DISPLAY', 'name': 'Màn hình', 'category': 'object',
+             'description': 'Unrelated display design ' * 200},
+            {'id': 'TABLE', 'name': 'Bàn', 'category': 'object',
+             'description': 'The surface supports the hand.'}],
+            'included_assets': [], 'interactions': [
+                {'assetId': 'TABLE', 'owner': 'scene', 'relation': 'support', 'start': 0, 'end': 1}],
+            'continuity': {'start': 'standing', 'end': 'standing', 'instruction': 'Giữ nguyên chân.'}}
+        self.service = CycleFixtureService(self.kit)
+        self.service.plan = motion_plan('Nâng tay', ['Hạ tay', 'Nâng tay', 'Chỉ tay'])
+        for number, continuity, support in ((2, False, False), (3, True, False), (4, True, True)):
+            with self.subTest(continuity=continuity, support=support):
+                request = {'id': f'{number:032x}', 'text': 'Tạo chuyển động nâng tay.',
+                           'sourceOnly': True, 'basePresetId': first['presetId'],
+                           'history': [{'role': 'assistant', 'text': 'OLD HISTORY', 'presetId': first['presetId']}],
+                           'composition': composition, 'createdAt': '2026-12-11T10:00:00+00:00'}
+                if continuity:
+                    request['continuityReference'] = {'path': str(prior),
+                        'sha256': hashlib.sha256(prior.read_bytes()).hexdigest()}
+                if support:
+                    request['sceneReferences'] = [{'path': str(prior),
+                        'sha256': hashlib.sha256(prior.read_bytes()).hexdigest(), 'assetId': 'TABLE'}]
+                result = run_chat(self.kit, request, reference_only=True,
+                                  service_factory=lambda *a, **kw: self.service, emit=lambda _: None)
+                expected = ['source.png'] + (['continuity_reference.png'] if continuity else [])
+                for label in ('chat_plan', 'chat_cycle_sheet'):
+                    prompt, refs = self.service.requests[label]
+                    expected_refs = ([expected[0], 'scene_reference_0.png', *expected[1:]]
+                                     if label == 'chat_plan' and support else expected)
+                    self.assertEqual([p.name for p in refs], expected_refs)
+                    self.assertNotIn('OLD HISTORY', prompt)
+                    self.assertNotIn('Unrelated display design', prompt)
+                    self.assertIn('The surface supports the hand.', prompt)
+                    self.assertIn('Tạo chuyển động nâng tay.', prompt)
+                self.assertEqual(result['animation']['composition'], composition)
 
     def test_single_pose_is_one_complete_image_with_three_calls(self):
         result = self.chat()

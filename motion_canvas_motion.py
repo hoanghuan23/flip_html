@@ -135,6 +135,8 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                 + '\n'.join(context['examples'].values())) if context.get('examples') else '')
             + '\nSTYLE:\n' + json.dumps(context['preset'], ensure_ascii=False)
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(script['assets'], ensure_ascii=False)
+            + ('\nVIDEO-WIDE PRODUCTION INSTRUCTIONS (visual direction only):\n' + script['production_notes']
+               if script.get('production_notes') else '')
             + '\nASSET METHOD PRIORITY: Follow each screenplay asset render_mode, regardless of '
               'style-wide restrictions in legacy style instructions. Style controls visual appearance only. '
               'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
@@ -367,6 +369,8 @@ def valid_bundle(bundle, version=VERSION):
 def validate_published(output, script, fingerprint, context, completed=None, *, engine=None):
     from png_assets import embedded_assets, normalize_assets
     script = normalize_assets(script, context)
+    from script_analysis import separate_voiceover_requirements
+    separate_voiceover_requirements(script, repair_timing=True)
     assets = load_assets(output)
     from character_media import load_media
     load_media(output, script, assets)

@@ -742,10 +742,22 @@ def support_pose_layout_prompt(plan, composition, request):
             + '\nOriginal request and review feedback:\n' + request)
 
 
-def composition_prompt(composition):
+def composition_prompt(composition, *, compact=False):
     """One ownership contract for planning, image generation and isolated review."""
     if not composition:
         return ''
+    if compact and composition.get('version') == 2 and not composition.get('static_composite'):
+        # The actor generator needs the design of objects it holds, touches or
+        # transfers. Other scene artwork only needs an exclusion label.
+        contacts = {row['assetId'] for row in composition.get('interactions', [])
+                    if row.get('relation') in ('support', 'held', 'worn', 'stored')
+                    or row.get('owner') == 'actor'}
+        for rule in composition.get('shot', {}).get('occlusions', []):
+            contacts.add(rule['occluder'])
+        composition = {**composition, 'external_assets': [
+            row if row['id'] in contacts else
+            {key: row[key] for key in ('id', 'name', 'category') if key in row}
+            for row in composition.get('external_assets', [])]}
     if composition.get('shot'):
         if composition['shot'].get('fit_to_pose'):
             # Keep descriptions of the gesture and sides. Old scripts also contain

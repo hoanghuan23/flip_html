@@ -20,7 +20,7 @@ from backend.script_worker import run as run_worker
 from backend.app import create_app
 from backend.scripts import project_script
 from backend.test_scripts import screenplay
-from script_analysis import parse_detailed, speech_seconds
+from script_analysis import parse_detailed, speech_seconds, split_input
 
 
 DETAIL = '''# Vệ tinh
@@ -38,6 +38,33 @@ Lời đọc: Câu lặp lại.
 DETAIL_ALIASES = (DETAIL.replace('Hoạt ảnh', 'Diễn biến')
                  .replace('**Audio:**', '**Audio - Thuyết minh:**')
                  .replace('Mô tả:', 'Hoạt ảnh / Diễn biến:').replace('Lời đọc:', 'Lời bình:'))
+
+WEATHER = '''Kịch bản: Bản tin dự báo thời tiết ngày 23/12/2026
+- Nhân vật: @xeko trong vai MC dự báo thời tiết.
+- Bối cảnh: Trường quay truyền hình hiện đại, màn hình đồ họa lớn phía sau.
+Cảnh 1 – Mở đầu bản tin (0–6 giây)
+@xeko đứng bên phải màn hình lớn. Màn hình xuất hiện bản đồ Việt Nam cùng dòng chữ “DỰ BÁO THỜI TIẾT 23/12/2026”.
+
+Lời thoại: Xin chào quý vị! Hãy cùng cập nhật tình hình thời tiết trên cả nước trong ngày hôm nay, 23 tháng 12.
+Cảnh 2 – Thời tiết Hà Nội (6–18 giây)
+@xeko đưa tay chỉ về phía màn hình. Bản đồ phóng to khu vực Hà Nội. Bảng thông tin lần lượt hiển thị:
+- Nhiệt độ thấp nhất: 14–16°C.
+- Nhiệt độ cao nhất: 17–19°C.
+- Gió đông bắc cấp 2–3.
+Lời thoại: Tại thủ đô Hà Nội, trời nhiều mây, có mưa ở một số nơi.
+Cảnh 3 – Thời tiết miền Bắc (18–28 giây)
+@xeko giữ tư thế chỉ tay về màn hình. Các mũi tên gió đông bắc chuyển động trên bản đồ.
+Lời thoại: Một số khu vực núi cao có nhiệt độ xuống dưới 10 độ C.
+Cảnh 4 – Thời tiết miền Trung và miền Nam (28–40 giây)
+Bản đồ dịch chuyển từ miền Bắc xuống miền Trung và miền Nam. Biểu tượng mưa và mặt trời xuất hiện.
+Lời thoại: Tại miền Trung, một số khu vực vẫn xuất hiện mưa rào.
+Cảnh 5 – Cảnh báo không khí lạnh (40–50 giây)
+Một khối không khí lạnh màu xanh lam di chuyển từ phía Bắc xuống Việt Nam.
+Lời thoại: Khoảng ngày 25 tháng 12, miền Bắc dự kiến đón thêm một đợt không khí lạnh mạnh.
+Cảnh 6 – Kết thúc (50–58 giây)
+@xeko hạ tay, trở về tư thế đứng ban đầu và hướng mặt về phía khán giả.
+Lời thoại: Quý vị hãy chú ý giữ ấm cơ thể. Xin chào và hẹn gặp lại!
+'''
 
 GENERAL = '''# Hướng dẫn phòng cháy chữa cháy và thoát hiểm an toàn tại chung cư
 Video hướng dẫn kỹ năng phòng ngừa và xử lý khi có cháy tại chung cư.
@@ -110,6 +137,70 @@ def research(status='sources_reported', **extra):
 
 
 class DetailedTests(unittest.TestCase):
+    def test_production_footer_never_becomes_scene_speech(self):
+        notes = 'Giữ nguyên trang phục mùa đông của @xeko. Camera cố định.'
+        for heading in ('Yêu cầu dựng animation', '## Yêu cầu dựng animation',
+                        '**Yêu cầu dựng hoạt ảnh:**', 'Yêu cầu âm thanh:'):
+            with self.subTest(heading=heading):
+                text = WEATHER + heading + '\n' + notes
+                sources = parse_detailed(text)
+                self.assertEqual(sources[-1]['voiceover'],
+                                 'Quý vị hãy chú ý giữ ấm cơ thể. Xin chào và hẹn gặp lại!')
+                self.assertNotIn(notes, sources[-1]['block'])
+                raw = generated('detailed_script', text)
+                raw['phases'][-1]['voiceover'] += '\n' + heading + '\n' + notes
+                with patch.object(planner, 'request_text', side_effect=[
+                        classification('detailed_script'), json.dumps(raw)]) as call:
+                    result = planner.generate_script(text)
+                self.assertEqual(result['phases'][-1]['voiceover'], sources[-1]['voiceover'])
+                self.assertIn(notes, result['production_notes'])
+                self.assertIn(notes, call.call_args.args[0])
+                self.assertLess(result['phases'][-1]['duration'], 12)
+        visual, speech = split_input('Mô tả: Xeko vẫy tay.\nLời thoại: Xin chào!\n'
+                                     'Yêu cầu dựng animation\n' + notes)
+        self.assertEqual(speech, 'Xin chào!')
+        self.assertIn(notes, visual)
+
+    def test_scene_local_production_heading_ends_speech_without_losing_visuals(self):
+        source, = parse_detailed('## Cảnh 1 – Mở đầu\nXeko đứng.\nLời thoại: Xin chào!\n'
+                                 '### Yêu cầu dựng animation\nCamera cố định.')
+        self.assertEqual(source['voiceover'], 'Xin chào!')
+        self.assertIn('Camera cố định.', source['animation'])
+
+    def test_weather_script_accepts_unlabeled_visuals_and_preserves_dialogue(self):
+        sources = parse_detailed(WEATHER)
+        self.assertEqual(len(sources), 6)
+        self.assertEqual(sources[0]['name'], 'Mở đầu bản tin (0–6 giây)')
+        self.assertIn('@xeko đứng bên phải màn hình lớn.', sources[0]['animation'])
+        self.assertIn('- Nhiệt độ thấp nhất: 14–16°C.', sources[1]['animation'])
+        self.assertIn('- Gió đông bắc cấp 2–3.', sources[1]['animation'])
+        speech = [line.removeprefix('Lời thoại: ') for line in WEATHER.splitlines()
+                  if line.startswith('Lời thoại: ')]
+        self.assertEqual([source['voiceover'] for source in sources], speech)
+        self.assertTrue(all('Lời thoại:' not in source['animation'] for source in sources))
+        raw = generated('detailed_script', WEATHER)
+        for phase in raw['phases']:
+            phase['voiceover'] = 'Lời đọc do AI viết lại.'
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('general_script'), json.dumps(raw)]) as call:
+            result = planner.generate_script(WEATHER)
+        self.assertEqual(result['input_type'], 'detailed_script')
+        self.assertEqual([phase['voiceover'] for phase in result['phases']], speech)
+        self.assertEqual([phase['source'] for phase in result['phases']], sources)
+        self.assertEqual(call.call_count, 2)
+        self.assertIn('Không bắt buộc có tên mục riêng', call.call_args_list[0].args[0])
+
+    def test_unlabeled_visual_only_and_natural_speech_headings(self):
+        visual = 'Xeko chạy trong rừng, phía sau là một chú gấu đen.'
+        source = parse_detailed(f'Cảnh 1 – Chạy trong rừng\n{visual}')[0]
+        self.assertEqual(source['animation'], visual)
+        self.assertEqual(source['voiceover'], '')
+        for label in ('Lời thoại', 'Lời dẫn', 'Lời kể', 'Thoại', 'Narration', 'Dialogue', 'Voice-over'):
+            with self.subTest(label=label):
+                source = parse_detailed(f'Cảnh 1 – Chạy trong rừng\n{visual}\n**{label}:** Chạy thôi!')[0]
+                self.assertEqual(source['animation'], visual)
+                self.assertEqual(source['voiceover'], 'Chạy thôi!')
+
     def test_structured_section_aliases_preserve_visuals_and_exact_speech(self):
         visual_text = 'Camera tiến gần vệ tinh.\nSau đó lùi ra để thấy Trái Đất.'
         speech = '“Bạn có biết Internet có thể truyền từ không gian?\nVệ tinh ở độ cao 550 km.”'
@@ -196,12 +287,19 @@ class DetailedTests(unittest.TestCase):
         for text in ['Cảnh 1: A\nAudio: X',
                      'Phase 1: A\nMô tả: X\nAudio: Y\nThuyết minh: Z',
                      'Phase 1: A\nDiễn biến: X\nAudio - Thuyết minh: Y\nLời bình: Z',
-                     'Phase 1: A\nHoạt ảnh: X\nDiễn biến: Y\nLời bình: Z',
-                     'Phase 1: A\nHoạt ảnh - Audio: X']:
+                     'Phase 1: A\nHoạt ảnh: X\nDiễn biến: Y\nLời bình: Z']:
             with self.subTest(text=text), patch.object(planner, 'request_text') as call:
                 with self.assertRaises(planner.InputRejectedError):
                     planner.generate_script(text)
                 call.assert_not_called()
+
+    def test_freeform_scene_content_is_checked_by_ai(self):
+        text = 'Phase 1: A\nHoạt ảnh - Audio: X'
+        rejected = json.dumps({'valid': False, 'reason': 'Chưa rõ nội dung cảnh.', 'topic': ''})
+        with patch.object(planner, 'request_text', return_value=rejected) as call:
+            with self.assertRaisesRegex(planner.InputRejectedError, 'Chưa rõ nội dung cảnh'):
+                planner.generate_script(text)
+            call.assert_called_once()
 
     def test_missing_and_empty_audio_generate_voice_and_keep_scene_boundaries(self):
         for ending in ('', '\nAudio:', '\nLời bình:'):
@@ -752,7 +850,7 @@ class AnalysisApiTests(unittest.TestCase):
                     for kind, text in [('topic', 'Mưa đá hình thành như thế nào?'),
                                        ('visual_script', VISUAL),
                                        ('general_script', GENERAL), ('detailed_script', DETAIL),
-                                       ('detailed_script', DETAIL_ALIASES)]:
+                                       ('detailed_script', DETAIL_ALIASES), ('detailed_script', WEATHER)]:
                         current.update(kind=kind, text=text)
                         response = client.post('/api/scripts', json={'projectId': kind, 'content': text})
                         self.assertEqual(response.status_code, 202)

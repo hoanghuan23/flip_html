@@ -180,11 +180,15 @@ class ShotPipelineTests(unittest.TestCase):
 
     def test_phase_reference_and_approved_pose_continuity(self):
         script = kit_shot()
+        script['production_notes'] = 'Yêu cầu dựng animation\nGiữ nguyên trang phục.'
+        script['assets'][0]['description'] = 'Common wardrobe description.'
         phase = script['phases'][0]
         phase['scene_design']['contacts'] = ['A visible point of contact.']
         second = copy.deepcopy(phase)
         second['id'] = 2
         script['phases'].append(second)
+        # Narration can extend the phase beyond the last authored pose cue.
+        phase['character_media'][0]['end'] = phase['duration'] * .75
         rows = []
         for i, color in enumerate(['green', 'yellow']):
             raw = png(color)
@@ -203,6 +207,73 @@ class ShotPipelineTests(unittest.TestCase):
             self.assertEqual(cue['composition']['shot']['contacts'], phase['scene_design']['contacts'])
             self.assertEqual(cue['composition']['shot']['camera']['orientation'], 'oblique')
             self.assertEqual('continuityReference' in cue, index == 1)
+            self.assertEqual('Common wardrobe description.' in cue['description'], index == 0)
+
+    def test_continuity_uses_displayed_loop_endpoint_and_resets_on_cut(self):
+        script = kit_shot()
+        first = script['phases'][0]
+        first['character_media'][0].update(kind='motion', end=.25)
+        first['character_media'][0]['continuity'].update(start='standing', end='standing')
+        second = copy.deepcopy(first)
+        second['id'] = 2
+        second['character_media'][0].update(kind='pose', end=second['duration'])
+        third = copy.deepcopy(second)
+        third['id'] = 3
+        third['scene_design']['shot_id'] = 'new_shot'
+        script['phases'].extend([second, third])
+        for name, color in [('first', 'red'), ('second', 'green'), ('third', 'blue')]:
+            (self.public / f'{name}.png').write_bytes(png(color))
+        motion = {'status': 'review_passed', 'kind': 'motion', 'loop': True,
+                  'description': 'Repeating', 'frames': [
+                      {'image': f'{name}.png', 'durationMs': 100} for name in ('first', 'second')]}
+        pose = {'status': 'review_passed', 'kind': 'pose', 'image': 'third.png', 'description': 'Resting'}
+        with patch('character_media._generate', side_effect=[motion, pose, pose]) as generate:
+            prepare_media(script, self.context, self.output)
+        first_request, second_request, third_request = [call.args[2] for call in generate.call_args_list]
+        self.assertNotIn('continuityReference', first_request)
+        expected = hashlib.sha256((self.public / 'first.png').read_bytes()).hexdigest()
+        self.assertEqual(second_request['continuityReference']['sha256'], expected)
+        self.assertNotIn('continuityReference', third_request)
+
+    def test_standing_on_studio_floor_uses_no_background_as_actor_reference(self):
+        script = kit_shot()
+        script['production_notes'] = 'Yêu cầu dựng animation\nGiữ nguyên áo khoác mùa đông.'
+        script['assets'][0]['description'] = 'Nhân vật mặc áo khoác dạ xanh navy.'
+        phase = script['phases'][0]
+        phase['character_media'][0]['continuity'].update(start='standing', end='standing')
+        path = self.output / 'room.png'
+        path.write_bytes(png('green'))
+        row = {'file': path.name, 'phase_ids': [1], 'assetId': 'room',
+               'asset_ids': ['room'], 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+        (self.output / 'scene_reference_assets.json').write_text(json.dumps([row]))
+        with patch('character_media._generate', return_value={'status': 'review_passed', 'kind': 'pose',
+                'image': 'source.png', 'description': 'Resting'}) as generate:
+            _, media = prepare_media(script, self.context, self.output)
+        request = generate.call_args.args[2]
+        self.assertNotIn('sceneReferences', request)
+        self.assertNotIn('support_references', request['composition'])
+        self.assertIn('áo khoác dạ xanh navy', request['description'])
+        self.assertEqual(request['composition']['interactions'][0]['assetId'], 'room')
+        self.assertEqual(media['actor']['cues']['p1_0']['composition']['shot']['contacts'],
+                         phase['scene_design']['contacts'])
+
+    def test_fresh_designed_motion_does_not_search_for_an_old_sprite_sheet(self):
+        script = kit_shot()
+        phase = script['phases'][0]
+        cue = phase['character_media'][0]
+        cue.update(kind='motion', description='Raise hand.')
+        cue['continuity'].update(start='standing', end='standing')
+        (self.public / 'old.png').write_bytes(png('green'))
+        path = self.public / 'character_presets.json'
+        config = json.loads(path.read_text())
+        config['animations']['old'] = {'view': 'front', 'description': cue['description'],
+            'status': 'review_passed', 'sprite': 'old.png', 'frames': []}
+        path.write_text(json.dumps(config))
+        (self.public / 'new.png').write_bytes(png('blue'))
+        with patch('character_media._generate', return_value={'status': 'review_passed', 'kind': 'motion',
+                'frames': [{'image': 'new.png'}], 'description': cue['description']}) as generate:
+            prepare_media(script, self.context, self.output)
+        self.assertNotIn('motionReferenceId', generate.call_args.args[2])
 
     def test_support_reference_keeps_all_members_of_a_single_scene_png(self):
         from character_media import _actor_contract
