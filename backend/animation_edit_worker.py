@@ -19,7 +19,7 @@ import motion_canvas_motion as mc
 from render_engines import engine_for_context
 import plant_kurzge as planner
 from asset_review import load_review_images
-from character_media import KIT_ACTION_RULES, load_media, validate_cues, validate_motion_cues
+from character_media import KIT_ACTION_RULES, KIT_SPEECH_RULES, load_media, script_prompt, validate_cues, validate_motion_cues
 from generate_kurzge import write_index
 from motion_policy import motion_checks
 from png_assets import PNGAssetLibrary, embedded_assets, image_specs, normalize_assets
@@ -64,7 +64,7 @@ class Plan(BaseModel):
 ASSET_FIELDS = {'name', 'category', 'description', 'render_mode', 'image_size', 'kit_id', 'animation_mode'}
 PHASE_FIELDS = {'name', 'description', 'narration', 'voiceover', 'caption', 'initial_state', 'final_state',
                 'camera', 'scene_design', 'actions', 'annotations', 'character_media', 'duration', 'background_image',
-                'illustration_events'}
+                'illustration_events', 'png_speaker'}
 PLAN_RULES = '''Edit an entire existing animation from the Vietnamese request. Return JSON matching the schema.
 Use intent clarify with one Vietnamese question when the target is ambiguous. Otherwise describe the changes in Vietnamese.
 Each phases entry carries an instruction for its scene source and only changed screenplay fields. Include every direct and indirect
@@ -167,15 +167,24 @@ def prepare_candidate(original, plan, attachment_ids, context):
 
 
 def plan_edit(job, original, context, sources, assets, attachments, request):
-    from style_capabilities import contract, input_issues, input_rules, kit_enabled, rejection
-    if problems := input_issues(context, job['instruction'], [{'kind': 'reference'} for _ in attachments]):
-        raise rejection(context, problems)
+    from style_capabilities import (contract, input_issues, input_rules, kit_enabled, rejection,
+                                    speech_plan_issues, visual_issues, visual_plan_schema)
+    filenames = {row['id']: row.get('originalFilename') for row in job.get('attachments', [])}
+    known = input_issues(context, job['instruction'], [
+        {'kind': 'reference', 'filename': filenames.get(key)} for key in attachments])
     max_source = min(16000, 120000 // len(sources))
-    prompt = (PLAN_RULES + (KIT_ACTION_RULES if kit_enabled(context) and
-                            any(a.get('animation_mode') == 'kit_media' for a in original['assets']) else '')
-              + engine_for_context(context).SCRIPT_RULES + contract(context) + input_rules(context)
-              + '\nIf the requested change exceeds the style capabilities, use intent=clarify and explain every reason in message.'
-              + '\nSCHEMA:\n' + json.dumps(Plan.model_json_schema()) + '\nINPUT:\n' + json.dumps({
+    style_check = input_rules(context, include_summary=False)
+    schema = visual_plan_schema(Plan.model_json_schema(), bool(style_check))
+    kit_prompt = ''
+    if kit_enabled(context):
+        kit_prompt = script_prompt(job['instruction'], context['id'])
+        if not kit_prompt and any(a.get('animation_mode') == 'kit_media' for a in original['assets']):
+            kit_prompt = KIT_ACTION_RULES + KIT_SPEECH_RULES
+    prompt = (PLAN_RULES + kit_prompt
+              + engine_for_context(context).SCRIPT_RULES + contract(context, include_summary=True)
+              + style_check
+              + '\nUse intent=clarify for ambiguity. Python handles style scope from visual_requirements.'
+              + '\nSCHEMA:\n' + json.dumps(schema) + '\nINPUT:\n' + json.dumps({
         'instruction': job['instruction'], 'script': original,
         'style': context['preset'], 'attachmentOrder': list(attachments),
         'renderedAssets': [{k: row[k] for k in ('id', 'assetId', 'phase_ids', 'pose', 'display_size') if k in row}
@@ -187,13 +196,28 @@ def plan_edit(job, original, context, sources, assets, attachments, request):
     vision = {'reference_images': [data_url(path) for path in attachments.values()]} if attachments else {}
     for _ in range(3):
         try:
-            plan = Plan.model_validate(planner.extract_json(request(prompt, **vision)))
+            value = planner.extract_json(request(prompt, **vision))
+            if not isinstance(value, dict):
+                raise ValueError('Kế hoạch sửa phải là một đối tượng JSON.')
+            requirements = value.pop('visual_requirements', None)
+            if issues := known + visual_issues(context, job['instruction'], requirements):
+                return Plan(intent='clarify', message=str(rejection(context, issues))[:4000]), original, {}
+            plan = Plan.model_validate(value)
             if plan.intent == 'clarify':
                 return plan, original, {}
             candidate, edits = prepare_candidate(original, plan, set(attachments), context)
+            if style_check and (issues := speech_plan_issues(
+                    [phase for phase in candidate['phases'] if phase['id'] in edits], requirements)):
+                raise ValueError('\n'.join(issues))
             return plan, candidate, edits
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             prompt += '\nVALIDATION ERROR. Correct the plan and return complete JSON:\n' + str(error)[:3500]
+        except OSError:
+            if known:
+                raise rejection(context, known)
+            raise
+    if known:
+        raise rejection(context, known)
     raise ValueError('AI chưa lập được kế hoạch sửa hợp lệ. Hãy mô tả rõ đối tượng và thay đổi cần thực hiện.')
 
 
@@ -370,8 +394,12 @@ def execute(directory, emit, request=None):
             script['total_duration'] = math.fsum(p['duration'] for p in script['phases'])
         emit(stage='images')
         redraw = {row.id for row in plan.assets if row.referenceImageIds}
-        needs_assets = bool(plan.assets or review_specs(source, script) != review_specs(source, original) or
-            any(p.get('character_media', []) != old.get('character_media', []) for p, old in zip(script['phases'], original['phases'])))
+        needs_assets = bool(plan.assets or review_specs(source, script) != review_specs(source, original) or any(
+            p.get('character_media', []) != old.get('character_media', [])
+            or p.get('png_speaker') != old.get('png_speaker')
+            or ((p.get('png_speaker') or any(cue.get('speech') for cue in p.get('character_media', [])))
+                and p.get('audio') != old.get('audio'))
+            for p, old in zip(script['phases'], original['phases'])))
         assets = old_assets
         if needs_assets:
             library = PNGAssetLibrary(script, output, style_context=context).prepare(

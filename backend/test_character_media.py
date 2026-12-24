@@ -1006,6 +1006,134 @@ export default makeScene2D(function* (view) {
         report = check_page(page, phase, self.output, motion=[check])
         self.assertTrue(report['passed'], report['errors'])
 
+    def test_narration_mouth_frames_follow_audio_while_body_plays_and_holds(self):
+        import hashlib
+        import struct
+        import wave
+        from PIL import ImageDraw
+        from backend.app import chrome_available
+        from backend.jobs import ROOT
+        from character_speech import mouth_states
+        from motion_canvas_motion import ENGINE_ROOT, check_page, compile_scene, run_tool, scene_page
+        from png_assets import embedded_assets
+
+        if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
+            self.skipTest('Motion Canvas or Chrome is unavailable')
+        self.assertEqual(mouth_states([0, .05, .2, 0]), '0120')
+        script = self.script('motion', 'Đứng rồi nâng tay.')
+        phase = script['phases'][0]
+        audio_path = self.output / 'assets' / 'audio' / 'fixture.wav'
+        audio_path.parent.mkdir(parents=True)
+        with wave.open(str(audio_path), 'wb') as stream:
+            stream.setparams((1, 2, 12000, 0, 'NONE', 'not compressed'))
+            stream.writeframes(b''.join(struct.pack('<hh', n, -n) * 200 * count
+                                        for n, count in [(0, 6), (1638, 6), (6554, 15), (0, 9)]))
+        phase.update(name='Dẫn bản tin', voiceover='Xin chào.', audio={
+            'src': 'assets/audio/fixture.wav', 'duration': 1.2,
+            'sha256': hashlib.sha256(audio_path.read_bytes()).hexdigest(),
+        })
+        phase['character_media'][0].update(end=.6, speech='narration_then_smile')
+        frames = []
+        for i in range(2):
+            image = Image.new('RGBA', (32, 32))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((5, 4, 27, 28), fill='#fad1ad')
+            draw.line((11 + i, 15, 19 + i, 15), fill='#321d21')
+            draw.line((23, 27, 31, 27 - i * 6), fill='blue', width=2)
+            path = self.public / f'pose-{i}.png'
+            image.save(path)
+            frames.append({'name': str(i), 'image': path.name, 'durationMs': 100})
+        self.config['animations']['raise'] = {
+            'description': phase['character_media'][0]['description'] + '\nTrong mọi khung hình, giữ môi khép tự nhiên '
+                           'và nhìn rõ để gắn khẩu hình riêng theo lời thoại.',
+            'view': 'side_right', 'frames': frames, 'loop': False, 'status': 'review_passed'}
+        self.save()
+        locations = [[(10 + i) * 1000 // 32, 437, (20 + i) * 1000 // 32, 500] for i in range(len(frames))]
+        with patch('plant_kurzge.request_text', return_value=json.dumps({'mouths': locations})) as locate:
+            rows, media = prepare_media(script, self.context, self.output, templates=self.root / 'templates')
+        self.assertEqual(len(locate.call_args.kwargs['reference_images']), len(frames))
+        self.assertEqual(load_media(self.output, script, rows), media)
+        code = '''import {makeScene2D} from '@motion-canvas/2d';
+import {createRef} from '@motion-canvas/core';
+import {KitMedia,characterMedia} from '@flip/media';
+export default makeScene2D(function* (view) {
+ const actor=createRef<KitMedia>();
+ view.add(<KitMedia ref={actor} media={characterMedia("xeko")} cue="p1_0"/>);
+ yield* actor().play("p1_0",.6);
+});'''
+        compiled = compile_scene(code, 2, self.output, media=media, assets=embedded_assets(self.output, rows))
+        page = scene_page(phase, compiled['bundle'], 'speech-test')
+        self.assertTrue(check_page(page, phase, self.output)['passed'])
+        report = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
+            'html': page, 'root': str(self.output), 'duration': 2,
+            'fpses': [24, 30, 60], 'sampleTimes': [.1, .25, .7, 1, 1.5], 'inspectionTargets': ['subject:xeko']})
+        self.assertTrue(report['passed'], report['errors'])
+        for fps in (24, 30, 60):
+            images = {row['t']: row for row in report['samples'] if row['fps'] == fps}
+            samples = [images[t]['media']['subject:xeko'] for t in (.1, .25, .7, 1, 1.5)]
+            self.assertEqual([row['mouth'] for row in samples], [0, 1, 2, 0, 3])
+            self.assertEqual([row['frame'] for row in samples], [0, 0, 1, 1, 1])
+            self.assertEqual(len({images[t]['hash'] for t in (.7, 1, 1.5)}), 3)
+
+    def test_non_kit_png_speaker_uses_narration_on_the_normal_preview_path(self):
+        import hashlib
+        import struct
+        import wave
+        from PIL import ImageDraw
+        from backend.app import chrome_available
+        from backend.test_motion_canvas import short_script
+        from motion_canvas_motion import ENGINE_ROOT, check_page, compile_scene, phase_resources, scene_page, scene_prompt
+        from png_assets import PNGAssetLibrary, embedded_assets
+        from render_style import load_render_style
+
+        if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file() or not chrome_available():
+            self.skipTest('Motion Canvas or Chrome is unavailable')
+        style = load_render_style(self.style)
+        script = short_script()
+        script['assets'][0].update(category='character', name='Người dẫn chuyện', render_mode='png', image_size=[64, 64])
+        phase = script['phases'][0]
+        phase.update(png_speaker='CLOUD', voiceover='Xin chào.')
+        phase['actions'][0]['motion'] = 'rigid'
+        audio = self.output / 'assets' / 'audio' / 'narration.wav'
+        audio.parent.mkdir(parents=True)
+        with wave.open(str(audio), 'wb') as stream:
+            stream.setparams((1, 2, 12000, 0, 'NONE', 'not compressed'))
+            stream.writeframes(b''.join(struct.pack('<hh', n, -n) * 200 * count
+                                        for n, count in [(0, 6), (1638, 6), (6554, 15), (0, 9)]))
+        phase['audio'] = {'src': 'assets/audio/narration.wav', 'duration': 1.2,
+                          'sha256': hashlib.sha256(audio.read_bytes()).hexdigest()}
+        art = self.root / 'speaker.png'
+        image = Image.new('RGBA', (64, 64))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((6, 4, 57, 59), fill='#fad1ad')
+        draw.line((24, 35, 40, 35), fill='#321d21', width=2)
+        image.save(art)
+        with patch('png_assets.ImageAssetGenerator') as generator, patch('contact_alignment.enabled', return_value=False), \
+                patch('plant_kurzge.request_text', return_value='{"mouths":[[360,530,650,575]]}'):
+            generator.return_value.generate.return_value = art, {}
+            library = PNGAssetLibrary(script, self.output, style_context=style).prepare()
+        script, rows = library.script, library.metadata
+        phase = script['phases'][0]
+        media = load_media(self.output, script, rows)
+        self.assertNotIn('kitId', media['CLOUD'])
+        cue_id, = media['CLOUD']['cues']
+        self.assertIn(cue_id, scene_prompt(script, 1, style, None, rows, media))
+        resources = phase_resources(script, phase, style, rows, embedded_assets(self.output, rows), media)
+        code = '''import {makeScene2D} from '@motion-canvas/2d';
+import {createRef} from '@motion-canvas/core';
+import {KitMedia,characterMedia} from '@flip/media';
+export default makeScene2D(function* (view) {
+ const actor=createRef<KitMedia>();
+ view.add(<KitMedia ref={actor} media={characterMedia("CLOUD")} cue={CUE}/>);
+ yield* actor().position.x(120, 1.25);
+});'''.replace('CUE', json.dumps(cue_id))
+        compiled = compile_scene(code, phase['duration'], self.output, **resources)
+        page = scene_page(phase, compiled['bundle'], 'png-speaker')
+        times = [.1, .25, .7, 1]
+        result = check_page(page, phase, self.output, sample_times=times)
+        samples = {row['t']: row for row in result['samples']}
+        self.assertEqual([samples[t]['media']['subject:CLOUD']['mouth'] for t in times], [0, 1, 2, 0])
+
     def test_png_playback_and_translation_at_all_export_rates(self):
         from backend.app import chrome_available
         from motion_canvas_motion import ENGINE_ROOT, compile_scene, run_tool, scene_page

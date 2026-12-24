@@ -45,7 +45,7 @@ def script_planning_rules(style_id):
                         'Keep source data, speech and character-kit identity. Rendering methods and '
                         'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
     return (context.get('planning_rules', '') + style_defaults + rules + MOTION_RULES
-            + contract(context))
+            + contract(context, include_summary=True))
 
 
 def load_render_style(style_id):

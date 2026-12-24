@@ -7,6 +7,8 @@ Dùng code cho rig, con trỏ và giao diện. PNG phù hợp với ảnh chèn 
 
 Dựng tay và chân bằng hai đoạn có neo ở vai hoặc hông. Giữ cổ tay vào điểm cầm khi thao tác, thêm bóng tiếp xúc và parallax nhẹ. Dừng ở kết quả trước khi cắt.
 
+Khi cần biểu cảm, gắn mắt và nét miệng đơn giản vào cùng node đầu. Đổi hình học của các nét theo mốc biểu cảm trong timeline.
+
 Tránh chi đổi độ dài, tay xuyên đạo cụ, nút nhấp nháy liên tục và giao diện trùng với phần mềm bên thứ ba.
 
 ## Hướng mỹ thuật và dàn cảnh ưu tiên

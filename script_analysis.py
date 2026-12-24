@@ -348,6 +348,17 @@ def extend_pose_holds(phase, old_duration, duration):
             cue['end'] = duration
 
 
+def authored_phase_seconds(phase):
+    """Read an explicit start–end range from a source phase heading."""
+    heading = phase.get('source', {}).get('heading', '')
+    match = re.search(r'\(\s*(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)\s*(?:giây|s|sec(?:onds?)?)\s*\)\s*$',
+                      heading, re.IGNORECASE)
+    if not match:
+        return 0
+    start, end = (float(value.replace(',', '.')) for value in match.groups())
+    return end - start if math.isfinite(start) and math.isfinite(end) and start < end else 0
+
+
 def reading_seconds(phase):
     annotations = phase.get('annotations')
     if not isinstance(annotations, list):
@@ -361,7 +372,7 @@ def normalize_timing(script):
     for phase in script['phases']:
         speech = speech_seconds(phase['voiceover'])
         # Existing action times describe the visual timeline. Never shrink it.
-        visual = max(phase['duration'], visual_end(phase))
+        visual = max(phase['duration'], visual_end(phase), authored_phase_seconds(phase))
         duration = math.ceil(max(speech, visual, reading_seconds(phase)) * 100) / 100
         extend_pose_holds(phase, phase['duration'], duration)
         phase['duration'] = duration
@@ -403,6 +414,14 @@ def split_input(text):
         else:
             visual.append(section)
     return '\n\n'.join(s for s in visual if s), '\n\n'.join(voices)
+
+
+def split_visual_source(text):
+    """Separate explicit narration while preserving each scene's visual prefix."""
+    boundaries = sorted({0, len(text), *(heading.start() for heading in PHASE_HEADER.finditer(text))})
+    parts = [split_input(text[start:end]) for start, end in zip(boundaries, boundaries[1:])]
+    return ('\n\n'.join(visual for visual, _ in parts if visual),
+            '\n\n'.join(voice for _, voice in parts if voice))
 
 
 def attach_voiceover(script, original):

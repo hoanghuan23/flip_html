@@ -34,6 +34,7 @@ async function draw(seconds) {
   const frame = Math.min(Math.floor(time * config.fps + 1e-7), Math.ceil(phaseDuration * config.fps) - 1);
   player.playback.state = PlaybackState.Paused;
   await player.playback.seek(Math.max(0, frame));
+  TrustedKitMedia?.setSceneTime(frame / config.fps);
   await stage.render(player.playback.currentScene, player.playback.previousScene);
   // User illustration cues are trusted canvas layers, included in checks and export.
   let shown = null;
@@ -103,7 +104,7 @@ function inspect(motionTargets = []) {
     const root = scene.getNode(key);
     if (!root || !root.parent()) continue;
     if (TrustedKitMedia && root instanceof TrustedKitMedia) media[key] = root.inspectMedia();
-    const nodes = [root, ...root.findAll(() => true)];
+    const nodes = [root, ...root.findAll(node => !media[key] || node.key !== key + ':mouth')];
     const painted = node => (typeof node.src === 'function' && !!node.src()) ||
       (typeof node.fill === 'function' && node.fill() != null) ||
       (typeof node.stroke === 'function' && node.stroke() != null);

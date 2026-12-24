@@ -90,7 +90,7 @@ class AnimationEditTests(unittest.TestCase):
             config = {'projectId': 'project-one', 'scriptId': script_id, 'categoryId': 'all_styles', 'styleId': 'character-cartoon'}
             base = completed_snapshot(storage, {'id': preview_id, 'config': config}, fingerprint)
             original_bundles = [json.loads((path / f'phase_{i}.scene.json').read_text(encoding='utf-8'))['bundle'] for i in (1, 2)]
-            plan = {'intent': 'edit', 'message': 'Đã sửa đám mây', 'assets': [], 'phases': [
+            plan = {'intent': 'edit', 'message': 'Đã sửa đám mây', 'assets': [], 'visual_requirements': [], 'phases': [
                 {'id': 1, 'instruction': 'Dùng đám mây đã vẽ lại.', 'fields': {'description': 'Đám mây điểm đỏ bay qua.'}}]}
             with edit_provider(plan, new_png.read_bytes()) as (compiling, release, calls), \
                     patch.object(JobManager, 'render'), TestClient(create_app(storage)) as client:

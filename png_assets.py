@@ -373,11 +373,16 @@ def kit_source(asset, output):
 
 def asset_prompt(script, asset, pose, style_context=None):
     from render_style import image_style_prompt
+    mouth_note = ('\nKeep naturally closed lips clearly visible for the separate narration mouth animation.'
+                  if asset.get('category') == 'character' and any(
+                      phase.get('png_speaker') == asset.get('source_id', asset['id'])
+                      and (not asset.get('phase_ids') or phase['id'] in asset['phase_ids'])
+                      for phase in script.get('phases', [])) else '')
     if (asset.get('separate_layer') or asset.get('included_assets')
             or any(v.get('foreground') for v in asset.get('camera_views', []))
             or (asset.get('explicit_membership') and asset['category'] == 'background'
                 and 'illustration_number' not in asset)):
-        return _layer_prompt(asset, style_context, pose)
+        return _layer_prompt(asset, style_context, pose) + mouth_note
     description = re.split(r'\bpose\s+[\w-]+\s*:', asset.get('description', ''),
                            maxsplit=1, flags=re.I)[0].strip()
     # Enumerations of alternative poses are timeline metadata, not identity.
@@ -408,7 +413,7 @@ def asset_prompt(script, asset, pose, style_context=None):
         visible = next((p['description'] for p in asset['poses'] if not hidden_pose(p['description'])), description)
         prompt += ('\nVISIBILITY OVERRIDE: Draw the underlying subject fully visible with nonzero alpha. '
                    'The animation handles hiding. Visible subject: ' + visible)
-    return prompt
+    return prompt + mouth_note
 
 
 def library_prompt(script, style_context=None, *, specs=None):
@@ -870,6 +875,8 @@ class PNGAssetLibrary:
                 publish_review(row)
                 self.progress('images', len(rows), total)
         self.metadata = metadata + media_rows
+        from character_speech import prepare_png_speakers
+        prepare_png_speakers(self.script, self.metadata, self.output)
         atomic_write(self.output / MANIFEST, json.dumps(
             {'version': 1, 'image_specs_version': spec_version,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')} for row in metadata]},

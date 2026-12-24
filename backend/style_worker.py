@@ -18,7 +18,8 @@ not a description tied to the sample subject. Speak Vietnamese in UI fields and 
 The user names the style separately. Do not generate or suggest a style name, including in assistant_message.
 Set asset_mode to mixed for compatibility. Rendering methods are chosen later for each
 screenplay subject within the style capabilities. Propose the capabilities object using
-only schema options. Code-only motion and PNG Character Kit cannot be combined.
+only schema options. Pipeline motion support follows the selected methods and renderer.
+Use the input_rules field for interpreting the style's visuals and attachments.
 Describe reusable visual characteristics in reason and assistant_message.
 Provide concise input_rules, planning_rules, assets_rules and review_rules. Text/numbers/charts use code.
 Optional references are reusable Markdown; optional examples are focused static Motion Canvas TSX

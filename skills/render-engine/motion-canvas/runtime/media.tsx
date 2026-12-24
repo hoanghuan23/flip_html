@@ -4,10 +4,13 @@ import {ThreadGenerator, createSignal, tween} from '@motion-canvas/core';
 import {definitions, images, decoded} from '@flip/media-data';
 
 interface Interaction {assetId: string; owner: 'actor'|'scene'|'hidden'; start: number; end: number}
+interface MouthPatch {rect: [number, number, number, number]; images: [string, string, string]}
+interface Speech {states: string; audioEnd: number; smile: boolean; patches: (MouthPatch|null)[]}
 interface Cue {size?: [number, number]; kind: 'pose'|'motion'; frames: string[]; durations: number[]; loop: boolean;
+  speech?: Speech;
   registration?: [number, number, number];
   composition?: {version: number; interactions?: Interaction[]}}
-interface Definition {assetId: string; kitId: string; cues: Record<string,Cue>}
+interface Definition {assetId: string; kitId?: string; cues: Record<string,Cue>}
 interface Occlusion {cue: string; image: string; polygon: [number, number][]}
 interface Props extends NodeProps {media: Definition; cue?: string; height?: number; occlusions?: Occlusion[]}
 
@@ -18,6 +21,10 @@ export function characterMedia(id: string): Definition {
 }
 
 export class KitMedia extends Node {
+  private static readonly sceneTime = createSignal(0);
+
+  static setSceneTime(seconds: number) {this.sceneTime(seconds);}
+
   private readonly definition: Definition;
   private readonly image: Img;
   private readonly displayHeight: number;
@@ -43,6 +50,35 @@ export class KitMedia extends Node {
     this.image = new Img({key: this.key + ':frame', height, width: height, src: null});
     this.add(this.image);
     this.show(initialCue);
+    if (Object.values(media.cues).some(cue => cue.speech)) {
+      const patch = () => this.definition.cues[this.cueId()].speech?.patches[this.frameIndex()];
+      const pixel = () => this.displayHeight / (this.definition.cues[this.cueId()].size?.[1] ?? 1);
+      this.image.add(new Img({
+        key: this.key + ':mouth',
+        src: () => {
+          const state = this.mouthState();
+          const id = state ? patch()?.images[state - 1] : undefined;
+          return id ? images[id] : null;
+        },
+        size: () => {
+          const [, , width, height] = patch()?.rect ?? [0, 0, 0, 0];
+          return [width * pixel(), height * pixel()];
+        },
+        position: () => {
+          const [x, y, width, height] = patch()?.rect ?? [0, 0, 0, 0];
+          return [(x + width / 2) * pixel() - this.image.width() / 2,
+            (y + height / 2) * pixel() - this.displayHeight / 2];
+        },
+      }));
+    }
+  }
+
+  private mouthState() {
+    const speech = this.definition.cues[this.cueId()].speech;
+    if (!speech?.patches[this.frameIndex()]) return 0;
+    const time = KitMedia.sceneTime();
+    if (time >= speech.audioEnd) return speech.smile ? 3 : 0;
+    return Number(speech.states[Math.floor(time * 30 + 1e-7)] ?? '0');
   }
 
   show(id: string): void {
@@ -117,6 +153,7 @@ export class KitMedia extends Node {
 
   inspectMedia() {
     return {assetId: this.definition.assetId, cue: this.cueId(), frame: this.frameIndex(),
+      ...(this.definition.cues[this.cueId()].speech ? {mouth: this.mouthState()} : {}),
       ...(this.masks.length ? {occluders: this.activeMasks().map(m => m.image)} : {})};
   }
 

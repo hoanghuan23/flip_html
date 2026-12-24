@@ -479,6 +479,8 @@ def _join_seated_motion(phase):
         return
     ordered = sorted(cues, key=lambda cue: cue['start'])
     first = ordered[0]
+    if len({bool(cue.get('speech')) for cue in ordered}) > 1:
+        return
     contacts = first.get('interactions', [])
     if not contacts or any(row['owner'] != 'scene' or row['start'] != 0 or row['end'] != 1
                            for row in contacts):
@@ -497,6 +499,7 @@ def _join_seated_motion(phase):
     phase['character_media'] = [{
         **first, 'end': ordered[-1]['end'],
         'description': ' '.join(dict.fromkeys(cue['description'] for cue in ordered)),
+        **({'speech': ordered[-1]['speech']} if first.get('speech') else {}),
     }]
 
 

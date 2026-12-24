@@ -192,8 +192,9 @@ def retime_visuals(phase, duration, cue_times, alignment):
 
 
 def prepare_narration(script, output, cache, on_progress=None):
+    from character_speech import SMILE_TAIL
     from token_usage import phase_usage, usage_stage
-    from script_analysis import reading_seconds, separate_voiceover_requirements
+    from script_analysis import authored_phase_seconds, reading_seconds, separate_voiceover_requirements
     # Older saved screenplays can still contain a document instruction footer.
     # Clean the text before the TTS cache key and the measured timeline are built.
     separate_voiceover_requirements(script, repair_timing=True)
@@ -208,7 +209,10 @@ def prepare_narration(script, output, cache, on_progress=None):
         with usage_stage('narration'), phase_usage(phase['id']):
             audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
                             synthesize(phase['voiceover'], cache))
-        duration = math.ceil(max(saved['duration'], reading_seconds(phase)) * 30) / 30
+        smile_tail = SMILE_TAIL if any(cue.get('speech') == 'narration_then_smile'
+                                       for cue in phase.get('character_media', [])) else 0
+        duration = math.ceil(max(saved['duration'] + smile_tail, reading_seconds(phase),
+                                 authored_phase_seconds(phase)) * 30) / 30
         if duration > 120:
             raise ValueError(f"Cảnh {index + 1} cần hơn 120 giây cho lời đọc hoặc chú giải. "
                              "Hãy chia thành các cảnh ngắn hơn.")

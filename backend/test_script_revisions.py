@@ -125,6 +125,7 @@ class RevisionApiTests(unittest.TestCase):
                 owner.reply_started.set()
                 owner.release_reply.wait(5)
                 result = owner.responses.pop(0) if owner.responses else {'script': cat_revision(owner.original), 'sourceContent': 'Mèo chạy qua đường.'}
+                result = {'visual_requirements': [], **result}
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()

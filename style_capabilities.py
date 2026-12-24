@@ -2,8 +2,9 @@
 from typing import Literal
 import json
 import re
+import unicodedata
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 
 class StyleCapabilities(BaseModel):
@@ -36,12 +37,78 @@ def capabilities(context):
     return rules
 
 
-def contract(context):
+GROUPS = {
+    'pose': 'tư thế',
+    'body': 'chuyển động cơ thể',
+    'expression': 'biểu cảm khuôn mặt',
+    'mouth': 'chuyển động miệng',
+    'interaction': 'tương tác vật thể',
+    'continuous': 'chuyển động liên tục',
+    'graphics': 'chuyển động đồ họa',
+}
+MODES = {
+    'body': {'rigid': 'di chuyển nguyên khối'},
+    'mouth': {
+        'narration': 'khẩu hình theo tín hiệu lời đọc của cảnh',
+        'phoneme': 'lip-sync theo âm vị hoặc viseme',
+        'speaker_tracks': 'khẩu hình theo các lượt thoại độc lập trong cùng cảnh',
+    },
+    'continuous': {
+        'loop': 'chuyển động lặp theo chu kỳ',
+        'interpolation': 'nội suy liên tục biến dạng của chủ thể',
+    },
+}
+
+# Each entry describes a path through the existing planner, assets and renderer.
+MOTION_PROFILES = {
+    'kit_media': {
+        'pose': ('default',), 'body': ('default', 'rigid'), 'expression': ('default',),
+        'mouth': ('default', 'narration'), 'interaction': ('default',),
+        'continuous': ('default', 'loop'),
+    },
+    'image_pose': {
+        'pose': ('default',), 'body': ('default', 'rigid'), 'expression': ('default',),
+        'mouth': ('default', 'narration'), 'interaction': ('default',), 'continuous': ('default',),
+    },
+    'png': {'pose': ('default',), 'body': ('rigid',)},
+    'code': {
+        'pose': ('default',), 'body': ('default', 'rigid'), 'expression': ('default',),
+        'mouth': ('default',), 'interaction': ('default',),
+        'continuous': ('default', 'loop', 'interpolation'),
+    },
+    'scene_code': {'graphics': ('default',), 'interaction': ('default',),
+                   'continuous': ('default', 'loop', 'interpolation')},
+}
+
+
+def motion_profiles(rules):
+    actors = []
+    if rules.other_characters in ('image', 'both'):
+        actors.append('image_pose' if rules.motion == 'image_and_code' else 'png')
+    if rules.other_characters in ('code', 'both'):
+        actors.append('code')
+    return {'kit': ['kit_media'] if rules.character_kit == 'image' else [],
+            'character': actors, 'scene': ['scene_code']}
+
+
+def motion_summary(rules):
+    profiles = motion_profiles(rules)
+    active = dict.fromkeys(profile for options in profiles.values() for profile in options)
+    methods = {profile: [group if mode == 'default' else f'{group}/{mode}'
+                         for group, modes in MOTION_PROFILES[profile].items() for mode in modes]
+               for profile in active}
+    return '\nVisual capabilities by subject and method: ' + json.dumps(
+        {'subjects': profiles, 'methods': methods}, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
+def contract(context, *, include_summary=False):
     rules = capabilities(context)
     if rules is None:
         return ''
     prompt = '\nSTYLE CAPABILITIES (authoritative for input, planning and rendering):\n'
     prompt += json.dumps({'style': context['id'], **rules.model_dump()}, ensure_ascii=False)
+    if include_summary:
+        prompt += motion_summary(rules)
     if rules.character_kit != 'image':
         prompt += '\nDo not plan kit_media, character_media, spritesheets or GIFs for Character Kit.'
     if not rules.illustrations:
@@ -60,8 +127,12 @@ def contract(context):
     elif rules.other_characters in ('image', 'both'):
         prompt += ('\nFor physical motion of an image character use animation_mode="image_pose" '
                    'with a morph action and drawable from/via/to states, including a visibly distinct '
-                   'intermediate pose. Use motion="rigid" for transport of a fixed pose and '
-                   '"expression" for expression alone.')
+                   'intermediate pose. Use a morph with distinct facial poses and motion="expression" '
+                   'for facial changes, and motion="rigid" for transport of a fixed pose.')
+        prompt += ('\nFor one non-kit PNG character visibly speaking with the phase voiceover, set '
+                   'phase.png_speaker to its asset ID. Keep the mouth visible on the separate character layer. '
+                   'Use normal pose/body actions while the runtime opens and closes the mouth from audio. '
+                   'Use Kit speech cues for a kit speaker instead.')
     if not rules.reference_images:
         prompt += '\nUser appearance references are unsupported. Illustration uploads are a separate capability.'
     return prompt + '\n'
@@ -83,8 +154,11 @@ def input_issues(context, text='', uploads=()):
     if rules is None:
         return []
     issues = []
-    if rules.character_kit == 'none' and (handles := kit_handles(text)):
-        issues.append('Sử dụng nhân vật ' + ', '.join(handles) + ' thuộc Character Kit.')
+    if rules.character_kit == 'none' and '@' in text:
+        from script_analysis import split_visual_source
+        visual, _ = split_visual_source(text)
+        if handles := kit_handles(visual):
+            issues.append('Sử dụng nhân vật ' + ', '.join(handles) + ' thuộc Character Kit.')
     for item in uploads:
         kind = item.get('kind')
         if (kind == 'reference' and not rules.reference_images
@@ -104,25 +178,88 @@ def rejection(context, issues):
         + '\nVui lòng điều chỉnh nội dung hoặc lựa chọn phong cách đồ họa khác.')
 
 
-def semantic_issues(value):
-    if (not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value)):
-        raise ValueError('unsupported_requirements phải là danh sách các yêu cầu không được hỗ trợ.')
-    return [item.strip() for item in value]
+class VisualRequirement(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, str_strip_whitespace=True)
+    subject: Literal['kit', 'character', 'scene']
+    group: str
+    source: str = Field(min_length=1, max_length=1000)
+    mode: str = 'default'
+    method: Literal['png', 'code'] | None = None
+
+    @model_validator(mode='after')
+    def known_group_and_mode(self):
+        if self.group not in GROUPS or (self.mode != 'default' and self.mode not in MODES.get(self.group, {})):
+            raise ValueError('Nhóm hoặc mức chuyển động không hợp lệ.')
+        return self
 
 
-def input_rules(context):
+VISUAL_REQUIREMENTS = TypeAdapter(list[VisualRequirement])
+
+
+def normalized_quote(text):
+    return ' '.join(unicodedata.normalize('NFC', text).split()).casefold()
+
+
+def visual_issues(context, text, value):
+    from script_analysis import split_visual_source
+    rules = capabilities(context)
+    if rules is None:
+        return []
+    requirements = VISUAL_REQUIREMENTS.validate_python(value)
+    original = normalized_quote(text)
+    visual, voice = map(normalized_quote, split_visual_source(text))
+    profiles = motion_profiles(rules)
+    issues = []
+    for row in requirements:
+        source = normalized_quote(row.source)
+        if source not in original:
+            raise ValueError('source trong visual_requirements phải trích nguyên văn yêu cầu người dùng.')
+        if source in voice and source not in visual:
+            raise ValueError('visual_requirements chỉ ghi yêu cầu hình ảnh nằm ngoài phần lời đọc.')
+        options = profiles[row.subject]
+        if (not options and row.subject == 'kit' and row.group == 'pose'
+                and row.mode == 'default' and not row.method and kit_handles(row.source)):
+            continue  # The explicit handle already has a diagnostic in input_issues().
+        if row.method:
+            options = [profile for profile in options if row.method == (
+                'code' if profile in ('code', 'scene_code') else 'png')]
+        if any(row.mode in MOTION_PROFILES[profile].get(row.group, ()) for profile in options):
+            continue
+        label = MODES.get(row.group, {}).get(row.mode, GROUPS[row.group])
+        subject = {'kit': 'Character Kit', 'character': 'nhân vật trong cảnh', 'scene': 'đồ họa trong cảnh'}[row.subject]
+        method = {'png': ' bằng PNG', 'code': ' bằng code'}.get(row.method, '')
+        issues.append(f'“{row.source}” cần {label} cho {subject}{method}.')
+    return list(dict.fromkeys(issues))
+
+
+def input_rules(context, *, include_summary=True):
     rules = capabilities(context)
     if rules is None:
         return ''
-    return ('\nKIỂM TRA PHẠM VI PHONG CÁCH\n'
-            + json.dumps(rules.model_dump(), ensure_ascii=False, separators=(',', ':'))
-            + '\nĐọc yêu cầu thực tế, không đánh giá chủ đề theo cảm tính. '
-              'Chỉ xét nhân vật phải xuất hiện trong cảnh, không xét người được nhắc trong lời đọc. '
-              'Ảnh minh họa là nội dung hiện trong cảnh; ảnh tham chiếu hướng dẫn tạo hình. '
-              'Liệt kê TẤT CẢ yêu cầu không được hỗ trợ bằng tiếng Việt trong unsupported_requirements, '
-              'mỗi mục nêu yêu cầu và lý do. Python tự báo lỗi cho @Kit và tệp đã tải, không lặp lại '
-              'hai lỗi đó; vẫn báo các yêu cầu ngữ nghĩa khác. Không tự đổi nhân vật hoặc kỹ thuật.\n'
+    groups = ', '.join(f'{key}={label}' for key, label in GROUPS.items())
+    modes = '; '.join(group + ' ' + ', '.join(f'{key}={label}' for key, label in choices.items())
+                      for group, choices in MODES.items())
+    return ('\nPHÂN TÍCH YÊU CẦU HÌNH ẢNH\n'
+            + (motion_summary(rules) if include_summary else '')
+            + 'Thêm visual_requirements vào JSON, trả [] nếu không có yêu cầu hình ảnh bắt buộc. '
+              'Mỗi mục gồm subject (kit|character|scene), group, source (trích nguyên văn yêu cầu hiện tại), '
+              'mode (mặc định bỏ qua), method (png|code, chỉ khi người dùng bắt buộc kỹ thuật tạo chuyển động).\n'
+            + groups + '. Mức kỹ thuật: ' + modes + '.\n'
+              'Xét chủ thể phải hiện diện trong cảnh, kể cả nhân vật tĩnh (pose), bỏ qua người chỉ được nhắc trong lời đọc. '
+              'kit là nhân vật Kit, character là nhân vật khác, scene là vật thể hoặc đồ họa. '
+              'Ghi cả yêu cầu được hỗ trợ. Một chuyển động có thể cần nhiều nhóm. Gộp các mục cùng ràng buộc. '
+              'Dùng mouth/narration cho khẩu hình người nói hiện hình theo lời thoại, mouth/phoneme khi cần đúng hình miệng theo âm. '
+              'Tư thế hoặc chuyển động mới có thể dùng ảnh sinh từ Kit. Việc chưa có ảnh không quyết định phạm vi. '
+              'Python quyết định phạm vi, kể cả @Kit và tệp đính kèm. valid và rejection_reason chỉ đánh giá dữ kiện nguồn. '
+              'Giữ nguyên yêu cầu gốc.\n'
             + context.get('input_rules', '') + '\n')
+
+
+def visual_plan_schema(schema, enabled):
+    if enabled:
+        schema['properties']['visual_requirements'] = {'type': 'array', 'items': {'type': 'object'}}
+        schema.setdefault('required', []).append('visual_requirements')
+    return schema
 
 
 def pose_states(action):
@@ -134,8 +271,13 @@ def usable_pose_sequence(poses):
             and any(p != poses[0] for p in poses[1:-1]))
 
 
+def valid_expression_poses(poses):
+    return (all(isinstance(pose, str) and pose.strip() for pose in poses)
+            and any(pose.strip() != poses[0].strip() for pose in poses[1:]))
+
+
 def complete_pose_modes(script, context):
-    """An existing PNG pose sequence determines the missing animation mode."""
+    """Infer animation mode when the screenplay already specifies distinct PNG poses."""
     from motion_policy import action_motion
     rules = capabilities(context)
     if not rules or rules.motion != 'image_and_code':
@@ -144,10 +286,12 @@ def complete_pose_modes(script, context):
     for phase in script['phases']:
         for action in phase['actions']:
             asset = assets[action['target']]
+            motion = action_motion(action, asset)
             if (asset.get('category') == 'character' and asset.get('render_mode') == 'png'
-                    and not asset.get('kit_id') and 'animation_mode' not in asset
-                    and action['type'] == 'morph' and action_motion(action, asset) == 'articulated'
-                    and usable_pose_sequence(pose_states(action))):
+                    and not asset.get('kit_id') and asset.get('animation_mode', 'static') == 'static'
+                    and action['type'] == 'morph' and (
+                        motion == 'articulated' and usable_pose_sequence(pose_states(action))
+                        or motion == 'expression' and valid_expression_poses(pose_states(action)))):
                 asset['animation_mode'] = 'image_pose'
 
 
@@ -177,6 +321,15 @@ def screenplay_issues(script, context):
         if mode == 'image_pose' and (rules.motion == 'code' or asset.get('render_mode') != 'png' or not actor):
             problems.append(f'{aid}: chuyển động bằng chuỗi pose PNG không được hỗ trợ.')
     for phase in script['phases']:
+        speaker = phase.get('png_speaker')
+        if speaker is not None:
+            asset = assets.get(speaker, {}) if isinstance(speaker, str) else {}
+            if (rules.motion != 'image_and_code' or rules.other_characters not in ('image', 'both')
+                    or asset.get('category') != 'character' or asset.get('render_mode', 'png') != 'png'
+                    or asset.get('kit_id') or asset.get('animation_mode') == 'kit_media'
+                    or not isinstance(phase.get('voiceover'), str) or not phase['voiceover'].strip()
+                    or any(cue.get('speech') for cue in phase.get('character_media', []))):
+                problems.append(f'Phase {phase["id"]}: png_speaker cần một nhân vật PNG ngoài Kit và lời đọc riêng của cảnh.')
         if phase.get('character_media') and rules.character_kit != 'image':
             problems.append(f'Phase {phase["id"]}: không dùng character_media dạng ảnh.')
         if not rules.illustrations and (phase.get('illustration_events') or phase.get('background_image')):
@@ -187,6 +340,8 @@ def screenplay_issues(script, context):
         methods = {}
         for layer in layers:
             method = layer['render_mode']
+            if isinstance(speaker, str) and speaker in layer['asset_ids'] and (method != 'png' or len(layer['asset_ids']) != 1):
+                problems.append(f'Phase {phase["id"]}: png_speaker cần lớp PNG nhân vật riêng.')
             if method == 'png' and not rules.illustrations:
                 if not all(assets[aid].get('animation_mode') == 'kit_media' for aid in layer['asset_ids']):
                     problems.append(f'Phase {phase["id"]}: lớp PNG minh họa không được hỗ trợ.')
@@ -199,6 +354,8 @@ def screenplay_issues(script, context):
                           else {'image': 'png', 'code': 'code'}.get(rules.other_characters))
                 if wanted and method != wanted:
                     problems.append(f'Phase {phase["id"]}, {aid}: lớp nhân vật phải dùng {wanted}.')
+        if isinstance(speaker, str) and speaker not in methods:
+            problems.append(f'Phase {phase["id"]}: png_speaker phải xuất hiện trong các lớp của cảnh.')
         for action in phase['actions']:
             aid = action['target']
             asset = assets[aid]
@@ -208,17 +365,34 @@ def screenplay_issues(script, context):
             if rules.motion == 'code' and (action['type'] == 'morph' or motion in ('articulated', 'expression')):
                 problems.append(f'Phase {phase["id"]}, {aid}: dùng hình học code cho chuyển động đổi hình dạng.')
             if (rules.motion == 'image_and_code' and asset.get('category') == 'character'
-                    and not asset.get('kit_id') and motion == 'articulated'):
-                if (asset.get('animation_mode') != 'image_pose' or action['type'] != 'morph'
-                        or not usable_pose_sequence(pose_states(action))):
+                    and not asset.get('kit_id')):
+                image_pose = asset.get('animation_mode') == 'image_pose' and action['type'] == 'morph'
+                if motion == 'articulated' and (not image_pose or not usable_pose_sequence(pose_states(action))):
                     problems.append(f'Phase {phase["id"]}, {aid}: động tác cần image_pose, pose đầu/cuối và pose trung gian.')
+                if motion == 'expression' and (not image_pose or not valid_expression_poses(pose_states(action))):
+                    problems.append(f'Phase {phase["id"]}, {aid}: đổi biểu cảm cần image_pose với các pose khác nhau.')
     return list(dict.fromkeys(problems))
+
+
+def speech_plan_issues(phases, requirements):
+    sources = [normalized_quote(row['source']) for row in requirements or ()
+               if row['group'] == 'mouth' and row.get('mode') == 'narration']
+    if not sources:
+        return []
+    voiced = {phase['id'] for phase in phases if phase.get('png_speaker')
+              or any(cue.get('speech') for cue in phase.get('character_media', []))}
+    if not voiced:
+        return ['Lập cue speech cho nhân vật Kit hoặc png_speaker cho nhân vật PNG ngoài Kit cần khẩu hình theo lời đọc.']
+    missing = [phase['id'] for phase in phases if phase['id'] not in voiced and any(
+        source in normalized_quote((phase.get('source') or {}).get('animation') or '') for source in sources)]
+    return [f'Phase {phase_id}: thiếu cue speech theo yêu cầu khẩu hình của cảnh.' for phase_id in missing]
 
 
 def require_screenplay(script, context, uploads=()):
     issues = input_issues(context, uploads=uploads)
     if issues:
         raise rejection(context, issues)
+    complete_pose_modes(script, context)
     issues = screenplay_issues(script, context)
     if issues:
         raise ValueError('Kịch bản chưa tuân thủ khả năng phong cách:\n- ' + '\n- '.join(issues))

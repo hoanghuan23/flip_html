@@ -5,6 +5,7 @@ import html
 import json
 import inspect
 import io
+import math
 import os
 from pathlib import Path
 import re
@@ -37,7 +38,7 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'render_style.py', ROOT / 'style_capabilities.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
-               ROOT / 'character_media.py', ENGINE_ROOT / 'runtime/media.tsx',
+               ROOT / 'character_media.py', ROOT / 'character_speech.py', ENGINE_ROOT / 'runtime/media.tsx',
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
@@ -99,40 +100,48 @@ def compile_scene(code, duration, output, *, assets=None, overlays=None, code_on
 def phase_resources(script, phase, context, assets, images, media):
     from render_style import code_only_script
     from style_capabilities import capabilities
-    if not capabilities(context):
-        return {'assets': images, 'media': media, 'code_only': code_only_script(script)}
-    ids = {row['id'] for row in assets
-           if not row.get('phase_ids') or phase['id'] in row['phase_ids']}
-    cues = phase.get('character_media', [])
-    definitions = {
-        aid: {**media[aid], 'cues': {
-            cue['media_id']: media[aid]['cues'][cue['media_id']]
-            for cue in cues if cue['assetId'] == aid
-        }}
-        for aid in {cue['assetId'] for cue in cues} if aid in media
-    }
+    from character_speech import speech_patches
+    from character_media import phase_media
+    scoped = bool(capabilities(context))
+    ids = {row['id'] for row in assets if row.get('role') != 'kit_media_mouth'
+           and (not scoped or not row.get('phase_ids') or phase['id'] in row['phase_ids'])}
+    definitions = phase_media(phase, media)
     for definition in definitions.values():
-        ids.update(frame for cue in definition['cues'].values() for frame in cue['frames'])
+        for cue in definition['cues'].values():
+            ids.update(cue['frames'])
+            ids.update(speech_patches(cue))
     return {'assets': {aid: image for aid, image in images.items() if aid in ids},
-            'media': definitions, 'code_only': code_only_script(script, phase)}
+            'media': definitions, 'code_only': code_only_script(script, phase if scoped else None)}
 
 
 def scene_prompt(script, index, context, previous, assets=(), media=None):
     from render_style import code_only_script, scene_documents
     from scene_design import phase_layers
     from style_capabilities import contract
+    from character_media import phase_media
     phase = script['phases'][index - 1]
     assets = [row for row in assets if not row.get('phase_ids') or phase['id'] in row['phase_ids']]
     visible = {aid for layer in phase_layers(script, phase) for aid in layer['asset_ids']}
     subjects = [asset for asset in script['assets'] if asset['id'] in visible]
     references, examples = scene_documents(context, phase, subjects)
-    used_media = {aid: definition for aid, definition in (media or {}).items()
-                  if any(cue.get('assetId') == aid for cue in phase.get('character_media', []))}
+    speaker = phase.get('png_speaker')
+    used_media = {}
+    speaking_poses = {}
+    for aid, definition in phase_media(phase, media or {}).items():
+        if aid == speaker:
+            speaking_poses = {key: spec['description'] for key, spec in definition['cues'].items()}
+            continue
+        summaries = {}
+        for cue_id, spec in definition['cues'].items():
+            summaries[cue_id] = {key: value for key, value in spec.items() if key != 'speech'}
+            if spec.get('speech'):
+                summaries[cue_id]['speech'] = True
+        used_media[aid] = {**definition, 'cues': summaries}
     image_rules = ('\nAll screenplay assets use render_mode code. Draw them with native nodes and paths. '
                    'Do not import Img or @flip/assets.\n'
                    if code_only_script(script, phase) else
                    '\nAVAILABLE PNG ASSETS (use exact id with asset(id), no URLs):\n'
-                   + json.dumps([row for row in assets if row.get('role') != 'kit_media_frame'], ensure_ascii=False)
+                   + json.dumps([row for row in assets if not row.get('role', '').startswith('kit_media')], ensure_ascii=False)
                    + '\nPNG coordinates: size is source pixels; display_size is logical size. '
                      'visible_bbox is [left,top,right,bottom] of visible alpha in source pixels. '
                      'Use these bounds for scale, support/contact points and pose transitions. '
@@ -157,12 +166,18 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
             + '\nASSET METHOD PRIORITY: Follow the validated screenplay and style capabilities. '
               'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
             + image_rules
+            + ('\nNARRATED PNG: Render ' + speaker + ' using one KitMedia node from @flip/media with '
+               'media={characterMedia("' + speaker + '")}, cue set to the initial pose below, and the planned height. '
+               'The component is the subject root. Animate its transforms normally and call .show(cueId) at pose beats. '
+               'Keep it visible while the character speaks. The runtime follows narration volume automatically. '
+               'Use only these pose IDs: ' + json.dumps(speaking_poses, ensure_ascii=False)
+               if speaking_poses else '')
             + ('\nIMAGE POSES: For image_pose actors use one persistent subject root and preloaded '
                'Img children with fixed sources for the planned pose IDs. Change the visible pose '
                'at the action beats within its window; keep the actor fully represented and hold the last pose. '
                'Use native transforms for travel and contact. Do not simulate articulation with a '
                'fade to empty space or replace the image character with code geometry.\n'
-               if any(a.get('animation_mode') == 'image_pose' for a in subjects) else '')
+               if any(a.get('animation_mode') == 'image_pose' and a['id'] != speaker for a in subjects) else '')
             + ('''\nCOMPLETE CHARACTER KIT MEDIA API (use for every animation_mode kit_media asset):
 Import {KitMedia, characterMedia} from '@flip/media'. Place one persistent
 <KitMedia ref={actor} media={characterMedia("EXACT_ASSET_ID")}
@@ -177,6 +192,9 @@ After the window ends, keep the last displayed frame and root state until the ne
 cue or planned hide. A narration tail is a hold; do not restart or stretch the motion.
 KitMedia switches the reviewed static PNG frames according to the seekable
 scene timeline. Keep the character as one layer and let KitMedia select the frames.
+When a cue has speech, KitMedia selects its mouth PNG automatically using the
+actual scene time and narration, including while playing or holding a body pose.
+Keep the planned cues visible through the line and its ending hold.
 For a locked shot preserve the preceding KitMedia height and root position for
 a seated actor. Registration is already applied to frames and contact boards.
 Do not compensate for a shorter silhouette during a nod or a raised hand during
@@ -219,9 +237,7 @@ gate; separate notifications and diagrams from the physical object first.
 The available cues for this phase are listed below. Use their exact IDs and
 their planned time windows; do not substitute a static PNG for a motion cue.
 AVAILABLE CHARACTER MEDIA:\n'''
-               + json.dumps({key: {**value, 'cues': {cue_id: spec for cue_id, spec in value['cues'].items()
-                                                    if cue_id in {cue.get('media_id') for cue in phase.get('character_media', [])}}}
-                             for key, value in used_media.items()}, ensure_ascii=False)
+               + json.dumps(used_media, ensure_ascii=False)
                if used_media else '')
             + '\nScreenplay positions are top-left coordinates: convert [x,y] to [x-960,y-540].\n'
             + '\nCURRENT PHASE (timings already aligned to measured narration):\n' + json.dumps(phase, ensure_ascii=False)
@@ -285,18 +301,50 @@ class SceneCheckError(ValueError):
 
 def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
                contact_plan=None, request=None, screenshot_time=None, sample_times=(), renderer=VERSION):
-    masked = sorted({'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', [])
-                     if m['occlusions']})
+    targets = {'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', []) if m['occlusions']}
+    speech = []
+    if phase.get('audio'):
+        for cue in phase.get('character_media', []):
+            if cue.get('speech'):
+                first = math.ceil(cue['start'] * 30 - 1e-7)
+                middle = math.floor((cue['start'] + cue['end']) * 15)
+                time = max(first, middle) / 30
+                if time < cue['end']:
+                    speech.append((f"subject:{cue['assetId']}", cue['media_id'], time))
+    targets.update(key for key, _, _ in speech)
+    png_speaker = f"subject:{phase['png_speaker']}" if phase.get('audio') and phase.get('png_speaker') else None
+    if png_speaker:
+        targets.add(png_speaker)
+        end = min(phase['duration'], phase['audio']['duration'])
+        sample_times = (*sample_times, *(end * fraction for fraction in (.15, .4, .65, .9)))
     result = run_tool(['node', str(ROOT / 'frontend/scripts/check-motion-canvas.cjs')],
                       payload={'html': page, 'root': str(output.resolve()), 'duration': phase['duration'],
                                'renderer': renderer,
                                'motionChecks': motion or [],
                                'textChecks': list(text_checks),
-                               'sampleTimes': list(sample_times),
+                               'sampleTimes': [*sample_times, *(time for _, _, time in speech)],
                                **({'contactTimes': contact_plan['times']} if contact_plan else {}),
-                               **({'inspectionTargets': masked} if masked else {}),
+                               **({'inspectionTargets': sorted(targets)} if targets else {}),
                                **({'reviewDir': str(review_dir)} if review_dir else {}),
                                **({'screenshot': str(screenshot), 'screenshotTime': screenshot_time} if screenshot else {})}, timeout=120)
+    if speech:
+        samples = {sample['t']: sample for sample in result.get('samples', [])}
+        for key, cue_id, time in speech:
+            sample = samples.get(time, {})
+            media = sample.get('media', {}).get(key, {})
+            visible = any(not node['root'] and node['opacity'] >= .05
+                          for node in sample.get('subjects', {}).get(key, []))
+            if media.get('cue') != cue_id or 'mouth' not in media or not visible:
+                result['passed'] = False
+                result.setdefault('errors', []).append(
+                    f'Keep the visible KitMedia speaker on speech cue {cue_id} at {time:.2f}s.')
+    if png_speaker and not any(
+        sample['t'] < end and 'mouth' in sample.get('media', {}).get(png_speaker, {})
+        and any(not node['root'] and node['opacity'] >= .05 for node in sample.get('subjects', {}).get(png_speaker, []))
+        for sample in result.get('samples', [])
+    ):
+        result['passed'] = False
+        result.setdefault('errors', []).append(f'Use the visible KitMedia PNG speaker {png_speaker} during the narration.')
     if not result.get('passed'):
         if review_dir:
             Path(review_dir).mkdir(parents=True, exist_ok=True)
@@ -582,11 +630,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     else:
         library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare()
         script, assets = library.script, library.metadata
-        if has_kit_media:
-            from character_media import load_media
-            media = load_media(output, script, assets)
-        else:
-            media = {}
+        from character_media import load_media
+        media = load_media(output, script, assets)
         atomic_write(output / 'kich_ban.json', json.dumps(script, ensure_ascii=False, indent=2).encode('utf-8'))
     images = embedded_assets(output, assets)
     fingerprint = fingerprint_for(script, context, assets)

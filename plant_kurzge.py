@@ -282,8 +282,9 @@ hành động đủ rõ để dựng, và giữ được dữ kiện cốt lõi 
 ghi chú kỹ thuật hoặc lời đọc đơn lẻ chưa đủ làm mô tả hình ảnh. Một mô tả hình
 ảnh rõ có thể dùng với audio trống. @image_N dùng để đặt ảnh minh họa không tự
 làm cảnh phụ thuộc ảnh; từ chối nếu phải xem ảnh mới hiểu nội dung cần dựng.
-Nếu đủ, thêm "input_validated": true vào JSON kịch bản. Nếu thiếu, chỉ trả
-{"rejection_reason":"Nêu cảnh và thông tin bằng văn bản cần bổ sung"}.
+Nếu đủ, thêm "input_validated": true vào JSON kịch bản. Nếu thiếu thông tin để
+hiểu cảnh, trả "rejection_reason" nêu cảnh và dữ kiện cần bổ sung, cùng các trường
+phân tích được yêu cầu. Đánh giá dữ kiện nguồn độc lập với phương thức dựng.
 """
 
 
@@ -688,7 +689,8 @@ def _apply_text_repairs(draft, reply, text_issues):
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='',
                     validation_text=None, saved_step=None, style_context=None, uploads=()):
     from token_usage import usage_task
-    from style_capabilities import complete_pose_modes, input_issues, input_rules, rejection, screenplay_issues, semantic_issues
+    from style_capabilities import (complete_pose_modes, contract, input_issues, input_rules, rejection,
+                                    screenplay_issues, speech_plan_issues, visual_issues)
 
     saved_step = saved_step or (lambda name, identity, compute: compute())
 
@@ -699,7 +701,33 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     stage('validating')
     original = text if validation_text is None else validation_text
     style_check = input_rules(style_context)
+    style_contract = contract(style_context, include_summary=True)
+    if style_contract and style_contract not in prompt_suffix:
+        prompt_suffix += style_contract
     known_issues = input_issues(style_context, original, uploads)
+    attempts = min(retries, 2) + 1
+
+    def classify():
+        if not style_check:
+            return validate_input(original)
+        if not original.strip():
+            if known_issues:
+                raise rejection(style_context, known_issues)
+            return validate_input(original)
+        feedback = ''
+        for attempt in range(attempts):
+            try:
+                result = validate_input(original, style_check + feedback)
+                issues = known_issues + visual_issues(style_context, original, result.get('visual_requirements'))
+            except ValueError as error:
+                if attempt == attempts - 1:
+                    raise
+                feedback = '\nSửa JSON phân loại: ' + str(error)[:3500] + '\n'
+                continue
+            if issues:
+                raise rejection(style_context, issues)
+            return result
+
     try_single_call = os.getenv('SCRIPT_DETAILED_SINGLE_CALL') == '1'
     layout_error = None
     try:
@@ -716,24 +744,23 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                    and all(any(char.isalpha() for char in ILLUSTRATION_MENTION.sub('', visual))
                            and (bool(uploads) or not IMAGE_MENTION.search(visual)) for visual in explicit_visuals))
     kind = 'detailed_script'
+    requirements = []
     if not single_call:
         stage('classifying')
-        check = (style_check + '\nThêm unsupported_requirements vào JSON phân loại; trả [] nếu không có.\n'
-                 if style_check else '')
         try:
             with usage_task('classify'):
-                validation = saved_step('classify', [check + VALIDATE_PROMPT, original],
-                                        lambda: validate_input(original, check) if check else validate_input(original))
-            issues = known_issues + semantic_issues(validation.get('unsupported_requirements', []))
+                validation = saved_step('classify', [style_check + VALIDATE_PROMPT, original, known_issues], classify)
+        except InputRejectedError:
+            raise
         except (ValueError, OSError):
             if known_issues:
                 raise rejection(style_context, known_issues)
             raise
-        if style_check and issues:
-            raise rejection(style_context, issues)
         if not validation['valid']:
             reason = validation['reason'].strip() or 'Không xác định được chủ đề hay mục đích.'
             raise InputRejectedError(f'Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}')
+        if style_check:
+            requirements = validation.get('visual_requirements', [])
         if validation.get('image_dependent'):
             raise InputRejectedError('Nội dung phụ thuộc ảnh. Hãy bổ sung mô tả bằng văn bản; hệ thống không nhận ảnh input.')
         if layout_error:
@@ -760,16 +787,16 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         source_text += '\n\nVĂN BẢN NGUỒN CHỐT RANH GIỚI CẢNH\n' + original
     single_check = ''
     if single_call and style_check:
-        single_check = (style_check
-                        + '\nNếu không phù hợp, chỉ trả {"unsupported_requirements":["..."]}. '
-                          'Nếu Python đã phát hiện lý do, không sinh kịch bản; chỉ bổ sung lý do ngữ nghĩa.\n'
-                        + ('Python đã phát hiện: ' + json.dumps(known_issues, ensure_ascii=False) if known_issues else ''))
+        single_check = (input_rules(style_context, include_summary=False)
+                        + '\nNếu không có cách dựng phù hợp theo khai báo, có thể chỉ trả visual_requirements '
+                          'để Python kiểm tra. Nếu đủ và có cách dựng, trả kịch bản trong cùng JSON.\n'
+                        + ('Python đã phát hiện lỗi tệp hoặc Kit. Chỉ trả visual_requirements.\n' if known_issues else ''))
     prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix + single_check, voiceover=voiceover,
                          research=research if kind == 'topic' else None, single_call=single_call)
     stage('generating')
     errors = []
     draft, repair_prompt, repair_locations = None, None, []
-    for _ in range(min(retries, 2) + 1):
+    for _ in range(attempts):
         text_issues = []
         attempted_patch = repair_prompt is not None
         request_prompt = repair_prompt if attempted_patch else prompt
@@ -784,8 +811,11 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             else:
                 if not isinstance(reply, dict):
                     raise ValueError('Kịch bản phải là một đối tượng JSON.')
+                analyzed = reply.pop('visual_requirements', None)
+                reply.pop('unsupported_requirements', None)
                 if single_check:
-                    issues = known_issues + semantic_issues(reply.pop('unsupported_requirements', []))
+                    requirements = analyzed
+                    issues = known_issues + visual_issues(style_context, original, requirements)
                     if issues:
                         raise rejection(style_context, issues)
                 if isinstance(reply.get('rejection_reason'), str) and reply['rejection_reason'].strip():
@@ -820,6 +850,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             if not errors and style_check:
                 complete_pose_modes(script, style_context)
                 errors = screenplay_issues(script, style_context)
+                errors.extend(speech_plan_issues(script['phases'], requirements))
             if not errors:
                 return script
             if not attempted_patch:
@@ -828,11 +859,11 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         except InputRejectedError:
             raise
         except ValueError as error:
-            if known_issues:
-                raise rejection(style_context, known_issues)
             errors = [str(error)]
         except OSError:
             if known_issues:
                 raise rejection(style_context, known_issues)
             raise
+    if known_issues:
+        raise rejection(style_context, known_issues)
     raise ValueError('Kịch bản không đạt kiểm tra:\n' + '\n'.join(errors))

@@ -14,7 +14,14 @@ from motion_canvas_motion import scene_prompt
 from plant_kurzge import generate_script, InputRejectedError
 from png_assets import image_specs, normalize_assets
 from render_style import load_render_style, script_planning_rules
-from style_capabilities import capabilities, complete_pose_modes, input_issues, screenplay_issues, StyleCapabilities
+from style_capabilities import (
+    capabilities, complete_pose_modes, input_issues, motion_profiles, screenplay_issues,
+    StyleCapabilities, visual_issues,
+)
+
+
+def requirement(subject, group, source, **options):
+    return {'subject': subject, 'group': group, 'source': source, **options}
 
 
 class StyleCapabilitiesTests(unittest.TestCase):
@@ -38,29 +45,32 @@ class StyleCapabilitiesTests(unittest.TestCase):
 
     def test_aggregates_known_and_semantic_reasons_in_existing_classification(self):
         ctx = load_render_style('data-visualization')
-        reply = classification('visual_script', unsupported_requirements=['Diễn hoạt một người chạy trong rừng.'])
+        reply = classification('visual_script', visual_requirements=[
+            requirement('character', 'body', 'Cho thêm một người chạy trong rừng.')])
         with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '0'}), \
                 patch('plant_kurzge.request_text', return_value=reply) as ask, self.assertRaises(InputRejectedError) as error:
             generate_script('@xeko vẽ sơ đồ. Cho thêm một người chạy trong rừng.', style_context=ctx,
                             uploads=[{'kind': 'reference', 'filename': 'style.png'}])
         self.assertEqual(ask.call_count, 1)
-        for message in ('@xeko', 'style.png', 'Diễn hoạt một người chạy'):
+        for message in ('@xeko', 'style.png', 'Cho thêm một người chạy'):
             self.assertIn(message, str(error.exception))
 
     def test_single_call_rejection(self):
         ctx = load_render_style('data-visualization')
         text = DETAIL.replace('Vệ tinh chuyển động', 'Một người chạy')
-        reply = json.dumps({'unsupported_requirements': ['Không hỗ trợ nhân vật chạy.']})
+        reply = json.dumps({'visual_requirements': [requirement('character', 'body', 'Một người chạy')]})
         with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '1'}), \
                 patch('plant_kurzge.request_text', return_value=reply) as ask, self.assertRaises(InputRejectedError):
             generate_script(text, style_context=ctx, prompt_suffix=script_planning_rules(ctx))
         self.assertEqual(ask.call_count, 1)
-        self.assertIn('unsupported_requirements', ask.call_args.args[0])
+        self.assertIn('visual_requirements', ask.call_args.args[0])
+        self.assertEqual(ask.call_args.args[0].count('Visual capabilities by subject and method'), 1)
 
     def test_invalid_model_draft_retries_without_rejecting_valid_input(self):
         ctx = load_render_style('data-visualization')
         good = generated('detailed_script')
         good['input_validated'] = True
+        good['visual_requirements'] = []
         bad = copy.deepcopy(good)
         bad['assets'][0]['category'] = 'character'
         with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '1'}), \
@@ -69,6 +79,96 @@ class StyleCapabilitiesTests(unittest.TestCase):
         self.assertEqual(ask.call_count, 2)
         self.assertIn('không hỗ trợ nhân vật', ask.call_args.args[0])
         self.assertEqual(screenplay_issues(result, ctx), [])
+        self.assertNotIn('visual_requirements', result)
+
+    def test_profiles_follow_methods_and_distinguish_narration_from_phonemes(self):
+        styles = ['character-cartoon', 'desktop-stickman-studio', 'data-visualization']
+        contexts = [load_render_style(style) for style in styles]
+        self.assertEqual([motion_profiles(capabilities(ctx)) for ctx in contexts], [
+            {'kit': ['kit_media'], 'character': ['image_pose'], 'scene': ['scene_code']},
+            {'kit': [], 'character': ['code'], 'scene': ['scene_code']},
+            {'kit': [], 'character': [], 'scene': ['scene_code']},
+        ])
+        for actor, gesture in [('lụa', 'khom người và xoay vai'), ('bút-chì', 'vươn người rồi thu chân')]:
+            text = f'@{actor} {gesture}, đổi nét mặt và động môi theo câu nói.'
+            needs = [requirement('kit', 'body', gesture), requirement('kit', 'expression', 'đổi nét mặt'),
+                     requirement('kit', 'mouth', 'động môi theo câu nói', mode='narration')]
+            self.assertEqual(visual_issues(contexts[0], text, needs), [])
+            self.assertEqual(len(visual_issues(contexts[1], text, needs)), 3)
+        source = 'khớp vị trí và hình dạng môi theo từng âm'
+        for ctx in contexts:
+            self.assertIn('âm vị', visual_issues(ctx, source, [
+                requirement('kit', 'mouth', source, mode='phoneme')])[0])
+        self.assertEqual(visual_issues(contexts[0], 'nhân vật ngoài Kit nói theo nhịp', [
+            requirement('character', 'mouth', 'nói theo nhịp', mode='narration')]), [])
+        self.assertTrue(visual_issues(contexts[0], 'nhân vật chuyển động bằng code', [
+            requirement('character', 'body', 'chuyển động bằng code', method='code')]))
+        self.assertEqual(visual_issues(contexts[2], 'Làm biểu đồ động. Lời đọc nhắc tới bác sĩ.', [
+            requirement('scene', 'graphics', 'biểu đồ động')]), [])
+
+    def test_classification_repairs_ungrounded_response_and_ignores_free_text_refusal(self):
+        ctx = load_render_style('character-cartoon')
+        content = 'Nhân vật từ từ khom vai và đổi nét mặt.'
+        invalid = classification('visual_script', visual_requirements=[
+            requirement('character', 'mouth', 'hình miệng theo từng âm', mode='phoneme')])
+        supported = classification('visual_script', visual_requirements=[
+            requirement('character', 'body', 'khom vai'), requirement('character', 'expression', 'đổi nét mặt')],
+            unsupported_requirements=['Không hỗ trợ động tác khom vai.'])
+        script = generated('visual_script')
+        with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '0'}), \
+                patch('plant_kurzge.request_text', side_effect=[invalid, supported, json.dumps(script)]) as ask:
+            self.assertEqual(generate_script(content, style_context=ctx)['input_type'], 'visual_script')
+        self.assertEqual(ask.call_count, 3)
+        self.assertIn('trích nguyên văn', ask.call_args_list[1].args[0])
+
+    def test_dialogue_only_mentions_do_not_require_a_visible_actor(self):
+        ctx = load_render_style('data-visualization')
+        text = ('Cảnh 1: Tóm tắt\nVẽ sơ đồ vật thể.\nLời đọc: Nhắc đến @bạn-cũ.\n'
+                'Cảnh 2: Kết quả\nHiện một biểu đồ.\nLời đọc: Một người điều hành đọc báo cáo.')
+        self.assertEqual(input_issues(ctx, text), [])
+        self.assertEqual(visual_issues(ctx, text, [requirement('scene', 'graphics', 'Hiện một biểu đồ.')]), [])
+        with self.assertRaisesRegex(ValueError, 'ngoài phần lời đọc'):
+            visual_issues(ctx, text, [requirement('character', 'pose', 'Một người điều hành')])
+
+    def test_narration_requirement_repairs_a_draft_without_speech_cues(self):
+        ctx = load_render_style('character-cartoon')
+        text = '@lá mở miệng theo nhịp lời thoại.'
+        reply = classification('visual_script', visual_requirements=[
+            requirement('kit', 'mouth', 'mở miệng theo nhịp lời thoại', mode='narration')])
+        draft = generated('visual_script')
+        draft['assets'][0].update(category='character', kit_id='a' * 32,
+                                  animation_mode='kit_media', render_mode='png')
+        draft['phases'][0]['character_media'] = [{
+            'assetId': 'CLOUD', 'kind': 'pose', 'view': 'front', 'description': 'Nhìn thẳng.',
+            'start': 0, 'end': 1,
+        }]
+        corrected = copy.deepcopy(draft)
+        corrected['phases'][0]['character_media'][0]['speech'] = 'narration'
+        with patch.dict('os.environ', {'SCRIPT_DETAILED_SINGLE_CALL': '0'}), \
+                patch('plant_kurzge.request_text', side_effect=[reply, json.dumps(draft), json.dumps(corrected)]) as ask:
+            result = generate_script(text, style_context=ctx)
+        self.assertEqual(ask.call_count, 3)
+        self.assertIn('Lập cue speech', ask.call_args.args[0])
+        self.assertEqual(result['phases'][0]['character_media'][0]['speech'], 'narration')
+
+    def test_edit_planners_check_requirements_before_applying_a_plan(self):
+        from backend.animation_edit_worker import plan_edit
+        from backend.script_revision_worker import revise
+
+        ctx = load_render_style('data-visualization')
+        original = graphics_script()
+        source = 'Thêm nhân vật cúi nhìn biểu đồ.'
+        response = json.dumps({'visual_requirements': [requirement('character', 'pose', source)]})
+        with patch('plant_kurzge.request_text', return_value=response) as ask:
+            with self.assertRaisesRegex(InputRejectedError, 'tư thế'):
+                revise(original, 'Biểu đồ tăng trưởng', {'instruction': source, 'scope': 'all'}, [], ctx)
+        self.assertEqual(ask.call_count, 1)
+        plan, candidate, edits = plan_edit({'instruction': source}, original, ctx, ['code'] * len(original['phases']),
+                                            [], {}, lambda _: response)
+        self.assertEqual(plan.intent, 'clarify')
+        self.assertIn(source, plan.message)
+        self.assertIs(candidate, original)
+        self.assertEqual(edits, {})
 
     def test_character_png_poses_and_code_only_policy(self):
         script = graphics_script()
@@ -91,6 +191,14 @@ class StyleCapabilitiesTests(unittest.TestCase):
         self.assertEqual(screenplay_issues(script, stickman), [])
         self.assertTrue(screenplay_issues(script, cartoon))
         self.assertEqual(screenplay_issues(script, {'preset': {}}), [])
+
+        actor['render_mode'] = 'png'
+        for phase in script['phases']:
+            phase['actions'][0].update(motion='expression', **{
+                'from': {'pose': 'neutral'}, 'via': [{'pose': 'blink'}], 'to': {'pose': 'neutral'}})
+        complete_pose_modes(script, cartoon)
+        self.assertEqual(actor['animation_mode'], 'image_pose')
+        self.assertEqual(screenplay_issues(script, cartoon), [])
 
     def test_style_docs_are_selected_by_phase_and_kit_data_is_scoped(self):
         ctx = load_render_style('data-visualization')

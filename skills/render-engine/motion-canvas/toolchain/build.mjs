@@ -152,13 +152,26 @@ export async function compileScene({code, duration, output, assets = {}, overlay
   const used = validateSource(code, assets, codeOnly, media);
   const selectedMedia = Object.fromEntries([...used.media].map(id=>[id,media[id]]));
   for (const [key, definition] of Object.entries(selectedMedia)) {
-    if (key !== definition.assetId || !definition.kitId || !definition.cues) throw Error('Invalid character media definition');
+    if (key !== definition.assetId || (!definition.kitId && definition.kind !== 'png_speaker') ||
+        !definition.cues) throw Error('Invalid character media definition');
     for (const cue of Object.values(definition.cues)) {
       if (!['pose','motion'].includes(cue.kind) || !Array.isArray(cue.durations) || !cue.durations.length ||
           cue.durations.some(ms=>!Number.isFinite(ms)||ms<=0)) throw Error('Invalid character media cue');
       if (!Array.isArray(cue.frames) || !cue.frames.length || cue.frames.length !== cue.durations.length)
         throw Error('Invalid character media frames');
-      for (const id of cue.frames) {
+      const speech = cue.speech;
+      if (speech && (typeof speech.states !== 'string' || !/^[012]{1,3601}$/.test(speech.states) ||
+          !Number.isFinite(speech.audioEnd) || speech.audioEnd <= 0 || speech.audioEnd > duration + .01 ||
+          typeof speech.smile !== 'boolean' || !Array.isArray(cue.size) || cue.size.length !== 2 ||
+          !Array.isArray(speech.patches) || speech.patches.length !== cue.frames.length ||
+          !speech.patches.some(Boolean) || speech.patches.some(patch => patch !== null && (
+            !Array.isArray(patch.rect) || patch.rect.length !== 4 ||
+            patch.rect.some((value, i) => !Number.isInteger(value) || value < (i < 2 ? 0 : 1)) ||
+            patch.rect[0] + patch.rect[2] > cue.size[0] || patch.rect[1] + patch.rect[3] > cue.size[1] ||
+            !Array.isArray(patch.images) || patch.images.length !== 3)))) {
+        throw Error('Invalid character speech frames');
+      }
+      for (const id of [...cue.frames, ...(speech?.patches.flatMap(patch => patch?.images ?? []) ?? [])]) {
         if (typeof assets[id] !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(assets[id])) throw Error('Missing trusted character frame');
         used.add(id);
       }

@@ -68,7 +68,7 @@ def run_script(directory):
             else:
                 data = compute()
                 # Kết quả từ chối hoặc lỗi mạng phải được thử lại ở lần sau.
-                if data.get('valid') is False or data.get('unsupported_requirements') or data == planner.RESEARCH_UNAVAILABLE:
+                if data.get('valid') is False or data == planner.RESEARCH_UNAVAILABLE:
                     return data
             emit(savedStep={'name': name, 'hash': key, 'data': data})
             return data

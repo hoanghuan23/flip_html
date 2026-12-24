@@ -94,13 +94,6 @@ class AnimationEditManager(ScriptJobManager):
                     return animation_edit_summary(job)
             snapshot, _ = self.check_source(request.projectId, request.baseSnapshotId)
             references = self.references(request)
-            from style_capabilities import input_issues, rejection
-            output = resolve_output(self.storage / 'previews', request.baseSnapshotId)
-            config_path = output / 'render_config.json'
-            if config_path.is_file():
-                context = read_json(config_path)
-                if issues := input_issues(context, request.instruction, references):
-                    raise rejection(context, issues)
             job_id = uuid.uuid4().hex
             directory = self.root / job_id
             directory.mkdir()
@@ -108,7 +101,7 @@ class AnimationEditManager(ScriptJobManager):
             for row in references:
                 filename = f"{row['id']}.{row['extension']}"
                 shutil.copy2(row['path'], directory / filename)
-                attachments.append({'id': row['id'], 'filename': filename})
+                attachments.append({'id': row['id'], 'filename': filename, 'originalFilename': row['filename']})
             job = {'id': job_id, **payload, 'request': payload, 'baseScriptId': snapshot['scriptId'],
                    'editedScriptId': uuid.uuid4().hex, 'attachments': attachments, 'createdAt': now(),
                    'updatedAt': now(), 'status': 'queued', 'stage': 'queued', 'error': None}

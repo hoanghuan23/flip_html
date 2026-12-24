@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 import time
@@ -25,7 +26,7 @@ from backend.graphics import completed_snapshot
 from backend.jobs import JobManager
 from backend.models import ExportRequest
 from backend.phase_edits import PhaseEditManager, EditMessage, OpenEdit, read_json, write_json, validate_edit_source
-from backend.phase_edit_worker import EditPlan, execute, prepare_edit
+from backend.phase_edit_worker import EditPlan, execute, prepare_edit, prepare_edited_assets
 from backend.test_motion_canvas import CODE, fake_compile, short_script
 from render_style import load_render_context
 from token_usage import collect_usage, phase_usage, track_request
@@ -96,13 +97,52 @@ class PhaseEditTests(unittest.TestCase):
             self.assertEqual(len(kwargs['reference_images']), 1)
             with track_request() as observe:
                 observe({'usage': {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 2}})
-                return json.dumps(next(responses))
+                response = next(responses)
+                if 'intent' in response:
+                    response = {'visual_requirements': [], **response}
+                return json.dumps(response)
         session = self.manager.read(self.session['id'])
         with patch.object(mc, 'run_tool', side_effect=capture), collect_usage(self.directory, 'phase_edits', lambda **event: events.append(event)), phase_usage(session['operation']['phaseId']):
             execute(self.directory, lambda **event: events.append(event), request=request)
         result = read_json(self.directory / 'operations' / session['operation']['id'] / 'result.json')
         self.manager.update(session['id'], tokenUsage=read_json(self.directory / 'token_usage.json'))
         return self.manager.accept_result(session['id'], session['operation'], result)
+
+    def test_style_rejection_is_an_answer_before_rendering(self):
+        text = 'Cho một nhân vật bước vào khung.'
+        self.message(text=text)
+        result = self.process(iter([{'intent': 'edit', 'message': 'Đang thêm nhân vật',
+            'visual_requirements': [{'subject': 'character', 'group': 'body', 'source': text}]}]))
+        self.assertEqual(result['snapshot'], self.snapshot)
+        self.assertIn('chuyển động cơ thể', result['threads']['1']['messages'][-1]['text'])
+        self.assertEqual(len(self.prompts), 1)
+
+    def test_new_image_pose_in_a_phase_edit_uses_the_png_library(self):
+        from png_assets import PNGAssetLibrary
+
+        context = load_render_context('character-cartoon')
+        original = short_script()
+        original['assets'][0].update(category='character', render_mode='png', image_size=[64, 64])
+        original['phases'][0]['actions'][0]['motion'] = 'rigid'
+        source = self.storage / 'image-source'
+        output = self.storage / 'image-edit'
+        png = self.storage / 'character.png'
+        image = Image.new('RGBA', (64, 64))
+        image.paste('orange', (10, 8, 54, 56))
+        image.save(png)
+        action = {**original['phases'][0]['actions'][0], 'type': 'morph', 'motion': 'expression',
+                  'from': {'pose': 'calm'}, 'to': {'pose': 'curious'}}
+        plan = EditPlan(intent='edit', message='Đã đổi nét mặt.', actions=[action])
+        with patch('png_assets.ImageAssetGenerator') as generator, patch('contact_alignment.enabled', return_value=False):
+            generator.return_value.generate.return_value = (png, {})
+            PNGAssetLibrary(original, source, style_context=context).prepare()
+            shutil.copytree(source, output)
+            candidate, asset_ids = prepare_edit(original, 1, plan, 'Đổi nét mặt.', context['id'], context=context)
+            revised, _ = prepare_edited_assets(output, source, original, candidate, candidate['phases'][0],
+                                                plan, asset_ids, context, 'Đổi nét mặt.')
+        self.assertEqual(revised['assets'][0]['animation_mode'], 'image_pose')
+        self.assertTrue({'calm', 'curious'} <= {row['pose'] for row in mc.load_assets(output)})
+        self.assertTrue({'calm', 'curious'}.isdisjoint(row['pose'] for row in mc.load_assets(source)))
 
     def test_unlock_ownership_legacy_and_idempotent_open(self):
         request = OpenEdit(projectId='project-one', snapshotId=self.snapshot['id'])
@@ -431,6 +471,7 @@ class PhaseEditWorkerIntegrationTests(unittest.TestCase):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 payloads.append(payload)
                 result = ({'intent': 'edit', 'message': 'Đã xóa tiêu đề và đổi màu nền.',
+                           'visual_requirements': [],
                            'sceneChanges': [
                                {'operation': 'remove', 'target': title, 'instruction': 'Xóa node Txt tiêu đề.'},
                                {'operation': 'update', 'target': 'view.fill', 'instruction': 'Đổi nền xanh đậm.'}],

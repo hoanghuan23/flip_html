@@ -71,8 +71,9 @@ def catalog(style_id, templates=None):
 
 
 def mentions(text, style_id, templates=None):
-    from script_analysis import ILLUSTRATION_MENTION
+    from script_analysis import ILLUSTRATION_MENTION, split_visual_source
 
+    text, _ = split_visual_source(text)
     text = ILLUSTRATION_MENTION.sub(' ', text)
     if '@' not in text:
         return {}
@@ -108,6 +109,14 @@ cue holds its last pose until the next cue or an authored hide; reuse the identi
 description for a subsequent hold. Transfers change interaction intervals inside the cue.
 '''
 
+KIT_SPEECH_RULES = '''
+For one visible kit speaker per phase, set "speech":"narration" on each body
+cue during its line. Keep naturally closed lips visible on its separate layer.
+Mouth opening follows the voiceover amplitude independently of body motion.
+Use "speech":"narration_then_smile" on the final cue for a requested smile
+after the line. Keep authored expression changes in the pose or motion cues.
+'''
+
 
 def script_prompt(text, style_id, templates=None):
     found = mentions(text, style_id, templates)
@@ -134,7 +143,7 @@ def script_prompt(text, style_id, templates=None):
             'when more intermediate poses are needed, keep the key beats in the cue '
             'and omit motion_plan so the character planner can complete them. '
             'Use one separate layer for the kit; keep text/UI separate. '
-            + KIT_ACTION_RULES +
+            + KIT_ACTION_RULES + KIT_SPEECH_RULES +
             'Each kit cue also has continuity and interactions (use [] if no objects interact). '
             'Use continuity like {"start":"standing","end":"standing","instruction":"Giữ tư thế đứng."}. '
             'continuity.start and continuity.end are posture strings: standing, sitting, supine, '
@@ -197,11 +206,15 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
 
 
 def validate_cues(script, *, require_layers=False):
+    from scene_design import kit_layer
+
     bound = {asset['id'] for asset in script['assets'] if asset.get('animation_mode') == 'kit_media'}
     for phase in script['phases']:
         cues = phase.get('character_media', [])
         if not isinstance(cues, list):
             raise ValueError('character_media phải là danh sách.')
+        speakers = set()
+        voiceover = phase.get('voiceover')
         for cue in cues:
             if cue.get('assetId') not in bound:
                 raise ValueError('character_media phải tham chiếu nhân vật @ đã khai báo.')
@@ -212,6 +225,20 @@ def validate_cues(script, *, require_layers=False):
             if not (isinstance(cue.get('start'), (int, float)) and isinstance(cue.get('end'), (int, float))
                     and 0 <= cue['start'] < cue['end'] <= phase['duration']):
                 raise ValueError('Thời gian tư thế/hành động kit không hợp lệ.')
+            speech = cue.get('speech')
+            if speech is not None:
+                if (speech not in ('narration', 'narration_then_smile')
+                        or not isinstance(voiceover, str) or not voiceover.strip()):
+                    raise ValueError('Khẩu hình kit cần speech=narration hoặc narration_then_smile và lời thoại.')
+                if cue['view'] == 'back' or cue.get('static_composite') or kit_layer(phase, cue['assetId']):
+                    raise ValueError('Khẩu hình kit cần lớp nhân vật riêng với khuôn miệng nhìn thấy.')
+                speakers.add(cue['assetId'])
+        if len(speakers) > 1:
+            raise ValueError(f'Phase {phase["id"]}: track lời đọc chỉ điều khiển khẩu hình của một nhân vật Kit.')
+        for cue in cues:
+            if cue.get('speech') == 'narration_then_smile' and any(
+                    other['assetId'] == cue['assetId'] and other['start'] > cue['start'] for other in cues):
+                raise ValueError('Đặt nụ cười sau lời thoại trên cue cuối của nhân vật trong phase.')
         visible = {a['target'] for a in phase.get('actions', []) if a.get('target') in bound}
         if require_layers:
             visible.update(aid for layer in phase.get('scene_design', {}).get('layers', [])
@@ -890,7 +917,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 # Shot changes reset geometry but must retain the character's
                 # approved wardrobe. The new cue remains authoritative.
                 media_cue['appearanceReference'] = appearances[aid]
-            if (script.get('production_notes') and assets[aid].get('description')
+            if ((script.get('production_notes') or cue.get('speech')) and assets[aid].get('description')
                     and not (composition or {}).get('static_composite')
                     and not media_cue.get('continuityReference')):
                 # Establish the shared wardrobe at the start of a take. Later
@@ -899,6 +926,9 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     '\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, '
                     'giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: '
                     + assets[aid]['description'])
+            if cue.get('speech'):
+                media_cue['description'] += ('\nTrong mọi khung hình, giữ môi khép tự nhiên '
+                                             'và nhìn rõ để gắn khẩu hình riêng theo lời thoại.')
             kit_id = assets[aid]['kit_id']
             library_id = SHARED_LIBRARY
             public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
@@ -1030,6 +1060,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     if definitions:
         from backend.character_kit_artwork import align_seated_media
         align_seated_media(script, shots, definitions, rows, output)
+        from character_speech import prepare_speech
+        prepare_speech(script, definitions, rows, output)
         atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
     return rows, definitions
 
@@ -1037,30 +1069,62 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
 def load_media(output, script, metadata):
     """Verify saved PNG frames and restore cue bindings lost across script copies."""
     output = Path(output).resolve()
-    if not any(a.get('animation_mode') == 'kit_media' for a in script['assets']):
+    if (not any(a.get('animation_mode') == 'kit_media' for a in script['assets'])
+            and not any(p.get('png_speaker') and p.get('audio') for p in script['phases'])):
         return {}
     definitions = json.loads((output / MANIFEST).read_text(encoding='utf-8'))
-    rows = {row['id']: row for row in metadata if row.get('role') == 'kit_media_frame'}
+    from character_speech import speech_patches
+    rows = {row['id']: row for row in metadata}
+    checked = set()
     for aid, definition in definitions.items():
         for cue in definition['cues'].values():
             if not cue.get('frames'):
-                raise ValueError('Thiếu khung PNG cho chuyển động kit. Hãy chuẩn bị lại đồ họa.')
-            for frame_id in cue['frames']:
-                row = rows[frame_id]
+                raise ValueError('Thiếu khung PNG cho chuyển động nhân vật. Hãy chuẩn bị lại đồ họa.')
+            for frame_id in [*cue['frames'], *speech_patches(cue)]:
+                if frame_id in checked:
+                    continue
+                row = rows.get(frame_id)
+                if not row:
+                    raise ValueError('Thiếu ảnh nhân vật trong snapshot. Hãy chuẩn bị lại đồ họa.')
                 path = (output / row['file']).resolve()
                 if not path.is_relative_to(output / 'assets') or hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
-                    raise ValueError('Ảnh kit đã thay đổi sau khi chuẩn bị đồ họa.')
+                    raise ValueError('Ảnh nhân vật đã thay đổi sau khi chuẩn bị đồ họa.')
+                checked.add(frame_id)
     assets = {asset['id']: asset for asset in script['assets']
               if asset.get('animation_mode') == 'kit_media'}
     for phase in script['phases']:
+        if phase.get('png_speaker') and phase.get('audio'):
+            speaker = definitions.get(phase['png_speaker'], {})
+            if (speaker.get('kind') != 'png_speaker' or not any(
+                cue.get('phaseId') == phase['id'] and cue.get('speech', {}).get('audioSha256') == phase['audio']['sha256']
+                for cue in speaker.get('cues', {}).values()
+            )):
+                raise ValueError(f'Phase {phase["id"]}: khẩu hình PNG chưa được chuẩn bị theo lời đọc hiện tại.')
         for index, cue in enumerate(phase.get('character_media', [])):
             cue_id = f'p{phase["id"]}_{index}'
             definition = definitions.get(cue['assetId'], {})
             saved = definition.get('cues', {}).get(cue_id)
             asset = assets.get(cue['assetId'], {})
             if (not saved or saved.get('kind') != cue['kind']
-                    or definition.get('kitId') != asset.get('kit_id')):
+                    or definition.get('kitId') != asset.get('kit_id')
+                    or (phase.get('audio') and cue.get('speech') and (
+                        not saved.get('speech')
+                        or saved['speech'].get('audioSha256') != phase['audio'].get('sha256')
+                        or saved['speech'].get('smile') != (cue['speech'] == 'narration_then_smile')))):
                 raise ValueError(f'Phase {phase["id"]}: thiếu hoặc không khớp media cue {cue_id} '
                                  f'cho nhân vật {cue["assetId"]}. Hãy chuẩn bị lại đồ họa.')
             cue['media_id'] = cue_id
     return definitions
+
+
+def phase_media(phase, definitions):
+    """Expose only the trusted pose definitions belonging to this phase."""
+    cues = {}
+    for cue in phase.get('character_media', []):
+        if cue['assetId'] in definitions and cue.get('media_id'):
+            cues.setdefault(cue['assetId'], []).append(cue['media_id'])
+    speaker = phase.get('png_speaker')
+    if speaker in definitions:
+        cues[speaker] = [key for key, cue in definitions[speaker]['cues'].items() if cue.get('phaseId') == phase['id']]
+    return {aid: {**definitions[aid], 'cues': {key: definitions[aid]['cues'][key] for key in keys}}
+            for aid, keys in cues.items() if keys}

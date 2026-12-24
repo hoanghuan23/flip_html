@@ -105,9 +105,11 @@ consistent character identity, professional digital illustration.
 ## Motion Canvas animation adaptation
 
 Use complete reviewed PNG poses and motion frames through KitMedia for characters
-named with @. Keep their original identity, clothing and expressions. Other
-characters may use transparent sprites for still portraits or expression changes;
-physical actions use connected geometry.
+named with @. Keep their original identity, clothing and expressions. Use transparent
+PNG pose layers for other characters. Show expression changes with matching facial
+poses. Give articulated actions distinct intermediate poses, and animate whole-layer
+position separately when the character travels.
+Use a separate visible-mouth PNG layer for a speaker that follows narration volume.
 Animate supporting objects independently and bind held props
 to hand anchors. Do not replace the physical action with a full-body pose dissolve.
 Use the requested canvas size;

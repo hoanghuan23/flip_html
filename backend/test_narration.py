@@ -229,6 +229,21 @@ class NarrationTests(unittest.TestCase):
         self.assertAlmostEqual(phase['duration'], math.ceil(reading_seconds(phase) * 30) / 30)
         self.assertLessEqual(phase['actions'][0]['end'], phase['duration'])
 
+    def test_authored_phase_range_and_smile_hold_survive_audio_measurement(self):
+        script = screenplay()
+        phase = script['phases'][0]
+        phase.update(voiceover='Xin chào.', source={'heading': 'Phase 1 – Mở đầu (6–19 giây)'})
+        phase['character_media'] = [{'kind': 'pose', 'assetId': script['assets'][0]['id'],
+                                     'speech': 'narration_then_smile', 'start': 0,
+                                     'end': phase['duration']}]
+        with self.engine():
+            prepare_narration(script, self.root / 'output', self.root / 'cache')
+            self.assertEqual(phase['duration'], 13)
+            self.assertEqual(phase['character_media'][0]['end'], 13)
+            phase['source']['heading'] = 'Phase 1 – Mở đầu'
+            prepare_narration(script, self.root / 'output', self.root / 'cache')
+            self.assertGreaterEqual(phase['duration'] - phase['audio']['duration'], .5)
+
     def test_adjacent_audio_anchors_move_shared_boundaries_on_first_pass(self):
         interactions = [{'assetId': 'CARD', 'start': 0.25, 'end': 0.75, 'owner': 'actor'}]
         phase = {'duration': 5, 'actions': [

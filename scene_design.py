@@ -110,6 +110,8 @@ def normalize_shot_metadata(phase):
 
 def _required_layer_assets(phase):
     targets = set()
+    if isinstance(speaker := phase.get('png_speaker'), str):
+        targets.add(speaker)
     for collection, field in (('actions', 'target'), ('character_media', 'assetId')):
         rows = phase.get(collection, [])
         if isinstance(rows, list):

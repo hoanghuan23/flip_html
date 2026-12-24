@@ -262,8 +262,7 @@ def main(argv=None):
         if args.warm_steps and key in cache:
             return cache[key]
         result = compute()
-        if (args.warm_steps and result.get('valid') is not False
-                and not result.get('unsupported_requirements') and result != planner.RESEARCH_UNAVAILABLE):
+        if args.warm_steps and result.get('valid') is not False and result != planner.RESEARCH_UNAVAILABLE:
             cache[key] = result
         return result
 

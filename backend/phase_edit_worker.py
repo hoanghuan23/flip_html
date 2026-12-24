@@ -65,6 +65,7 @@ class EditPlan(BaseModel):
     textChecks: list[TextCheck] = Field(default_factory=list, max_length=100)
     actions: list[dict] | None = None
     characterMedia: list[dict] | None = None
+    pngSpeaker: str | None = None
 
 
 PLAN_RULES = '''You edit ONE existing video phase in Vietnamese conversation.
@@ -154,6 +155,8 @@ def prepare_edit(script, index, plan, text, style_id, assets=(), *, context=None
         value = getattr(plan, source)
         if value is not None:
             phase[destination] = copy.deepcopy(value)
+    if 'pngSpeaker' in plan.model_fields_set:
+        phase['png_speaker'] = plan.pngSpeaker
     for change in plan.sceneChanges:
         if (change.start is None) != (change.end is None):
             raise ValueError('sceneChanges cần cả start và end hoặc bỏ cả hai.')
@@ -224,17 +227,49 @@ def add_assets(output, script, plan, asset_ids):
 
 def refresh_media(output, script, context):
     from character_media import prepare_media
-    if not any(asset.get('animation_mode') == 'kit_media' for asset in script['assets']):
+    from character_speech import prepare_png_speakers
+    has_kit = any(asset.get('animation_mode') == 'kit_media' for asset in script['assets'])
+    if not has_kit and not any(phase.get('png_speaker') for phase in script['phases']):
         return {}
     from png_assets import refresh_kit_layers
     existing = [row for row in mc.load_assets(output)
                 if Path(row['file']).suffix == '.png'
-                and (row.get('role') != 'kit_media_frame' or row.get('reviewed_layer'))]
-    existing = refresh_kit_layers(script, context, output, existing)
+                and (row.get('role') not in ('kit_media_frame', 'kit_media_mouth') or row.get('reviewed_layer'))]
+    if has_kit:
+        existing = refresh_kit_layers(script, context, output, existing)
     rows, definitions = (prepare_media(script, context, output)
                          if any(p.get('character_media') for p in script['phases']) else ([], {}))
-    write_json(output / 'png_assets.json', {'version': 1, 'assets': existing + rows})
+    metadata = existing + rows
+    prepare_png_speakers(script, metadata, output)
+    write_json(output / 'png_assets.json', {'version': 1, 'assets': metadata})
     return definitions
+
+
+def prepare_edited_assets(output, source, original, script, phase, plan, asset_ids, context, instruction):
+    from asset_review import load_review_images, review_specs
+    from png_assets import PNGAssetLibrary
+
+    saved = {row['id']: row for row in mc.load_assets(output)}
+    pose_actors = {asset['id'] for asset in script['assets'] if asset.get('animation_mode') == 'image_pose'}
+    needs_poses = plan.actions is not None and any(
+        spec['source_id'] in pose_actors and phase['id'] in spec['phase_ids']
+        and any(pose['id'] not in saved for pose in spec['poses'])
+        for spec in review_specs(output, script))
+    new_speaker = (phase.get('png_speaker')
+                   and phase.get('png_speaker') != original['phases'][phase['id'] - 1].get('png_speaker'))
+    if not needs_poses and not new_speaker:
+        added = add_assets(output, script, plan, asset_ids)
+        refresh_media(output, script, context)
+        return script, added
+
+    references = {aid: [output / saved[rid]['file'] for rid in change.referenceAssetIds]
+                  for change, aid in zip(plan.assets, asset_ids) if change.referenceAssetIds}
+    library = PNGAssetLibrary(script, output, style_context=context).prepare(
+        reuse_reviewed=load_review_images(source, original), edit_references=references, edit_instruction=instruction)
+    names = {aid: change.name for change, aid in zip(plan.assets, asset_ids)}
+    added = [{'id': row['id'], 'name': names[row['assetId']], 'size': row['size']}
+             for row in library.metadata if row['assetId'] in names]
+    return library.script, added
 
 
 def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=(),
@@ -320,9 +355,9 @@ def execute(directory, emit, request=None):
     emit(stage='analyzing')
     screenshot = work / 'current.png'
     last = next(message for message in reversed(thread['messages']) if message['role'] == 'user')
-    from style_capabilities import contract, input_issues, input_rules, kit_enabled, rejection
-    if issues := input_issues(context, last['text']):
-        raise rejection(context, issues)
+    from style_capabilities import (contract, input_issues, input_rules, kit_enabled, rejection,
+                                    speech_plan_issues, visual_issues, visual_plan_schema)
+    known = input_issues(context, last['text'])
     mc.run_tool(['node', str(mc.ROOT / 'frontend/scripts/check-motion-canvas.cjs')], payload={
         'html': (source / f'phase_{index}.html').read_text(encoding='utf-8'), 'root': str(source.resolve()),
         'renderer': engine.VERSION, 'duration': phase['duration'],
@@ -333,32 +368,51 @@ def execute(directory, emit, request=None):
                       'source': (source / f'phase_{index}.tsx').read_text(encoding='utf-8'),
                       'conversation': conversation,
                       'attachedImageOrder': ['current-preview']}
-    prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(EditPlan.model_json_schema()) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
-    from character_media import KIT_ACTION_RULES, script_prompt
-    prompt += contract(context) + input_rules(context)
-    prompt += '\nIf the change exceeds the style capabilities, use intent=answer and explain every reason.'
+    from character_media import KIT_ACTION_RULES, KIT_SPEECH_RULES, script_prompt
+    style_check = input_rules(context, include_summary=False)
+    schema = visual_plan_schema(EditPlan.model_json_schema(), bool(style_check))
+    prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(schema) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
+    prompt += contract(context, include_summary=True) + style_check
+    prompt += '\nUse intent=answer for questions or ambiguity. Python handles style scope from visual_requirements.'
+    prompt += '\nFor PNG pose changes, use morph actions with named pose states so the image library can prepare them.'
+    prompt += '\nFor a PNG speaker edit, use pngSpeaker to set or clear the screenplay png_speaker field.'
     if kit_enabled(context):
         prompt += script_prompt(last['text'], context['id']) or (
-            KIT_ACTION_RULES if phase.get('character_media') else '')
+            KIT_ACTION_RULES + KIT_SPEECH_RULES if phase.get('character_media') else '')
     from character_media import mentions, plain
     named_kits = mentions(last['text'], context['id']) if kit_enabled(context) else {}
     feedback = ''
     for attempt in range(3):
         try:
-            plan = EditPlan.model_validate(planner.extract_json(request(prompt + feedback, reference_images=attachments)))
+            value = planner.extract_json(request(prompt + feedback, reference_images=attachments))
+            if not isinstance(value, dict):
+                raise ValueError('Kế hoạch sửa phải là một đối tượng JSON.')
+            requirements = value.pop('visual_requirements', None)
+            if issues := known + visual_issues(context, last['text'], requirements):
+                plan = EditPlan(intent='answer', message=str(rejection(context, issues))[:4000])
+                break
+            plan = EditPlan.model_validate(value)
             if any(plain(change.name) in named_kits for change in plan.assets):
                 raise ValueError('Nhân vật @ phải dùng kit, không tạo ảnh asset mới.')
             if plan.intent == 'edit':
                 candidate, asset_ids = prepare_edit(script, index, plan, last['text'], context['id'],
                                                     visual_context['assets'], context=context)
+                if style_check and (issues := speech_plan_issues([candidate['phases'][index - 1]], requirements)):
+                    raise ValueError('\n'.join(issues))
             break
         except ValueError as error:
             if attempt == 2:
+                if known:
+                    raise rejection(context, known)
                 raise ValueError('Không lập được kế hoạch sửa hợp lệ sau 3 lần: ' + str(error)) from error
             feedback = ('\nPREVIOUS PLAN:\n' + plan.model_dump_json() if plan else '')
             feedback += ('\nREPAIR PLAN ERROR:\n' + str(error)
                          + '\nUse sceneChanges for source/node edits; actions are only valid screenplay motion. '
                            'Return the complete corrected plan as JSON.')
+        except OSError:
+            if known:
+                raise rejection(context, known)
+            raise
     write_json(work / 'plan.json', plan.model_dump(mode='json'))
     if plan.intent == 'answer':
         write_json(work / 'result.json', {'message': plan.message})
@@ -366,11 +420,10 @@ def execute(directory, emit, request=None):
     output = named_output(storage / 'previews', uuid.uuid4().hex, script['title'])
     try:
         shutil.copytree(source, output, ignore=shutil.ignore_patterns('snapshot.json', 'preview.json', 'prompts', '*.log', '*.bak'))
-        script = candidate
-        phase = script['phases'][index - 1]
         emit(stage='images')
-        added = add_assets(output, script, plan, asset_ids)
-        refresh_media(output, script, context)
+        script, added = prepare_edited_assets(output, source, script, candidate, candidate['phases'][index - 1],
+                                             plan, asset_ids, context, last['text'])
+        phase = script['phases'][index - 1]
         from character_media import load_media
         assets = engine.load_assets(output)
         media = load_media(output, script, assets)
