@@ -272,6 +272,19 @@ class ContactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Thiếu khung'):
             contacts.review(self.root, folder, plan, report, Mock(return_value=PASS))
 
+    def test_cartoon_design_shares_the_existing_contact_review_requests(self):
+        from cartoon_review import review_scene
+
+        folder = self.root / 'checks' / 'phase_1' / 'attempt_1'
+        plan = {'times': [0, 1, 2, 3, 4, 5], 'measurements': []}
+        visual = {'times': [.5, 2.5], 'instructions': 'Check focal hierarchy.', 'reasons': ['bố cục chủ đạo']}
+        report = self.browser([], payload={'reviewDir': folder, 'contactTimes': plan['times']}, timeout=1)
+        request = Mock(return_value=PASS)
+        review_scene(self.root, folder, report, visual, plan, request)
+        request.assert_called_once()
+        self.assertIn('Check focal hierarchy.', request.call_args.args[0])
+        self.assertEqual(report['cartoonReview']['times'], plan['times'])
+
     def test_low_opacity_only_allowed_during_planned_fade(self):
         self.cue.update(kind='motion', start=0, end=2)
         self.phase['actions'][0].update(start=0, end=.4)
@@ -281,13 +294,15 @@ class ContactTests(unittest.TestCase):
 const {reviewMotion} = require('./frontend/scripts/motion-quality.cjs');
 const assert = require('node:assert/strict');
 const check = JSON.parse(process.argv[1]);
-const frame = (t, opacity) => ({t, subjects: {[check.key]: [{key:'frame', opacity}]},
+const frame = (t, opacity, appearance = String(t)) => ({
+  t, subjects: {[check.key]: [{key:'frame', opacity, appearance}]},
   media: {[check.key]: {assetId:check.target, frame:t}}});
 const samples = [frame(0,0), frame(.03,.002), frame(.25,.6), frame(1,1)];
 assert.ok(reviewMotion(check, samples).passed);
 assert.ok(!reviewMotion({...check, fades:[]}, samples).passed);
 assert.ok(!reviewMotion(check, samples.slice(0,2)).passed);
 assert.ok(!reviewMotion(check, [...samples,frame(1.1,.002)]).passed);
+assert.ok(!reviewMotion(check, [frame(0,1,'same'), frame(1,1,'same')]).passed);
 """, json.dumps(check)], cwd=mc.ROOT, check=True)
 
 

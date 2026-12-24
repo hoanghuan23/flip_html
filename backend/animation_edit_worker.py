@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 import contact_alignment as contacts
+from cartoon_review import VisualReviewMismatch, review_plan
 import motion_canvas_motion as mc
 from render_engines import engine_for_context
 import plant_kurzge as planner
@@ -281,7 +282,10 @@ def review_transitions(output, script, affected, request, *, engine=mc, review_r
             raise ValueError(f'Chuyển tiếp đoạn {start}–{end} chưa đạt kiểm tra. {reason}')
 
 
-def build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit):
+def build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit,
+                 *, attachments=None):
+    from scene_design import phase_layers
+
     engine = engine_for_context(context)
     images = embedded_assets(output, assets)
     fingerprint = engine.scene_fingerprint(script, context, assets)
@@ -298,6 +302,13 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                 refs, _ = engine.scene_reference_sheet(output, phase['id'], assets, request)
                 if contact:
                     refs = contact['images'] + refs
+                reference_ids = []
+                if attachments and context.get('visual_design_rules'):
+                    visible = {aid for layer in phase_layers(script, phase) for aid in layer['asset_ids']}
+                    reference_ids = [key for row in plan.assets if row.id in visible for key in row.referenceImageIds]
+                visual = review_plan(script, index, context, bool(reference_ids), edited=True)
+                if visual and reference_ids and mc.reference_options()['supported']:
+                    visual['references'] = [data_url(attachments[reference_ids[0]])]
                 parent = phase.get('branch_from')
                 related_source = read_json(output / f'phase_{parent}.scene.json')['code'] if parent else previous
                 prompt = (engine.scene_prompt(script, index, context, related_source, assets, media)
@@ -309,6 +320,7 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                           + '\nNEIGHBOR SCENE STATES:\n' + json.dumps([
                               {k: p.get(k) for k in ('name', 'initial_state', 'final_state', 'scene_design')}
                               for p in script['phases'][max(0, index-2):index+1]], ensure_ascii=False))
+                repaired_visual = False
                 for attempt in range(1, 4):
                     emit(stage='compiling')
                     raw = request(prompt, reference_images=refs) if refs else request(prompt)
@@ -325,7 +337,14 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                         report = engine.check_page(page, phase, output, motion=motion_checks(script, index),
                             text_checks=[c.model_dump() for c in edit.textChecks] if edit else (),
                             review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}',
-                            contact_plan=contact, request=request)
+                            contact_plan=contact, request=request,
+                            **({'visual_review': visual} if visual else {}))
+                        if 'cartoonReview' in report:
+                            decision_path = output / f'phase_{index}.decisions.json'
+                            decisions = read_json(decision_path) if decision_path.exists() else {}
+                            decisions['cartoonReview'] = report['cartoonReview']
+                            report['renderDecisions'] = decisions
+                            write_json(decision_path, decisions)
                         saved = {'code': code, 'bundle': compiled['bundle']}
                         write_json(output / f'phase_{index}.compile.json', compiled)
                         break
@@ -334,6 +353,12 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                             raise ValueError(f'Không kiểm tra được animation sau khi sửa đoạn {index}. {error}') from error
                         if isinstance(error, contacts.ContactMismatch):
                             refs = contact['images'] + [error.preview]
+                        if isinstance(error, VisualReviewMismatch):
+                            if repaired_visual:
+                                raise
+                            repaired_visual = True
+                            if mc.reference_options()['supported']:
+                                refs = [*refs, error.preview]
                         prompt += '\nREPAIR ERROR:\n' + str(error) + '\nPREVIOUS OUTPUT:\n' + raw[-30000:]
         page = engine.scene_page(phase, saved['bundle'], fingerprint)
         report.update(fingerprint=fingerprint, artifact=engine.artifact_hash(output, page, saved['code'], saved['bundle']))
@@ -389,8 +414,9 @@ def execute(directory, emit, request=None):
         old_media = load_media(source, copy.deepcopy(original), old_assets)
         if any(p.get('voiceover') and not p.get('audio') for p in script['phases']):
             emit(stage='narration')
-            prepare_narration({'phases': [p for p in script['phases'] if p.get('voiceover') and not p.get('audio')]},
-                              output, storage / 'audio_cache')
+            prepare_narration({'phases': [p for p in script['phases'] if p.get('voiceover') and not p.get('audio')],
+                               'assets': script['assets']}, output, storage / 'audio_cache',
+                              **({'sync_graphics': True} if context.get('visual_design_rules') else {}))
             script['total_duration'] = math.fsum(p['duration'] for p in script['phases'])
         emit(stage='images')
         redraw = {row.id for row in plan.assets if row.referenceImageIds}
@@ -409,7 +435,8 @@ def execute(directory, emit, request=None):
             script, assets = library.script, library.metadata
         media = load_media(output, script, assets)
         affected = affected_phases(original, script, plan, sources, old_assets, assets, old_media, media)
-        fingerprint = build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit)
+        fingerprint = build_scenes(output, script, context, sources, assets, media, plan, edits, affected, request, emit,
+                                   attachments=attachments)
         if affected:
             emit(stage='checking')
             review_transitions(output, script, affected, request, engine=engine,

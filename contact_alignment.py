@@ -160,8 +160,8 @@ class ContactMismatch(ValueError):
         self.preview = _uri(board)
 
 
-def _inspect(request, prompt, images, schema, validate=None):
-    references = list(map(_uri, images))
+def _inspect(request, prompt, images, schema, validate=None, *, references=()):
+    references = [*map(_uri, images), *references]
     feedback = ''
     for attempt in range(2):
         raw = request(prompt + feedback, reference_images=references)
@@ -441,7 +441,7 @@ def instructions(plan):
             'move the entire scene to fake alignment.\n' + json.dumps(plan['measurements'], ensure_ascii=False))
 
 
-def review(output, folder, plan, report, request):
+def review(output, folder, plan, report, request, *, visual=None):
     """Check rendered pixels, independently of isolated kit review and motion checks."""
     for m in plan['measurements']:
         expected = {row['image'] for row in m['occlusions']}
@@ -453,15 +453,20 @@ def review(output, folder, plan, report, request):
         if not active or any(not expected.issubset(s.get('occluders', [])) for s in active):
             raise ValueError(f"KitMedia {m['actor']} cue {m['cueId']} requires occlusions for {sorted(expected)}")
     results = []
-    for i in range(0, len(plan['times']), 6):
-        times = plan['times'][i:i+6]
+    contact_times = set(plan['times'])
+    remaining = (-len(contact_times)) % 6
+    visual_times = (visual or {}).get('times', [])
+    extra_times = [time for time in visual_times if time not in contact_times][:remaining]
+    times = sorted(contact_times.union(extra_times))
+    for i in range(0, len(times), 6):
         name = 'contacts' if i == 0 else f'contacts_{1+i//6}'
-        results.append(_review_frames(output, folder, plan, report, request, times, name))
+        results.append(_review_frames(output, folder, plan, report, request, times[i:i+6], name,
+                                      visual=visual))
     report['contactReviews'] = results
     report['visualReview'] = 'contacts_passed'
 
 
-def _review_frames(output, folder, plan, report, request, times, name):
+def review_board(output, folder, report, times, name):
     root = Path(output).resolve()
     frames = report.get('reviewFrames', [])
     tiles = []
@@ -476,6 +481,11 @@ def _review_frames(output, folder, plan, report, request, times, name):
             tiles.append((f'{time:g}s', image.convert('RGB')))
     board = _board(tiles, min(2, len(tiles)), (960, 540))
     atomic_write(folder / f'{name}.png', board)
+    return board
+
+
+def _review_frames(output, folder, plan, report, request, times, name, *, visual=None):
+    board = review_board(output, folder, report, times, name)
     prompt = ('Inspect the actual rendered composite at every labeled time. Judge each required '
               'contact visually, not numerical differences from the plan. Check that elbows rest '
               'on top of desks rather than below the edge, seated hips rest on cushions, feet '
@@ -497,10 +507,18 @@ def _review_frames(output, folder, plan, report, request, times, name):
               'give the timestamp, contact and concrete correction (direction, approximate pixel '
               'offset or uniform scale in 1920x1080, or revised occlusion polygon in PNG coordinates '
               '0..1000). Report in Vietnamese. Return JSON only.\n'
-              + json.dumps(plan['measurements'], ensure_ascii=False) + '\n' + json.dumps(Review.model_json_schema()))
-    result = _inspect(request, prompt, [board], Review)
+              + json.dumps(plan['measurements'], ensure_ascii=False))
+    if visual:
+        prompt += '\n' + visual['instructions'] + '\nPrefix visual-only issue targets with visual:.'
+    prompt += '\n' + json.dumps(Review.model_json_schema())
+    result = _inspect(request, prompt, [board], Review,
+                      **({'references': visual['references']} if visual and visual.get('references') else {}))
     atomic_write(folder / f'{name}.json', result.model_dump_json(indent=2).encode())
-    errors = [f'{i.target}: {i.detail}' for i in result.issues if i.severity == 'error']
+    errors = [f'{i.target}: {i.detail}' for i in result.issues
+              if i.severity == 'error' and not (visual and i.target.startswith('visual:'))]
+    if visual and not errors:
+        from cartoon_review import check_verdict
+        check_verdict(result, board, only_visual=True)
     if not result.passed or errors:
         raise ContactMismatch(' '.join([result.summary, *errors]), board)
     return {'times': times, **result.model_dump()}

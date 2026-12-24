@@ -8,6 +8,8 @@ function reviewMotion(check, samples) {
   let geometry = false, articulation = false, expression = false;
   const rigErrors = new Set();
   const frames = samples.filter(s => s.t >= check.start && s.t < check.end);
+  const appearances = frame => [...new Set((frame.subjects?.[check.key] ?? [])
+    .filter(node => node.opacity >= .05 && node.appearance).map(node => node.appearance))].sort();
   let visible = false;
   for (let i = 1; i < frames.length; i++) {
     if (check.kit_media) {
@@ -19,14 +21,14 @@ function reviewMotion(check, samples) {
       if (opacity >= .05) visible = true;
       else if (!fading || !(opacity > 0))
         rigErrors.add('keep the character kit media visible during its action');
-      if ((check.articulated || check.expression) && before && current && current.frame !== before.frame) {
+      const beforeArt = appearances(frames[i-1]), currentArt = appearances(frames[i]);
+      if ((check.articulated || check.expression) && before && current &&
+          beforeArt.length && currentArt.length && JSON.stringify(beforeArt) !== JSON.stringify(currentArt)) {
         articulation = true;
         geometry = true;
       }
     }
     if (check.expression || check.image_pose) {
-      const appearances = frame => [...new Set((frame.subjects?.[check.key] ?? [])
-        .filter(node => node.opacity >= .05 && node.appearance).map(node => node.appearance))].sort();
       const before = appearances(frames[i-1]), after = appearances(frames[i]);
       if (before.length && after.length && JSON.stringify(before) !== JSON.stringify(after)) {
         expression = true;

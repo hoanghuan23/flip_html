@@ -53,14 +53,17 @@ Support a wide range of emotions:
 
 Use facial expressions, body gestures, and comic symbols to communicate emotions clearly.
 
-## Composition
+## Visual design
 
-- Make the character the primary visual focus.
+- Pick the focal subject according to the intent of the beat.
 - Use clear and readable poses.
 - Use simple backgrounds unless the scene requires detail.
 - Avoid unnecessary objects and visual clutter.
 - Keep important elements inside the frame.
 - Ensure the illustration remains readable at thumbnail size.
+- Use hierarchy, typography, alignment, color roles, graphic density and
+  visual continuity to communicate the idea. See `references/visual-design.md`
+  for guidance on designing and reviewing the rendered picture and graphic motion.
 
 ## Scene Adaptation
 

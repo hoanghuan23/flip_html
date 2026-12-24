@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import motion_canvas_motion as mc
 from render_engines import engine_for_context
 import contact_alignment as contacts
+from cartoon_review import VisualReviewMismatch, review_plan
 import plant_kurzge as planner
 from .output_paths import named_output, output_id, resolve_output
 from .phase_edits import read_json, write_json, validate_edit_source
@@ -273,7 +274,7 @@ def prepare_edited_assets(output, source, original, script, phase, plan, asset_i
 
 
 def publish(storage, output, session, script, context, changed_index, code, emit, text_checks=(),
-            *, contact_plan=None, request=None, attempt=1):
+            *, contact_plan=None, request=None, attempt=1, visual=None):
     """Restamp wrappers and recheck all phases; retain untouched bundles byte-for-byte."""
     from png_assets import normalize_assets
     script = normalize_assets(script, context)
@@ -302,17 +303,26 @@ def publish(storage, output, session, script, context, changed_index, code, emit
         page = engine.scene_page(phase, saved['bundle'], fingerprint)
         emit(stage='checking')
         review = {}
-        if contact_plan and index == changed_index:
+        if (contact_plan or visual) and index == changed_index:
             review = dict(contact_plan=contact_plan, request=request,
                           review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}')
+            if visual:
+                review['visual_review'] = visual
         report = engine.check_page(page, phase, output, motion=motion_checks(script, index), **review,
                                text_checks=text_checks if index == changed_index else ())
         if review:
             decisions_path = output / f'phase_{index}.decisions.json'
             decisions = read_json(decisions_path) if decisions_path.exists() else {}
-            decisions.update(contactAlignment=contact_plan['measurements'], visualReview='contacts_passed')
+            if contact_plan:
+                decisions.update(contactAlignment=contact_plan['measurements'], visualReview='contacts_passed')
+            if 'cartoonReview' in report:
+                decisions['cartoonReview'] = report['cartoonReview']
             write_json(decisions_path, decisions)
             report['renderDecisions'] = decisions
+        if index != changed_index:
+            prior = read_json(output / f'phase_{index}.check.json')
+            if 'cartoonReview' in prior:
+                report['cartoonReview'] = prior['cartoonReview']
         report.update(fingerprint=fingerprint, artifact=engine.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
@@ -442,6 +452,8 @@ def execute(directory, emit, request=None):
                     'Do not restore content removed by prior successful edits. The latest request supersedes '
                     'conflicting earlier requests. Return the complete scene module. Satisfy all textChecks.')
         feedback = ''
+        visual = review_plan(script, index, context, edited=True)
+        repaired_visual = False
         for attempt in range(3):
             emit(stage='generating')
             raw = request(prompt + feedback, reference_images=attachments)
@@ -450,7 +462,7 @@ def execute(directory, emit, request=None):
                 if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                     raise ValueError('Cần JSON chỉ chứa chuỗi code animation.')
                 snapshot = publish(storage, output, session, script, context, index, result['code'], emit,
-                                   contact_plan=contact_plan, request=request, attempt=attempt + 1,
+                                   contact_plan=contact_plan, request=request, attempt=attempt + 1, visual=visual,
                                    text_checks=[check.model_dump(mode='json') for check in plan.textChecks])
                 break
             except (ValueError, KeyError) as error:
@@ -461,6 +473,12 @@ def execute(directory, emit, request=None):
                 if isinstance(error, contacts.ContactMismatch):
                     attachments = contact_plan['images'] + [error.preview]
                     feedback += '\nThe last attached image shows the failed composite. Correct its layout.'
+                if isinstance(error, VisualReviewMismatch):
+                    if repaired_visual:
+                        raise
+                    repaired_visual = True
+                    if mc.reference_options()['supported']:
+                        attachments = [*attachments, error.preview]
         message = plan.message
         write_json(work / 'result.json', {'message': message, 'snapshot': snapshot})
     except BaseException:

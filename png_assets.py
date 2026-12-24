@@ -303,6 +303,8 @@ def _layer_prompt(asset, context, pose):
     shot = _layer_view(asset, has_actor=has_actor)
     if has_actor:
         shot['contacts'] = relations.get('contacts', [])
+    if relations.get('composition') and context and context.get('visual_design_rules'):
+        shot['reserved_layout'] = relations['composition']
     if asset.get('kit_actor'):
         shot.update(pose=asset['kit_pose'], actor=asset['kit_actor'], orientation=asset['kit_view'])
     if asset.get('standalone_shot'):
@@ -476,16 +478,17 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
     """Check layer contents and facing before exposing the scene images."""
     from backend.character_kit.chat import InvalidSupport
     from backend.character_kit.pipeline import Service
+    from scene_design import phase_layers
     from script_analysis import PHASE_HEADER, document_footer, split_input
     from token_usage import usage_stage
     expected = {}
     for spec in specs:
         if not spec.get('separate_layer'):
             continue
-        layer = {'category': spec['category'], 'name': spec['name'], 'phase_ids': spec['phase_ids'],
+        layer = {'category': spec['category'], 'name': spec['name'],
+                 'description': spec.get('description', ''),
+                 'asset_ids': spec.get('asset_ids', [spec['id']]), 'phase_ids': spec['phase_ids'],
                  'shot': _layer_view(spec, has_actor=spec['category'] == 'character')}
-        if spec['category'] in ('object', 'prop'):
-            layer['description'] = spec.get('description', '')
         expected[spec['id']] = {**layer, 'pose': spec['base_pose']}
         for pose in spec['poses']:
             expected[pose['id']] = {**layer, 'pose': pose['description']}
@@ -493,6 +496,8 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
     if not candidates:
         return
 
+    assets = {asset['id']: asset['name'] for asset in script.get('assets', [])}
+    scene_layers = {phase['id']: phase_layers(script, phase) for phase in script['phases']} if assets else {}
     source_path = output / 'input.txt'
     source = source_path.read_text(encoding='utf-8') if source_path.is_file() else ''
     scene_sources = {p['id']: p['source']['animation'] for p in script['phases']
@@ -511,9 +516,19 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
         phase_ids = {pid for row in batch for pid in expected[row['id']]['phase_ids']}
         user_source = {**global_source, 'scene_visuals': {pid: scene_sources[pid]
                                                          for pid in sorted(phase_ids) if pid in scene_sources}}
+        assignments = {pid: [{
+            'render_mode': layer['render_mode'],
+            'assets': {aid: assets[aid] for aid in (*layer['asset_ids'], *layer.get('included_props', []))},
+        } for layer in scene_layers[pid]] for pid in sorted(phase_ids) if pid in scene_layers}
         prompt = ('Check each image independently, in the supplied order. A batch contains isolated '
                   'artwork, not a complete action sequence. The pose describes the state at this beat. '
-                  'Apply a source requirement only if it belongs in this particular image. Do not '
+                  'PLANNED IMAGES lists [image ID, details] for each attachment, with the asset IDs '
+                  'that image owns. SCENE LAYERS lists '
+                  'where the other assets in those phases are drawn, including code layers with no '
+                  'PNG attachment. Apply a source requirement only to the image that owns the required '
+                  'content. Check that separately rendered subjects are absent from this image even '
+                  'when the source requires them in the assembled scene. Requirements about the stage '
+                  'position or size of a separate layer belong to assembled-scene review. Do not '
                   'reject a preparation or walking pose because a later gesture has yet to happen. '
                   'Leave sequence completion and timing to animation review. A background contains only the '
                   'unoccupied environment. Each transparent prop or character image depicts only '
@@ -539,11 +554,13 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
                   'makes an absent gap a user_requirement error. For that reason, quote verbatim the relevant '
                   'explicit requirement in source_quote. Choose layer_content for material cutout or ownership errors, '
                   'and prop_geometry for material orientation or support errors. Set passed=true if there are only warnings.\n'
-                  'Ignore canvas position, scale, empty margins and small shadows. For each error use the exact image ID as '
-                  'issue.target. Report in Vietnamese.\nUSER SOURCE:\n'
+                  'Ignore canvas position, scale, empty margins and small shadows. For every issue '
+                  'copy the image ID verbatim into issue.target. Report in Vietnamese.\nUSER SOURCE:\n'
                   + json.dumps(user_source, ensure_ascii=False)
+                  + '\nSCENE LAYERS:\n' + json.dumps(assignments, ensure_ascii=False)
                   + '\nPLANNED IMAGES:\n'
-                  + json.dumps([[r['id'], expected[r['id']]] for r in batch], ensure_ascii=False))
+                  + json.dumps([[row['id'], {'attachment': index, **expected[row['id']]}]
+                                for index, row in enumerate(batch, 1)], ensure_ascii=False))
         with usage_stage('images'):
             report = Service(output / 'kit_reviews', resume=True).vision(
                 label, prompt, [output / r['file'] for r in batch], LayerReview)
@@ -551,9 +568,15 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
         blocking = []
         for reported in report['issues']:
             issue = dict(reported)
-            row = batch_by_id.get(issue['target'])
+            target = issue['target'].strip()
+            row = batch_by_id.get(target)
+            if row is None:
+                ordinal = re.fullmatch(r'(?:image|attachment|reference|ảnh)\s*#?\s*([1-5])', target, re.I)
+                if ordinal and int(ordinal[1]) <= len(batch):
+                    row = batch[int(ordinal[1]) - 1]
             if not row:
                 raise ValueError('Không xác định được ảnh được kiểm duyệt. ' + issue['detail'])
+            issue['target'] = row['id']
             if issue['reason'] == 'artistic_detail':
                 issue['severity'] = 'warning'
             elif issue['reason'] == 'user_requirement':

@@ -146,6 +146,19 @@ class NarrationTests(unittest.TestCase):
         self.assertNotIn('cue', phase['actions'][0])
         self.assertEqual(script['production_notes'], notes)
 
+    def test_cartoon_graphic_beat_uses_the_measured_narration_boundary(self):
+        script = screenplay()
+        script['assets'][0]['render_mode'] = 'code'
+        phase = script['phases'][0]
+        phase['voiceover'] = 'Nhìn lên trời. Mây đang bay.'
+        phase['actions'][0].update(start=2, cue='Mây đang bay')
+        output = self.root / 'output'
+        with self.engine() as factory:
+            prepare_narration(script, output, self.root / 'cache', sync_graphics=True)
+        self.assertEqual(factory.return_value.infer.call_count, 2)
+        self.assertAlmostEqual(phase['actions'][0]['start'], 1.71)
+        self.assertAlmostEqual(probe_audio(output / phase['audio']['src']), 3.42)
+
     def test_kit_cues_follow_measured_timeline_and_remain_valid_on_retry(self):
         from character_media import validate_cues
 

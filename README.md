@@ -346,6 +346,21 @@ thử cả Motion Canvas lẫn Three.js trước khi bật mặc định. Dùng
 `--scripts-dir` với một thư mục trống riêng cho từng cấu hình để lưu đúng các
 JSON đã đo và dựng thử trực tiếp từ chúng.
 
+Khi so sánh chất lượng Character Cartoon, dùng bốn kịch bản giống nhau, mỗi
+kịch bản chạy một lần trên checkout baseline qua `--repo` và một lần trên
+bản tích hợp. Dùng các thư mục riêng cho `--scripts-dir`, `--render-dir` và
+`--export-dir`. Tổng cộng tối đa tám MP4. Báo cáo JSON ghi thời gian dựng
+preview, xuất MP4, từng công đoạn, request, token và lượt sửa. Dùng
+`--cartoon-variant graphics` hoặc `--cartoon-variant character` trên fixture
+ngắn có sẵn để kiểm tra một hạng mục. `--visual-only` là phép đo đồ họa bỏ
+khâu tạo lời đọc, nên chạy cùng tùy chọn ở cả hai phía khi so sánh.
+
+Bật `VIDEO_CARTOON_QUALITY=1` để chạy thử bản nâng cấp. Cartoon duyệt hình có
+chọn lọc cho bố cục mới, cảnh chủ đạo, cảnh có ảnh mẫu và động tác phức tạp.
+Cấu hình `CODEX_SUPPORTS_REFERENCE_IMAGES=1` khi gateway có hỗ trợ ảnh.
+Khi thiếu kết quả duyệt ảnh, Studio báo cảnh cần xem lại. Bộ benchmark chạy
+từ CLI riêng trong đợt kiểm thử.
+
 Web gọi `POST /api/scripts` với `{projectId, content}` để tạo tác vụ và
 `GET /api/scripts/<id>` để đọc trạng thái/kết quả. API key chỉ dùng ở backend.
 Tác vụ chưa hoàn thành khi backend dừng sẽ được đánh dấu lỗi để tạo lại;

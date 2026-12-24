@@ -1,0 +1,141 @@
+"""Select and review rendered Cartoon frames without duplicating contact calls."""
+import json
+from pathlib import Path
+from urllib.error import URLError
+
+from backend.character_kit.models import Review
+from image_asset_generator import atomic_write
+from scene_design import phase_layers
+
+
+VISUAL_CRITERIA = (
+    'Review the actual frames for focal hierarchy, typography, alignment, color harmony and contrast, '
+    'density, consistent linework, and whether the image communicates the scene intent at a reduced size. '
+    'Check graphic reveals and emphasis against the supplied narration cues. '
+    'Allow intentional cropping, held shots, transitions and expressive Cartoon proportions. '
+    'For a material failure name the target, timestamp and concrete correction in Vietnamese.'
+)
+MOTION_CRITERIA = (
+    'Compare the start, middle and end of the gesture. Track the intended side of the body and the '
+    'shoulder-to-elbow-to-wrist chain into the hand. Check that sleeves and joints stay connected, '
+    'planted feet only stay locked while bearing weight, and held objects follow the correct hand. '
+    'Allow planned airborne poses, occlusion, stylization and large expressive shapes.'
+)
+
+
+class VisualReviewMismatch(ValueError):
+    prefix = 'Kiểm duyệt hình ảnh Cartoon chưa đạt.'
+
+    def __init__(self, detail, board):
+        from contact_alignment import _uri
+        super().__init__(f'{self.prefix} {detail}')
+        self.preview = _uri(board)
+
+
+def _layout_signature(script, phase, categories):
+    composition = phase.get('scene_design', {}).get('composition') or {}
+    drawn = tuple(sorted(aid for layer in phase_layers(script, phase) if layer['render_mode'] == 'code'
+                         for aid in layer['asset_ids'] if categories[aid] in ('ui', 'object', 'prop', 'effect')))
+    if not drawn or (composition.get('focus') not in drawn
+                     and sum(categories[aid] == 'ui' for aid in drawn) < 2):
+        return None
+    regions = tuple(sorted((row['asset_id'], tuple(row['bounds']))
+                           for row in composition.get('regions', []) if row['asset_id'] in drawn))
+    return drawn, regions
+
+
+def review_plan(script, index, context, has_reference=False, *, edited=False):
+    design = context.get('visual_design_rules')
+    motion = context.get('character_motion_rules')
+    if not (design or motion):
+        return None
+    phase = script['phases'][index - 1]
+    composition = phase.get('scene_design', {}).get('composition') or {}
+    categories = {a['id']: a['category'] for a in script['assets']}
+    layout = _layout_signature(script, phase, categories) if design else None
+    reasons = []
+    if design and has_reference:
+        reasons.append('ảnh tham chiếu')
+    if design and composition.get('important'):
+        reasons.append('bố cục chủ đạo')
+    if layout and (edited or all(_layout_signature(script, prior, categories) != layout
+                                 for prior in script['phases'][:index-1])):
+        reasons.append('bố cục đồ họa mới')
+    pose_actions = [action for action in phase['actions'] if action.get('via') and action.get('type') == 'morph'
+                    and categories.get(action['target']) == 'character']
+    complex_actions = {action['target'] for action in pose_actions}
+    cues = [cue for cue in phase.get('character_media', []) if cue.get('kind') == 'motion'
+            and (cue.get('motion_plan') or cue['assetId'] in complex_actions
+                 or any(i['relation'] in ('held', 'stored') or
+                  (i['relation'] == 'support' and categories.get(i['assetId']) != 'background')
+                  for i in cue.get('interactions', [])))]
+    has_motion = bool(motion and (cues or pose_actions))
+    if has_motion:
+        reasons.append('chuyển động nhân vật có điểm tựa, đạo cụ hoặc chuỗi tư thế')
+    if not reasons:
+        return None
+    duration = phase['duration']
+    actions = [a for a in phase['actions'] if a.get('cue') or a.get('target') == composition.get('focus')]
+    times = [0, duration]
+    if actions:
+        times += [max(a['end'] for a in actions), min(a['start'] for a in actions)]
+    else:
+        times += [duration / 2]
+    if has_motion:
+        beat = max(cues or pose_actions, key=lambda row: row['end'] - row['start'])
+        times += [beat['start'] + f * (beat['end'] - beat['start']) for f in (.25, .5, .75)]
+    times = sorted({round(t, 6) for t in times})
+    if len(times) > 6:
+        times = times[:1] + times[2:]
+    intent = {'intent': composition.get('intent') or phase.get('description', ''),
+              'cues': [{'at': a['start'], 'words': a['cue']} for a in actions if a.get('cue')],
+              **({'gestures': ([cue['description'] for cue in cues] or
+                               [action.get('note') or action['via'] for action in pose_actions])}
+                 if has_motion else {})}
+    rules = ' '.join(part for part in ((context.get('visual_review_rules') or VISUAL_CRITERIA) if design else '',
+                                      MOTION_CRITERIA if has_motion else '') if part)
+    if has_reference:
+        rules += ' Judge the requested traits against the appearance reference when attached.'
+    return {'reasons': reasons, 'times': times,
+            'instructions': rules + '\n' + json.dumps(intent, ensure_ascii=False)}
+
+
+def check_verdict(verdict, board, *, only_visual=False):
+    errors = [f'{issue.target}: {issue.detail}' for issue in verdict.issues if issue.severity == 'error'
+              and (not only_visual or issue.target.startswith('visual:'))]
+    if errors or (not only_visual and not verdict.passed):
+        raise VisualReviewMismatch(' '.join(errors) or verdict.summary, board)
+
+
+def review_scene(output, folder, report, visual, contact_plan, request):
+    import contact_alignment as contacts
+    from motion_canvas_motion import reference_options
+    from plant_kurzge import extract_json
+    from token_usage import usage_stage
+
+    status = report['cartoonReview'] = {'reasons': visual['reasons'], 'times': visual['times'],
+                                        'status': 'needs_review'}
+    if contact_plan:
+        # The existing browser composite review can cover design and contacts together.
+        with usage_stage('visual_review'):
+            contacts.review(output, folder, contact_plan, report, request, visual=visual)
+        reviews = report['contactReviews']
+        status.update(status='passed', times=[time for row in reviews for time in row['times']],
+                      issues=[issue for row in reviews for issue in row['issues'] if issue['target'].startswith('visual:')])
+        return
+    board = contacts.review_board(output, folder, report, visual['times'], 'cartoon-review')
+    if not request or not reference_options()['supported']:
+        status['reason'] = 'Dịch vụ dựng chưa bật kiểm duyệt bằng ảnh.'
+        return
+    try:
+        with usage_stage('visual_review'):
+            raw = request(visual['instructions'] + '\nReturn JSON only.\n'
+                          + json.dumps(Review.model_json_schema()),
+                          reference_images=[contacts._uri(board), *visual.get('references', [])])
+        verdict = Review.model_validate(extract_json(raw))
+    except (URLError, TimeoutError, ValueError, TypeError) as error:
+        status['reason'] = 'Không lấy được kết quả kiểm duyệt hợp lệ: ' + str(error)[:240]
+        return
+    atomic_write(Path(folder) / 'cartoon-review.json', verdict.model_dump_json(indent=2).encode())
+    check_verdict(verdict, board)
+    status.update(status='passed', issues=verdict.model_dump()['issues'])

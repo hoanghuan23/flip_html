@@ -266,10 +266,30 @@ class DetailedTests(unittest.TestCase):
                 self.assertEqual(source['animation'], visual)
                 self.assertEqual(source['voiceover'], 'Chạy thôi!')
 
+    def test_chart_percentages_in_visuals_do_not_split_scenes(self):
+        for percentage in ('10%', '10 %', '10,5%', '10.5%'):
+            with self.subTest(percentage=percentage):
+                highlight = f'Phần {percentage} màu đỏ phát sáng nhẹ.'
+                text = ('## Cảnh 2 – Tham số (10–23s)\n'
+                        '**Hình ảnh:**\nBiểu đồ vành khuyên xuất hiện.\n'
+                        f'**Dữ liệu biểu đồ:**\n- Tham số kích hoạt: {percentage}.\n'
+                        f'{highlight}\n'
+                        '**Lời thoại:** Mô hình chỉ kích hoạt một phần tham số.\n'
+                        '## Phần 3. Quy mô dữ liệu (23–33s)\n'
+                        '**Hình ảnh:** Bộ đếm token tăng dần.\n'
+                        '**Lời thoại:** Mô hình được huấn luyện bằng dữ liệu tiếng Việt.')
+                chart, data = parse_detailed(text, include_visual_evidence=True)
+                self.assertIn(highlight, chart['explicit_visual'])
+                self.assertIn(f'- Tham số kích hoạt: {percentage}.', chart['animation'])
+                self.assertEqual(chart['voiceover'], 'Mô hình chỉ kích hoạt một phần tham số.')
+                self.assertEqual(data['name'], 'Quy mô dữ liệu (23–33s)')
+                self.assertEqual(data['animation'], 'Bộ đếm token tăng dần.')
+
     def test_structured_section_aliases_preserve_visuals_and_exact_speech(self):
         visual_text = 'Camera tiến gần vệ tinh.\nSau đó lùi ra để thấy Trái Đất.'
         speech = '“Bạn có biết Internet có thể truyền từ không gian?\nVệ tinh ở độ cao 550 km.”'
-        for visual in ('Hoạt ảnh', 'Diễn biến', 'Mô tả', 'Hoạt ảnh / Diễn biến', 'Hình ảnh và chuyển động'):
+        for visual in ('Hoạt ảnh', 'Diễn biến', 'Mô tả', 'Hoạt ảnh / Diễn biến', 'Hình ảnh',
+                       'Hình ảnh và chuyển động'):
             for voice in ('Audio', 'Thuyết minh', 'Lời thuyết minh', 'Lời đọc', 'Lời bình', 'Voiceover',
                           'Audio - Thuyết minh', 'Lời bình / Audio', 'Audio – Thuyết minh',
                           'Audio — Thuyết minh', 'Audio-Thuyết minh'):
@@ -350,6 +370,7 @@ class DetailedTests(unittest.TestCase):
 
     def test_hybrid_empty_and_ambiguous_sections_rejected_before_generation(self):
         for text in ['Cảnh 1: A\nAudio: X',
+                     'Cảnh 1: A\n**Hình ảnh:**\n**Lời thoại:** X',
                      'Phase 1: A\nMô tả: X\nAudio: Y\nThuyết minh: Z',
                      'Phase 1: A\nDiễn biến: X\nAudio - Thuyết minh: Y\nLời bình: Z',
                      'Phase 1: A\nHoạt ảnh: X\nDiễn biến: Y\nLời bình: Z']:

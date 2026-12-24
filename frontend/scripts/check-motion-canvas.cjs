@@ -69,7 +69,8 @@ async function main() {
       ...(check.sample_fractions ?? [.5]).filter(f => f > 0 && f < .98)
         .map(f => check.start + (check.end - check.start) * f),
       Math.min(input.duration, check.end + 1/30)]) : [0, input.duration / 2, input.duration];
-    const reviewTimes = [...new Set([...actionReviewTimes, ...(input.contactTimes ?? [])])];
+    const reviewTimes = [...new Set([...actionReviewTimes, ...(input.contactTimes ?? []),
+      ...(input.visualReviewTimes ?? [])])];
     const reviewDir = input.reviewDir && path.resolve(input.reviewDir);
     if (reviewDir && !reviewDir.startsWith(root + path.sep)) throw Error('Invalid review directory');
     if (reviewDir) fs.mkdirSync(reviewDir, {recursive: true});

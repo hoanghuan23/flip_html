@@ -129,6 +129,39 @@ class ShotPipelineTests(unittest.TestCase):
         self.assertIn(brief, review.call_args.args[1])
         self.assertIn(edit, review.call_args.args[1])
 
+    def test_layer_review_identifies_separate_code_layers_and_resolves_attachment_ordinals(self):
+        brief = 'Bảng trắng điện tử lớn bên phải, chiếm 75% chiều ngang.'
+        (self.output / 'input.txt').write_text(brief, encoding='utf-8')
+        specs = [
+            {'id': 'studio', 'name': 'Studio', 'category': 'background',
+             'description': 'Tường xanh navy, không có bảng.', 'asset_ids': ['studio']},
+            {'id': 'books', 'name': 'Sách', 'category': 'object', 'asset_ids': ['books']},
+        ]
+        specs = [dict(spec, separate_layer=True, phase_ids=[1], base_pose='default', poses=[])
+                 for spec in specs]
+        rows = [{'id': spec['id'], 'assetId': spec['id'], 'file': spec['id'] + '.png'} for spec in specs]
+        layers = [{'id': aid, 'asset_ids': [aid], 'render_mode': mode, 'description': ''}
+                  for aid, mode in [('studio', 'png'), ('whiteboard', 'code'), ('books', 'png')]]
+        script = {'assets': [*specs, {'id': 'whiteboard', 'name': 'Bảng trắng', 'category': 'object'}],
+                  'phases': [{'id': 1, 'scene_design': {'layers': layers}}]}
+        issue = dict(target='Image #2', severity='error', reason='layer_content', detail='Thiếu sách.')
+        with patch('backend.character_kit.pipeline.Service.vision',
+                   return_value={'passed': False, 'issues': [issue]}) as review:
+            with self.assertRaises(InvalidSupport) as error:
+                _check_layers(self.output, specs, rows, script=script)
+        self.assertEqual(error.exception.reference['id'], 'books')
+        _, prompt, attachments, _ = review.call_args.args
+        scene_layers, images = prompt.split('\nSCENE LAYERS:\n')[1].split('\nPLANNED IMAGES:\n')
+        self.assertIn({'render_mode': 'code', 'assets': {'whiteboard': 'Bảng trắng'}},
+                      json.loads(scene_layers)['1'])
+        (_, background), (book_id, books) = json.loads(images)
+        self.assertEqual(background['asset_ids'], ['studio'])
+        self.assertEqual(background['description'], specs[0]['description'])
+        self.assertEqual((books['attachment'], book_id), (2, 'books'))
+        self.assertEqual(attachments, [self.output / row['file'] for row in rows])
+        accepted, = json.loads((self.output / 'kit_reviews/layer_review.json').read_text())['issues']
+        self.assertEqual(accepted['target'], 'books')
+
     def test_expression_uses_one_background_and_keeps_separate_props(self):
         script = kit_shot()
         first = script['phases'][0]

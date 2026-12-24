@@ -21,7 +21,8 @@
       "preview_path": "skills/styles/character-cartoon/preview_cartoon.png",
       "skill_path": "skills/styles/character-cartoon/SKILL.md",
       "style_path": "skills/styles/character-cartoon/style.json",
-      "bundle_revision": 1,
+      "bundle_revision": 2,
+      "revision": 2,
       "render_engine": "motion-canvas"
     },
     {

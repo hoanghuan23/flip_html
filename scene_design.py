@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import math
 import re
 
 from pydantic import ValidationError
@@ -71,6 +72,50 @@ def actor_occlusions(phase, actor):
 
 def _description(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+COMPOSITION_RULES = '''
+For Cartoon, add scene_design.composition when placing a focal subject or reserving space for graphics.
+Use {"focus":"ASSET_ID","intent":"what the image should communicate","regions":[
+{"asset_id":"ASSET_ID","bounds":[x,y,width,height],"anchor":[x,y]}],"important":false}.
+Coordinates are in 1920×1080 top-left stage pixels. Each region reserves visible space for
+one asset; the anchor is optional and points to a meaningful position on the stage. Omit
+regions for intentionally cropped scenery. Set important for a visual that carries a main
+idea or conclusion. Keep established regions across a continuous take unless the beat
+requires a layout change. In layout prose add only staging details these coordinates
+cannot express. Use existing actions and cue to align the reveal, emphasis and hold to
+the words they explain; preserve legibility during the hold.
+'''
+
+
+def composition_errors(value, assets):
+    if (not isinstance(value, dict) or value.keys() - {'focus', 'intent', 'regions', 'important'}
+            or not isinstance(value.get('focus'), str) or value['focus'] not in assets
+            or not isinstance(value.get('intent'), str) or not 0 < len(value['intent'].strip()) <= 600
+            or type(value.get('important', False)) is not bool
+            or not isinstance(value.get('regions'), list) or len(value['regions']) > 24):
+        return ['composition cần focus là asset hợp lệ, intent, regions và important dạng boolean.']
+
+    def numbers(items, length):
+        return (isinstance(items, list) and len(items) == length
+                and all(type(n) in (int, float) and -1920 <= n <= 1920 and math.isfinite(n) for n in items))
+
+    errors = []
+    seen = set()
+    for region in value['regions']:
+        if (not isinstance(region, dict) or region.keys() - {'asset_id', 'bounds', 'anchor'}
+                or not isinstance(region.get('asset_id'), str) or region['asset_id'] not in assets
+                or region['asset_id'] in seen or not numbers(region.get('bounds'), 4)):
+            errors.append('composition.regions cần asset duy nhất và bounds [x, y, rộng, cao].')
+            continue
+        seen.add(region['asset_id'])
+        x, y, width, height = region['bounds']
+        if not (0 <= x < x + width <= 1920 and 0 <= y < y + height <= 1080):
+            errors.append(f"composition.regions của {region['asset_id']} nằm ngoài khung.")
+        if 'anchor' in region and (not numbers(region['anchor'], 2) or
+                                   not (0 <= region['anchor'][0] <= 1920 and 0 <= region['anchor'][1] <= 1080)):
+            errors.append(f"composition.anchor của {region['asset_id']} nằm ngoài khung.")
+    return errors
 
 
 def normalize_shot_metadata(phase):
@@ -333,6 +378,9 @@ def design_errors(script):
                         break
         if len(errors) == layer_error_count:
             errors.extend(prefix + message for message in _occlusion_errors(design, assets, cues))
+            if 'composition' in design:
+                errors.extend(prefix + message for message in composition_errors(
+                    design['composition'], seen if layers else assets))
         missing = _required_layer_assets(phase) - seen
         if layers and missing:
             errors.append(prefix + 'layers thiếu asset có action/cue trong cảnh: ' + ', '.join(sorted(missing)) + '.')
@@ -516,6 +564,9 @@ def image_layers(script, *, legacy=False):
                     'layout': design.get('layout', ''), 'layer': layer['description'],
                     'contacts': [c for c in contacts if any(aid in c for aid in layer['asset_ids'])
                                  or not any(aid in c for aid in assets)]}}
+                composition = design.get('composition')
+                if composition and (asset['category'] == 'background' or combined):
+                    context['relations_reference_only']['composition'] = composition
                 if layer.get('visible_surfaces'):
                     context['visible_surfaces'] = layer['visible_surfaces']
                 if any((shots[phase['id']], aid) in foreground for aid in layer['asset_ids']):

@@ -15,7 +15,8 @@ class DetailedLayoutError(InputRejectedError):
 
 PHASE_HEADER = re.compile(
     r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
-    r'(?:phase|cảnh|phần)[ \t]+(?:\d+|[ivxlcdm]+)\b[^\r\n]*')
+    r'(?:phase|cảnh|phần)[ \t]+(?:\d+|[ivxlcdm]+)\b'
+    r'(?!(?:[.,]\d+)?[^\S\r\n]*[%％‰‱])[^\r\n]*')  # E.g. “Phần 10%” describes a chart value.
 DOCUMENT_REQUIREMENTS_HEADER = re.compile(
     r'(?im)^[ \t]*(?:(?P<level>#{1,6})[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
     r'(?:(?:yêu cầu|ghi chú|chỉ dẫn|lưu ý)[ \t]+'
@@ -37,7 +38,8 @@ def _section_labels(*labels):
 
 SECTION = re.compile(
     r'(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:[-+*][ \t]+)?(?:\*\*)?'
-    r'(?:(?P<animation>' + _section_labels('hoạt ảnh', 'diễn biến', 'mô tả', 'hình ảnh và chuyển động') + r')'
+    r'(?:(?P<animation>' + _section_labels('hoạt ảnh', 'diễn biến', 'mô tả', 'hình ảnh',
+                                         'hình ảnh và chuyển động') + r')'
     r'|(?P<voiceover>' + _section_labels('audio', 'thuyết minh', 'lời thuyết minh',
                                         'lời đọc', 'lời bình', 'lời thoại', 'thoại', 'lời dẫn',
                                         'lời kể', 'voiceover', 'voice-over', 'narration', 'dialogue') + r'))'

@@ -132,7 +132,7 @@ QUY TẮC:
 - Nhận diện kịch bản chi tiết theo nội dung và ngữ cảnh từng cảnh. Mô tả nhân vật,
   bối cảnh, hành động hoặc đồ họa viết trực tiếp dưới tiêu đề cảnh đều là mô tả hình ảnh.
   Không bắt buộc có tên mục riêng. Ví dụ tên mục hình ảnh: Hoạt ảnh, Diễn biến,
-  Mô tả, Hình ảnh và chuyển động. Ví dụ tên mục lời đọc: Audio, Thuyết minh,
+  Mô tả, Hình ảnh, Hình ảnh và chuyển động. Ví dụ tên mục lời đọc: Audio, Thuyết minh,
   Lời thuyết minh, Lời đọc, Lời bình, Lời thoại, Lời dẫn, Voiceover.
   Chấp nhận tên mục ghép cùng nhóm như "Audio / Thuyết minh", "Lời bình / Audio",
   "Hoạt ảnh / Diễn biến"; không từ chối chỉ vì đổi tên mục, thiếu nhãn mục hoặc cách trình bày.

@@ -9,6 +9,7 @@ import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
 const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/media']);
+const cartoonExports = new Set(['CartoonText', 'CartoonCard', 'CartoonArrow', 'CartoonIcon']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
   'Worker','SharedWorker','ServiceWorker','importScripts','eval','Function','Reflect','Proxy','constructor',
@@ -16,7 +17,7 @@ const banned = new Set(['window','document','globalThis','global','self','parent
   'setTimeout','setInterval','requestAnimationFrame','queueMicrotask','setImmediate','Audio','Image',
   'SVG','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
   'console','Promise','URL','Blob','File','FileReader']);
-export function validateSource(code, assets = {}, codeOnly = false, media = {}) {
+export function validateSource(code, assets = {}, codeOnly = false, media = {}, cartoon = false) {
   if (typeof code !== 'string' || !code.trim() || code.length > 200000) throw Error('Scene code must contain 1–200000 characters');
   const source = ts.createSourceFile('scene.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   if (source.parseDiagnostics.length) throw Error(formatDiagnostics(source.parseDiagnostics));
@@ -30,11 +31,15 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}) 
       (cue.composition?.interactions ?? []).filter(row => row.owner !== 'scene').map(row => row.assetId))));
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
-      if (!allowed.has(statement.moduleSpecifier.text) || !statement.importClause?.namedBindings ||
+      const module = statement.moduleSpecifier.text;
+      if (!(allowed.has(module) || (cartoon && module === '@flip/cartoon')) || !statement.importClause?.namedBindings ||
           !ts.isNamedImports(statement.importClause.namedBindings) || statement.importClause.name) {
         throw Error('Only named imports from @motion-canvas/core and @motion-canvas/2d are supported');
       }
       for (const spec of statement.importClause.namedBindings.elements) {
+        if (module === '@flip/cartoon' && !cartoonExports.has((spec.propertyName ?? spec.name).text)) {
+          throw Error('Unknown Cartoon component: ' + spec.getText(source));
+        }
         if (codeOnly && (['@flip/assets','@flip/media'].includes(statement.moduleSpecifier.text) ||
             (spec.propertyName ?? spec.name).text === 'Img')) {
           throw Error('This style requires native Motion Canvas geometry and text only; images are not allowed');
@@ -147,9 +152,9 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}) 
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}}) {
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false}) {
   if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(media).length)) throw Error('Images and overlays are not allowed for this style');
-  const used = validateSource(code, assets, codeOnly, media);
+  const used = validateSource(code, assets, codeOnly, media, cartoon);
   const selectedMedia = Object.fromEntries([...used.media].map(id=>[id,media[id]]));
   for (const [key, definition] of Object.entries(selectedMedia)) {
     if (key !== definition.assetId || (!definition.kitId && definition.kind !== 'png_speaker') ||
@@ -188,6 +193,12 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const assetPath = path.join(work, 'assets.ts');
     const mediaPath = path.join(work, 'media.tsx');
     const mediaDataPath = path.join(work, 'media-data.ts');
+    const cartoonPath = path.join(work, 'cartoon.tsx');
+    const aliases = {'@flip/assets': assetPath, '@flip/media': mediaPath, '@flip/media-data': mediaDataPath};
+    if (cartoon) {
+      await fs.copyFile(path.join(here, '../runtime/cartoon.tsx'), cartoonPath);
+      aliases['@flip/cartoon'] = cartoonPath;
+    }
     const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
     await fs.writeFile(assetPath, 'export const decoded = new Map<string, HTMLImageElement>();\n'
       + 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
@@ -200,7 +211,7 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const program = ts.createProgram([scenePath], {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: '@motion-canvas/2d/lib',
       strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true,
-      baseUrl: work, paths: {'@flip/assets': [assetPath], '@flip/media':[mediaPath], '@flip/media-data':[mediaDataPath]}});
+      baseUrl: work, paths: Object.fromEntries(Object.entries(aliases).map(([name, file]) => [name, [file]]))});
     const diagnostics = ts.getPreEmitDiagnostics(program);
     if (diagnostics.length) throw Error(formatDiagnostics(diagnostics));
     await fs.writeFile(path.join(work, 'project.ts'), "import {makeProject} from '@motion-canvas/core';\nimport scene from './scene?scene';\nexport default makeProject({scenes:[scene]});\n");
@@ -210,7 +221,7 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages, decoded} from './assets';\n"
       + mediaInspection + overlaySource + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
-      resolve: {alias: {'@flip/assets': assetPath,'@flip/media':mediaPath,'@flip/media-data':mediaDataPath}},
+      resolve: {alias: aliases},
       plugins: [{name: 'flip-html-opaque-images', enforce: 'pre', transform(source, id) {
         if (!id.replaceAll('\\', '/').endsWith('/components/Img.js')) return;
         // srcdoc has an opaque origin. Native Img must not resolve data URIs

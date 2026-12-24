@@ -39,6 +39,7 @@ def runtime_fingerprint():
                ROOT / 'render_style.py', ROOT / 'style_capabilities.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
                ROOT / 'character_media.py', ROOT / 'character_speech.py', ENGINE_ROOT / 'runtime/media.tsx',
+               ENGINE_ROOT / 'runtime/cartoon.tsx', ROOT / 'cartoon_review.py',
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
@@ -88,13 +89,13 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None, cartoon=False):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
                              'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only,
-                             'media': media or {}})
+                             'media': media or {}, 'cartoon': cartoon})
 
 
 def phase_resources(script, phase, context, assets, images, media):
@@ -111,7 +112,8 @@ def phase_resources(script, phase, context, assets, images, media):
             ids.update(cue['frames'])
             ids.update(speech_patches(cue))
     return {'assets': {aid: image for aid, image in images.items() if aid in ids},
-            'media': definitions, 'code_only': code_only_script(script, phase if scoped else None)}
+            'media': definitions, 'code_only': code_only_script(script, phase if scoped else None),
+            **({'cartoon': True} if context.get('visual_design_rules') else {})}
 
 
 def scene_prompt(script, index, context, previous, assets=(), media=None):
@@ -160,6 +162,20 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                                                        'capabilities')}, ensure_ascii=False)
             + contract(context)
             + ('\nSTYLE REVIEW BEFORE RETURNING CODE:\n' + context['review_rules'] if context.get('review_rules') else '')
+            + ('\nCARTOON DESIGN:\n' + context['visual_design_rules']
+               + '\nFor repeated native graphics use named imports from @flip/cartoon. '
+                 'CartoonText accepts Txt props and role title|value|label|note. '
+                 'CartoonCard takes width, height, label, value, surface, outline and ink. '
+                 'CartoonArrow takes from, to, color and optional strokeWidth. '
+                 'CartoonIcon takes path, fill and optional stroke and strokeWidth. '
+                 'All support key and the usual placement/opacity props. '
+                 'Use the composition regions and common anchors when present. '
+                 'Repeat the previous frame geometry at a continuous cut.\n'
+               if context.get('visual_design_rules') else '')
+            + ('\nCARTOON CHARACTER MOTION:\n' + context['character_motion_rules']
+               if context.get('character_motion_rules') and any(
+                   asset.get('category') == 'character' and asset.get('animation_mode') != 'kit_media'
+                   for asset in subjects) else '')
             + '\nSCREENPLAY SUBJECT DEFINITIONS:\n' + json.dumps(subjects, ensure_ascii=False)
             + ('\nVIDEO-WIDE PRODUCTION INSTRUCTIONS (visual direction only):\n' + script['production_notes']
                if script.get('production_notes') else '')
@@ -300,7 +316,8 @@ class SceneCheckError(ValueError):
 
 
 def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks=(), review_dir=None,
-               contact_plan=None, request=None, screenshot_time=None, sample_times=(), renderer=VERSION):
+               contact_plan=None, request=None, screenshot_time=None, sample_times=(), renderer=VERSION,
+               visual_review=None, cartoon_checks=False):
     targets = {'subject:' + m['actor'] for m in (contact_plan or {}).get('measurements', []) if m['occlusions']}
     speech = []
     if phase.get('audio'):
@@ -312,6 +329,11 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
                 if time < cue['end']:
                     speech.append((f"subject:{cue['assetId']}", cue['media_id'], time))
     targets.update(key for key, _, _ in speech)
+    if cartoon_checks:
+        from script_analysis import requested_labels
+        source = (phase.get('source') or {}).get('animation', phase.get('description', ''))
+        text_checks = [*text_checks, *({'text': label, 'state': 'present'} for label in
+                                    dict.fromkeys(requested_labels(source)) if label.strip())]
     png_speaker = f"subject:{phase['png_speaker']}" if phase.get('audio') and phase.get('png_speaker') else None
     if png_speaker:
         targets.add(png_speaker)
@@ -324,6 +346,8 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
                                'textChecks': list(text_checks),
                                'sampleTimes': [*sample_times, *(time for _, _, time in speech)],
                                **({'contactTimes': contact_plan['times']} if contact_plan else {}),
+                               'visualReviewTimes': [*(visual_review or {}).get('times', []),
+                                                     *([0, phase['duration']] if cartoon_checks else [])],
                                **({'inspectionTargets': sorted(targets)} if targets else {}),
                                **({'reviewDir': str(review_dir)} if review_dir else {}),
                                **({'screenshot': str(screenshot), 'screenshotTime': screenshot_time} if screenshot else {})}, timeout=120)
@@ -350,7 +374,10 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
             Path(review_dir).mkdir(parents=True, exist_ok=True)
             (Path(review_dir) / 'failed.check.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
         raise SceneCheckError(renderer, result)
-    if contact_plan:
+    if visual_review:
+        from cartoon_review import review_scene
+        review_scene(output, Path(review_dir), result, visual_review, contact_plan, request)
+    elif contact_plan:
         contacts.review(output, Path(review_dir), contact_plan, result, request)
     return result
 
@@ -511,6 +538,7 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
     from image_asset_generator import atomic_write
     from plant_kurzge import extract_json
     from token_usage import phase_usage, retry_usage
+    from cartoon_review import VisualReviewMismatch
 
     prompts = output / 'prompts'
     signature = repair_prompt_signature(prompt)
@@ -521,6 +549,7 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
                 + '\nLAST FAILED RESPONSE:\n' + last_response[-200000:]
                 + '\nSAVED ERROR:\n' + prior_error[-4500:]) if prior_error else ''
     diagnostics = ['Previous run: ' + prior_error[-4500:]] if prior_error else []
+    repaired_visual = prior_error.startswith(VisualReviewMismatch.prefix)
 
     def save_error(detail):
         atomic_write(checkpoint, json.dumps({'signature': signature, 'error': detail[-4500:],
@@ -529,6 +558,8 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
     for attempt in range(1, RECOVERY_ATTEMPT + 1):
         if attempt > 1 or prior_error:
             on_stage('repairing')
+        else:
+            on_stage('scene_generation')
         if attempt == RECOVERY_ATTEMPT:
             feedback = ('\nREBUILD THIS SCENE FROM SCRATCH WITH SIMPLER GEOMETRY. Diagnose the previous failures '
                         'against the screenplay. Use the actual joint or part for a physical change. If the '
@@ -557,6 +588,12 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
                            'or framing and keep the required KitMedia masks.')
             (prompts / f'phase_{index}_error_{attempt}.txt').write_text(detail, encoding='utf-8')
             save_error(detail)
+            if isinstance(error, VisualReviewMismatch):
+                if repaired_visual:
+                    raise
+                repaired_visual = True
+                if reference_options()['supported']:
+                    references = [*references, error.preview]
             diagnostics.append(f'Attempt {attempt}: {detail[-4500:]}')
             permanent_http_error = (isinstance(error, HTTPError) and 400 <= error.code < 500
                                     and error.code not in (408, 429))
@@ -575,6 +612,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     from image_asset_generator import atomic_write
     from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
     from style_capabilities import require_screenplay, capabilities
+    from cartoon_review import review_plan
     output = Path(output)
     errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if errors:
@@ -618,7 +656,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):
         from backend.narration import prepare_narration
         cache_root = output.parent.parent if output.parent.name == 'previews' else output.parent
-        prepare_narration(script, output, cache_root / 'audio_cache', on_progress)
+        prepare_narration(script, output, cache_root / 'audio_cache', on_progress,
+                          **({'sync_graphics': True} if context.get('visual_design_rules') else {}))
         if on_progress:
             on_progress('synchronizing', len(script['phases']), len(script['phases']))
     atomic_write(output / 'kich_ban.json', json.dumps(script, ensure_ascii=False, indent=2).encode('utf-8'))
@@ -707,6 +746,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             prompt += contact_prompt(contact_plan)
         elif references:
             prompt += '\nAttached is the labelled asset sheet; match IDs to the manifest and preserve the shot contract.'
+        extra = []
         if has_references:
             extra = scene_upload_references(output, context, request)
             if extra:
@@ -721,6 +761,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             decisions['contactAlignment'] = contact_plan['measurements']
         overlays = illustration_overlays(output, phase)
         checks = motion_checks(script, index)
+        visual = review_plan(script, index, context, bool(has_references))
+        if visual and extra:
+            visual['references'] = extra[:1]
 
         def on_stage(stage):
             if on_progress:
@@ -729,7 +772,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         def compile_candidate(code):
             on_stage('compiling')
             resources = phase_resources(script, phase, context, assets, images, media)
-            if resources['assets'] or resources['media'] or overlays:
+            if resources['assets'] or resources['media'] or overlays or resources.get('cartoon'):
                 compiled = compile_phase(code, phase['duration'], output, overlays=overlays, **resources)
             else:
                 compiled = compile_phase(code, phase['duration'], output, code_only=resources['code_only'])
@@ -740,7 +783,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             with phase_usage(phase['id']):
                 return verify_page(candidate[2], phase, output, motion=checks,
                                    review_dir=output / 'checks' / f'phase_{index}' / label,
-                                   contact_plan=plan, request=request)
+                                   contact_plan=plan, request=request,
+                                   **({'visual_review': visual} if visual else {}),
+                                   **({'cartoon_checks': True} if context.get('visual_design_rules') else {}))
 
         candidate = None
         if old_prompt_matches:
@@ -763,6 +808,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         bundle = compiled['bundle']
         if report.get('visualReview') == 'contacts_passed':
             decisions['visualReview'] = 'contacts_passed'
+        if 'cartoonReview' in report:
+            decisions['cartoonReview'] = report['cartoonReview']
         report['renderDecisions'] = decisions
         saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
         report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))

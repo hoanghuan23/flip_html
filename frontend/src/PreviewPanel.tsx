@@ -137,6 +137,10 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <span>Các cảnh {snapshot.phases.flatMap((item, index) => item.fallback ? [index + 1] : []).join(", ")} dùng
           chuyển động giản lược hoặc ảnh minh họa để video có thể xuất đầy đủ.</span>
       </div>}
+      {snapshot?.phases.some(item => item.visualReview === "needs_review") && <div className={s.warning}>
+        <span>Cần xem lại hình ảnh ở cảnh {snapshot.phases.flatMap(
+          (item, index) => item.visualReview === "needs_review" ? [index + 1] : []).join(", ")}.</span>
+      </div>}
       {animationEditControl && <div className={s.animationEditToolbar}>{animationEditControl}</div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>

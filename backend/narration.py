@@ -191,7 +191,22 @@ def retime_visuals(phase, duration, cue_times, alignment):
     extend_pose_holds(phase, old, duration)
 
 
-def prepare_narration(script, output, cache, on_progress=None):
+def _graphic_cues(phase, code_targets):
+    """Measure a few distinct graphic beats at natural breaks in the narration."""
+    text = phase['voiceover']
+    cues = {}
+    for action in phase['actions']:
+        cue = action.get('cue')
+        if action.get('target') not in code_targets or not cue or cue not in text:
+            continue
+        offset = text.index(cue)
+        before = text[:offset].rstrip()
+        if before and before[-1] in '.;:!?…':
+            cues.setdefault(offset, cue)
+    return [cues[offset] for offset in sorted(cues)[:4]]
+
+
+def prepare_narration(script, output, cache, on_progress=None, *, sync_graphics=False):
     from character_speech import SMILE_TAIL
     from token_usage import phase_usage, usage_stage
     from script_analysis import authored_phase_seconds, reading_seconds, separate_voiceover_requirements
@@ -199,6 +214,9 @@ def prepare_narration(script, output, cache, on_progress=None):
     # Clean the text before the TTS cache key and the measured timeline are built.
     separate_voiceover_requirements(script, repair_timing=True)
     phases = script['phases']
+    if sync_graphics:
+        from scene_design import phase_layers
+        categories = {asset['id']: asset['category'] for asset in script['assets']}
     for index, phase in enumerate(phases):
         if not phase.get('voiceover'):
             continue
@@ -206,6 +224,10 @@ def prepare_narration(script, output, cache, on_progress=None):
             on_progress('narration', index, len(phases))
         events = phase.get('illustration_events', [])
         cues = [event['cue'] for event in events if event['operation'] != 'hide']
+        if sync_graphics:
+            targets = {aid for layer in phase_layers(script, phase) if layer['render_mode'] == 'code'
+                       for aid in layer['asset_ids'] if categories[aid] != 'character'}
+            cues.extend(_graphic_cues(phase, targets))
         with usage_stage('narration'), phase_usage(phase['id']):
             audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
                             synthesize(phase['voiceover'], cache))

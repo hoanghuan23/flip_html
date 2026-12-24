@@ -1,5 +1,6 @@
 """Style and render-engine inputs shared by CLI and generation prompts."""
 import json
+import os
 from pathlib import Path
 import hashlib
 from style_capabilities import capabilities, contract
@@ -33,6 +34,7 @@ def script_planning_rules(style_id):
         return ''
     from render_engines import engine_for_context
     from motion_policy import MOTION_RULES
+    from scene_design import COMPOSITION_RULES
     context = style_id if isinstance(style_id, dict) else load_render_style(style_id)
     rules = engine_for_context(context).SCRIPT_RULES
     preset = context.get('preset', {})
@@ -44,7 +46,9 @@ def script_planning_rules(style_id):
                       + '\nApply these defaults when the user has not given an explicit requirement. '
                         'Keep source data, speech and character-kit identity. Rendering methods and '
                         'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
+    cartoon_design = (COMPOSITION_RULES if context.get('visual_design_rules') else '')
     return (context.get('planning_rules', '') + style_defaults + rules + MOTION_RULES
+            + cartoon_design + context.get('visual_planning_rules', '') + context.get('character_motion_rules', '')
             + contract(context, include_summary=True))
 
 
@@ -100,7 +104,18 @@ def _load_render_style(style_id):
 
     for name in preset.get('references', ()):
         source = read_local('references', name, '.md')
-        if name in ('input.md', 'planning.md', 'assets.md', 'review.md'):
+        if name in ('visual-design.md', 'character-motion.md') and style_id == 'character-cartoon' and (
+                os.getenv('VIDEO_CARTOON_QUALITY', '0') != '1'):
+            continue
+        if name == 'visual-design.md' and style_id == 'character-cartoon':
+            planning, marker, render_and_review = source.partition('\n## Dựng Canvas\n')
+            drawing, review_marker, review = render_and_review.partition('\n## Kiểm duyệt\n')
+            if not marker or not review_marker:
+                raise ValueError('Quy tắc Visual Design cần các phần Lập bố cục, Dựng Canvas và Kiểm duyệt.')
+            context.update(visual_planning_rules=planning, visual_design_rules=drawing, visual_review_rules=review)
+        elif name == 'character-motion.md' and style_id == 'character-cartoon':
+            context['character_motion_rules'] = source
+        elif name in ('input.md', 'planning.md', 'assets.md', 'review.md'):
             context[f'{name[:-3]}_rules'] = source
         else:
             if name == 'contract.md':

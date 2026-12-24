@@ -652,11 +652,13 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         if shot:
             request['text'] += '. Hướng thân gần nhất trong kit: ' + cue['view']
             request['text'] += '. Góc máy thực tế: ' + json.dumps(shot['camera'], ensure_ascii=False)
-            if cue.get('performance'):
-                request['text'] += '\nNhịp diễn trong đoạn (giây): ' + json.dumps(
-                    cue['performance'], ensure_ascii=False)
         else:
             request['text'] += '. Góc nhìn: ' + cue['view']
+        if cue.get('performance'):
+            request['text'] += '\nNhịp diễn trong đoạn (giây): ' + json.dumps(
+                cue['performance'], ensure_ascii=False)
+        if cue.get('motion_rules'):
+            request['text'] += '\nYêu cầu hình thể cho động tác này:\n' + cue['motion_rules']
         previous = _previous_failed_result(root, request['text'], request.get('composition'))
         revision = cue.get('revision_notes') or (_revision_feedback(previous) if previous else '')
         if cue['kind'] == 'pose' and previous and not previous.get('animation') and not shot:
@@ -761,6 +763,20 @@ def cue_contract(cue, composition):
                         cue.get('motion_plan')], sort_keys=True, ensure_ascii=False))
 
 
+def pose_beats(phase, cue):
+    """Keep authored intermediate poses on their original cue-relative clock."""
+    beats = []
+    for action in phase.get('actions', []):
+        if action['target'] != cue['assetId'] or action.get('type') != 'morph':
+            continue
+        poses = [action['from'], *action.get('via', []), action['to']]
+        for index, state in enumerate(poses):
+            time = action['start'] + index * (action['end'] - action['start']) / (len(poses) - 1)
+            if cue['start'] <= time <= cue['end'] and state.get('pose'):
+                beats.append({'at': round(time - cue['start'], 4), 'pose': state['pose']})
+    return sorted(beats, key=lambda row: row['at'])
+
+
 def motion_hold(cue, before):
     """Use a reviewed one-shot endpoint only when the next cue requests that exact pose."""
     end = (before or {}).get('terminal_pose')
@@ -856,7 +872,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                                    'source_sha256': source_hashes[kit_id]}
             # Keep the screenplay cue unchanged; ownership belongs to the media request.
             media_cue = {**cue, **({'composition': composition} if composition else {})}
-            if cue['kind'] == 'motion' and (composition or {}).get('shot'):
+            motion_rules = context.get('character_motion_rules')
+            if cue['kind'] == 'motion' and ((composition or {}).get('shot') or motion_rules):
                 media_cue['performance'] = {
                     'duration': round(cue['end'] - cue['start'], 4),
                     'beats': [{'start': round(max(a['start'], cue['start']) - cue['start'], 4),
@@ -865,6 +882,11 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                               for a in phase.get('actions', [])
                               if a['target'] == aid and a.get('note') and a['start'] < cue['end']
                               and cue['start'] < a['end']]}
+                if motion_rules:
+                    media_cue['motion_rules'] = motion_rules
+                    beats = pose_beats(phase, cue)
+                    if beats and not cue.get('motion_plan'):
+                        media_cue['performance']['poses'] = beats
             if composition and composition.get('static_composite'):
                 media_cue['description'] = composition['static_composite']['description']
             # Only verified, locally generated scene PNGs may become references.
@@ -938,7 +960,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             config = json.loads(config_file.read_text(encoding='utf-8'))
             available = [row for row in _entries(config) if _entry_files_available(public, row)]
             recipe = json.dumps([
-                cue_contract(media_cue, composition), media_cue.get('performance'),
+                cue_contract(media_cue, composition), media_cue.get('performance'), media_cue.get('motion_rules'),
                 media_cue.get('continuityReference', {}).get('sha256'),
                 media_cue.get('appearanceReference', {}).get('sha256'),
                 [ref['sha256'] for ref in media_cue.get('sceneReferences', ())],

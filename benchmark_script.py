@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import statistics
+import subprocess
 import sys
 import time
 from unittest.mock import patch
@@ -148,13 +149,29 @@ def resource_reuse(output):
             for name, refs in (('pngs', pngs), ('character_frames', frames))}
 
 
-def measure_render(planner, script_path, style, output):
+def cartoon_variant(context, variant):
+    if variant == 'combined':
+        return context
+    omitted = ({'character_motion_rules'} if variant == 'graphics'
+               else {'visual_design_rules', 'visual_planning_rules', 'visual_review_rules'})
+    return {key: value for key, value in context.items() if key not in omitted}
+
+
+def measure_render(planner, script_path, style, output, *, export_path=None, hyperframes_command=None,
+                   visual_only=False, variant='combined'):
     """Render a saved result and record actual calls, including failed attempts."""
     from generate_kurzge import build_preview
     from render_style import load_render_style
     from token_usage import capture_calls, collect_usage
 
     script = json.loads(script_path.read_text(encoding='utf-8'))
+    if visual_only:
+        for phase in script['phases']:
+            phase['voiceover'] = ''
+            phase.pop('audio', None)
+            phase.pop('png_speaker', None)
+            for cue in phase.get('character_media', []):
+                cue.pop('speech', None)
     output.mkdir(parents=True, exist_ok=True)
     calls, milestones = [], []
     start = time.perf_counter()
@@ -168,7 +185,8 @@ def measure_render(planner, script_path, style, output):
     with capture_calls('animation', calls.append), collect_usage(output, 'animation', lambda **kw: None), \
             redirect_stdout(sys.stderr):
         try:
-            build_preview(script, output, planner.request_text, style_context=load_render_style(style),
+            context = cartoon_variant(load_render_style(style), variant)
+            build_preview(script, output, planner.request_text, style_context=context,
                           on_progress=progress)
         except (ValueError, OSError, TimeoutError) as exc:
             status, error = 'failed', str(exc)
@@ -178,6 +196,25 @@ def measure_render(planner, script_path, style, output):
     if validated != len(script['phases']) or not (output / 'index.html').is_file():
         status = 'failed'
         error = error or 'Incomplete validated preview'
+    stage_wall_ms = {}
+    previous, at = 'preview_setup', 0
+    for event in [*milestones, {'stage': 'done', 'at_ms': elapsed}]:
+        stage_wall_ms[previous] = stage_wall_ms.get(previous, 0) + event['at_ms'] - at
+        previous, at = event['stage'], event['at_ms']
+    export_ms = None
+    if export_path and status == 'succeeded':
+        from render_hyperframes import __file__ as exporter
+        export_path.parent.mkdir(parents=True, exist_ok=True)
+        args = ['--input', str(output), '--output', str(export_path),
+                '--project-dir', str(export_path.with_name(export_path.stem + '_hyperframes'))]
+        if hyperframes_command:
+            args.extend(['--hyperframes-command', hyperframes_command])
+        export_start = time.perf_counter()
+        code = subprocess.run([sys.executable, exporter, *args], stdout=sys.stderr,
+                              stderr=sys.stderr, check=False).returncode
+        export_ms = round((time.perf_counter() - export_start) * 1000, 2)
+        if code:
+            status, error = 'failed', 'MP4 export failed'
     # Local TTS has no model-token counters. Keep it visible without making AI usage unknown.
     ai_calls = [call for call in calls if call.get('provider') != 'vieneu']
     extras = sorted({call['stage'] for call in ai_calls} - set(RENDER_STAGES))
@@ -185,7 +222,10 @@ def measure_render(planner, script_path, style, output):
               for stage in (*RENDER_STAGES, *extras)}
     stats = request_stats(ai_calls)
     return {'status': status, 'error': error, 'script_file': script_path.name,
-            'output': str(output), 'total_ms': elapsed, 'milestones': milestones,
+            'output': str(output), 'preview_ms': elapsed, 'export_ms': export_ms, 'visual_only': visual_only,
+            'export': str(export_path) if export_path and status == 'succeeded' else None,
+            'total_ms': round(elapsed + (export_ms or 0), 2), 'milestones': milestones,
+            'stage_wall_ms': {key: round(value, 2) for key, value in stage_wall_ms.items()},
             'phase_count': len(script['phases']), 'validated_phases': validated,
             'first_pass': stats['retry_count'] == 0 and status == 'succeeded'
                           if stats['retry_count'] is not None else None,
@@ -212,6 +252,12 @@ def main(argv=None):
     parser.add_argument('--scripts-dir', type=Path, help='Save successful scripts for review in an empty directory')
     parser.add_argument('--render-dir', type=Path, help='Render the first successful result per sample in a new directory')
     parser.add_argument('--render-saved', action='store_true', help='Render the input JSON files without generating scripts')
+    parser.add_argument('--export-dir', type=Path, help='Export each rendered preview to a new MP4')
+    parser.add_argument('--hyperframes-command', help='Use the same local HyperFrames command for every benchmark')
+    parser.add_argument('--visual-only', action='store_true',
+                        help='Measure graphics and export without generating narration')
+    parser.add_argument('--cartoon-variant', choices=('graphics', 'character', 'combined'), default='combined',
+                        help='Exercise either Cartoon change in isolation or their integrated version')
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error('--runs must be positive')
@@ -219,6 +265,10 @@ def main(argv=None):
         parser.error('--render-saved requires --render-dir and cannot use --scripts-dir')
     if args.render_dir and (not (args.scripts_dir or args.render_saved) or not args.style or args.render_dir.exists()):
         parser.error('--render-dir requires --scripts-dir or --render-saved, --style and a new directory')
+    if args.export_dir and (not args.render_dir or args.export_dir.exists()):
+        parser.error('--export-dir requires --render-dir and a new directory')
+    if args.cartoon_variant != 'combined' and args.style != 'character-cartoon':
+        parser.error('--cartoon-variant requires --style character-cartoon')
     if args.scripts_dir and args.scripts_dir.exists() and (
             not args.scripts_dir.is_dir() or any(args.scripts_dir.iterdir())):
         parser.error('--scripts-dir must be an empty directory')
@@ -238,10 +288,17 @@ def main(argv=None):
     def output_for(index):
         return args.render_dir / f'sample_{index:03}' / 'previews' / 'render'
 
+    def render_case(path, index):
+        return measure_render(planner, path, args.style, output_for(index),
+                              export_path=args.export_dir / f'sample_{index:03}.mp4' if args.export_dir else None,
+                              hyperframes_command=args.hyperframes_command, visual_only=args.visual_only,
+                              variant=args.cartoon_variant)
+
     if args.render_saved:
-        renders = [{'sample': index, **measure_render(planner, path, args.style, output_for(index))}
+        renders = [{'sample': index, **render_case(path, index)}
                    for index, path in enumerate(args.inputs, 1)]
-        print(json.dumps({'style': args.style, 'model': planner.MODEL, 'renders': renders},
+        print(json.dumps({'style': args.style, 'model': planner.MODEL, 'renders': renders,
+                          'cartoon_variant': args.cartoon_variant},
                          ensure_ascii=False, indent=2))
         return
     suffix = ''
@@ -252,7 +309,7 @@ def main(argv=None):
         from character_media import bind_script, script_prompt, validate_motion_cues
 
         from style_capabilities import kit_enabled
-        context = load_render_style(args.style)
+        context = cartoon_variant(load_render_style(args.style), args.cartoon_variant)
         suffix = script_planning_rules(context)
         kit_style = args.style if kit_enabled(context) else None
     cache = {}
@@ -291,16 +348,19 @@ def main(argv=None):
             rows.append({'sample': index, 'input': args.inputs[index - 1].name,
                          'run': repeat + 1, **run(content, script_path)})
             print(f'Sample {index}, run {repeat + 1}: {rows[-1]["status"]}', file=sys.stderr, flush=True)
+            if rows[-1]['error']:
+                print(rows[-1]['error'], file=sys.stderr, flush=True)
     renders = []
     if args.render_dir:
         for index in range(1, len(samples) + 1):
             selected = next((row for row in rows if row['sample'] == index and row['status'] == 'succeeded'), None)
             if selected:
-                render = measure_render(planner, args.scripts_dir / selected['script_file'], args.style, output_for(index))
+                render = render_case(args.scripts_dir / selected['script_file'], index)
                 renders.append({'sample': index, 'input': selected['input'], 'run': selected['run'],
                                 **render, 'pipeline': measure_pipeline(selected, render)})
     print(json.dumps({
         'single_call': args.single_call, 'style': args.style, 'warm_steps': args.warm_steps, 'model': planner.MODEL,
+        'cartoon_variant': args.cartoon_variant,
         'summary': summary(rows), 'samples': rows, 'renders': renders,
     }, ensure_ascii=False, indent=2))
 

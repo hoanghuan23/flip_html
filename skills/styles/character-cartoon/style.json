@@ -1,7 +1,7 @@
 {
   "id": "character-cartoon",
   "name": "Character Cartoon",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Expressive 2D cartoon style for educational storytelling and humorous YouTube videos.",
   "category": "illustration",
   "tags": [
@@ -55,7 +55,7 @@
     }
   },
   "composition": {
-    "primary_focus": "character",
+    "primary_focus": "the subject that conveys the beat",
     "readability": "high",
     "thumbnail_friendly": true,
     "negative_space": "balanced",
@@ -125,6 +125,8 @@
     "reference_images": true
   },
   "references": [
+    "visual-design.md",
+    "character-motion.md",
     "input.md",
     "planning.md",
     "assets.md",

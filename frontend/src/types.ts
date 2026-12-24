@@ -121,7 +121,7 @@ export interface PreviewSnapshot {
   width: number;
   height: number;
   phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number};
-    fallback?: "limited_motion" | "storyboard" }[];
+    fallback?: "limited_motion" | "storyboard"; visualReview?: "needs_review" }[];
   sourceSignature: string;
   scriptId?: string;
   categoryId?: CategoryId;

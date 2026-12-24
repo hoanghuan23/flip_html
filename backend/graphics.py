@@ -144,8 +144,10 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
         page = (output / filename).read_text(encoding='utf-8')
         report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
         fallback = report.get('renderDecisions', {}).get('fallback', {}).get('kind')
+        needs_review = report.get('cartoonReview', {}).get('status') == 'needs_review'
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
                      'url': f"/api/previews/{job['id']}/{filename}",
+                     **({'visualReview': 'needs_review'} if needs_review else {}),
                      **({'fallback': fallback} if fallback in ('limited_motion', 'storyboard') else {})})
     from .narration import probe_audio
     for phase, row in zip(phases, rows):
