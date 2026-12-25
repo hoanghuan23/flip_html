@@ -14,6 +14,7 @@ it('offers visual styles without a Motion Canvas style card', () => {
   expect(html).not.toContain('aria-label="Motion Canvas"');
   expect(html).toContain('aria-label="Data Visualization"');
   expect(html).not.toContain('3D Technical Animation');
+  expect(html).not.toContain('Desktop Stickman Animation');
 });
 
 it('labels the retry action and keeps the stop action while a retry is running', () => {
@@ -53,7 +54,7 @@ it('displays completed PNGs together in section two while other images are gener
   expect(html).not.toContain('Cảnh 2');
 });
 
-it.each(['desktop-stickman-studio', 'data-visualization'])('%s supports PNG assets', (style) => {
+it.each(['character-cartoon', 'data-visualization'])('%s supports PNG assets', (style) => {
   const html = renderToStaticMarkup(<StylePicker {...props} value={style}/>);
   expect(html).not.toContain('Hãy bỏ ảnh đính kèm');
   expect(html).not.toMatch(/disabled=""[^>]*aria-busy="false"/);
@@ -63,7 +64,7 @@ it.each(['desktop-stickman-studio', 'data-visualization'])('%s supports PNG asse
   expect(ready).not.toContain('Hãy bỏ ảnh đính kèm');
 });
 
-it.each(['character-cartoon', 'desktop-stickman-studio', 'data-visualization'])('%s offers playback and seeking with per-asset rendering', (style) => {
+it.each(['character-cartoon', 'data-visualization'])('%s offers playback and seeking with per-asset rendering', (style) => {
   const project = newProject();
   project.styleId = style;
   project.snapshot = {id: 'a'.repeat(32), projectId: project.id, revision: 'b'.repeat(64), sourceSignature: '', duration: 2,

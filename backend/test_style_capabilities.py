@@ -20,6 +20,11 @@ from style_capabilities import (
 )
 
 
+CODE_CHARACTERS = {'preset': {'capabilities': {
+    'character_kit': 'none', 'other_characters': 'code', 'motion': 'code',
+}}}
+
+
 def requirement(subject, group, source, **options):
     return {'subject': subject, 'group': group, 'source': source, **options}
 
@@ -29,7 +34,6 @@ class StyleCapabilitiesTests(unittest.TestCase):
         policies = {
             'character-cartoon': ('image', 'image', 'image_and_code', True, True),
             'data-visualization': ('none', 'none', 'code', True, False),
-            'desktop-stickman-studio': ('none', 'code', 'code', True, True),
         }
         for style_id, expected in policies.items():
             with self.subTest(style=style_id):
@@ -82,8 +86,7 @@ class StyleCapabilitiesTests(unittest.TestCase):
         self.assertNotIn('visual_requirements', result)
 
     def test_profiles_follow_methods_and_distinguish_narration_from_phonemes(self):
-        styles = ['character-cartoon', 'desktop-stickman-studio', 'data-visualization']
-        contexts = [load_render_style(style) for style in styles]
+        contexts = [load_render_style('character-cartoon'), CODE_CHARACTERS, load_render_style('data-visualization')]
         self.assertEqual([motion_profiles(capabilities(ctx)) for ctx in contexts], [
             {'kit': ['kit_media'], 'character': ['image_pose'], 'scene': ['scene_code']},
             {'kit': [], 'character': ['code'], 'scene': ['scene_code']},
@@ -178,17 +181,16 @@ class StyleCapabilitiesTests(unittest.TestCase):
             phase['actions'][0].update(type='morph', **{
                 'from': {'pose': 'standing'}, 'via': [{'pose': 'kneeling'}], 'to': {'pose': 'standing'}})
         cartoon = load_render_style('character-cartoon')
-        stickman = load_render_style('desktop-stickman-studio')
         self.assertEqual(screenplay_issues(script, cartoon), [])
         self.assertEqual(normalize_assets(script, cartoon)['assets'][0]['render_mode'], 'png')
         self.assertTrue(image_specs(script)[0]['poses'])
         actor.pop('animation_mode')
         complete_pose_modes(script, cartoon)
         self.assertEqual(actor['animation_mode'], 'image_pose')
-        self.assertTrue(screenplay_issues(script, stickman))
+        self.assertTrue(screenplay_issues(script, CODE_CHARACTERS))
         actor.pop('animation_mode')
         actor['render_mode'] = 'code'
-        self.assertEqual(screenplay_issues(script, stickman), [])
+        self.assertEqual(screenplay_issues(script, CODE_CHARACTERS), [])
         self.assertTrue(screenplay_issues(script, cartoon))
         self.assertEqual(screenplay_issues(script, {'preset': {}}), [])
 

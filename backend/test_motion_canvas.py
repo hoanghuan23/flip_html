@@ -307,7 +307,7 @@ class PipelineTests(unittest.TestCase):
         script['assets'][0].update(render_mode='png', illustration_number=1)
         script['phases'][0]['illustration_events'] = [{'operation': 'show', 'number': 1, 'time': 0}]
         from backend.test_png_motion_canvas import fixture_png
-        for style in ('desktop-stickman-studio', 'data-visualization'):
+        for style in ('character-cartoon', 'data-visualization'):
             with self.subTest(style=style), patch('png_assets.uploaded_background') as supplied, \
                     patch.object(mc, 'illustration_overlays', return_value=[]) as overlays:
                 supplied.return_value = fixture_png(self.output / 'supplied.png')
@@ -325,7 +325,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_api_models_accept_uploads_for_all_registered_styles(self):
         images = [{'number': 1, 'kind': 'reference', 'imageId': 'a' * 32}]
-        for style in ('character-cartoon', 'data-visualization', 'desktop-stickman-studio'):
+        for style in ('character-cartoon', 'data-visualization'):
             for cls, extra in [(ScriptRequest, {}), (VideoRequest, {'categoryId': 'all_styles'})]:
                 with self.subTest(style=style, cls=cls):
                     request = cls(projectId='code-test', content='Vẽ một hình tròn', styleId=style, images=images, **extra)

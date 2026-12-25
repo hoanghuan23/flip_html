@@ -29,16 +29,19 @@ def seed_bundled_styles():
     with catalog_lock():
         current = models.load_style_config()
         changed = False
-        if current.get('version', 1) < 2 <= bundled.get('version', 1):
-            current['styles'] = [row for row in current['styles'] if row['id'] not in REMOVED_V2_STYLES]
-            if current['default_style'] in REMOVED_V2_STYLES:
+        for version, retired in ((2, REMOVED_V2_STYLES), (3, {'desktop-stickman-studio'})):
+            if not current.get('version', 1) < version <= bundled.get('version', 1):
+                continue
+            retired = retired.difference(row['id'] for row in current['styles'] if row.get('user_created'))
+            current['styles'] = [row for row in current['styles'] if row['id'] not in retired]
+            if current['default_style'] in retired:
                 current['default_style'] = bundled['default_style']
             for category in current['categories']:
                 category['allowed_styles'] = [identifier for identifier in category['allowed_styles']
-                                              if identifier not in REMOVED_V2_STYLES]
+                                              if identifier not in retired]
                 if not category['allowed_styles']:
                     category['allowed_styles'] = [current['default_style']]
-            current['version'] = 2
+            current['version'] = version
             changed = True
         known = {row['id']: row for row in current['styles']}
         style_ids = set()

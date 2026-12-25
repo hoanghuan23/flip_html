@@ -16,7 +16,7 @@ from backend.bundled_styles import REMOVED_V2_STYLES, seed_bundled_styles
 from backend.test_motion_canvas import short_script
 from generate_kurzge import build_preview
 from render_hyperframes import collect_scenes, prepare_project
-from render_style import STYLES_ROOT, load_render_context, script_planning_rules
+from render_style import STYLES_ROOT, load_render_context
 import three_motion as three
 
 
@@ -35,28 +35,21 @@ export default stage => {
 '''
 
 
-class ExplainerCatalogTests(unittest.TestCase):
+class BundledCatalogTests(unittest.TestCase):
     def test_bundled_styles_have_local_preview_and_context(self):
         catalog = models.load_style_config()
-        entries = [entry for entry in catalog['styles'] if entry.get('builtin_pack') == 'explainer']
-        self.assertEqual([entry['id'] for entry in entries], ['desktop-stickman-studio'])
+        entries = [entry for entry in catalog['styles'] if entry.get('bundle_revision')]
+        self.assertEqual([entry['id'] for entry in entries], ['character-cartoon', 'data-visualization'])
         self.assertTrue(REMOVED_V2_STYLES.isdisjoint(row['id'] for row in catalog['styles']))
         for entry in entries:
             with self.subTest(style=entry['id']):
-                context = load_render_context(entry['id'], 'education_entertainment')
+                context = load_render_context(entry['id'], 'all_styles')
                 self.assertEqual(context['render_engine'], entry['render_engine'])
-                self.assertTrue(context['style_reference']['sha256'])
-                self.assertTrue(context['examples'])
-                self.assertIn('Lập cảnh', script_planning_rules(context))
-                upstream = context['preset']['upstream']
-                folder = three.ROOT / entry['style_path']
-                metadata = json.loads((folder.parent / upstream['metadata']).read_text(encoding='utf-8'))
-                self.assertEqual(metadata['id'], upstream['id'])
-                self.assertTrue((folder.parent / upstream['guide']).is_file())
+                self.assertTrue((three.ROOT / entry['preview_path']).is_file())
 
     def test_seed_adds_missing_builtins_and_preserves_volume(self):
         catalog = models.load_style_config()
-        existing = {**catalog, 'styles': [row for row in catalog['styles'] if not row.get('builtin_pack')]}
+        existing = {**catalog, 'styles': [row for row in catalog['styles'] if row['id'] != 'data-visualization']}
         ids = {row['id'] for row in existing['styles']}
         existing['categories'] = [{**category, 'allowed_styles': [style for style in category['allowed_styles'] if style in ids]}
                                   for category in catalog['categories']]
@@ -69,7 +62,7 @@ class ExplainerCatalogTests(unittest.TestCase):
             (source / 'style_config.json').write_text(json.dumps(catalog), encoding='utf-8')
             target = root / 'volume'
             target.mkdir()
-            for item in (style for style in catalog['styles'] if style.get('builtin_pack')):
+            for item in (style for style in catalog['styles'] if style.get('bundle_revision')):
                 shutil.copytree(STYLES_ROOT / item['id'], source / 'styles' / item['id'])
             user_file = target / 'user-preview.png'
             user_file.write_bytes(b'published artwork')
@@ -89,13 +82,21 @@ class ExplainerCatalogTests(unittest.TestCase):
                 self.assertEqual(models.load_style_config()['categories'], catalog['categories'])
 
     def test_upgrade_removes_retired_styles_and_preserves_custom_styles(self):
+        for version, retired, default in (
+            (1, REMOVED_V2_STYLES, 'art-svg'),
+            (2, {'desktop-stickman-studio'}, 'desktop-stickman-studio'),
+        ):
+            with self.subTest(version=version):
+                self.check_upgrade(version, retired, default)
+
+    def check_upgrade(self, version, retired, default):
         catalog = models.load_style_config()
         existing = json.loads(json.dumps(catalog))
-        existing['version'] = 1
-        for identifier in sorted(REMOVED_V2_STYLES | {'custom-style'}):
+        existing['version'] = version
+        for identifier in sorted(retired | {'custom-style'}):
             existing['styles'].append({'id': identifier, 'name': identifier})
             existing['categories'][0]['allowed_styles'].append(identifier)
-        existing['default_style'] = 'art-svg'
+        existing['default_style'] = default
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             config = root / 'style_config.json'
@@ -111,7 +112,7 @@ class ExplainerCatalogTests(unittest.TestCase):
                 seed_bundled_styles()
                 self.assertEqual(config.read_bytes(), first)
                 updated = models.load_style_config()
-                self.assertEqual(updated['version'], 2)
+                self.assertEqual(updated['version'], 3)
                 self.assertEqual(updated['default_style'], 'character-cartoon')
                 expected = [row['id'] for row in catalog['styles']] + ['custom-style']
                 self.assertEqual([row['id'] for row in updated['styles']], expected)

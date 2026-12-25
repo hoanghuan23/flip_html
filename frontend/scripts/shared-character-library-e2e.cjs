@@ -101,7 +101,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'templates'), hos
     await page.waitForSelector(search, {visible: true});
     assert.equal(await page.$eval('[aria-label="Ảnh mẫu đã gửi"] img', node => node.src), reference);
     const shared = await (await fetch(url + '/api/styles/shared/kits?origin=ai')).json();
-    for (const style of ['character-cartoon', 'data-visualization', 'desktop-stickman-studio']) {
+    for (const style of ['character-cartoon', 'data-visualization']) {
       assert.deepEqual(await (await fetch(url + '/api/styles/' + style + '/kits?origin=ai')).json(), shared);
       const characters = (await (await fetch(url + '/api/styles/' + style + '/characters')).json()).characters;
       assert.equal(characters[0].id, id);

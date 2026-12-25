@@ -43,7 +43,7 @@ def fixture_png(path):
 
 class PNGCompositionTests(unittest.TestCase):
     def test_code_assets_skip_image_requests_in_every_style(self):
-        for style in ('character-cartoon', 'data-visualization', 'desktop-stickman-studio'):
+        for style in ('character-cartoon', 'data-visualization'):
             with self.subTest(style=style), tempfile.TemporaryDirectory() as directory, \
                     patch('png_assets.ImageAssetGenerator', side_effect=AssertionError('No image service')), \
                     patch('png_assets.uploaded_background', side_effect=AssertionError('No uploaded images')):

@@ -434,9 +434,8 @@ Nhóm `all_styles` (Tất cả) cần chứa mọi ID phong cách đã đăng k�
 
 `style.json` khai báo `capabilities` cho Character Kit, nhân vật ngoài Kit,
 chuyển động, ảnh minh họa và ảnh tham chiếu. Character Cartoon giữ ảnh gốc của
-Kit làm nguồn nhận diện khi sinh pose. Data Visualization dùng code và hỗ trợ
-ảnh minh họa. Desktop Stickman dựng nhân vật và chuyển động bằng code, hỗ trợ
-ảnh minh họa và ảnh tham chiếu. Hai phong cách này từ chối yêu cầu dùng Kit.
+Kit làm nguồn nhận diện khi sinh pose. Data Visualization dùng code để
+dựng biểu đồ, hỗ trợ ảnh minh họa và từ chối yêu cầu dùng Kit.
 
 Các tài liệu trong `references/` và `examples/` được đăng ký trong preset.
 Các tệp `input.md`, `planning.md`, `assets.md` và `review.md` phục vụ các công
