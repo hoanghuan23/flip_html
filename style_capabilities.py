@@ -154,6 +154,10 @@ def input_issues(context, text='', uploads=()):
     if rules is None:
         return []
     issues = []
+    if text and context.get('id') == 'character-cartoon':
+        import whiteboard
+        if whiteboard.enabled(context) and (problem := whiteboard.layout_issue(text)):
+            issues.append(problem)
     if rules.character_kit == 'none' and '@' in text:
         from script_analysis import split_visual_source
         visual, _ = split_visual_source(text)

@@ -26,6 +26,9 @@ def background_id(number):
 
 def phase_backgrounds(script, phase):
     """Uploaded backgrounds belong only to the phase that explicitly selects them."""
+    from whiteboard import active
+    if active(phase):
+        return {phase['stage']['background']} & {a['id'] for a in script['assets'] if a['category'] == 'background'}
     number = phase.get('background_image')
     return {asset['id'] for asset in script['assets'] if asset['category'] == 'background'
             and (asset.get('illustration_number') == number if number is not None

@@ -183,7 +183,13 @@ export default function InputPanel({
           <label htmlFor="source-text" className={s.fieldLabel}>
             VĂN BẢN ĐẦU VÀO
           </label>
+          {project.styleId === "character-cartoon" && (
+            <small className={s.presenterHint}>
+              Xeko đứng bên trái. AI tạo bối cảnh và bảng trắng trong cùng một ảnh. Bạn có thể mô tả trang phục và bối cảnh theo chủ đề.
+            </small>
+          )}
           <SourceTextInput
+            cartoon={project.styleId === "character-cartoon"}
             key={project.id}
             disabled={busy || reading}
             value={project.sourceContent}

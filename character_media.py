@@ -160,8 +160,13 @@ def script_prompt(text, style_id, templates=None):
                           for name, row in found.items()}, ensure_ascii=False))
 
 
-def bind_script(script, text, style_id, templates=None, *, add_missing=False, strict=False):
+def bind_script(script, text, style_id, templates=None, *, add_missing=False, strict=False, presenter_id=None):
     found = mentions(text, style_id, templates)
+    if presenter_id:
+        host = next((a for a in script['assets'] if a['id'] == presenter_id), None)
+        if not host:
+            raise ValueError('Mỗi cảnh Character Cartoon cần Xeko thuyết trình.')
+        found['xeko'] = {'id': host['kit_id'], 'name': host['name']}
     if not found:
         if strict and any(asset.get('animation_mode') == 'kit_media' for asset in script.get('assets', [])):
             raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
@@ -826,6 +831,8 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             key = (assets[cue['assetId']]['kit_id'], cue_contract(cue, composition))
             scheduled[phase['id']].append((index, cue, layer, composition, key))
             groups.setdefault(key, {})
+    from whiteboard import HOST, active
+    presenter_outfits = {}
     previous, appearances, last_shot = {}, {}, None
     source_hashes = {}
     meta_path = output / 'scene_reference_assets.json'
@@ -923,7 +930,10 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                         {key: row[key] for key in ('assetId', 'sha256', 'layerId', 'assetIds') if key in row}
                         for row in refs[:2]]}
                     media_cue['composition'] = composition
-            before = previous.get(cue['assetId'])
+            # The host has one foot-locked pointing loop per outfit. A reference
+            # from the preceding shot could incorrectly restore a previous costume.
+            is_host = active(phase) and aid == HOST
+            before = None if is_host else previous.get(aid)
             if before and composition and composition.get('version') == 2 and not composition.get('static_composite'):
                 posture = composition.get('continuity', {}).get('start')
                 previous_posture = before.get('posture')
@@ -935,7 +945,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 if posture_matches and (adjacent or holds):
                     media_cue['continuityReference'] = {key: before[key] for key in ('path', 'sha256')}
             if (composition and composition.get('version') == 2 and not composition.get('static_composite')
-                    and not media_cue.get('continuityReference') and aid in appearances):
+                    and not is_host and not media_cue.get('continuityReference') and aid in appearances):
                 # Shot changes reset geometry but must retain the character's
                 # approved wardrobe. The new cue remains authoritative.
                 media_cue['appearanceReference'] = appearances[aid]
@@ -965,7 +975,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 media_cue.get('appearanceReference', {}).get('sha256'),
                 [ref['sha256'] for ref in media_cue.get('sceneReferences', ())],
             ], sort_keys=True, ensure_ascii=False)
-            entry = groups[group_key].get(recipe)
+            entry = presenter_outfits.get(group_key) if is_host else groups[group_key].get(recipe)
             if not entry and media_cue.get('continuityReference'):
                 entry = motion_hold(media_cue, before)
             if not entry:
@@ -1013,7 +1023,10 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                     raise ValueError(f'Phase {phase["id"]}: kết quả mới cho kit {config["character"]["name"]} '
                                      f'cần chỉnh sửa trước khi dùng cho video. {detail}'.strip())
                 config = json.loads(config_file.read_text(encoding='utf-8'))
-            groups[group_key][recipe] = entry
+            if is_host:
+                presenter_outfits[group_key] = entry
+            else:
+                groups[group_key][recipe] = entry
             cue_id = f'p{phase["id"]}_{index}'
             target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
             frame_ids = []

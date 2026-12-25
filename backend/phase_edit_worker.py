@@ -65,6 +65,7 @@ class EditPlan(BaseModel):
     sceneChanges: list[SceneChange] = Field(default_factory=list, max_length=100)
     textChecks: list[TextCheck] = Field(default_factory=list, max_length=100)
     actions: list[dict] | None = None
+    whiteboard: dict[str, str] | None = None
     characterMedia: list[dict] | None = None
     pngSpeaker: str | None = None
 
@@ -128,6 +129,7 @@ def prepare_edit(script, index, plan, text, style_id, assets=(), *, context=None
     """Validate a fresh candidate before generating images or touching a snapshot."""
     from character_media import bind_script, validate_cues, validate_motion_cues
     candidate = copy.deepcopy(script)
+    original = script['phases'][index - 1]
     phase = candidate['phases'][index - 1]
     asset_ids = []
     known = {asset['id'] for asset in candidate['assets']}
@@ -167,13 +169,20 @@ def prepare_edit(script, index, plan, text, style_id, assets=(), *, context=None
         if not check.text.strip() or (check.time is not None and check.time > phase['duration']):
             raise ValueError('textChecks cần nội dung chữ và thời điểm nằm trong phase.')
     from style_capabilities import kit_enabled, require_screenplay
+    import whiteboard
     if kit_enabled(context):
-        bind_script(candidate, text, style_id, add_missing=True)
+        bind_script(candidate, whiteboard.lesson_text(text, context), style_id, add_missing=True)
+    if whiteboard.active(original):
+        if plan.whiteboard is not None:
+            phase['whiteboard'] = {**phase.get('whiteboard', {}), **plan.whiteboard}
+        whiteboard.restore_host(candidate, script)
+        whiteboard.apply_stage(candidate, phases=[phase])
+    elif plan.whiteboard is not None:
+        raise ValueError('Phong cách hiện tại không dùng bảng trắng.')
     errors = planner.validate(candidate, allow_empty_actions=True)
     if errors:
         raise ValueError('; '.join(errors))
     require_screenplay(candidate, context)
-    original = script['phases'][index - 1]
     old_layers = original.get('scene_design', {}).get('layers', [])
     if any(len(layer['asset_ids']) > 1 and layer not in old_layers
            for layer in phase.get('scene_design', {}).get('layers', [])):
@@ -258,7 +267,8 @@ def prepare_edited_assets(output, source, original, script, phase, plan, asset_i
         for spec in review_specs(output, script))
     new_speaker = (phase.get('png_speaker')
                    and phase.get('png_speaker') != original['phases'][phase['id'] - 1].get('png_speaker'))
-    if not needs_poses and not new_speaker:
+    changed_background = phase.get('stage') != original['phases'][phase['id'] - 1].get('stage')
+    if not needs_poses and not new_speaker and not changed_background:
         added = add_assets(output, script, plan, asset_ids)
         refresh_media(output, script, context)
         return script, added
@@ -383,14 +393,18 @@ def execute(directory, emit, request=None):
     schema = visual_plan_schema(EditPlan.model_json_schema(), bool(style_check))
     prompt = PLAN_RULES + '\nSCHEMA:\n' + json.dumps(schema) + '\nCONTEXT:\n' + json.dumps(visual_context, ensure_ascii=False)
     prompt += contract(context, include_summary=True) + style_check
+    import whiteboard
+    if whiteboard.active(phase):
+        prompt += whiteboard.EDIT_RULES + '\nReturn whiteboard with only changed fields, e.g. {"outfit": "áo blouse trắng"}.'
     prompt += '\nUse intent=answer for questions or ambiguity. Python handles style scope from visual_requirements.'
     prompt += '\nFor PNG pose changes, use morph actions with named pose states so the image library can prepare them.'
     prompt += '\nFor a PNG speaker edit, use pngSpeaker to set or clear the screenplay png_speaker field.'
+    lesson = whiteboard.lesson_text(last['text'], context)
     if kit_enabled(context):
-        prompt += script_prompt(last['text'], context['id']) or (
+        prompt += script_prompt(lesson, context['id']) or (
             KIT_ACTION_RULES + KIT_SPEECH_RULES if phase.get('character_media') else '')
     from character_media import mentions, plain
-    named_kits = mentions(last['text'], context['id']) if kit_enabled(context) else {}
+    named_kits = mentions(lesson, context['id']) if kit_enabled(context) else {}
     feedback = ''
     for attempt in range(3):
         try:

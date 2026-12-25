@@ -434,6 +434,11 @@
   color: #888695;
   font-weight: 600;
 }
+.presenterHint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #626478;
+}
 .sourceEditor {
   position: relative;
   min-width: 0;
@@ -791,6 +796,7 @@
 }
 .styleDescription {
   display: block;
+  white-space: pre-line;
   font-size: 14px;
   line-height: 1.5;
   color: #66616d;

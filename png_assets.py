@@ -22,6 +22,7 @@ from backend.illustrations import uploaded_background
 from backend.output_paths import output_id
 from scene_logic import REAL_WORLD_RULES
 from render_style import style_prompt, load_render_style
+from whiteboard import BACKDROP_RULES, measure_board
 
 
 def digest(value):
@@ -375,6 +376,9 @@ def kit_source(asset, output):
 
 def asset_prompt(script, asset, pose, style_context=None):
     from render_style import image_style_prompt
+    if asset.get('board_in_background'):
+        return (BACKDROP_RULES + '\nSETTING: ' + asset['description']
+                + '\n' + image_style_prompt(style_context, scenery=True))
     mouth_note = ('\nKeep naturally closed lips clearly visible for the separate narration mouth animation.'
                   if asset.get('category') == 'character' and any(
                       phase.get('png_speaker') == asset.get('source_id', asset['id'])
@@ -531,7 +535,8 @@ def _check_layers(output, specs, rows, *, script, edit_instruction=''):
                   'position or size of a separate layer belong to assembled-scene review. Do not '
                   'reject a preparation or walking pose because a later gesture has yet to happen. '
                   'Leave sequence completion and timing to animation review. A background contains only the '
-                  'unoccupied environment. Each transparent prop or character image depicts only '
+                  'unoccupied environment and a blank whiteboard if listed in its name or description. '
+                  'Each transparent prop or character image depicts only '
                   'its named subject. Reject a miniature scene inside a cutout, unexpected people '
                   'or furniture, a missing subject or another layer painted into it. For directional props, '
                   'check which surfaces face the camera using visible_surfaces or the relationship described '
@@ -609,6 +614,29 @@ def _preview_generator(output, *, correction=False):
         # The image provider caches by request body, so a new PNG needs a fresh scope too.
         scope = f'{scope}:{uuid4().hex}'
     return ImageAssetGenerator(output / 'generated_images', resume=not correction, request_scope=digest(scope)[:32])
+
+
+def generate_backdrop(generator, prompt, size, references):
+    """Retry with explicit framing feedback until the same PNG owns the backdrop and board."""
+    correction = ('\nThe previous image failed validation. Keep a straight, blank white surface '
+                  'within x=20–98% and y=10–90%; make its borders distinct from the background.')
+    for attempt in range(3):
+        path, info = generator.generate(prompt + correction * attempt, transparent=False,
+                                        requested_size=size, reference_images=references)
+        if measure_board(path.read_bytes()):
+            return path, info
+    raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống chiếm 75–80% chiều ngang.')
+
+
+def backdrop_metadata(asset, data, *, uploaded_stage=False):
+    if not (asset.get('board_in_background') or uploaded_stage):
+        return {}
+    board = measure_board(data)
+    if board:
+        return {'board_bounds': board}
+    if asset.get('board_in_background'):
+        raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống chiếm 75–80% chiều ngang.')
+    return {}
 
 
 def _image_workers():
@@ -799,6 +827,8 @@ class PNGAssetLibrary:
             prompt = asset_prompt(self.script, asset, pose, self.context)
             try:
                 refs = references_for(asset, identity)
+                if asset.get('board_in_background'):
+                    return generate_backdrop(generator, prompt, [asset['width'], asset['height']], refs)
                 # Older character recipes allowed contact props to be painted in.
                 legacy = []
                 if (asset['category'] != 'character' and not asset.get('separate_layer')
@@ -814,10 +844,14 @@ class PNGAssetLibrary:
 
         rows = {}
         pending_review = set()
+        from whiteboard import active as has_whiteboard
+        uploaded_stages = {phase['stage']['background'] for phase in self.script['phases']
+                           if has_whiteboard(phase) and phase.get('background_image') is not None}
 
         def publish(asset, pose, ids, path):
             data = path.read_bytes()
             info = validate_png(data, transparent=asset['transparent'])
+            info.update(backdrop_metadata(asset, data, uploaded_stage=asset['source_id'] in uploaded_stages))
             relative = f'assets/{digest(ids[0])[:16]}.png'
             atomic_write(self.output / relative, data)
             sha = hashlib.sha256(data).hexdigest()
@@ -880,11 +914,16 @@ class PNGAssetLibrary:
                                    'Adapt the limb positions to the corrected pose and keep the continuity of the action.')
                 correction_generator = correction_generator or _preview_generator(self.output, correction=True)
                 with retry_usage():
-                    path, _ = correction_generator.generate(
-                        prompt, transparent=spec['transparent'], requested_size=row['display_size'],
-                        reference_images=references_for(spec, identity) if identity or edit_references else [])
+                    refs = references_for(spec, identity) if identity or edit_references else []
+                    if spec.get('board_in_background'):
+                        path, _ = generate_backdrop(correction_generator, prompt, row['display_size'], refs)
+                    else:
+                        path, _ = correction_generator.generate(
+                            prompt, transparent=spec['transparent'], requested_size=row['display_size'],
+                            reference_images=refs)
                 data = path.read_bytes()
                 info = validate_png(data, transparent=spec['transparent'])
+                info.update(backdrop_metadata(spec, data))
                 sha = hashlib.sha256(data).hexdigest()
                 atomic_write(self.output / row['file'], data)
                 for alias in metadata:

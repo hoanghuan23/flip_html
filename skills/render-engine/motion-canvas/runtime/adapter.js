@@ -1,12 +1,41 @@
 // Trusted browser adapter. The application owns the clock; Motion Canvas owns the drawing.
 import {BBox, Player, Stage, Vector2, PlaybackState, waitFor} from '@motion-canvas/core';
-import {Rect, Txt} from '@motion-canvas/2d';
+import {Img, Rect, Txt} from '@motion-canvas/2d';
 const phaseDuration = __PHASE_DURATION__;
 const config = {size: new Vector2(1920, 1080), fps: 30, range: [0, phaseDuration], audioOffset: 0, resolutionScale: 1};
 const description = project.scenes[0];
 const original = description.config;
 description.config = function* (view) {
-  yield* original(view);
+  if (presentation) {
+    const {background, board, boardInBackground, actor, cue, height, position} = presentation;
+    const [x, y, width, boardHeight] = board;
+    const center = [x + width / 2 - 960, y + boardHeight / 2 - 540];
+    const image = decoded.get(trustedImages[background]);
+    const fit = Math.min(1920 / image.naturalWidth, 1080 / image.naturalHeight);
+    view.add(new Img({key: 'subject:' + background, src: trustedImages[background],
+      width: boardInBackground ? 1920 : image.naturalWidth * fit,
+      height: boardInBackground ? 1080 : image.naturalHeight * fit}));
+    if (!boardInBackground) {
+      view.add(new Rect({key: 'board:rim', position: center, width: width + 30, height: boardHeight + 30,
+        radius: 20, fill: '#8396a3', stroke: '#263641', lineWidth: 5, shadowBlur: 18,
+        shadowColor: '#15233955', shadowOffsetY: 10}));
+      view.add(new Rect({key: 'board:surface', position: center, width, height: boardHeight, fill: '#ffffff'}));
+    }
+    // The lesson has its own origin. A full-screen effect must stay inside the board.
+    const safe = new Rect({key: 'board:margin', position: center, width: width * .9,
+      height: boardHeight * .9, clip: true});
+    const content = new Rect({key: 'board:lesson', size: [1920, 1080],
+      scale: Math.min(width / 1920, boardHeight / 1080) * .9});
+    view.add(safe);
+    safe.add(content);
+    const definition = trustedDefinitions[actor];
+    const host = new TrustedKitMedia({media: definition, cue, height, position});
+    view.add(host);
+    if (definition.cues[cue].kind === 'motion') yield host.play(cue, phaseDuration);
+    yield* original(content);
+  } else {
+    yield* original(view);
+  }
   yield* waitFor(phaseDuration + 1);
 };
 const player = new Player(project, config, {paused: true, muted: true, loop: false});
@@ -45,12 +74,12 @@ async function draw(seconds) {
   if (shown) {
     const ctx = stage.context;
     const image = decoded.get(shown.src);
-    const [x, y, width, height] = shown.bounds ?? [1340, 76, 500, 640];
+    const [x, y, width, height] = presentation?.illustration ?? shown.bounds ?? [1340, 76, 500, 640];
     const captionHeight = shown.caption ? 48 : 0;
     const availableHeight = height - captionHeight;
     const ratio = Math.min(width / image.width, availableHeight / image.height);
     ctx.save();
-    if (!shown.bounds) {
+    if (!shown.bounds && !presentation) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(x - 12, y - 12, width + 24, height + 24);
     }

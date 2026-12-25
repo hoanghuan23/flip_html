@@ -1,0 +1,109 @@
+{
+  "name": "Storytelling Cartoon - 2D",
+  "description": "Minh họa chibi 2D ấm áp với đường viền nâu mềm, màu pastel sáng và biểu cảm thân thiện cho các câu chuyện đời thường của Bình và An.",
+  "background": "#FFF8E8",
+  "visual": {
+    "style": "Chibi 2D digital illustration, đường viền nâu mềm, màu pastel ấm, cel shading nhẹ.",
+    "characters": "Bình là nhân vật nữ; An là nhân vật nam. Giữ nhất quán khuôn mặt, kiểu tóc, kính và bảng màu nhận diện khi xuất hiện nhiều cảnh.",
+    "faces": "Mắt lớn hình oval hoặc tròn, tròng tối, mũi tối giản, miệng nhỏ nhưng linh hoạt.",
+    "hair": "Tóc nâu với các mảng khối lớn, highlight ngắn màu sáng hơn, không dùng sợi tóc chi tiết dày.",
+    "clothing": "Nếp gấp ít và rõ, viền đậm hơn vùng bóng, phụ kiện vừa đủ để không làm rối silhouette.",
+    "props": "Đồ vật có hình khối đơn giản, viền cùng hệ với nhân vật và màu nhấn hài hòa.",
+    "text": "Nếu có chữ, dùng font sans-serif tròn, dễ đọc, màu nâu đậm; ưu tiên chữ ngắn và tương phản cao."
+  },
+  "palette": [
+    {
+      "name": "Kem nền",
+      "hex": "#FFF8E8"
+    },
+    {
+      "name": "Nâu viền",
+      "hex": "#4A2B22"
+    },
+    {
+      "name": "Nâu tóc",
+      "hex": "#654438"
+    },
+    {
+      "name": "Xanh áo An",
+      "hex": "#4E8FBD"
+    },
+    {
+      "name": "Vàng áo Bình",
+      "hex": "#F7BF4B"
+    },
+    {
+      "name": "Da đào",
+      "hex": "#FFD0B5"
+    },
+    {
+      "name": "Hồng má",
+      "hex": "#F39A88"
+    },
+    {
+      "name": "Xanh quần",
+      "hex": "#37445B"
+    }
+  ],
+  "composition": {
+    "khung_hình": "Ưu tiên bố cục ngang 16:9 cho cảnh đôi và cảnh hội thoại; chừa khoảng thở quanh đầu, tay và đạo cụ.",
+    "phân_lớp": "Tiền cảnh ít chi tiết, nhân vật ở trung cảnh, nền có vài dấu hiệu địa điểm như cửa sổ, cây, bàn hoặc đèn.",
+    "tương_tác": "Đặt Bình và An đối diện hoặc lệch ba phần tư để ánh mắt, bàn tay và đạo cụ tạo đường dẫn thị giác.",
+    "cân_bằng": "Dùng mảng màu xanh của An và vàng của Bình làm hai điểm cân bằng chính trên nền kem.",
+    "nền": "Tối giản, ấm, có bóng đổ elip nhẹ dưới nhân vật hoặc đồ nội thất; không cạnh tranh với nhân vật."
+  },
+  "animation": {
+    "nguyên_tắc": "Khi áp dụng cho video tương lai, giữ thiết kế nhân vật và độ dày nét ổn định giữa mọi khung hình.",
+    "chuyển_động": "Ưu tiên chuyển động nhỏ, mềm và dễ đọc: chớp mắt, nghiêng đầu, vẫy tay, cử chỉ hội thoại và chuyển trọng tâm.",
+    "nhịp": "Nhịp kể chuyện nhẹ nhàng; vào cảnh và ra cảnh bằng chuyển động chậm, tránh giật hoặc rung mạnh.",
+    "biểu_cảm": "Thay đổi mắt, lông mày và miệng theo từng ý thoại; giữ mức phóng đại vừa phải.",
+    "camera": "Dùng pan, zoom và parallax nhẹ; không làm biến dạng tỷ lệ chibi hoặc cắt mất bàn tay, bàn chân.",
+    "render": "Có thể kết hợp asset hình ảnh cho nhân vật và đạo cụ với chuyển động code cho camera, hiệu ứng và các chi tiết phụ."
+  },
+  "id": "storytelling-cartoon-2d",
+  "version": "1",
+  "character_policy": {
+    "preserve_identity": true
+  },
+  "prompt": {
+    "positive": [
+      "Chibi 2D dễ thương",
+      "Đường viền nâu mềm và rõ",
+      "Màu pastel ấm",
+      "Nền kem tối giản",
+      "Biểu cảm đọc được ngay",
+      "Đổ bóng cel nhẹ",
+      "Highlight tóc nhỏ",
+      "Trang phục đời thường",
+      "Tương tác tự nhiên giữa hai nhân vật",
+      "Đạo cụ có hình khối rõ",
+      "Bố cục sạch",
+      "Không khí thân thiện"
+    ],
+    "negative": [
+      "Nét viền đen cứng hoặc quá mảnh",
+      "Màu neon chói",
+      "Render 3D bóng loáng",
+      "Tả thực giải phẫu",
+      "Chi tiết tóc li ti dày đặc",
+      "Bóng đổ nặng và nhiều cấp",
+      "Nền rối",
+      "Biểu cảm lạnh hoặc đáng sợ",
+      "Biến dạng tay và kính",
+      "Phụ kiện quá nhiều",
+      "Chữ khó đọc",
+      "Cắt mất tay chân"
+    ]
+  },
+  "capabilities": {
+    "character_kit": "image",
+    "other_characters": "both",
+    "motion": "image_and_code",
+    "illustrations": true,
+    "reference_images": true
+  },
+  "input_rules": "Đọc ảnh tham khảo để giữ ngôn ngữ hình ảnh, không sao chép bố cục cụ thể nếu đề bài yêu cầu cảnh mới. Xác định rõ Bình là nữ và An là nam; giữ màu nhận diện, kiểu tóc, kính và tỷ lệ chibi nhất quán. Nếu đề bài thiếu bối cảnh, chọn không gian đời thường sáng, ấm và tối giản. Mọi chữ, số và biểu đồ phải được xử lý như nội dung đồ họa có chủ đích, dùng font tròn dễ đọc và màu tương phản.",
+  "planning_rules": "Mỗi cảnh cần chốt trước chủ thể, cảm xúc, hướng nhìn, đạo cụ chính, nền và điểm nhấn màu. Cảnh đôi nên tạo tương tác bằng ánh mắt, bàn tay hoặc vật đang được trao đổi. Giữ tối đa ba nhóm màu nổi bật trong một khung hình. Ưu tiên silhouette rõ ở kích thước nhỏ và chừa vùng an toàn cho chữ khi cần.",
+  "assets_rules": "Tái sử dụng character kit của Bình và An cho các cảnh nối tiếp. Asset hình ảnh phải giữ đường viền nâu, bảng màu pastel và tỷ lệ chibi đồng nhất. Nhân vật phụ có thể dùng hình ảnh hoặc code nhưng phải giản lược hơn nhân vật chính. Đạo cụ chỉ thêm khi hỗ trợ hành động hoặc bối cảnh; tránh chi tiết nền thừa.",
+  "review_rules": "Kiểm tra nhận diện Bình và An, tỷ lệ đầu-thân-tay chân, độ dày đường viền, màu da và màu trang phục. Kiểm tra tay, kính, mắt, miệng và các vật bị che khuất. Đảm bảo nền không lấn át nhân vật, bóng đổ cùng hướng và chữ không bị cắt hoặc thiếu tương phản. Với cảnh liên tiếp, đối chiếu pose, màu và phụ kiện để tránh trôi thiết kế."
+}

@@ -1,0 +1,120 @@
+{
+  "name": "Animated Map Infographics - 2D",
+  "description": "Đồ họa bản đồ thông tin phẳng, hiện đại, lấy dữ liệu địa lý làm trung tâm và kết hợp ảnh minh họa người dùng tải lên để tạo nhịp kể trực quan.",
+  "background": "#F4F7F5",
+  "visual": {
+    "style": "infographic bản đồ đô thị phẳng, tối giản, biên tập và giàu thông tin",
+    "map_base": "Nền trắng ngà hoặc xanh xám rất nhạt; đường phố là các nét mảnh; sông, hồ và vùng cây xanh dùng mảng xanh xám dịu",
+    "zones": "Vùng địa lý dùng mảng màu bán trong suốt, đường viền 2–4 px, hình dạng bám theo bản đồ và không che mất cấu trúc nền",
+    "routes": "Tuyến đường là nét liền nổi bật, có thể dùng mũi tên nhỏ hoặc điểm nút; tránh hiệu ứng phát sáng",
+    "labels": "Nhãn đặt theo hướng đường hoặc theo tâm khu vực, có khoảng thở và thứ bậc kích thước rõ",
+    "icons": "Biểu tượng giao thông, phương tiện và địa điểm dùng hình khối đơn sắc hoặc nét viền gọn",
+    "uploaded_images": "Ảnh người dùng tải lên được xử lý như sticker hoặc cutout phẳng, viền mảnh, không phá vỡ hệ màu",
+    "texture": "Có thể thêm nhiễu giấy cực nhẹ hoặc lớp hạt mờ, nhưng không dùng texture nặng"
+  },
+  "palette": [
+    {
+      "name": "Nền giấy xanh nhạt",
+      "hex": "#F4F7F5"
+    },
+    {
+      "name": "Bản đồ xám xanh",
+      "hex": "#D9E7E3"
+    },
+    {
+      "name": "Đường phố nhạt",
+      "hex": "#B8CEC8"
+    },
+    {
+      "name": "Xanh teal nhấn",
+      "hex": "#159B89"
+    },
+    {
+      "name": "Xanh lam vùng phủ",
+      "hex": "#79AFC6"
+    },
+    {
+      "name": "Tím dữ liệu",
+      "hex": "#7650A8"
+    },
+    {
+      "name": "Đỏ cảnh báo",
+      "hex": "#E63B26"
+    },
+    {
+      "name": "Than chữ",
+      "hex": "#29343A"
+    }
+  ],
+  "composition": {
+    "format": "khung ngang 16:9, bố cục editorial",
+    "hierarchy": "bản đồ chiếm phần lớn khung; tiêu đề hoặc thông tin phụ dành cho vùng trống; lớp cảnh báo và tuyến chính có tương phản cao nhất",
+    "framing": "dùng crop bản đồ có chủ đích, giữ đủ mốc địa lý để người xem định hướng",
+    "layer_order": [
+      "nền giấy",
+      "bản đồ nền",
+      "mặt nước và cây xanh",
+      "vùng phủ dữ liệu",
+      "đường biên và tuyến",
+      "nhãn",
+      "biểu tượng",
+      "ảnh minh họa"
+    ],
+    "spacing": "giữ lề rộng, tránh chồng nhãn; ưu tiên khoảng trống quanh vùng phủ và tiêu đề",
+    "safe_area": "nội dung quan trọng nằm trong 8% lề khung"
+  },
+  "animation": {
+    "principles": "Chuyển động có mục đích, mô phỏng cách dữ liệu được đọc trên bản đồ",
+    "map_reveal": "cho nền bản đồ xuất hiện bằng wipe hoặc fade nhẹ",
+    "zones": "vùng phủ hiện bằng opacity và scale nhỏ; đường biên vẽ theo path",
+    "routes": "tuyến đường được reveal bằng trim path hoặc stroke animation; điểm nút xuất hiện sau tuyến",
+    "labels": "nhãn fade hoặc slide rất ngắn theo hướng của khu vực, không rung và không bay tự do",
+    "icons": "biểu tượng pop-in nhẹ với overshoot tiết chế",
+    "uploaded_images": "ảnh minh họa xuất hiện sau lớp dữ liệu liên quan, dùng scale/fade hoặc parallax rất nhỏ",
+    "transitions": "chuyển cảnh bằng pan, zoom bản đồ hoặc match-cut theo tuyến; giữ cảm giác biên tập",
+    "timing": "ưu tiên nhịp đều, các lớp thông tin chính cách nhau đủ để đọc; tránh chuyển động đồng thời quá nhiều",
+    "renderer": "thiết kế tương thích với Motion Canvas, ưu tiên vector, path, opacity, clipping và transform"
+  },
+  "id": "animated-map-infographics-2d",
+  "version": "1",
+  "character_policy": {
+    "preserve_identity": true
+  },
+  "prompt": {
+    "positive": [
+      "bản đồ đô thị phẳng, sạch và có tính biên tập",
+      "nền xanh xám nhạt với đường phố mảnh",
+      "vùng phủ bán trong suốt có đường viền rõ",
+      "tuyến đường teal hoặc đỏ có trọng lượng nổi bật",
+      "nhãn tiếng Việt ngắn, sans-serif, dễ đọc",
+      "hồ, sông và mảng xanh dùng màu dịu",
+      "ảnh minh họa người dùng được hòa màu với hệ thống",
+      "chuyển động reveal theo lớp dữ liệu",
+      "zoom và pan tiết chế",
+      "biểu tượng phương tiện đơn giản, dễ nhận diện"
+    ],
+    "negative": [
+      "nền bản đồ quá chi tiết gây nhiễu",
+      "màu neon hoặc gradient bóng bẩy",
+      "đổ bóng 3D nặng",
+      "quá nhiều màu nhấn trong một cảnh",
+      "nhãn chữ dày đặc hoặc chồng lên nhau",
+      "đường tuyến phát sáng mạnh",
+      "ảnh minh họa có phong cách lệch hẳn khỏi bản đồ",
+      "chuyển động rung, lắc hoặc bay tự do",
+      "khẳng định dữ liệu địa lý chính xác khi chưa có nguồn",
+      "dùng ảnh tham khảo nguyên bản làm preview"
+    ]
+  },
+  "capabilities": {
+    "character_kit": "none",
+    "other_characters": "both",
+    "motion": "image_and_code",
+    "illustrations": true,
+    "reference_images": true
+  },
+  "input_rules": "Đọc ảnh tham khảo như chỉ dẫn về bản đồ, màu sắc, thứ bậc thông tin và cách phân vùng; không sao chép nguyên trạng bố cục nếu chủ đề mới khác. Xác định trước khu vực, tuyến, điểm mốc, loại phương tiện hoặc thông điệp cảnh báo. Nếu người dùng tải ảnh minh họa, giữ hình dáng nhận diện chính nhưng điều chỉnh crop, viền và màu để hòa vào bản đồ. Văn bản tiếng Việt phải ngắn, đúng dấu và ưu tiên từ khóa có thể đọc nhanh. Khi thiếu dữ liệu địa lý chính xác, dùng bản đồ minh họa có cấu trúc hợp lý và không khẳng định độ chính xác địa chính.",
+  "planning_rules": "Tách mỗi cảnh thành các lớp: nền bản đồ, vùng dữ liệu, tuyến, nhãn, biểu tượng và ảnh minh họa. Chọn một điểm nhìn bản đồ chủ đạo cho mỗi cảnh; chỉ pan hoặc zoom khi phục vụ việc dẫn mắt. Mỗi cảnh cần có một thông tin chính và tối đa hai thông tin phụ. Lập thứ tự xuất hiện theo logic đọc bản đồ, để người xem nhận diện khu vực trước khi đọc chú thích. Giữ bảng màu nhất quán và chỉ dùng màu đỏ cho cảnh báo, cấm hoặc rủi ro.",
+  "assets_rules": "Ưu tiên asset vector hoặc ảnh PNG có nền trong suốt cho biểu tượng và ảnh minh họa. Ảnh tải lên cần được crop theo chủ thể, loại nền thừa và áp dụng viền hoặc lớp màu nhẹ nếu cần. Không dùng ảnh tham khảo làm preview trực tiếp; chỉ tái sử dụng đặc tính thị giác. Bản đồ nền nên được dựng từ các mảng và đường có thể chỉnh sửa, không phụ thuộc vào tài nguyên bên ngoài. Tên asset cần mô tả chức năng, ví dụ map_base, zone_alert, route_main, vehicle_icon.",
+  "review_rules": "Kiểm tra trước hết khả năng đọc bản đồ ở kích thước nhỏ, độ tương phản giữa vùng phủ và nền, tính nhất quán của đường viền và vị trí nhãn. Đảm bảo các lớp không che mốc địa lý quan trọng, chữ không bị xoay khó đọc và ảnh minh họa không lấn át dữ liệu. Kiểm tra chuyển động có dẫn mắt theo đúng thứ tự, không giật, không tạo quá nhiều điểm nhấn cùng lúc. Xác nhận mọi màu cảnh báo, biểu tượng và nhãn đều có ý nghĩa nhất quán trong toàn bộ video."
+}

@@ -8,20 +8,22 @@
       "label": "Tất cả",
       "allowed_styles": [
         "character-cartoon",
-        "data-visualization"
+        "data-visualization",
+        "storytelling-cartoon-2d",
+        "animated-map-infographics-2d"
       ]
     }
   ],
   "styles": [
     {
       "id": "character-cartoon",
-      "name": "Character Cartoon",
-      "description": "Hoạt hình 2D, màu sắc tươi sáng",
-      "preview_path": "skills/styles/character-cartoon/preview_cartoon.png",
+      "name": "Character Cartoon - 2D",
+      "description": "Xeko thuyết trình bên bảng trắng, phù hợp với các chủ đề sau:\n - Giới thiệu công nghệ, sản phẩm\n - Giải thích khoa học, hiện tượng tự nhiên\n - Tóm tắt sự kiện thời sự, dự báo thời tiết",
+      "preview_path": "skills/styles/character-cartoon/preview_xeko.png",
       "skill_path": "skills/styles/character-cartoon/SKILL.md",
       "style_path": "skills/styles/character-cartoon/style.json",
-      "bundle_revision": 2,
-      "revision": 2,
+      "bundle_revision": 3,
+      "revision": 3,
       "render_engine": "motion-canvas"
     },
     {
@@ -34,6 +36,36 @@
       "skill_path": "skills/styles/data-visualization/SKILL.md",
       "style_path": "skills/styles/data-visualization/style.json",
       "bundle_revision": 1
+    },
+    {
+      "id": "storytelling-cartoon-2d",
+      "name": "Storytelling Cartoon - 2D",
+      "description": "kể về các câu chuyện đời thường của Bình và An. Phù hợp với các chủ đề sau: \n - Câu chuyện đời sống, nhân vật lịch sử\n - Thảo luận vấn đề, câu chuyện xã hội\n - Câu chuyện truyền cảm hứng",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/storytelling-cartoon-2d/SKILL.md",
+      "style_path": "skills/styles/storytelling-cartoon-2d/style.json",
+      "preview_path": "skills/styles/storytelling-cartoon-2d/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "8194953ebabc4344916ff0b39e7a73af",
+      "saved_draft_id": "b97cdae8cdde46169c82bdaf7f107f71",
+      "saved_draft_revision": 1
+    },
+    {
+      "id": "animated-map-infographics-2d",
+      "name": "Animated Map Infographics - 2D",
+      "description": "Đồ họa bản đồ thông tin phẳng, hiện đại, lấy dữ liệu địa lý làm trung tâm và kết hợp ảnh minh họa người dùng tải lên để tạo nhịp kể trực quan.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/animated-map-infographics-2d/SKILL.md",
+      "style_path": "skills/styles/animated-map-infographics-2d/style.json",
+      "preview_path": "skills/styles/animated-map-infographics-2d/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "9426f35796c140829326bca695b33bab",
+      "saved_draft_id": "3fccb3f18dc04c28a2a8a51b2ac68742",
+      "saved_draft_revision": 1
     }
   ]
 }

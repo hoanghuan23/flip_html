@@ -42,8 +42,11 @@ def run_script(directory):
         prompt_suffix = script_planning_rules(context)
         from character_media import bind_script, script_prompt, validate_motion_cues
         style_id = context['id'] if context and kit_enabled(context) else None
+        import whiteboard
+        host = whiteboard.presenter() if whiteboard.enabled(context) else None
+        lesson = whiteboard.lesson_text(content, context)
         if style_id:
-            prompt_suffix += script_prompt(content, style_id)
+            prompt_suffix += script_prompt(lesson, style_id)
 
         def validate_script(script):
             errors = validate_for_ui(script)
@@ -51,7 +54,9 @@ def run_script(directory):
                 return errors
             if style_id:
                 try:
-                    bind_script(script, content, style_id, strict=True)
+                    bind_script(script, lesson, style_id, strict=True)
+                    if host:
+                        whiteboard.validate_plan(script, host)
                     validate_motion_cues(script)
                 except ValueError as error:
                     return [str(error)]
@@ -79,6 +84,8 @@ def run_script(directory):
             style_context=context, uploads=references,
         )
         attach_events(script, parse_detailed(content), references, content=content)
+        if host:
+            whiteboard.apply_stage(script, host=host)
         validate_events(script, references)
         project_script(script)
         emit(stage='saving')

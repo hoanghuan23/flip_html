@@ -189,13 +189,18 @@ def main(argv=None):
         from character_media import bind_script, script_prompt, validate_motion_cues
         rules = script_planning_rules(style_context)
         kit_style = style_context['id'] if kit_enabled(style_context) else None
+        import whiteboard
+        host = whiteboard.presenter() if whiteboard.enabled(style_context) else None
+        lesson = whiteboard.lesson_text(content, style_context)
         if kit_style:
-            rules += script_prompt(content, kit_style)
+            rules += script_prompt(lesson, kit_style)
 
         def validate_kit(candidate):
             if kit_style:
                 try:
-                    bind_script(candidate, content, kit_style, strict=True)
+                    bind_script(candidate, lesson, kit_style, strict=True)
+                    if host:
+                        whiteboard.validate_plan(candidate, host)
                     validate_motion_cues(candidate)
                 except ValueError as error:
                     return [str(error)]
@@ -203,6 +208,8 @@ def main(argv=None):
 
         script = generate_script(content, prompt_suffix=rules, style_context=style_context,
                                  extra_validate=validate_kit)
+        if host:
+            whiteboard.apply_stage(script, host=host)
     else:
         script = json.loads(content)
     errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)

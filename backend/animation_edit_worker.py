@@ -65,7 +65,7 @@ class Plan(BaseModel):
 ASSET_FIELDS = {'name', 'category', 'description', 'render_mode', 'image_size', 'kit_id', 'animation_mode'}
 PHASE_FIELDS = {'name', 'description', 'narration', 'voiceover', 'caption', 'initial_state', 'final_state',
                 'camera', 'scene_design', 'actions', 'annotations', 'character_media', 'duration', 'background_image',
-                'illustration_events', 'png_speaker'}
+                'illustration_events', 'png_speaker', 'whiteboard'}
 PLAN_RULES = '''Edit an entire existing animation from the Vietnamese request. Return JSON matching the schema.
 Use intent clarify with one Vietnamese question when the target is ambiguous. Otherwise describe the changes in Vietnamese.
 Each phases entry carries an instruction for its scene source and only changed screenplay fields. Include every direct and indirect
@@ -100,6 +100,8 @@ def data_url(path):
 
 
 def prepare_candidate(original, plan, attachment_ids, context):
+    import whiteboard
+
     candidate = copy.deepcopy(original)
     assets = {asset['id']: asset for asset in candidate['assets']}
     by_id = {phase['id']: phase for phase in candidate['phases']}
@@ -133,16 +135,26 @@ def prepare_candidate(original, plan, attachment_ids, context):
         phase = by_id[row.id]
         if row.fields.keys() - PHASE_FIELDS:
             raise ValueError(f'Đoạn {row.id} có thuộc tính không được hỗ trợ.')
+        if 'whiteboard' in row.fields and not whiteboard.active(phase):
+            raise ValueError('Phong cách này không dùng bảng trắng.')
         old_voiceover = phase.get('voiceover')
         if 'duration' in row.fields and phase.get('audio') and row.fields.get('voiceover', old_voiceover) == old_voiceover:
             raise ValueError('Đoạn có thuyết minh dùng thời lượng của tệp lời đọc.')
-        phase.update(row.fields)
+        if 'whiteboard' in row.fields and not isinstance(row.fields['whiteboard'], dict):
+            raise ValueError('Mô tả trang phục hoặc nền của cảnh cần ở dạng đối tượng.')
+        if 'whiteboard' in row.fields:
+            phase['whiteboard'] = {**phase.get('whiteboard', {}), **row.fields['whiteboard']}
+        phase.update({key: value for key, value in row.fields.items() if key != 'whiteboard'})
         if old_voiceover and (not isinstance(phase.get('voiceover'), str) or not phase['voiceover'].strip()):
             raise ValueError(f'Đoạn {row.id} cần giữ lời thuyết minh có nội dung.')
         if phase.get('voiceover') != old_voiceover:
             phase.pop('audio', None)
         if any(check.time is not None and check.time > phase['duration'] for check in row.textChecks):
             raise ValueError(f'Thời điểm kiểm tra chữ nằm ngoài đoạn {row.id}.')
+    if whiteboard.active(original['phases'][0]):
+        whiteboard.restore_host(candidate, original)
+        if plan.phases:
+            whiteboard.apply_stage(candidate, phases=[by_id[row.id] for row in plan.phases])
     candidate['total_duration'] = math.fsum(phase['duration'] for phase in candidate['phases'])
     if any(phase.get('actions') == [] for phase in candidate['phases']):
         candidate['allow_static_phases'] = True
@@ -176,11 +188,16 @@ def plan_edit(job, original, context, sources, assets, attachments, request):
     max_source = min(16000, 120000 // len(sources))
     style_check = input_rules(context, include_summary=False)
     schema = visual_plan_schema(Plan.model_json_schema(), bool(style_check))
+    import whiteboard
     kit_prompt = ''
     if kit_enabled(context):
-        kit_prompt = script_prompt(job['instruction'], context['id'])
+        kit_prompt = script_prompt(whiteboard.lesson_text(job['instruction'], context), context['id'])
         if not kit_prompt and any(a.get('animation_mode') == 'kit_media' for a in original['assets']):
             kit_prompt = KIT_ACTION_RULES + KIT_SPEECH_RULES
+    if whiteboard.active(original['phases'][0]):
+        kit_prompt += whiteboard.EDIT_RULES + (
+            '\nUse the phase fields.whiteboard object with partial outfit or background strings. '
+            'For a video-wide change update all applicable phases. The runtime rebuilds the locked layers.')
     prompt = (PLAN_RULES + kit_prompt
               + engine_for_context(context).SCRIPT_RULES + contract(context, include_summary=True)
               + style_check
@@ -421,7 +438,8 @@ def execute(directory, emit, request=None):
         emit(stage='images')
         redraw = {row.id for row in plan.assets if row.referenceImageIds}
         needs_assets = bool(plan.assets or review_specs(source, script) != review_specs(source, original) or any(
-            p.get('character_media', []) != old.get('character_media', [])
+            p.get('stage') != old.get('stage')
+            or p.get('character_media', []) != old.get('character_media', [])
             or p.get('png_speaker') != old.get('png_speaker')
             or ((p.get('png_speaker') or any(cue.get('speech') for cue in p.get('character_media', [])))
                 and p.get('audio') != old.get('audio'))

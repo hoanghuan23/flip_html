@@ -12,6 +12,7 @@ import re
 import subprocess
 from urllib.error import HTTPError, URLError
 import contact_alignment as contacts
+import whiteboard
 from motion_policy import MOTION_RULES, motion_checks
 from scene_logic import REAL_WORLD_RULES
 
@@ -38,7 +39,7 @@ def runtime_fingerprint():
                ROOT / 'frontend/scripts/motion-quality.cjs', ROOT / 'motion_policy.py', ROOT / 'scene_logic.py',
                ROOT / 'render_style.py', ROOT / 'style_capabilities.py', ROOT / 'contact_alignment.py',
                ROOT / 'frontend/scripts/text-layout.cjs',
-               ROOT / 'character_media.py', ROOT / 'character_speech.py', ENGINE_ROOT / 'runtime/media.tsx',
+               ROOT / 'whiteboard.py', ROOT / 'character_media.py', ROOT / 'character_speech.py', ENGINE_ROOT / 'runtime/media.tsx',
                ENGINE_ROOT / 'runtime/cartoon.tsx', ROOT / 'cartoon_review.py',
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
@@ -70,6 +71,8 @@ def illustration_overlays(output, phase):
         row['time'] = event.get('time', event.get('fraction', 0) * phase['duration'])
         if event['operation'] != 'hide':
             path, _ = uploaded_background(output, event['number'])
+            if whiteboard.active(phase):
+                row['bounds'] = whiteboard.ILLUSTRATION.copy()
             row['src'] = 'data:image/png;base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
         rows.append(row)
     return sorted(rows, key=lambda row: row['time'])
@@ -89,13 +92,13 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None, cartoon=False):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None, cartoon=False, presentation=None):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
                              'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only,
-                             'media': media or {}, 'cartoon': cartoon})
+                             'media': media or {}, 'cartoon': cartoon, 'presentation': presentation})
 
 
 def phase_resources(script, phase, context, assets, images, media):
@@ -111,7 +114,12 @@ def phase_resources(script, phase, context, assets, images, media):
         for cue in definition['cues'].values():
             ids.update(cue['frames'])
             ids.update(speech_patches(cue))
+    presentation = None
+    if whiteboard.active(phase):
+        presentation = whiteboard.resources(phase, assets, definitions)
+        ids.add(presentation['background'])
     return {'assets': {aid: image for aid, image in images.items() if aid in ids},
+            **({'presentation': presentation} if presentation else {}),
             'media': definitions, 'code_only': code_only_script(script, phase if scoped else None),
             **({'cartoon': True} if context.get('visual_design_rules') else {})}
 
@@ -124,12 +132,23 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
     phase = script['phases'][index - 1]
     assets = [row for row in assets if not row.get('phase_ids') or phase['id'] in row['phase_ids']]
     visible = {aid for layer in phase_layers(script, phase) for aid in layer['asset_ids']}
+    checks = motion_checks(script, index)
+    stage_rules = ''
+    if whiteboard.active(phase):
+        hidden = {whiteboard.HOST, phase['stage']['background']}
+        visible -= hidden
+        checks = [check for check in checks if check['target'] not in hidden]
+        assets = [a for a in assets if not hidden.intersection(a.get('asset_ids', [a['id']]))]
+        phase = whiteboard.lesson_phase(phase)
+        stage_rules = whiteboard.DRAW_RULES
     subjects = [asset for asset in script['assets'] if asset['id'] in visible]
     references, examples = scene_documents(context, phase, subjects)
     speaker = phase.get('png_speaker')
     used_media = {}
     speaking_poses = {}
     for aid, definition in phase_media(phase, media or {}).items():
+        if stage_rules and aid == whiteboard.HOST:
+            continue
         if aid == speaker:
             speaking_poses = {key: spec['description'] for key, spec in definition['cues'].items()}
             continue
@@ -271,7 +290,7 @@ AVAILABLE CHARACTER MEDIA:\n'''
               'A returning action must visibly reach its intermediate state before returning.\n'
             + ('\nPREVIOUS VALIDATED SCENE CODE (preserve recurring subject appearances):\n' + previous if previous else '')
             + REAL_WORLD_RULES + MOTION_RULES
-            + '\nMOTION CHECKS:\n' + json.dumps(motion_checks(script, index), ensure_ascii=False)
+            + '\nMOTION CHECKS:\n' + json.dumps(checks, ensure_ascii=False)
             + '\nFor every checked target use exactly one persistent root with key="subject:EXACT_ID". '
             + ('For kit_media, the trusted component itself supplies this root; '
                'do not wrap it in another node with the same key. ' if used_media else '')
@@ -282,6 +301,7 @@ AVAILABLE CHARACTER MEDIA:\n'''
               'Checks sample the action window. Articulated actions need changing joint geometry '
               'or the planned, distinct image poses where image_pose is declared. '
               'These requirements override old screenplay wording about fading between physical poses.\n'
+            + stage_rules
             + '\nDraw the actual subjects and articulate their scripted actions. Return the complete JSON only.\n')
 
 
@@ -739,6 +759,10 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         if phase.get('character_media'):
             with phase_usage(phase['id']):
                 contact_plan = contacts.prepare(output, phase, index, reference_assets, media, request)
+        if whiteboard.active(phase):
+            excluded = {whiteboard.HOST, phase['stage']['background']}
+            reference_assets = [a for a in reference_assets if not excluded.intersection(
+                a.get('asset_ids', [a.get('assetId', a['id'])]))]
         references, reference_status = scene_reference_sheet(output, phase['id'], reference_assets, request)
         if contact_plan:
             references = contact_plan['images'] + references

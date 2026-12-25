@@ -8,7 +8,8 @@ import s from "./Studio.module.css";
 type Character = { id: string; name: string };
 type Suggestion = { id: string; name: string; kind: "character" | "image"; imageUrl?: string };
 
-export default function SourceTextInput({ value, images, disabled, onChange }: {
+export default function SourceTextInput({ value, images, disabled, onChange, cartoon }: {
+  cartoon?: boolean;
   value: string;
   images: ReferenceImage[];
   disabled: boolean;
@@ -141,7 +142,9 @@ export default function SourceTextInput({ value, images, disabled, onChange }: {
           select(matches[selected]);
         }
       }}
-      placeholder={'Mưa đá hình thành như thế nào?\n\nHoặc nhập kịch bản chi tiết:\nPhase 1: Giới thiệu\nHoạt ảnh: Bối cảnh, đối tượng và chuyển động…\nAudio: Lời đọc nguyên văn cho phase này.'}
+      placeholder={cartoon
+        ? "Ví dụ: Giải thích nhật thực. Xeko mặc đồ phi hành gia, đứng trong tàu vũ trụ. Vẽ sơ đồ nhật thực trên bảng.\n\nĐổi riêng một cảnh bằng chỉ dẫn như “Cảnh 2, Xeko mặc áo khoác xanh”."
+        : 'Mưa đá hình thành như thế nào?\n\nHoặc nhập kịch bản chi tiết:\nPhase 1: Giới thiệu\nHoạt ảnh: Bối cảnh, đối tượng và chuyển động…\nAudio: Lời đọc nguyên văn cho phase này.'}
     />
     <small id="source-mention-help" className={s.imageMentionHelp}>Gõ @ để chọn {mentionLabel} trong thư viện dùng chung.</small>
     {open && <div className={s.imageMentionPopover}>

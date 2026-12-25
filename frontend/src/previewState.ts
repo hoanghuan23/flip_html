@@ -30,7 +30,8 @@ export function previewNeedsUpdate(project: ProjectDraft): boolean {
   // screenplay/style even when the generation controls now point elsewhere.
   if (isPhaseEditPreview(project, snapshot)) return false;
   if (!previewMatchesSource(project, snapshot)) return true;
-  return (snapshot.styleRevision ?? 1) !== styleRevision(snapshot.styleId ?? project.styleId);
+  // Older snapshots predate style revisions. Keep their saved render usable.
+  return snapshot.styleRevision != null && snapshot.styleRevision !== styleRevision(snapshot.styleId ?? project.styleId);
 }
 export function isCompiledPreview(renderer?: string) {
   return !!renderer && (renderer.startsWith("motion-canvas-") || renderer === "three-js-v1");

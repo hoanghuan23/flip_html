@@ -1,8 +1,9 @@
 {
   "id": "character-cartoon",
-  "name": "Character Cartoon",
-  "version": "1.3.0",
-  "description": "Expressive 2D cartoon style for educational storytelling and humorous YouTube videos.",
+  "name": "Character Cartoon - 2D",
+  "version": "2.0.0",
+  "presentation": "xeko_whiteboard_v1",
+  "description": "Xeko presents from the left of a fixed whiteboard with animated educational content.",
   "category": "illustration",
   "tags": [
     "cartoon",
@@ -43,19 +44,19 @@
       "features": "expressive"
     },
     "expressions": {
-      "intensity": "exaggerated",
+      "intensity": "restrained for presenter, expressive board illustrations",
       "humor": "playful",
-      "body_language": "dynamic",
+      "body_language": "fixed stance, small pointing gestures only",
       "comic_symbols": true
     },
     "background": {
-      "default": "plain white",
+      "default": "theme-specific full-bleed cartoon scenery",
       "scene_adaptive": true,
       "complexity": "low"
     }
   },
   "composition": {
-    "primary_focus": "the subject that conveys the beat",
+    "primary_focus": "Animated text, diagrams and illustrations inside the whiteboard (78% of screen width)",
     "readability": "high",
     "thumbnail_friendly": true,
     "negative_space": "balanced",
@@ -87,8 +88,8 @@
       "minimal cel shading",
       "simplified geometric shapes",
       "large head and compact body",
-      "exaggerated facial expressions",
-      "playful body language",
+      "relaxed friendly eyes, clearly visible mouth",
+      "stationary presenter indicating the board",
       "clean readable silhouette",
       "humorous educational cartoon aesthetic",
       "consistent character identity"
@@ -115,7 +116,7 @@
     "character": "complete reviewed character kit PNG poses and motion frames via KitMedia; preserve original identity",
     "supporting_objects": "independent transforms for props, secondary motion and visual explanations",
     "timing": "seekable deterministic timeline synchronized to measured narration segments",
-    "camera": "brief punch-in or shake only for story reactions"
+    "camera": "locked full view of the board and presenter"
   },
   "capabilities": {
     "character_kit": "image",

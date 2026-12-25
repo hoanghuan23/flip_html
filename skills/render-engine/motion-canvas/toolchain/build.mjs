@@ -152,9 +152,16 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false}) {
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false, presentation = null}) {
   if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(media).length)) throw Error('Images and overlays are not allowed for this style');
   const used = validateSource(code, assets, codeOnly, media, cartoon);
+  if (presentation) {
+    const {background, actor, cue} = presentation;
+    if (used.has(background) || used.media.has(actor)) throw Error('Only draw the lesson inside the whiteboard');
+    if (!Object.hasOwn(assets, background) || !media[actor]?.cues?.[cue]) throw Error('Missing whiteboard resources');
+    used.add(background);
+    used.media.add(actor);
+  }
   const selectedMedia = Object.fromEntries([...used.media].map(id=>[id,media[id]]));
   for (const [key, definition] of Object.entries(selectedMedia)) {
     if (key !== definition.assetId || (!definition.kitId && definition.kind !== 'png_speaker') ||
@@ -216,10 +223,12 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     if (diagnostics.length) throw Error(formatDiagnostics(diagnostics));
     await fs.writeFile(path.join(work, 'project.ts'), "import {makeProject} from '@motion-canvas/core';\nimport scene from './scene?scene';\nexport default makeProject({scenes:[scene]});\n");
     const runtime = await fs.readFile(path.join(here, '../runtime/adapter.js'), 'utf8');
+    const hostSource = presentation ? "import {definitions as trustedDefinitions} from './media-data';\n" : '';
+    const stageSource = 'const presentation = ' + safeJSON(presentation) + ';\n';
     const overlaySource = 'const trustedOverlays = ' + safeJSON(overlays) + ';\n';
     const mediaInspection=used.media.size ? "import {KitMedia as TrustedKitMedia} from './media';\n" : 'const TrustedKitMedia = null;\n';
     await fs.writeFile(path.join(work, 'entry.js'), "import project from './project?project';\nimport {images as trustedImages, decoded} from './assets';\n"
-      + mediaInspection + overlaySource + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
+      + mediaInspection + hostSource + stageSource + overlaySource + runtime.replaceAll('__PHASE_DURATION__', String(duration)));
     const result = await build({configFile: false, root: work, logLevel: 'error',
       resolve: {alias: aliases},
       plugins: [{name: 'flip-html-opaque-images', enforce: 'pre', transform(source, id) {

@@ -7,7 +7,11 @@ description: Create expressive 2D cartoon illustrations for educational videos, 
 
 ## Purpose
 
-Create humorous, expressive, and visually consistent cartoon illustrations suitable for educational and entertainment videos.
+Xeko hosts every shot at image-left. A generated backdrop contains both the themed
+scenery and the whiteboard. Aim for 78% of the screen width for the white surface.
+Use the board for all explanation, labels, diagrams and animated examples. Keep the
+camera locked, feet planted and body still. Only the pointing arm and speaking mouth move.
+Choose a single themed outfit and environment, following the user's visual brief.
 
 ## Visual Style
 
@@ -18,7 +22,7 @@ Create humorous, expressive, and visually consistent cartoon illustrations suita
 - Expressive facial features.
 - Bright, saturated colors.
 - Flat coloring with minimal cel shading.
-- Playful and exaggerated body language.
+- Clear, restrained pointing gestures.
 - Clean silhouettes and readable compositions.
 - Minimal unnecessary visual details.
 
@@ -27,7 +31,7 @@ Create humorous, expressive, and visually consistent cartoon illustrations suita
 - Preserve the identity of the supplied character.
 - Use character templates and reference images when available.
 - Keep facial structure, hairstyle, and body proportions consistent.
-- Exaggerate expressions without changing character identity.
+- Keep Xeko’s head and expression still while speaking. Animate the mouth only.
 - Use natural cartoon anatomy.
 - Avoid duplicated limbs, ears, fingers, or facial features.
 - Keep accessories and clothing visually readable.
@@ -72,7 +76,7 @@ Adapt the character to the scene using:
 - Context-specific costumes.
 - Relevant props.
 - Appropriate facial expressions.
-- Dynamic poses.
+- Keep the presenter stationary and indicate the board with one forearm.
 - Historical or fictional settings.
 - Supporting cartoon characters.
 - Educational visual elements.
@@ -101,14 +105,14 @@ Never replace the supplied character with another mascot or a generic character.
 
 Expressive 2D cartoon illustration, thick clean black outlines,
 bright flat colors, minimal cel shading, exaggerated facial
-expressions, playful body language, simplified geometric shapes,
+expressions for illustrated subjects, simplified geometric shapes,
 clean silhouette, humorous educational cartoon aesthetic,
 consistent character identity, professional digital illustration.
 
 ## Motion Canvas animation adaptation
 
 Use complete reviewed PNG poses and motion frames through KitMedia for characters
-named with @. Keep their original identity, clothing and expressions. Use transparent
+named with @. Preserve their identity and the requested outfit. Use transparent
 PNG pose layers for other characters. Show expression changes with matching facial
 poses. Give articulated actions distinct intermediate poses, and animate whole-layer
 position separately when the character travels.
