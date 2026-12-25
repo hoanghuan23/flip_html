@@ -1,0 +1,96 @@
+Plan: HTML animation bản đồ khớp với style preview
+
+Nhánh characer-assembly · bản viết lại, chưa triển khai
+
+Mục tiêu và quyết định
+
+Video bản đồ có màu, nét và bố cục giống ảnh preview style, còn vùng phủ, tuyến và nhãn đúng vị trí.
+
+- Nền bản đồ được vẽ bằng code từ GeoJSON, không sinh map_base.png.
+- Nền và lớp động dùng chung một phép chiếu nên luôn khớp nhau, zoom không mờ.
+- Preview style chỉ quyết định màu, độ dày nét và bố cục. Không lấy địa danh, người hay nhãn từ preview.
+- AI chọn cảnh, đối tượng và thời điểm. AI không tự viết tọa độ.
+
+Luồng xử lý
+
+1. Nhận diện địa bàn và các đối tượng cần hiển thị (vùng, tuyến, mốc).
+2. Nạp dữ liệu GeoJSON và ghi lại nguồn.
+3. Screenplay tham chiếu đối tượng bằng feature_id.
+4. Renderer vẽ nền và lớp phủ, Motion Canvas chạy animation.
+5. Kiểm tra khung hình rồi xuất HTML và MP4.
+
+Dữ liệu bản đồ
+
+| Lớp | Nguồn | Khi thiếu |
+| Đường, sông, hồ | OpenStreetMap, lưu snapshot theo địa bàn, ghi nguồn trên video | Báo lỗi |
+| Ranh giới phường | OpenStreetMap hoặc dữ liệu chính thức, cần người kiểm tra | Báo lỗi |
+| Vùng hạn chế, tuyến đặc thù | File GeoJSON người dùng tải lên, hoặc nội bộ chuẩn bị từ tài liệu chính thức | Yêu cầu bổ sung, không tự vẽ |
+
+Bản đồ minh họa chỉ được dùng khi người dùng đồng ý, và phải ghi “Minh họa, không đúng tỷ lệ” trên khung hình.
+
+{
+  "map": {
+    "dataset": "hanoi-center",
+    "views": {
+      "city": [105.76, 20.97, 105.92, 21.08],
+      "center": [105.835, 21.015, 105.865, 21.042]
+    }
+  },
+  "phases": [
+    {
+      "id": 1,
+      "view": "center",
+      "show": [
+        { "feature_id": "zone_stage_1", "effect": "draw_outline", "at": 0.8 }
+      ]
+    }
+  ]
+}
+
+Số liệu bbox trong ví dụ chỉ để minh họa cấu trúc.
+
+Thay đổi code
+
+| File | Việc cần làm |
+| map_scene.py (mới) | Nạp và kiểm tra GeoJSON, kiểm tra feature_id và view, quy tắc cho AI |
+| skills/render-engine/motion-canvas/runtime/map.tsx (mới) | Component MapBase, MapFeature, phép chiếu, camera zoom |
+| toolchain/build.mjs | Cho phép import @flip/map |
+| plant_kurzge.py, backend/script_worker.py | Thêm quy tắc bản đồ và bước kiểm tra screenplay |
+| motion_canvas_motion.py | Đưa dữ liệu vào scene, thêm file mới vào fingerprint |
+| style.json của phong cách bản đồ | Thêm "presentation": "map_v1" và bảng màu, độ dày nét theo lớp |
+
+Bật tính năng theo cờ presentation, không theo ID phong cách. Sửa các quy tắc trong style.json để thống nhất rằng nền được dựng bằng code.
+
+Phép chiếu dùng cho mọi lớp:
+
+// bbox = [west, south, east, north]
+export function projector([w, s, e, n]: number[], width = 1920, height = 1080) {
+  const k = Math.cos(((s + n) / 2) * Math.PI / 180);
+  const scale = Math.min(width / ((e - w) * k), height / (n - s));
+  return ([lon, lat]: number[]): [number, number] => [
+    (lon - (w + e) / 2) * k * scale,
+    ((s + n) / 2 - lat) * scale,
+  ];
+}
+
+Các bước triển khai
+
+1. Thử nghiệm một cảnh. Dùng GeoJSON chuẩn bị tay, vẽ nền, một vùng và một tuyến. Đạt khi hình gần với preview và đúng vị trí.
+2. Đưa vào pipeline. Thêm map_scene.py, @flip/map và quy tắc screenplay.
+3. Nhiều mức nhìn. Zoom từ thành phố vào phường, lọc bớt đường nhỏ ở mức xa.
+4. Tải GeoJSON trên giao diện. Thêm upload, xem trước vùng và báo rõ dữ liệu còn thiếu.
+
+Kiểm thử
+
+- Cùng một tọa độ ở nền và lớp phủ cho ra cùng một điểm trên khung hình.
+- feature_id không tồn tại hoặc polygon không khép kín bị từ chối.
+- Đổi địa bàn không dùng lại dữ liệu Hà Nội.
+- Đổi GeoJSON hoặc style thì preview được dựng lại.
+- Nhãn không chồng nhau và không tràn khung, kiểm bằng ảnh chụp từng phase.
+- Phong cách khác không bị ảnh hưởng.
+
+Cần chốt trước khi làm
+
+1. Ai cung cấp ranh giới vùng hạn chế: người dùng tải lên hay nhóm chuẩn bị sẵn?
+2. Có bắt buộc đúng địa lý, hay chấp nhận bản đồ minh họa?
+3. Hình cô gái cầm bản đồ trong preview có cần xuất hiện trong video không? Nếu có, nó là một lớp ảnh riêng.

@@ -1,6 +1,8 @@
 **
 !requirements.txt
 !*.py
+!maps/
+!maps/*.geojson
 !backend/
 !backend/**
 !config/

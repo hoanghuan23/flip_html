@@ -177,6 +177,54 @@ def _layer_depth(asset):
     return 0 if category == 'background' else 2 if category in ('ui', 'effect') else 1
 
 
+def _normalize_draft_layers(layers, assets):
+    """Resolve shorthand from the planner before filling missing action targets."""
+    result = []
+    used_ids = set()
+    by_asset = {}
+    for row in layers:
+        if isinstance(row, str):
+            row = {'asset_ids': [row]}
+        if not isinstance(row, dict):
+            result.append(row)
+            continue
+        members = row.get('asset_ids', row.get('asset_id'))
+        if members is None and isinstance(row.get('id'), str) and row['id'] in assets:
+            members = [row['id']]
+        if isinstance(members, str):
+            members = [members]
+        if not isinstance(members, list) or not members or not all(isinstance(a, str) for a in members):
+            result.append(row)
+            continue
+        # New screenplays require one layer per asset, even for a shared shot description.
+        for index, member in enumerate(members):
+            aid = member.strip()
+            layer = {**row, 'asset_ids': [aid]}
+            layer.pop('asset_id', None)
+            if not layer.get('render_mode') and aid in assets:
+                layer['render_mode'] = _asset_layer(assets[aid])['render_mode']
+            layer['description'] = _description(layer.get('description') or '')
+            for field in ('visible_surfaces', 'image_variant'):
+                if not layer.get(field):
+                    layer.pop(field, None)
+            if 'visible_surfaces' in layer:
+                layer['visible_surfaces'] = _description(layer['visible_surfaces'])
+            # Ignore an identical repeat, but let validation flag conflicting artwork.
+            layer.pop('id', None)
+            if by_asset.get(aid) == layer:
+                continue
+            by_asset[aid] = layer
+            layer_id = row.get('id') if index == 0 else aid
+            if (not isinstance(layer_id, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer_id)
+                    or layer_id in used_ids):
+                layer_id = aid
+            while layer_id in used_ids:
+                layer_id += '_layer'
+            used_ids.add(layer_id)
+            result.append({**layer, 'id': layer_id})
+    return result
+
+
 def complete_shot_layers(phases, assets):
     """Fill omissions in authored layer lists using only declared, referenced assets."""
     shots = []
@@ -184,6 +232,8 @@ def complete_shot_layers(phases, assets):
     for phase in phases:
         design = phase.get('scene_design')
         layers = design.get('layers') if isinstance(design, dict) else None
+        if isinstance(layers, list):
+            layers = design['layers'] = _normalize_draft_layers(layers, assets)
         if not isinstance(layers, list) or not layers or any(
                 not isinstance(layer, dict) or not isinstance(layer.get('id'), str)
                 or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
@@ -323,20 +373,28 @@ def design_errors(script):
         if invalid_cue:
             continue
         layer_error_count = len(errors)
-        for layer in layers:
-            if (not isinstance(layer, dict) or not isinstance(layer.get('id'), str)
+        for index, layer in enumerate(layers):
+            location = prefix + f'layers[{index}]: '
+            members = layer.get('asset_ids') if isinstance(layer, dict) else None
+            if not isinstance(members, list) or not members or not all(isinstance(a, str) for a in members):
+                errors.append(location + 'cần asset_ids dạng ["ASSET_ID"] lấy từ assets.')
+                continue
+            unknown = set(members) - assets.keys()
+            if unknown:
+                errors.append(location + 'asset chưa khai báo trong assets: ' + ', '.join(sorted(unknown)) + '.')
+                continue
+            if seen.intersection(members) or len(set(members)) != len(members):
+                errors.append(location + 'mỗi asset chỉ được xuất hiện một lần trong cảnh: ' + ', '.join(members) + '.')
+                continue
+            if (not isinstance(layer.get('id'), str)
                     or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['id'])
                     or layer['id'] in ids or layer.get('render_mode') not in ('png', 'code')
                     or not isinstance(layer.get('description'), str)
                     or ('visible_surfaces' in layer and (not isinstance(layer['visible_surfaces'], str)
                         or not layer['visible_surfaces'].strip()))
                     or ('image_variant' in layer and (not isinstance(layer['image_variant'], str)
-                        or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['image_variant'])))
-                    or not isinstance(layer.get('asset_ids'), list) or not layer['asset_ids']
-                    or any(not isinstance(aid, str) or aid not in assets or aid in seen
-                           for aid in layer['asset_ids'])
-                    or len(set(layer['asset_ids'])) != len(layer['asset_ids'])):
-                errors.append(prefix + 'layer cần ID duy nhất, asset hợp lệ không trùng và phương pháp dựng.')
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', layer['image_variant'])))):
+                errors.append(location + 'cần ID duy nhất, render_mode code hoặc png và mô tả dạng chuỗi.')
                 continue
             ids.add(layer['id'])
             seen.update(layer['asset_ids'])

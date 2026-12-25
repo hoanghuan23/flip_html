@@ -303,7 +303,7 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             from character_media import load_media
             emit(stage='compiling')
             resources = mc.phase_resources(script, phase, context, assets, embedded_assets(output, assets),
-                                           load_media(output, script, assets))
+                                           load_media(output, script, assets), map_root=output / 'maps')
             compiled = engine.compile_scene(code, phase['duration'], output,
                 overlays=engine.illustration_overlays(output, phase), **resources)
             write_json(output / f'phase_{index}.compile.json', compiled)
@@ -325,14 +325,16 @@ def publish(storage, output, session, script, context, changed_index, code, emit
             decisions = read_json(decisions_path) if decisions_path.exists() else {}
             if contact_plan:
                 decisions.update(contactAlignment=contact_plan['measurements'], visualReview='contacts_passed')
-            if 'cartoonReview' in report:
-                decisions['cartoonReview'] = report['cartoonReview']
+            for key in ('cartoonReview', 'mapReview'):
+                if key in report:
+                    decisions[key] = report[key]
             write_json(decisions_path, decisions)
             report['renderDecisions'] = decisions
         if index != changed_index:
             prior = read_json(output / f'phase_{index}.check.json')
-            if 'cartoonReview' in prior:
-                report['cartoonReview'] = prior['cartoonReview']
+            for key in ('cartoonReview', 'mapReview'):
+                if key in prior:
+                    report[key] = prior[key]
         report.update(fingerprint=fingerprint, artifact=engine.artifact_hash(output, page, saved['code'], saved['bundle']))
         saved.update(fingerprint=fingerprint, phase=phase)
         (output / f'phase_{index}.tsx').write_text(saved['code'], encoding='utf-8')
@@ -454,7 +456,8 @@ def execute(directory, emit, request=None):
         contact_plan = contacts.prepare(output, phase, index, assets, media, request)
         if contact_plan:
             attachments = contact_plan['images'] + attachments
-        prompt = (engine.scene_prompt(script, index, context, None, assets, media)
+        prompt = (engine.scene_prompt(script, index, context, None, assets, media,
+                                      **({'map_root': output / 'maps'} if script.get('map') else {}))
                   + getattr(engine, 'contact_instructions', contacts.instructions)(contact_plan)
                   + '\nEDIT THE CURRENT SOURCE; PRESERVE UNREQUESTED DETAILS:\n' + (source / f'phase_{index}.tsx').read_text(encoding='utf-8')
                   + '\nUSER CONVERSATION:\n' + json.dumps(conversation, ensure_ascii=False)

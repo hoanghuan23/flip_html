@@ -328,7 +328,8 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                     visual['references'] = [data_url(attachments[reference_ids[0]])]
                 parent = phase.get('branch_from')
                 related_source = read_json(output / f'phase_{parent}.scene.json')['code'] if parent else previous
-                prompt = (engine.scene_prompt(script, index, context, related_source, assets, media)
+                prompt = (engine.scene_prompt(script, index, context, related_source, assets, media,
+                                              **({'map_root': output / 'maps'} if script.get('map') else {}))
                           + getattr(engine, 'contact_instructions', contacts.instructions)(contact)
                           + '\nEDIT EXISTING SOURCE, preserve everything outside the request.\n' + sources[index - 1]
                           + '\nVIDEO EDIT PLAN:\n' + plan.model_dump_json()
@@ -346,7 +347,8 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                         if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                             raise ValueError('Cần JSON chứa mã animation của đoạn.')
                         code = result['code']
-                        resources = mc.phase_resources(script, phase, context, assets, images, media)
+                        resources = mc.phase_resources(script, phase, context, assets, images, media,
+                                                       map_root=output / 'maps')
                         compiled = engine.compile_scene(code, phase['duration'], output,
                             overlays=engine.illustration_overlays(output, phase), **resources)
                         page = engine.scene_page(phase, compiled['bundle'], fingerprint)
@@ -356,10 +358,12 @@ def build_scenes(output, script, context, sources, assets, media, plan, edits, a
                             review_dir=output / 'checks' / f'phase_{index}' / f'edit_{attempt}',
                             contact_plan=contact, request=request,
                             **({'visual_review': visual} if visual else {}))
-                        if 'cartoonReview' in report:
+                        if 'cartoonReview' in report or 'mapReview' in report:
                             decision_path = output / f'phase_{index}.decisions.json'
                             decisions = read_json(decision_path) if decision_path.exists() else {}
-                            decisions['cartoonReview'] = report['cartoonReview']
+                            for key in ('cartoonReview', 'mapReview'):
+                                if key in report:
+                                    decisions[key] = report[key]
                             report['renderDecisions'] = decisions
                             write_json(decision_path, decisions)
                         saved = {'code': code, 'bundle': compiled['bundle']}

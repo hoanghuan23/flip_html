@@ -44,6 +44,8 @@ def runtime_fingerprint():
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
+               ROOT / 'map_scene.py', ROOT / 'map_boundaries.py', ENGINE_ROOT / 'runtime/map.tsx',
+               *sorted((ROOT / 'maps').glob('*.geojson')),
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
 
@@ -92,20 +94,23 @@ def run_tool(command, *, payload=None, timeout=120):
         raise ValueError('Motion Canvas: công cụ không trả kết quả JSON hợp lệ.') from exc
 
 
-def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None, cartoon=False, presentation=None):
+def compile_scene(code, duration, output, *, assets=None, overlays=None, code_only=False, media=None,
+                  cartoon=False, presentation=None, map_data=None):
     if not (ENGINE_ROOT / 'toolchain/node_modules/@motion-canvas/core/package.json').is_file():
         raise OSError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     return run_tool(['node', str(ENGINE_ROOT / 'toolchain/build.mjs')],
                     payload={'code': code, 'duration': duration, 'output': str(output.resolve() / 'assets'),
                              'assets': assets or {}, 'overlays': overlays or [], 'codeOnly': code_only,
-                             'media': media or {}, 'cartoon': cartoon, 'presentation': presentation})
+                             'media': media or {}, 'cartoon': cartoon, 'presentation': presentation,
+                             'mapData': map_data})
 
 
-def phase_resources(script, phase, context, assets, images, media):
+def phase_resources(script, phase, context, assets, images, media, map_root=None):
     from render_style import code_only_script
     from style_capabilities import capabilities
     from character_speech import speech_patches
     from character_media import phase_media
+    from map_scene import is_map_presentation, map_payload
     scoped = bool(capabilities(context))
     ids = {row['id'] for row in assets if row.get('role') != 'kit_media_mouth'
            and (not scoped or not row.get('phase_ids') or phase['id'] in row['phase_ids'])}
@@ -118,17 +123,20 @@ def phase_resources(script, phase, context, assets, images, media):
     if whiteboard.active(phase):
         presentation = whiteboard.resources(phase, assets, definitions)
         ids.add(presentation['background'])
+    map_data = map_payload(script, phase, map_root) if is_map_presentation(context) and script.get('map') else None
     return {'assets': {aid: image for aid, image in images.items() if aid in ids},
             **({'presentation': presentation} if presentation else {}),
             'media': definitions, 'code_only': code_only_script(script, phase if scoped else None),
+            **({'map_data': map_data} if map_data else {}),
             **({'cartoon': True} if context.get('visual_design_rules') else {})}
 
 
-def scene_prompt(script, index, context, previous, assets=(), media=None):
+def scene_prompt(script, index, context, previous, assets=(), media=None, map_root=None):
     from render_style import code_only_script, scene_documents
     from scene_design import phase_layers
     from style_capabilities import contract
     from character_media import phase_media
+    from map_scene import is_map_presentation, map_payload, planning_rules as map_planning_rules
     phase = script['phases'][index - 1]
     assets = [row for row in assets if not row.get('phase_ids') or phase['id'] in row['phase_ids']]
     visible = {aid for layer in phase_layers(script, phase) for aid in layer['asset_ids']}
@@ -170,6 +178,25 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                      'The asset helper returns an application-provided image. Do not redraw PNG subjects. '
                      'Uploaded backgrounds must be displayed full frame with preserved aspect ratio. '
                      'Illustration events are composed by the trusted runtime; reserve their specified bounds.\n')
+    map_rules = ''
+    if is_map_presentation(context) and script.get('map'):
+        map_data = map_payload(script, phase, map_root)
+        map_rules = ('\nMAP PRESENTATION map_v1. Import {MapBase, MapFeature, mapData} from "@flip/map". '
+                     'The trusted map data is available to the compiler. Render MapBase first, then '
+                     'MapFeature for only the feature_id listed in the phase show list. Use the same '
+                     'view and projection for every map layer. Do not redraw roads, rivers, lakes or '
+                     'zone polygons with approximate coordinates. Animate opacity, line drawing or '
+                     'camera transforms around the trusted map components. For each traced boundary '
+                     'show the annotation "Sơ đồ theo tuyến phố · © OpenStreetMap" and the cited source. '
+                     'Import streetPoint from the same map module. For a vehicle on an osm_street_loop '
+                     'use position={() => streetPoint(mapData, featureId, streetIndex, progress())}; '
+                     'the zero-based index follows the source street order. Animate progress 0 to 1, '
+                     'or 1 to 0 for reverse travel. Transform the map and vehicles together. Keep warning '
+                     'icons offset from the vehicle, with a leader pointing to the boundary.\n'
+                     + map_planning_rules() + '\nMAP DATA FOR THIS PHASE:\n'
+                     + json.dumps({'view': map_data['view'], 'views': map_data['views'],
+                                   'selected': map_data['selected'], 'source': map_data['source'],
+                                   'boundaries': map_data['boundaries']}, ensure_ascii=False))
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
             + context['skill'] + '\n' + context.get('engine_skill', '')
             + '\n' + references
@@ -200,6 +227,7 @@ def scene_prompt(script, index, context, previous, assets=(), media=None):
                if script.get('production_notes') else '')
             + '\nASSET METHOD PRIORITY: Follow the validated screenplay and style capabilities. '
               'Draw code assets with native nodes; compose png assets from the supplied manifest.\n'
+            + map_rules
             + image_rules
             + ('\nNARRATED PNG: Render ' + speaker + ' using one KitMedia node from @flip/media with '
                'media={characterMedia("' + speaker + '")}, cue set to the initial pose below, and the planned height. '
@@ -640,6 +668,16 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
+    from map_scene import acquire_dataset, validate_map_script
+    map_root = output / 'maps'
+    if context.get('preset', {}).get('presentation') == 'map_v1' and script.get('map'):
+        try:
+            acquire_dataset(script['map'], map_root)
+        except Exception as error:
+            raise ValueError(f'Không lấy được dữ liệu bản đồ: {error}') from error
+    map_errors = validate_map_script(script, context, map_root)
+    if map_errors:
+        raise ValueError('Bản đồ không hợp lệ: ' + '; '.join(map_errors))
     manifest = output / 'references.json'
     uploads = json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else []
     require_screenplay(script, context, uploads)
@@ -729,7 +767,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             {'id': aid, 'pose': pose, 'display_size': [asset['width'], asset['height']]}
             for asset in image_specs(script) for aid, pose in [(asset['id'], asset['base_pose']),
                 *((p['id'], p['description']) for p in asset['poses'])]]
-        prompt = make_prompt(script, index, context, previous, prompt_assets, media)
+        prompt = (make_prompt(script, index, context, previous, prompt_assets, media, map_root=map_root)
+                  if context.get('preset', {}).get('presentation') == 'map_v1'
+                  else make_prompt(script, index, context, previous, prompt_assets, media))
         prompt_path = prompts / f'phase_{index}.txt'
         old_prompt_matches = False
         if resume and not redo and not plan_only and prompt_path.is_file():
@@ -795,8 +835,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
 
         def compile_candidate(code):
             on_stage('compiling')
-            resources = phase_resources(script, phase, context, assets, images, media)
-            if resources['assets'] or resources['media'] or overlays or resources.get('cartoon'):
+            resources = phase_resources(script, phase, context, assets, images, media, map_root=map_root)
+            if resources['assets'] or resources['media'] or overlays or resources.get('cartoon') or resources.get('map_data'):
                 compiled = compile_phase(code, phase['duration'], output, overlays=overlays, **resources)
             else:
                 compiled = compile_phase(code, phase['duration'], output, code_only=resources['code_only'])
@@ -832,8 +872,9 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         bundle = compiled['bundle']
         if report.get('visualReview') == 'contacts_passed':
             decisions['visualReview'] = 'contacts_passed'
-        if 'cartoonReview' in report:
-            decisions['cartoonReview'] = report['cartoonReview']
+        for key in ('cartoonReview', 'mapReview'):
+            if key in report:
+                decisions[key] = report[key]
         report['renderDecisions'] = decisions
         saved = {'fingerprint': fingerprint, 'code': code, 'bundle': bundle, 'phase': phase}
         report.update(fingerprint=fingerprint, artifact=artifact_hash(output, page, code, bundle))

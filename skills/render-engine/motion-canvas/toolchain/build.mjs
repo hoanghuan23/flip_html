@@ -8,7 +8,7 @@ import {build} from 'vite';
 import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
-const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/media']);
+const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/media', '@flip/map']);
 const cartoonExports = new Set(['CartoonText', 'CartoonCard', 'CartoonArrow', 'CartoonIcon']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
@@ -152,7 +152,7 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false, presentation = null}) {
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false, presentation = null, mapData = null}) {
   if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(media).length)) throw Error('Images and overlays are not allowed for this style');
   const used = validateSource(code, assets, codeOnly, media, cartoon);
   if (presentation) {
@@ -200,13 +200,20 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const assetPath = path.join(work, 'assets.ts');
     const mediaPath = path.join(work, 'media.tsx');
     const mediaDataPath = path.join(work, 'media-data.ts');
+    const mapPath = path.join(work, 'map.tsx');
+    const mapDataPath = path.join(work, 'map-data.ts');
     const cartoonPath = path.join(work, 'cartoon.tsx');
     const aliases = {'@flip/assets': assetPath, '@flip/media': mediaPath, '@flip/media-data': mediaDataPath};
+    const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+    if (mapData) {
+      await fs.copyFile(path.join(here, '../runtime/map.tsx'), mapPath);
+      await fs.writeFile(mapDataPath, 'export const mapData = ' + safeJSON(mapData) + ' as const;\n');
+      aliases['@flip/map'] = mapPath;
+    }
     if (cartoon) {
       await fs.copyFile(path.join(here, '../runtime/cartoon.tsx'), cartoonPath);
       aliases['@flip/cartoon'] = cartoonPath;
     }
-    const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
     await fs.writeFile(assetPath, 'export const decoded = new Map<string, HTMLImageElement>();\n'
       + 'export const images: Record<string,string> = ' + safeJSON(images) + ';\n'
       + 'export function asset(id: string): string {if (!Object.hasOwn(images,id)) throw Error("Unknown PNG: " + id); return images[id];}\n');

@@ -81,7 +81,7 @@ def run_script(directory):
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
-            style_context=context, uploads=references,
+            style_context=context, uploads=references, map_cache=directory / 'maps',
         )
         attach_events(script, parse_detailed(content), references, content=content)
         if host:

@@ -1,0 +1,393 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "city_outline",
+        "role": "land",
+        "label": "Hà Nội"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.78,
+              20.98
+            ],
+            [
+              105.92,
+              20.98
+            ],
+            [
+              105.92,
+              21.09
+            ],
+            [
+              105.78,
+              21.09
+            ],
+            [
+              105.78,
+              20.98
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "red_river",
+        "role": "water",
+        "label": "Sông Hồng"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            105.875,
+            21.09
+          ],
+          [
+            105.883,
+            21.06
+          ],
+          [
+            105.889,
+            21.03
+          ],
+          [
+            105.9,
+            20.98
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "west_lake",
+        "role": "water",
+        "label": "Hồ Tây"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.81,
+              21.055
+            ],
+            [
+              105.825,
+              21.06
+            ],
+            [
+              105.832,
+              21.052
+            ],
+            [
+              105.825,
+              21.043
+            ],
+            [
+              105.812,
+              21.046
+            ],
+            [
+              105.81,
+              21.055
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "hoan_kiem_lake",
+        "role": "water",
+        "label": "Hồ Hoàn Kiếm"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.851,
+              21.029
+            ],
+            [
+              105.854,
+              21.031
+            ],
+            [
+              105.855,
+              21.028
+            ],
+            [
+              105.853,
+              21.026
+            ],
+            [
+              105.851,
+              21.029
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "main_roads",
+        "role": "roads",
+        "label": "Đường chính"
+      },
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [
+              105.79,
+              21.075
+            ],
+            [
+              105.82,
+              21.06
+            ],
+            [
+              105.85,
+              21.03
+            ],
+            [
+              105.91,
+              21.005
+            ]
+          ],
+          [
+            [
+              105.8,
+              21.0
+            ],
+            [
+              105.83,
+              21.02
+            ],
+            [
+              105.86,
+              21.04
+            ],
+            [
+              105.91,
+              21.08
+            ]
+          ],
+          [
+            [
+              105.79,
+              21.04
+            ],
+            [
+              105.83,
+              21.045
+            ],
+            [
+              105.87,
+              21.055
+            ],
+            [
+              105.92,
+              21.07
+            ]
+          ],
+          [
+            [
+              105.81,
+              20.99
+            ],
+            [
+              105.84,
+              21.015
+            ],
+            [
+              105.88,
+              21.035
+            ],
+            [
+              105.91,
+              21.06
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "ring_1",
+        "role": "route",
+        "label": "Vành đai 1"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            105.835,
+            21.055
+          ],
+          [
+            105.855,
+            21.045
+          ],
+          [
+            105.875,
+            21.032
+          ],
+          [
+            105.88,
+            21.01
+          ],
+          [
+            105.855,
+            20.997
+          ],
+          [
+            105.825,
+            21.005
+          ],
+          [
+            105.812,
+            21.03
+          ],
+          [
+            105.835,
+            21.055
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "zone_stage_1",
+        "role": "zone",
+        "label": "Giai đoạn 1 · Hoàn Kiếm",
+        "illustrative": true
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.846,
+              21.036
+            ],
+            [
+              105.862,
+              21.035
+            ],
+            [
+              105.866,
+              21.022
+            ],
+            [
+              105.855,
+              21.016
+            ],
+            [
+              105.842,
+              21.021
+            ],
+            [
+              105.846,
+              21.036
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "zone_stage_2",
+        "role": "zone",
+        "label": "Giai đoạn 2 · Phố cổ",
+        "illustrative": true
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.84,
+              21.041
+            ],
+            [
+              105.869,
+              21.039
+            ],
+            [
+              105.876,
+              21.018
+            ],
+            [
+              105.857,
+              21.008
+            ],
+            [
+              105.833,
+              21.018
+            ],
+            [
+              105.84,
+              21.041
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_id": "zone_stage_3",
+        "role": "zone",
+        "label": "Giai đoạn 3 · Cửa Nam",
+        "illustrative": true
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              105.83,
+              21.043
+            ],
+            [
+              105.878,
+              21.041
+            ],
+            [
+              105.885,
+              21.0
+            ],
+            [
+              105.847,
+              20.993
+            ],
+            [
+              105.818,
+              21.01
+            ],
+            [
+              105.83,
+              21.043
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

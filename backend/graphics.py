@@ -144,7 +144,8 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
         page = (output / filename).read_text(encoding='utf-8')
         report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
         fallback = report.get('renderDecisions', {}).get('fallback', {}).get('kind')
-        needs_review = report.get('cartoonReview', {}).get('status') == 'needs_review'
+        needs_review = any(report.get(key, {}).get('status') == 'needs_review'
+                           for key in ('cartoonReview', 'mapReview'))
         rows.append({'id': str(phase['id']), 'name': phase['name'], 'duration': phase['duration'],
                      'url': f"/api/previews/{job['id']}/{filename}",
                      **({'visualReview': 'needs_review'} if needs_review else {}),
@@ -266,6 +267,13 @@ class GraphicsJobManager(ScriptJobManager):
             if not output.exists():
                 output = named_output(self.storage / 'previews', job_id, script['title'])
             output.mkdir(parents=True, exist_ok=True)
+            # Reuse the exact OSM ways and junction IDs checked during script planning.
+            if isinstance(script.get('map'), dict) and script['map'].get('boundaries'):
+                from map_scene import load_dataset
+                dataset = script['map']['dataset']
+                load_dataset(dataset, source / 'maps')
+                name = f'{dataset}.geojson'
+                atomic_write(output / 'maps' / name, (source / 'maps' / name).read_bytes())
             (output / 'kich_ban.json').write_bytes(raw)
             input_path = source / 'input.txt'
             original_input = (input_path.read_bytes() if input_path.is_file()

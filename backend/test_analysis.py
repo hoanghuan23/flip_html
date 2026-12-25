@@ -623,6 +623,37 @@ class GeneralScriptTests(unittest.TestCase):
 
 
 class TopicTests(unittest.TestCase):
+    def test_source_backed_topic_retries_gis_rejection_as_illustrative_draft(self):
+        brief = ("Tạo video bản đồ về vùng phát thải thấp tại Hà Nội, dùng nguồn chính thức và giữ các mốc "
+                 "chính sách, phương tiện, khu vực Hoàn Kiếm và Cửa Nam. Không tự suy diễn dữ liệu. "
+                 "Nguồn: https://vnexpress.net/ha-noi-han-che-xe-xang-trong-vung-phat-thai-thap-ra-sao-5159506.html")
+        rejected = json.dumps({'rejection_reason': 'Chưa có hình học GIS chính thức để dựng ranh giới.'}, ensure_ascii=False)
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('topic'), research(), rejected, json.dumps(generated())]) as call:
+            script = planner.generate_script(brief)
+        self.assertEqual(script['input_type'], 'topic')
+        self.assertEqual(call.call_count, 4)
+        self.assertIn('Không từ chối chỉ vì thiếu hình học GIS', call.call_args_list[3].args[0])
+
+    def test_source_backed_brief_builds_unverified_draft_when_facts_are_incomplete(self):
+        brief = ("Tạo video đồ họa bản đồ 2D về Hà Nội hạn chế xe xăng trong vùng phát thải thấp. "
+                 "Minh họa các giai đoạn tại Hoàn Kiếm và Cửa Nam, mốc thời gian, phương tiện bị hạn chế "
+                 "và lộ trình Vành đai 1. Dùng dữ liệu chính thức, không tự suy diễn ranh giới hoặc số liệu. "
+                 "Nguồn nội dung tham khảo: https://vnexpress.net/ha-noi-han-che-xe-xang-trong-vung-phat-thai-thap-ra-sao-5159506.html")
+        rejected = json.dumps({'valid': False,
+                               'reason': 'Thiếu dữ liệu chính thức cụ thể cho từng giai đoạn.',
+                               'topic': 'Hà Nội hạn chế xe xăng',
+                               'image_dependent': False}, ensure_ascii=False)
+        with patch.object(planner, 'request_text', side_effect=[
+                rejected, research(sufficient=False, reason='Chưa xác nhận được ranh giới chính thức.'),
+                json.dumps(generated())]) as call:
+            script = planner.generate_script(brief)
+        self.assertEqual(script['input_type'], 'topic')
+        self.assertEqual(script['research']['status'], 'unverified')
+        self.assertTrue(any('chưa được kiểm chứng' in warning for warning in script['warnings']))
+        self.assertEqual(call.call_count, 3)
+        self.assertIn('vẫn tạo bản nháp', call.call_args_list[2].args[0])
+
     def test_research_is_separate_and_sources_are_not_independent_verification(self):
         stages = []
         with patch.object(planner, 'request_text', side_effect=[classification(), research(), json.dumps(generated())]) as call:
@@ -661,6 +692,50 @@ class TopicTests(unittest.TestCase):
 
 
 class NormalizationTests(unittest.TestCase):
+    def test_map_layers_resolve_asset_references_before_completing_actions(self):
+        draft = generated('visual_script')
+        phase = draft['phases'][0]
+        targets = ['MAP_ZONE_1', 'MAP_ZONE_2', 'DATE_2026', 'CAR_FOSSIL', 'MOTORBIKE_RIDEHAIL']
+        draft['assets'][0]['render_mode'] = 'code'
+        for aid in targets:
+            draft['assets'].append({'id': aid, 'category': 'object', 'name': aid,
+                                    'description': 'Biểu tượng trên bản đồ.', 'render_mode': 'code'})
+            phase['actions'].append({**phase['actions'][0], 'target': aid})
+        phase['scene_design'] = {'layers': [
+            'CLOUD', {'asset_id': 'CLOUD'},
+            {'id': 'zone', 'asset_id': 'MAP_ZONE_1', 'description': 'Vùng đầu tiên'},
+            {'id': 'zone', 'asset_ids': 'MAP_ZONE_2'}, {'id': 'DATE_2026'},
+            {'asset_ids': ['CAR_FOSSIL', 'MOTORBIKE_RIDEHAIL'], 'description': 'Đi dọc tuyến đường'},
+        ]}
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('visual_script'), json.dumps(draft)]) as ask:
+            script = planner.generate_script(VISUAL)
+        self.assertEqual(ask.call_count, 2)
+        layers = script['phases'][0]['scene_design']['layers']
+        self.assertEqual([layer['asset_ids'] for layer in layers], [[aid] for aid in ['CLOUD', *targets]])
+        self.assertEqual(len({layer['id'] for layer in layers}), len(layers))
+        self.assertTrue(all(layer['render_mode'] == 'code' for layer in layers))
+        self.assertEqual(layers[1]['description'], 'Vùng đầu tiên')
+        self.assertEqual(layers[-1]['description'], 'Đi dọc tuyến đường')
+
+    def test_unknown_layer_asset_still_requires_repair(self):
+        draft = generated('visual_script')
+        draft['phases'][0]['scene_design'] = {'layers': [{'asset_id': 'UNDECLARED'}]}
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('visual_script'), json.dumps(draft), json.dumps(generated('visual_script'))]) as ask:
+            planner.generate_script(VISUAL)
+        self.assertEqual(ask.call_count, 3)
+        self.assertIn('UNDECLARED', ask.call_args.args[0])
+
+    def test_conflicting_layer_descriptions_still_require_repair(self):
+        draft = generated('visual_script')
+        draft['phases'][0]['scene_design'] = {'layers': [
+            {'asset_id': 'CLOUD', 'description': 'Ở trái'}, {'asset_id': 'CLOUD', 'description': 'Ở phải'}]}
+        with patch.object(planner, 'request_text', side_effect=[
+                classification('visual_script'), json.dumps(draft), json.dumps(generated('visual_script'))]) as ask:
+            planner.generate_script(VISUAL)
+        self.assertIn('mỗi asset chỉ được xuất hiện một lần', ask.call_args.args[0])
+
     def test_detailed_labels_are_restored_in_their_source_phase_without_retries(self):
         text = '''Phase 1: Giới thiệu
 Hoạt ảnh: Mây chuyển động.

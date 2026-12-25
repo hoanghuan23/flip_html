@@ -48,6 +48,17 @@ Mục tiêu:
 - Không đánh đồng "có chủ đề" với "đủ thông tin".
 - Không tra cứu hoặc tự bổ sung dữ kiện còn thiếu.
 
+QUY TẮC CHO BRIEF CÓ NGUỒN THAM KHẢO:
+- Nếu văn bản xác định rõ chủ đề, đối tượng hoặc địa điểm, diễn biến mong muốn
+  và kèm URL hay yêu cầu dùng nguồn chính thức, hãy chấp nhận với
+  input_type=topic dù chưa có đủ diện tích, dân số, ranh giới, ngày áp dụng hoặc
+  nhóm phương tiện. Các dữ kiện này sẽ được kiểm tra ở bước nghiên cứu riêng.
+- Không từ chối một brief chỉ vì thiếu số liệu phụ khi người dùng đã yêu cầu
+  tra cứu nguồn. Nếu nghiên cứu không đủ, bản nháp phải ghi rõ phần chưa kiểm
+  chứng và dùng bản đồ minh họa, không tự gán số liệu hoặc ranh giới chính xác.
+- Chỉ từ chối khi không xác định được chủ đề, mục đích, hoặc input phụ thuộc vào
+  ảnh mà không có mô tả bằng chữ.
+
 PHÂN LOẠI NỘI DUNG:
 
 1. KIẾN THỨC / GIẢI THÍCH
@@ -243,6 +254,7 @@ SCHEMA
 {
   "title": "",
   "style": {"palette": {}, "font": "", "notes": ""},
+  "map": {"dataset": "", "region": "", "source": "", "views": {"city": [0, 0, 0, 0]}},
   "phases": [{
     "id": 1, "name": "", "duration": 0, "branch_from": null, "added": false,
     "description": "", "caption": "", "narration": "",
@@ -253,15 +265,16 @@ SCHEMA
       "from": {}, "to": {}, "start": 0, "end": 0, "easing": "linear|easeInOut", "note": ""}],
     "scene_design": {"shot_id": "S1", "camera": {"framing": "medium", "orientation": "front", "elevation": "eye level"},
       "lighting": "", "layout": "",
-      "contacts": [], "layers": [], "occlusions": []}
+      "contacts": [], "layers": [{"asset_ids": ["ASSET_ID"]}], "occlusions": []}
   }],
   "assets": [{"id": "ASSET_ID", "category": "background|character|object|effect|ui",
     "name": "", "description": "", "render_mode": "png|code", "render_reason": ""}]
 }
 Chỉ sinh nội dung cần thiết. Bỏ trường tùy chọn khi rỗng hoặc không áp dụng,
 gồm branch_from, caption, narration, annotations rỗng, warnings rỗng, motion/via/cue
-của action, và image_size của asset (hai số nguyên nếu thật sự cần). Trên layer có
-một asset, bỏ id nếu dùng chính asset_id và bỏ render_mode nếu giống asset.
+của action, và image_size của asset (hai số nguyên nếu thật sự cần). Mỗi layer dùng
+asset_ids là mảng chứa đúng một ID đã khai báo trong assets. Mỗi ID chỉ xuất hiện
+một lần trong layers của cảnh. Bỏ id của layer nếu trùng ID asset và bỏ render_mode nếu giống asset.
 Bỏ description của layer nếu không có chi tiết riêng của shot. Python điền
 sound, duration_status, total_duration, input_type, research, source và production_notes.
 """
@@ -335,6 +348,27 @@ def validate_input(text, style_check=''):
         raise ValueError('Kết quả đánh giá nội dung có input_type không hợp lệ.')
     if 'image_dependent' in result and type(result['image_dependent']) is not bool:
         raise ValueError('image_dependent phải là boolean.')
+    return result
+
+
+SOURCE_REFERENCE = re.compile(r'https?://[^\s<>()]+', re.IGNORECASE)
+
+
+def _has_source_backed_brief(text):
+    body = SOURCE_REFERENCE.sub(' ', text)
+    return bool(SOURCE_REFERENCE.search(text)) and len(re.findall(r'[^\W_]', body, re.UNICODE)) >= 120
+
+
+def _can_defer_source_backed_rejection(text, validation):
+    """Allow a clearly described brief to continue when exact facts need research."""
+    if validation.get('valid') or validation.get('image_dependent') or not _has_source_backed_brief(text):
+        return False
+    return True
+
+
+def _accept_source_backed_topic(validation):
+    result = dict(validation)
+    result.update(valid=True, reason='', input_type='topic')
     return result
 
 
@@ -491,11 +525,11 @@ RESEARCH_UNAVAILABLE = {'status': 'unverified', 'sources': [],
                         'summary': 'Không truy cập được bước nghiên cứu. Chỉ dùng kiến thức đủ chắc.'}
 
 
-def research_topic(text, *, retries=0, structured_summary=False):
+def research_topic(text, *, retries=0, structured_summary=False, allow_incomplete=False, prompt=RESEARCH_PROMPT):
     feedback = ''
     for _ in range(min(retries, 2) + 1):
         try:
-            value = extract_json(request_text(RESEARCH_PROMPT + text + feedback))
+            value = extract_json(request_text(prompt + text + feedback))
         except (HTTPError, URLError, TimeoutError):
             return dict(RESEARCH_UNAVAILABLE)
         except ValueError as error:
@@ -510,7 +544,16 @@ def research_topic(text, *, retries=0, structured_summary=False):
             error_text = 'Kết quả nghiên cứu không đúng cấu trúc.'
         else:
             if not value['sufficient']:
-                raise InputRejectedError(value['reason'].strip() or 'Cần bổ sung dữ kiện để nghiên cứu chủ đề.')
+                reason = value['reason'].strip() or 'Cần bổ sung dữ kiện để nghiên cứu chủ đề.'
+                if allow_incomplete:
+                    summary = value['summary'].strip()
+                    return {
+                        'status': 'unverified',
+                        'sources': [],
+                        'summary': ('Chưa đủ dữ kiện để xác nhận toàn bộ thông tin. '
+                                    + reason + (f' {summary}' if summary else '')),
+                    }
+                raise InputRejectedError(reason)
             result = {key: value[key] for key in ('status', 'sources', 'summary') if key in value}
             errors = review_errors({'research': result})
             if not errors:
@@ -542,7 +585,12 @@ def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, si
         ),
         'topic': (
             '\nTOPIC: Chia cảnh, viết audio và minh họa bám kết quả nghiên cứu. Nếu thiếu dữ kiện '
-            'chắc chắn, chỉ trả {"rejection_reason":"Thông tin cần bổ sung"}.\n'
+            'chắc chắn, vẫn tạo bản nháp có cảnh báo và nhãn "minh họa" hoặc "chưa có dữ liệu chính thức". '
+            'Không tự điền số liệu, ranh giới, dân số, diện tích hay quy định chưa có nguồn. '
+            'Nếu đã có nguồn nhưng chưa có tệp GIS hoặc hình học ranh giới, hãy dựng sơ đồ bản đồ '
+            'minh họa có nhãn "không theo tỷ lệ", giữ tên và dữ kiện đã có nguồn. Không từ chối chỉ '
+            'vì thiếu hình học GIS. Chỉ trả rejection_reason khi không xác định được chủ đề hoặc '
+            'không thể dựng hình từ văn bản.\n'
         ),
     }
     prompt = (PROMPT + rules[kind] + (DETAILED_INPUT_CHECK if single_call else '')
@@ -599,20 +647,6 @@ def _normalize_draft(script, kind, sources, production_notes, original, voiceove
         phase.pop('audio', None)
         phase.pop('cue_times', None)
         normalize_shot_metadata(phase)
-        design = phase.get('scene_design')
-        layers = design.get('layers') if isinstance(design, dict) else None
-        if isinstance(layers, list):
-            for layer in layers:
-                if not isinstance(layer, dict):
-                    continue
-                asset_ids = layer.get('asset_ids')
-                if isinstance(asset_ids, list) and len(asset_ids) == 1 and isinstance(asset_ids[0], str):
-                    asset_id = asset_ids[0]
-                    layer.setdefault('id', asset_id)
-                    layer.setdefault('description', '')
-                    mode = assets.get(asset_id, {}).get('render_mode')
-                    if mode in ('png', 'code'):
-                        layer.setdefault('render_mode', mode)
         if phase.get('actions') == []:
             stills.append(phase)
     complete_shot_layers(phases, assets)
@@ -687,7 +721,7 @@ def _apply_text_repairs(draft, reply, text_issues):
 
 
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='',
-                    validation_text=None, saved_step=None, style_context=None, uploads=()):
+                    validation_text=None, saved_step=None, style_context=None, uploads=(), map_cache=None):
     from token_usage import usage_task
     from style_capabilities import (complete_pose_modes, contract, input_issues, input_rules, rejection,
                                     screenplay_issues, speech_plan_issues, visual_issues)
@@ -702,10 +736,24 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     original = text if validation_text is None else validation_text
     style_check = input_rules(style_context)
     style_contract = contract(style_context, include_summary=True)
+    from map_scene import is_map_presentation
+    map_style = is_map_presentation(style_context)
+    if map_style:
+        from map_scene import catalog_prompt, planning_rules
+        prompt_suffix += planning_rules() + '\nAVAILABLE MAP DATASETS\n' + catalog_prompt() + '''
+MAP SCHEMA
+Thêm trường map ở cấp screenplay với dataset, region, source và views. Khi dataset chưa có
+trong registry, điền region để hệ thống tự lấy bản đồ nền OSM. Mỗi phase bản đồ có view
+và show là danh sách {feature_id, effect, at}. Dùng ID trong MAP DATA hoặc map.boundaries.
+Không viết tọa độ trong screenplay. Không tự tạo polygon, đường, sông hoặc hồ bằng mô tả.
+Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các vùng đó.
+'''
     if style_contract and style_contract not in prompt_suffix:
         prompt_suffix += style_contract
     known_issues = input_issues(style_context, original, uploads)
     attempts = min(retries, 2) + 1
+    source_backed_brief = _has_source_backed_brief(original)
+    deferred_research = source_backed_brief
 
     def classify():
         if not style_check:
@@ -718,7 +766,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
         for attempt in range(attempts):
             try:
                 result = validate_input(original, style_check + feedback)
-                issues = known_issues + visual_issues(style_context, original, result.get('visual_requirements'))
+                issues = known_issues + visual_issues(style_context, original, result.get('visual_requirements') or [])
             except ValueError as error:
                 if attempt == attempts - 1:
                     raise
@@ -756,6 +804,9 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
             if known_issues:
                 raise rejection(style_context, known_issues)
             raise
+        if not validation.get('valid') and _can_defer_source_backed_rejection(original, validation):
+            validation = _accept_source_backed_topic(validation)
+            deferred_research = True
         if not validation['valid']:
             reason = validation['reason'].strip() or 'Không xác định được chủ đề hay mục đích.'
             raise InputRejectedError(f'Nội dung chưa đủ ý nghĩa để phát triển thành kịch bản: {reason}')
@@ -776,10 +827,19 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
     elif kind == 'legacy':
         kind = 'general_script'
     research = {'status': 'not_required', 'sources': []}
-    if kind == 'topic':
+    research_prompt = RESEARCH_PROMPT
+    lookup = kind == 'topic' or (map_style and bool(SOURCE_REFERENCE.search(original)))
+    if map_style and lookup:
+        research_prompt += ('\nVới vùng có đường bao theo phố, tìm phụ lục hoặc văn bản gốc. '
+                            'Trong claims của từng nguồn giữ nguyên chuỗi đầy đủ các tên đường '
+                            'đúng thứ tự bao quanh từng khu vực và dấu phân cách. '
+                            'Không ghép nguồn hoặc suy đoán đường thiếu.\n')
+    if lookup:
         stage('researching')
         with usage_task('research'):
-            research = saved_step('research', [RESEARCH_PROMPT, original], lambda: research_topic(original))
+            research = saved_step(
+                'research', [research_prompt, original, deferred_research],
+                lambda: research_topic(original, allow_incomplete=deferred_research, prompt=research_prompt))
 
     production_notes = document_footer(original)
     source_text = visual
@@ -792,7 +852,7 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                           'để Python kiểm tra. Nếu đủ và có cách dựng, trả kịch bản trong cùng JSON.\n'
                         + ('Python đã phát hiện lỗi tệp hoặc Kit. Chỉ trả visual_requirements.\n' if known_issues else ''))
     prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix + single_check, voiceover=voiceover,
-                         research=research if kind == 'topic' else None, single_call=single_call)
+                         research=research if lookup else None, single_call=single_call)
     stage('generating')
     errors = []
     draft, repair_prompt, repair_locations = None, None, []
@@ -819,6 +879,13 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                     if issues:
                         raise rejection(style_context, issues)
                 if isinstance(reply.get('rejection_reason'), str) and reply['rejection_reason'].strip():
+                    if source_backed_brief:
+                        errors = [
+                            'Brief đã xác định chủ đề và có nguồn tham khảo. Hãy tạo bản nháp '
+                            'với cảnh báo hoặc nhãn minh họa cho dữ kiện chưa được xác nhận, '
+                            'không trả rejection_reason chỉ vì thiếu số liệu bổ sung.'
+                        ]
+                        continue
                     raise InputRejectedError(reply['rejection_reason'])
                 draft = reply
             script = copy.deepcopy(draft)
@@ -851,6 +918,11 @@ def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prom
                 complete_pose_modes(script, style_context)
                 errors = screenplay_issues(script, style_context)
                 errors.extend(speech_plan_issues(script['phases'], requirements))
+            if not errors and map_style:
+                from map_scene import validate_map_script
+                errors.extend(validate_map_script(
+                    script, style_context, original=original, cache=map_cache,
+                    require_sourced='chính thức' in original.casefold()))
             if not errors:
                 return script
             if not attempted_patch:

@@ -16,7 +16,7 @@ from png_assets import image_specs, normalize_assets
 from render_style import load_render_style, script_planning_rules
 from style_capabilities import (
     capabilities, complete_pose_modes, input_issues, motion_profiles, screenplay_issues,
-    StyleCapabilities, visual_issues,
+    StyleCapabilities, speech_plan_issues, visual_issues,
 )
 
 
@@ -30,6 +30,35 @@ def requirement(subject, group, source, **options):
 
 
 class StyleCapabilitiesTests(unittest.TestCase):
+    def test_visual_requirement_treats_literal_skip_mode_as_default(self):
+        ctx = load_render_style('animated-map-infographics-2d')
+        self.assertEqual(visual_issues(ctx, 'Vẽ bản đồ.', [
+            requirement('scene', 'graphics', 'Vẽ bản đồ.', mode='bỏ qua'),
+        ]), [])
+
+    def test_map_visual_requirements_accept_multiple_groups(self):
+        ctx = load_render_style('animated-map-infographics-2d')
+        text = 'Vẽ bản đồ có đường bay chuyển động.'
+        pair = ['graphics', 'continuous']
+        interaction = ['interaction', 'continuous']
+        groups = [pair, pair, 'graphics', ['graphics', *interaction], pair, interaction, pair]
+        rows = [requirement('scene', group, text) for group in groups]
+        self.assertEqual(visual_issues(ctx, text, rows), [])
+        self.assertEqual(visual_issues(ctx, text, [
+            requirement('scene', pair, text, mode='loop')]), [])
+        issues = visual_issues(ctx, text, [requirement('scene', ['graphics', 'body'], text)])
+        self.assertIn('chuyển động cơ thể', issues[0])
+        for group in ([], ['graphics', 'unknown'], ['graphics', 1]):
+            with self.subTest(group=group), self.assertRaises(ValueError):
+                visual_issues(ctx, text, [requirement('scene', group, text)])
+
+    def test_grouped_mouth_requirement_still_checks_speech(self):
+        ctx = load_render_style('character-cartoon')
+        text = 'Nhân vật nói và mỉm cười.'
+        rows = [requirement('character', ['expression', 'mouth'], text, mode='narration')]
+        self.assertEqual(visual_issues(ctx, text, rows), [])
+        self.assertIn('cue speech', speech_plan_issues([], rows)[0])
+
     def test_builtin_matrix(self):
         policies = {
             'character-cartoon': ('image', 'image', 'image_and_code', True, True),

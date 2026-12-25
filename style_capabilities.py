@@ -204,12 +204,39 @@ def normalized_quote(text):
     return ' '.join(unicodedata.normalize('NFC', text).split()).casefold()
 
 
+def _expand_visual_groups(value):
+    if not isinstance(value, list):
+        return value
+    rows = []
+    for item in value:
+        if not isinstance(item, dict):
+            rows.append(item)
+            continue
+        # Some models return the prompt's literal "bỏ qua" for an omitted mode.
+        mode = item.get('mode', 'default')
+        if str(mode).strip().casefold() in {'bỏ qua', 'bo qua', 'skip', 'none', ''}:
+            mode = 'default'
+        groups = item.get('group')
+        if not isinstance(groups, list):
+            rows.append({**item, 'mode': mode})
+            continue
+        if not groups or not all(isinstance(group, str) for group in groups):
+            raise ValueError('group trong visual_requirements phải gồm ít nhất một tên nhóm hợp lệ.')
+        groups = [group.strip() for group in groups]
+        # Apply a specific mode only to its group. Keep unmatched modes for validation.
+        matched = any(mode in MODES.get(group, {}) for group in groups)
+        for group in groups:
+            group_mode = 'default' if matched and mode not in MODES.get(group, {}) else mode
+            rows.append({**item, 'group': group, 'mode': group_mode})
+    return rows
+
+
 def visual_issues(context, text, value):
     from script_analysis import split_visual_source
     rules = capabilities(context)
     if rules is None:
         return []
-    requirements = VISUAL_REQUIREMENTS.validate_python(value)
+    requirements = VISUAL_REQUIREMENTS.validate_python(_expand_visual_groups(value))
     original = normalized_quote(text)
     visual, voice = map(normalized_quote, split_visual_source(text))
     profiles = motion_profiles(rules)
@@ -247,11 +274,13 @@ def input_rules(context, *, include_summary=True):
             + (motion_summary(rules) if include_summary else '')
             + 'Thêm visual_requirements vào JSON, trả [] nếu không có yêu cầu hình ảnh bắt buộc. '
               'Mỗi mục gồm subject (kit|character|scene), group, source (trích nguyên văn yêu cầu hiện tại), '
-              'mode (mặc định bỏ qua), method (png|code, chỉ khi người dùng bắt buộc kỹ thuật tạo chuyển động).\n'
+              'mode (bỏ trường này nếu không có mức kỹ thuật, hoặc dùng đúng giá trị default), '
+              'method (png|code, chỉ khi người dùng bắt buộc kỹ thuật tạo chuyển động).\n'
             + groups + '. Mức kỹ thuật: ' + modes + '.\n'
               'Xét chủ thể phải hiện diện trong cảnh, kể cả nhân vật tĩnh (pose), bỏ qua người chỉ được nhắc trong lời đọc. '
               'kit là nhân vật Kit, character là nhân vật khác, scene là vật thể hoặc đồ họa. '
-              'Ghi cả yêu cầu được hỗ trợ. Một chuyển động có thể cần nhiều nhóm. Gộp các mục cùng ràng buộc. '
+              'Ghi cả yêu cầu được hỗ trợ. group là một chuỗi duy nhất. Nếu cần nhiều nhóm, '
+              'tạo một mục riêng cho từng nhóm với cùng source và mode phù hợp với nhóm đó. '
               'Dùng mouth/narration cho khẩu hình người nói hiện hình theo lời thoại, mouth/phoneme khi cần đúng hình miệng theo âm. '
               'Tư thế hoặc chuyển động mới có thể dùng ảnh sinh từ Kit. Việc chưa có ảnh không quyết định phạm vi. '
               'Python quyết định phạm vi, kể cả @Kit và tệp đính kèm. valid và rejection_reason chỉ đánh giá dữ kiện nguồn. '
@@ -261,7 +290,7 @@ def input_rules(context, *, include_summary=True):
 
 def visual_plan_schema(schema, enabled):
     if enabled:
-        schema['properties']['visual_requirements'] = {'type': 'array', 'items': {'type': 'object'}}
+        schema['properties']['visual_requirements'] = {'type': 'array', 'items': VisualRequirement.model_json_schema()}
         schema.setdefault('required', []).append('visual_requirements')
     return schema
 
@@ -379,7 +408,7 @@ def screenplay_issues(script, context):
 
 
 def speech_plan_issues(phases, requirements):
-    sources = [normalized_quote(row['source']) for row in requirements or ()
+    sources = [normalized_quote(row['source']) for row in _expand_visual_groups(requirements or [])
                if row['group'] == 'mouth' and row.get('mode') == 'narration']
     if not sources:
         return []
