@@ -63,7 +63,7 @@ export default function CharacterKitLibrary({ characters, loading, failed, rende
     <div id={contentId} className={s.content} hidden={collapsed}>
     <label className={s.search}>
       <Search size={17} aria-hidden="true" />
-      <input type="search" aria-label="Tìm kit nhân vật" placeholder="Tìm tên kit, hành động, cảm xúc…"
+      <input type="search" aria-label="Tìm kit nhân vật" placeholder="Tìm tên nhân vật hoặc kết quả…"
         value={query} onChange={event => setQuery(event.target.value)} />
     </label>
     <div className={s.characters} role="group" aria-label="Lọc theo nhân vật">
