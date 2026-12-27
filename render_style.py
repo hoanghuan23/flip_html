@@ -47,9 +47,17 @@ def script_planning_rules(style_id):
                         'Keep source data, speech and character-kit identity. Rendering methods and '
                         'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
     cartoon_design = (COMPOSITION_RULES if context.get('visual_design_rules') else '')
+    voices = preset.get('character_voices', {})
+    speech_rules = ('\nCHARACTER VOICES (VieNeu):\n' + json.dumps(voices, ensure_ascii=False)
+                    + '\nFor a phase spoken by one character, set phase.speaker to the exact character name '
+                      'or asset ID. Do not infer the speaker from the cast or who appears first. '
+                      'For multiple speakers in one phase, put each turn on its own voiceover line '
+                      'with a canonical speaker prefix, e.g. An: ... then Bình: ... . '
+                      'Keep authored scene boundaries and source speech. Speaker prefixes select voices '
+                      'and are not spoken. Unattributed narration uses the default narrator voice.\n') if voices else ''
     return (context.get('planning_rules', '') + style_defaults + rules + MOTION_RULES
             + cartoon_design + context.get('visual_planning_rules', '') + context.get('character_motion_rules', '')
-            + contract(context, include_summary=True))
+            + contract(context, include_summary=True) + speech_rules)
 
 
 def load_render_style(style_id):

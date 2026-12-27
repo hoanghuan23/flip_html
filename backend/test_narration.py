@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-from backend.narration import get_tts, prepare_narration, probe_audio, retime_visuals, synthesize, tts_config
+from backend.narration import (character_voices, get_tts, phase_voice, prepare_narration, probe_audio,
+                               retime_visuals, synthesize, tts_config)
 from backend.test_scripts import screenplay
 from generate_audio import generate_audio, main
 
@@ -82,6 +83,103 @@ class NarrationTests(unittest.TestCase):
         with patch('backend.narration.version', side_effect=PackageNotFoundError):
             with self.assertRaisesRegex(ValueError, 'pip install'):
                 tts_config()
+
+    def story(self):
+        from render_style import load_render_style
+        script = screenplay()
+        script['character_voices'] = load_render_style('storytelling-cartoon-2d')['preset']['character_voices']
+        script['assets'].extend([
+            {'id': 'AN', 'category': 'character', 'name': 'An'},
+            {'id': 'BINH', 'category': 'character', 'name': 'Bình'},
+        ])
+        return script
+
+    def test_character_voices_override_default_and_use_separate_audio_caches(self):
+        script = self.story()
+        phase = script['phases'][0]
+        phase.update(voiceover='Xin chào.', speaker='AN')
+        other = copy.deepcopy(phase)
+        other.update(id=2, speaker='@Bình')
+        narrator = copy.deepcopy(phase)
+        narrator.update(id=3, speaker='narrator')
+        script['phases'].extend([other, narrator])
+        output = self.root / 'output'
+        with self.engine() as factory, patch.dict('os.environ', {'VIENEU_VOICE': 'Minh Quân'}):
+            prepare_narration(script, output, self.root / 'cache')
+            self.assertEqual([call.kwargs['voice'] for call in factory.return_value.infer.call_args_list],
+                             ['Hải Đăng', 'Ngọc Huyền', 'Minh Quân'])
+            prepare_narration(script, output, self.root / 'cache')
+            self.assertEqual(factory.return_value.infer.call_count, 3)
+        self.assertEqual(len({p['audio']['src'] for p in script['phases']}), 3)
+        for p, voice in zip(script['phases'], ('Hải Đăng', 'Ngọc Huyền', 'Minh Quân')):
+            metadata = json.loads((output / p['audio']['alignment']).read_text(encoding='utf-8'))
+            self.assertEqual(metadata['voice'], voice)
+
+    def test_character_voice_follows_speaking_cue_and_png_speaker(self):
+        script = self.story()
+        voices = character_voices(script)
+        phase = script['phases'][0]
+        phase['character_media'] = [{'assetId': 'AN'}, {'assetId': 'BINH', 'speech': 'narration'}]
+        self.assertEqual(phase_voice(phase, voices), 'Ngọc Huyền')
+        phase['character_media'][0]['speech'] = 'narration'
+        self.assertIsNone(phase_voice(phase, voices))
+        phase.update(character_media=[], png_speaker='BINH')
+        self.assertEqual(phase_voice(phase, voices), 'Ngọc Huyền')
+
+    def test_illustration_cues_keep_the_character_voice(self):
+        script = self.story()
+        phase = script['phases'][0]
+        phase.update(speaker='Bình', voiceover='Xin chào. Nhìn bức ảnh này.',
+                     illustration_events=[{'operation': 'show', 'cue': 'Nhìn bức ảnh này.', 'time': 0}])
+        output = self.root / 'output'
+        with self.engine() as factory:
+            prepare_narration(script, output, self.root / 'cache')
+        calls = factory.return_value.infer.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([call.kwargs['voice'] for call in calls], ['Ngọc Huyền', 'Ngọc Huyền'])
+        self.assertAlmostEqual(phase['illustration_events'][0]['time'], 1.71)
+
+    def test_dialogue_changes_voice_inside_a_scene_without_speaking_names(self):
+        script = self.story()
+        phase = script['phases'][0]
+        phase.update(voiceover='An: Xin chào.\nBình: Chào cậu!',
+                     illustration_events=[{'operation': 'show', 'cue': 'Chào cậu!', 'time': 0}])
+        output = self.root / 'output'
+        with self.engine() as factory:
+            prepare_narration(script, output, self.root / 'cache')
+            calls = factory.return_value.infer.call_args_list
+            self.assertEqual([(call.kwargs['text'].strip(), call.kwargs['voice']) for call in calls],
+                             [('Xin chào.', 'Hải Đăng'), ('Chào cậu!', 'Ngọc Huyền')])
+            self.assertEqual(phase['voiceover'], 'An: Xin chào.\nBình: Chào cậu!')
+            self.assertAlmostEqual(phase['illustration_events'][0]['time'], 1.71)
+            self.assertAlmostEqual(probe_audio(output / phase['audio']['src']), 3.42)
+            metadata = json.loads((output / phase['audio']['alignment']).read_text(encoding='utf-8'))
+            self.assertEqual([segment['voice'] for segment in metadata['segments']], ['Hải Đăng', 'Ngọc Huyền'])
+            original_audio = phase['audio']['src']
+            script['character_voices']['Bình'] = 'Minh Quân'
+            prepare_narration(script, output, self.root / 'cache')
+            self.assertNotEqual(phase['audio']['src'], original_audio)
+            factory.return_value.infer.assert_called_with(text='Chào cậu!', voice='Minh Quân')
+
+    def test_story_planner_receives_character_voice_assignment(self):
+        from render_style import load_render_style, script_planning_rules
+        prompt = script_planning_rules(load_render_style('storytelling-cartoon-2d'))
+        self.assertIn('"An": "Hải Đăng"', prompt)
+        self.assertIn('"Bình": "Ngọc Huyền"', prompt)
+        self.assertIn('phase.speaker', prompt)
+
+    def test_editing_the_speaker_discards_previous_voice_audio(self):
+        from backend.animation_edit_worker import Plan, prepare_candidate
+        script = self.story()
+        phase = script['phases'][0]
+        phase.update(voiceover='Xin chào.', speaker='An', audio={'src': 'old.wav'})
+        plan = Plan.model_validate({'intent': 'edit', 'message': 'Bình nói câu này.',
+                                    'phases': [{'id': 1, 'instruction': 'Đổi người nói sang Bình.',
+                                                'fields': {'speaker': 'Bình'}}]})
+        candidate, _ = prepare_candidate(script, plan, set(), {})
+        self.assertNotIn('audio', candidate['phases'][0])
+        self.assertEqual(candidate['phases'][0]['voiceover'], 'Xin chào.')
+        self.assertEqual(script['phases'][0]['audio'], {'src': 'old.wav'})
 
     def test_tts_errors_do_not_publish_broken_audio_or_metadata(self):
         with self.engine() as factory:

@@ -41,20 +41,20 @@ def run_script(directory):
             raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
         prompt_suffix = script_planning_rules(context)
         from character_media import bind_script, script_prompt, validate_motion_cues
-        style_id = context['id'] if context and kit_enabled(context) else None
+        use_kits = context is not None and kit_enabled(context)
         import whiteboard
         host = whiteboard.presenter() if whiteboard.enabled(context) else None
         lesson = whiteboard.lesson_text(content, context)
-        if style_id:
-            prompt_suffix += script_prompt(lesson, style_id)
+        if use_kits:
+            prompt_suffix += script_prompt(lesson, context)
 
         def validate_script(script):
             errors = validate_for_ui(script)
             if errors:
                 return errors
-            if style_id:
+            if use_kits:
                 try:
-                    bind_script(script, lesson, style_id, strict=True)
+                    bind_script(script, lesson, context, strict=True)
                     if host:
                         whiteboard.validate_plan(script, host)
                     validate_motion_cues(script)
@@ -86,6 +86,8 @@ def run_script(directory):
             style_context=context, uploads=references, map_cache=directory / 'maps',
             whiteboard_presenter=host is not None,
         )
+        if voices := (context or {}).get('preset', {}).get('character_voices'):
+            script['character_voices'] = dict(voices)
         attach_events(script, parse_detailed(content), references, content=content)
         if host:
             whiteboard.apply_stage(script, host=host)

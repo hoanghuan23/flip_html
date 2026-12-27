@@ -384,6 +384,11 @@ class StyleStudioManager(ScriptJobManager):
             if request.capabilities is not None:
                 design['capabilities'] = request.capabilities.model_dump()
             context = make_context(design, source_id, revision)
+            if entry:
+                previous = json.loads((style_directory(entry) / 'style.json').read_text(encoding='utf-8'))
+                for field in ('default_character_kits', 'character_voices'):
+                    if field in previous:
+                        context['preset'][field] = previous[field]
             from style_capabilities import capabilities
             capabilities({**context, 'render_engine': (entry or {}).get('render_engine', 'motion-canvas')})
             if (output / 'preview.check.json').is_file():

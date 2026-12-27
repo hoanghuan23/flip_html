@@ -105,6 +105,14 @@ AGENT_DATABASE_URL=postgresql://user:password@host:5432/agent_gen_video_animatio
 Style được đăng ký trong [`config/style_config.json`](config/style_config.json).
 Mỗi style cần có `SKILL.md` và `style.json` trong thư mục style tương ứng.
 
+Style **Storytelling Cartoon - 2D** gán giọng VieNeu theo nhân vật trong
+`style.json`: An dùng **Hải Đăng**, Bình dùng **Ngọc Huyền**. Style tự dùng kit
+đã gắn ID khi An hoặc Bình xuất hiện trong kịch bản. Gõ `@tên` để gọi thêm
+nhân vật trong thư viện. Kịch bản JSON dùng
+`speaker` ở từng phase (tên nhân vật hoặc ID asset). Nếu có nhiều người nói trong
+một cảnh, viết mỗi lượt thoại trên một dòng: `An: ...`, `Bình: ...`; tên người nói
+không được đọc thành tiếng. Lời dẫn không gán nhân vật dùng `VIENEU_VOICE`.
+
 ## API cho giao diện riêng
 
 API đầy đủ có tại `/docs` và `/openapi.json` khi backend đang chạy.

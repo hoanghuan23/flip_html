@@ -723,6 +723,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
             raise ValueError('Thiếu Motion Canvas. Chạy npm ci trong skills/render-engine/motion-canvas/toolchain/.')
     if not plan_only and any(phase.get('voiceover') for phase in script['phases']):
         from backend.narration import prepare_narration
+        if voices := context.get('preset', {}).get('character_voices'):
+            script['character_voices'] = dict(voices)
         cache_root = output.parent.parent if output.parent.name == 'previews' else output.parent
         prepare_narration(script, output, cache_root / 'audio_cache', on_progress,
                           **({'sync_graphics': True} if context.get('visual_design_rules') else {}))

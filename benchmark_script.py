@@ -311,7 +311,7 @@ def main(argv=None):
         from style_capabilities import kit_enabled
         context = cartoon_variant(load_render_style(args.style), args.cartoon_variant)
         suffix = script_planning_rules(context)
-        kit_style = args.style if kit_enabled(context) else None
+        kit_style = context if kit_enabled(context) else None
     cache = {}
 
     def saved_step(name, identity, compute):
@@ -328,7 +328,7 @@ def main(argv=None):
             errors = validate_for_ui(script)
             if not errors and kit_style:
                 try:
-                    bind_script(script, content, args.style, strict=True)
+                    bind_script(script, content, kit_style, strict=True)
                     validate_motion_cues(script)
                 except ValueError as error:
                     return [str(error)]

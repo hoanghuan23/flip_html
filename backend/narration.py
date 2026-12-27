@@ -6,9 +6,11 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import wave
 
 
@@ -35,7 +37,7 @@ def probe_audio(path):
         raise ValueError('File thuyết minh không hợp lệ hoặc thiếu ffprobe trên máy chủ.') from error
 
 
-def tts_config():
+def tts_config(voice=None):
     from plant_kurzge import load_env
     load_env()
     try:
@@ -43,7 +45,7 @@ def tts_config():
     except PackageNotFoundError:
         raise ValueError('Chưa cài VieNeu trên máy chủ. Chạy python3 -m pip install -r requirements.txt.') from None
     return {'provider': 'vieneu', 'version': engine_version,
-            'voice': os.getenv('VIENEU_VOICE', '').strip() or 'Hải Đăng', 'format': 'wav'}
+            'voice': voice or os.getenv('VIENEU_VOICE', '').strip() or 'Hải Đăng', 'format': 'wav'}
 
 
 @lru_cache(maxsize=1)
@@ -58,8 +60,8 @@ def get_tts():
         raise ValueError('Không khởi tạo được VieNeu. Hãy kiểm tra model và cấu hình máy chủ.') from error
 
 
-def synthesize(text, cache):
-    config = tts_config()
+def synthesize(text, cache, *, voice=None):
+    config = tts_config(voice)
     identity = {'text': text, **config}
     digest = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     cache.mkdir(parents=True, exist_ok=True)
@@ -114,14 +116,60 @@ def cue_time(alignment, phrase):
     return alignment['character_start_times_seconds'][index] if index >= 0 else None
 
 
-def synthesize_at_cues(text, cues, cache):
+def _speaker_key(value):
+    return unicodedata.normalize('NFC', str(value)).strip().lstrip('@').casefold()
+
+
+def character_voices(script):
+    """Resolve configured character names and their screenplay asset IDs."""
+    voices = {_speaker_key(name): voice for name, voice in script.get('character_voices', {}).items()}
+    for asset in script.get('assets', []):
+        if asset.get('category') == 'character' and (voice := voices.get(_speaker_key(asset.get('name', '')))):
+            voices[_speaker_key(asset['id'])] = voice
+    return voices
+
+
+def phase_voice(phase, voices):
+    speaker = phase.get('speaker')
+    if speaker:
+        return voices.get(_speaker_key(speaker))
+    speakers = {cue['assetId'] for cue in phase.get('character_media', []) if cue.get('speech')}
+    if phase.get('png_speaker'):
+        speakers.add(phase['png_speaker'])
+    return voices.get(_speaker_key(next(iter(speakers)))) if len(speakers) == 1 else None
+
+
+def dialogue_turns(text, voices, default_voice):
+    """Keep offsets in the source text while excluding speaker labels from TTS."""
+    if not voices:
+        return None
+    pattern = re.compile(r'(?m)^[ \t]*@?([^\r\n:：]+)[ \t]*[:：][ \t]*')
+    labels = [(match, voices[_speaker_key(match[1])]) for match in pattern.finditer(text)
+              if _speaker_key(match[1]) in voices]
+    if not labels:
+        return None
+    turns = []
+    if text[:labels[0][0].start()].strip():
+        turns.append((0, labels[0][0].start(), default_voice))
+    for index, (label, voice) in enumerate(labels):
+        end = labels[index + 1][0].start() if index + 1 < len(labels) else len(text)
+        if text[label.end():end].strip():
+            turns.append((label.end(), end, voice))
+    if not turns:
+        raise ValueError('Lời thoại cần có nội dung sau tên nhân vật.')
+    return turns
+
+
+def synthesize_at_cues(text, cues, cache, *, voice=None, turns=None):
     """Synthesize at exact visual cue boundaries; the stitched WAV has exact cue times."""
     positions = {cue: text.index(cue) for cue in cues}
-    boundaries = sorted(set(positions.values()))
-    starts = [0, *(index for index in boundaries if index > 0)]
-    pieces = [text[start:end] for start, end in zip(starts, [*starts[1:], len(text)])]
-    files = [synthesize(piece, cache)[0] for piece in pieces]
-    digest = hashlib.sha256(json.dumps({'text': text, 'starts': starts, 'tts': tts_config()},
+    pieces = []
+    for start, end, selected_voice in turns or [(0, len(text), voice)]:
+        boundaries = [start, *sorted({index for index in positions.values() if start < index < end}), end]
+        pieces.extend((left, text[left:right], selected_voice) for left, right in zip(boundaries, boundaries[1:])
+                      if text[left:right].strip())
+    files = [synthesize(piece, cache, voice=selected_voice)[0] for _, piece, selected_voice in pieces]
+    digest = hashlib.sha256(json.dumps({'text': text, 'pieces': pieces, 'tts': tts_config(voice)},
                                      ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     target = cache / f'{digest}.wav'
     if not target.exists():
@@ -140,13 +188,24 @@ def synthesize_at_cues(text, cues, cache):
         temporary.replace(target)
     elapsed = 0.0
     elapsed_positions = {}
-    for start, source in zip(starts, files):
+    for (start, _, _), source in zip(pieces, files):
         elapsed_positions[start] = elapsed
         with wave.open(str(source), 'rb') as part:
             elapsed += part.getnframes() / part.getframerate()
     duration = probe_audio(target)
+    cue_times = {}
+    for cue, offset in positions.items():
+        # A cue that includes a speaker label starts with the following spoken turn.
+        start = next((start for start, piece, _ in pieces if offset < start + len(piece)), pieces[-1][0])
+        cue_times[cue] = elapsed_positions[start]
     saved = {'duration': duration, 'alignment': None, 'sha256': hashlib.sha256(target.read_bytes()).hexdigest(),
-             'cue_times': {key: elapsed_positions[index] for key,index in positions.items()}, **tts_config()}
+             'cue_times': cue_times, **tts_config(voice)}
+    if turns:
+        saved['segments'] = [{'start': elapsed_positions[start],
+                              'end': elapsed_positions[start] + probe_audio(source),
+                              'voice': tts_config(selected_voice)['voice']}
+                             for (start, _, selected_voice), source in zip(pieces, files)]
+        saved['voice'] = None
     return target, saved
 
 
@@ -214,6 +273,7 @@ def prepare_narration(script, output, cache, on_progress=None, *, sync_graphics=
     # Clean the text before the TTS cache key and the measured timeline are built.
     separate_voiceover_requirements(script, repair_timing=True)
     phases = script['phases']
+    voices = character_voices(script)
     if sync_graphics:
         from scene_design import phase_layers
         categories = {asset['id']: asset['category'] for asset in script['assets']}
@@ -229,8 +289,10 @@ def prepare_narration(script, output, cache, on_progress=None, *, sync_graphics=
                        for aid in layer['asset_ids'] if categories[aid] != 'character'}
             cues.extend(_graphic_cues(phase, targets))
         with usage_stage('narration'), phase_usage(phase['id']):
-            audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache) if cues else
-                            synthesize(phase['voiceover'], cache))
+            voice = phase_voice(phase, voices)
+            turns = dialogue_turns(phase['voiceover'], voices, voice)
+            audio, saved = (synthesize_at_cues(phase['voiceover'], cues, cache, voice=voice, turns=turns)
+                            if cues or turns else synthesize(phase['voiceover'], cache, voice=voice))
         smile_tail = SMILE_TAIL if any(cue.get('speech') == 'narration_then_smile'
                                        for cue in phase.get('character_media', [])) else 0
         duration = math.ceil(max(saved['duration'] + smile_tail, reading_seconds(phase),

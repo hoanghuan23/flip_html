@@ -73,6 +73,10 @@ def catalog(style_id, templates=None):
     return character_catalog(library_root(templates))
 
 
+def default_character_kits(style):
+    return style.get('preset', {}).get('default_character_kits', {}) if isinstance(style, dict) else {}
+
+
 def mentions(text, style_id, templates=None):
     from script_analysis import ILLUSTRATION_MENTION, split_visual_source
 
@@ -81,7 +85,8 @@ def mentions(text, style_id, templates=None):
     if '@' not in text:
         return {}
     found = {}
-    rows = catalog(style_id, templates)
+    defaults = {plain(name): kit_id for name, kit_id in default_character_kits(style_id).items()}
+    rows = catalog(style_id['id'] if isinstance(style_id, dict) else style_id, templates)
     # Match complete library names before single-token handles, so spaces in a
     # name are not mistaken for the start of the surrounding screenplay prose.
     names = sorted({unicodedata.normalize('NFC', row['name']).strip() for row in rows},
@@ -93,7 +98,11 @@ def mentions(text, style_id, templates=None):
                          + r')(?![\w\u0300-\u036f-])', re.I)
     for match in pattern.finditer(unicodedata.normalize('NFC', text)):
         handle = plain(match[1])
-        choices = [row for row in rows if plain(row['name']) == handle]
+        pinned = defaults.get(handle)
+        if pinned:
+            choices = [row for row in rows if row['id'] == pinned]
+        else:
+            choices = [row for row in rows if plain(row['name']) == handle]
         if not choices:
             raise ValueError(f'Không tìm thấy nhân vật @{match[1]} trong thư viện nhân vật dùng chung.')
         if len(choices) > 1:
@@ -123,10 +132,18 @@ after the line. Keep authored expression changes in the pose or motion cues.
 
 def script_prompt(text, style_id, templates=None):
     found = mentions(text, style_id, templates)
-    if not found:
+    defaults = default_character_kits(style_id)
+    if not found and not defaults:
         return ''
-    return ('\nCHARACTER KIT MEDIA CONTRACT: @names below are exact characters from the '
-            'shared character library. Use each named character as ONE character asset. '
+    cast_rules = ''
+    if defaults:
+        cast_rules = ('\nDEFAULT CAST (character name → kit_id): ' + json.dumps(defaults, ensure_ascii=False)
+                      + '\nUse the pinned kit whenever one of these characters appears, including ordinary names '
+                        'without @. Keep the exact name in asset.name and each character on a separate layer. '
+                        'Include only characters who actually appear in each phase. A character mentioned '
+                        'in speech alone does not need a visual asset.\n')
+    return ('\nCHARACTER KIT MEDIA CONTRACT: explicit @names and the default cast below refer to '
+            'exact characters from the shared character library. Represent each visible kit character as ONE asset. '
             'Set assets[].kit_id to its exact id, render_mode="png", animation_mode="kit_media". '
             'Use the canonical name as asset.name and reference each matched asset in its cues. '
             'For EACH visible phase provide character_media entries with assetId, kind '
@@ -160,27 +177,51 @@ def script_prompt(text, style_id, templates=None):
             'keep identical contact and hand assignments across holds.\nMATCHED CHARACTERS:\n'
             + json.dumps({name: {'kit_id': row['id'], 'name': row['name'],
                                  'description': row.get('description', '')}
-                          for name, row in found.items()}, ensure_ascii=False))
+                          for name, row in found.items()}, ensure_ascii=False) + cast_rules)
 
 
 def bind_script(script, text, style_id, templates=None, *, add_missing=False, strict=False, presenter_id=None):
     found = mentions(text, style_id, templates)
+    defaults = default_character_kits(style_id)
+    used_defaults = set()
+    if defaults:
+        by_name = {plain(name): name for name in defaults}
+        by_id = {kit_id: name for name, kit_id in defaults.items()}
+        default_assets = []
+        for asset in script['assets']:
+            if asset.get('category') != 'character':
+                continue
+            name = (by_name.get(plain(asset.get('name', ''))) or by_name.get(plain(asset['id']))
+                    or by_id.get(asset.get('kit_id')))
+            if name:
+                default_assets.append((name, asset))
+        if default_assets:
+            rows = {row['id']: row for row in catalog(style_id['id'], templates)}
+            for name, asset in default_assets:
+                kit_id = defaults[name]
+                if kit_id not in rows:
+                    raise ValueError(f'Kit mặc định của {name} không có trong thư viện nhân vật.')
+                if kit_id in used_defaults:
+                    raise ValueError(f'Chỉ dùng một asset nhân vật cho kit mặc định của {name}.')
+                used_defaults.add(kit_id)
+                asset.update(name=name, kit_id=kit_id, render_mode='png', animation_mode='kit_media')
     if presenter_id:
         host = next((a for a in script['assets'] if a['id'] == presenter_id), None)
         if not host:
             raise ValueError('Mỗi cảnh Character Cartoon cần Xeko thuyết trình.')
         found['xeko'] = {'id': host['kit_id'], 'name': host['name']}
-    if not found:
+    if not found and not used_defaults:
         if strict and any(asset.get('animation_mode') == 'kit_media' for asset in script.get('assets', [])):
             raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
         return script
     for asset in script.get('assets', []):
+        if asset.get('kit_id') in used_defaults:
+            continue
         name = plain(asset.get('name', ''))
         aid = plain(asset.get('id', ''))
         row = found.get(name) or found.get(aid)
         if row:
             asset.update(kit_id=row['id'], render_mode='png', animation_mode='kit_media')
-    bound = {asset['id'] for asset in script['assets'] if asset.get('kit_id')}
     if add_missing:
         for handle, row in found.items():
             if row['id'] not in {asset.get('kit_id') for asset in script['assets']}:
@@ -191,7 +232,6 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
                                          'description': row.get('description', row['name']),
                                          'kit_id': row['id'], 'render_mode': 'png',
                                          'animation_mode': 'kit_media'})
-                bound.add(aid)
     linked = {asset.get('kit_id') for asset in script['assets']}
     missing = [row for row in found.values() if row['id'] not in linked]
     if missing:
@@ -199,17 +239,18 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
         raise ValueError(f'Kịch bản AI chưa liên kết {names} với kit trong thư viện. '
                          'Cần khai báo asset với kit_id đúng trong MATCHED CHARACTERS '
                          'và character_media tham chiếu asset đó.')
-    if strict and any(asset.get('animation_mode') == 'kit_media' and asset.get('kit_id') not in
-                      {row['id'] for row in found.values()} for asset in script['assets']):
+    allowed = used_defaults | {row['id'] for row in found.values()}
+    if strict and any(asset.get('animation_mode') == 'kit_media' and asset.get('kit_id') not in allowed
+                      for asset in script['assets']):
         raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
     validate_cues(script, require_layers=strict)
     if strict:
         # Return ambiguous handoffs to the script planner before any artwork is billed.
         from character_composition import embedded_plan, separate_scene_assets
         embedded_plan(separate_scene_assets(script))
-    requested = {asset['id'] for asset in script['assets'] if asset.get('kit_id') in {row['id'] for row in found.values()}}
+    requested = {asset['id'] for asset in script['assets'] if asset.get('kit_id') in allowed}
     if requested - {cue['assetId'] for phase in script['phases'] for cue in phase.get('character_media', [])}:
-        raise ValueError('Kịch bản chưa mô tả tư thế/hành động cho nhân vật @.')
+        raise ValueError('Kịch bản chưa mô tả tư thế/hành động cho nhân vật dùng kit.')
     return script
 
 

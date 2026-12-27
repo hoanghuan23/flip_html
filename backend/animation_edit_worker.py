@@ -65,7 +65,7 @@ class Plan(BaseModel):
 ASSET_FIELDS = {'name', 'category', 'description', 'render_mode', 'image_size', 'kit_id', 'animation_mode'}
 PHASE_FIELDS = {'name', 'description', 'narration', 'voiceover', 'caption', 'initial_state', 'final_state',
                 'camera', 'scene_design', 'actions', 'annotations', 'character_media', 'duration', 'background_image',
-                'illustration_events', 'png_speaker', 'whiteboard'}
+                'illustration_events', 'png_speaker', 'speaker', 'whiteboard'}
 PLAN_RULES = '''Edit an entire existing animation from the Vietnamese request. Return JSON matching the schema.
 Use intent clarify with one Vietnamese question when the target is ambiguous. Otherwise describe the changes in Vietnamese.
 Each phases entry carries an instruction for its scene source and only changed screenplay fields. Include every direct and indirect
@@ -101,8 +101,11 @@ def data_url(path):
 
 def prepare_candidate(original, plan, attachment_ids, context):
     import whiteboard
+    from .narration import character_voices, phase_voice
 
     candidate = copy.deepcopy(original)
+    if voices := context.get('preset', {}).get('character_voices'):
+        candidate['character_voices'] = dict(voices)
     assets = {asset['id']: asset for asset in candidate['assets']}
     by_id = {phase['id']: phase for phase in candidate['phases']}
     phase_edits = {row.id: row for row in plan.phases}
@@ -151,6 +154,10 @@ def prepare_candidate(original, plan, attachment_ids, context):
             phase.pop('audio', None)
         if any(check.time is not None and check.time > phase['duration'] for check in row.textChecks):
             raise ValueError(f'Thời điểm kiểm tra chữ nằm ngoài đoạn {row.id}.')
+    old_voices, new_voices = character_voices(original), character_voices(candidate)
+    for old, phase in zip(original['phases'], candidate['phases']):
+        if phase_voice(old, old_voices) != phase_voice(phase, new_voices):
+            phase.pop('audio', None)
     if whiteboard.active(original['phases'][0]):
         whiteboard.restore_host(candidate, original)
         if plan.phases:
@@ -436,7 +443,9 @@ def execute(directory, emit, request=None):
         if any(p.get('voiceover') and not p.get('audio') for p in script['phases']):
             emit(stage='narration')
             prepare_narration({'phases': [p for p in script['phases'] if p.get('voiceover') and not p.get('audio')],
-                               'assets': script['assets']}, output, storage / 'audio_cache',
+                               'assets': script['assets'],
+                               'character_voices': script.get('character_voices', {})},
+                              output, storage / 'audio_cache',
                               **({'sync_graphics': True} if context.get('visual_design_rules') else {}))
             script['total_duration'] = math.fsum(p['duration'] for p in script['phases'])
         emit(stage='images')

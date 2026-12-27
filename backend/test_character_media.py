@@ -230,6 +230,26 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertIn('character_media', script_prompt('@xeko chạy sang phải', self.style,
                                                       self.root / 'templates'))
 
+    def test_style_cast_pins_the_visible_character_without_a_mention(self):
+        context = {'id': 'storytelling-cartoon-2d', 'preset': {
+            'default_character_kits': {'An': self.kit, 'Bình': 'd' * 32}}}
+        templates = self.root / 'templates'
+        (self.public.parent.parent / 'index.json').write_text(json.dumps({'characters': [
+            {'id': 'e' * 32, 'name': 'An'}, {'id': self.kit, 'name': 'An bản mẫu'},
+        ]}), encoding='utf-8')
+        script = self.script('pose', 'An đứng mỉm cười.')
+        script['assets'][0].update(name='An', kit_id='e' * 32, render_mode='code')
+        script['phases'][0]['voiceover'] = 'Bình sẽ đến sau.'
+        text = 'An đứng bên cửa.\nLời thoại: Bình sẽ đến sau.'
+        self.assertIn(self.kit, script_prompt(text, context, templates))
+        bind_script(script, text, context, templates, strict=True)
+        self.assertEqual([(row['name'], row['kit_id'], row['render_mode']) for row in script['assets']],
+                         [('An', self.kit, 'png')])
+        self.assertEqual(mentions('@An đứng bên cửa.', context, templates)['an']['id'], self.kit)
+        script['assets'][0]['name'] = 'Bình'
+        with self.assertRaisesRegex(ValueError, 'Kit mặc định của Bình'):
+            bind_script(script, 'Bình đứng bên cửa.', context, templates, strict=True)
+
     def test_mentions_and_media_can_reuse_a_kit_from_another_style(self):
         self.config['presets']['stand'] = {
             'kind': 'image', 'image': 'source.png', 'description': 'đứng nhìn phải',
