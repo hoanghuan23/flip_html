@@ -1,6 +1,8 @@
 """Append immutable chat presets while allowing the original kit to be rebuilt."""
 import json
 from pathlib import Path
+import re
+import uuid
 
 
 def read_json(path):
@@ -15,6 +17,40 @@ def safe_file(root, relative):
     if not path.is_relative_to(root):
         raise ValueError('Đường dẫn nằm ngoài bộ kit.')
     return path
+
+
+def motion_frame_ids(config):
+    return {frame['presetId'] for motion in config.get('animations', {}).values()
+            for frame in motion.get('frames', []) if 'presetId' in frame}
+
+
+def preset_output_id(kit_id, preset_id):
+    output_id = preset_id.removeprefix('custom_')
+    return output_id if re.fullmatch(r'[a-f0-9]{32}', output_id) else uuid.uuid5(uuid.UUID(kit_id), preset_id).hex
+
+
+def media_entries(config):
+    frame_ids = motion_frame_ids(config)
+    return ([{**preset, 'id': key, 'kind': 'pose'}
+             for key, preset in config.get('presets', {}).items()
+             if preset.get('kind') == 'image' and key != 'master' and key not in frame_ids]
+            + [{**motion, 'id': key, 'kind': 'motion'}
+               for key, motion in config.get('animations', {}).items()])
+
+
+def media_frames(entry):
+    if entry['kind'] == 'pose':
+        return [entry['image']], [100]
+    frames = entry.get('frames', [])
+    return [frame['image'] for frame in frames], [frame.get('durationMs', 100) for frame in frames]
+
+
+def media_files_available(root, entry):
+    try:
+        paths, _ = media_frames(entry)
+        return bool(paths) and all(safe_file(root, relative).is_file() for relative in paths)
+    except (KeyError, ValueError, FileNotFoundError):
+        return False
 
 
 def custom_results(root):

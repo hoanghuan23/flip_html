@@ -1,5 +1,6 @@
 """Shared character jobs using the main application image pipeline."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import copy
 import json
 from pathlib import Path
@@ -15,7 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.character_kit.pipeline import load_source, sha, write_bytes, write_json
 from backend.character_kit.chat import run_chat
 from backend.character_kit import prompts
-from backend.character_kit.catalog import custom_results, safe_file
+from backend.character_kit.catalog import custom_results, motion_frame_ids, preset_output_id, safe_file
+from backend.character_kit.lookup import parse_search, search_library
 from character_library import SHARED_LIBRARY, allocate_character_folder, kit_metadata, kit_path, library_root, migrate_character_storage
 from .jobs import now
 from .character_kit_artwork import artwork_framing, motion_framing
@@ -52,11 +54,6 @@ def allowed_file(relative):
     return bool(re.fullmatch(
         r'previews/[^/.][^/]*\.png|previews/animations/[a-f0-9]{32}/(?:sprites\.png|contact_sheet\.png|animation\.json)',
         relative))
-
-
-def preset_output_id(kit_id, preset_id):
-    output_id = preset_id.removeprefix('custom_')
-    return output_id if re.fullmatch(r'[a-f0-9]{32}', output_id) else uuid.uuid5(uuid.UUID(kit_id), preset_id).hex
 
 
 def published_preview_paths(config):
@@ -283,8 +280,7 @@ class CharacterKitStudio:
         metadata = self.output_metadata(style_id, kit_id)
         character = read_json(public / 'ai.json') or read_json(directory / 'image.json')
         results = {row['presetId']: row for row in custom_results(directory / 'kit')}
-        frame_ids = {frame['presetId'] for animation in config.get('animations', {}).values()
-                     for frame in animation['frames']}
+        frame_ids = motion_frame_ids(config)
         outputs = []
 
         original = directory / 'kit/source.png'
@@ -399,8 +395,7 @@ class CharacterKitStudio:
                       'presets': {}, 'animations': {}}
         metadata = self.output_metadata(style_id, kit_id)
         visible = self.visible_config(kit_id, config, metadata)
-        frame_ids = {frame['presetId'] for animation in visible.get('animations', {}).values()
-                     for frame in animation['frames']}
+        frame_ids = motion_frame_ids(visible)
         has_outputs = any(key != 'master' and key not in frame_ids and preset.get('kind') == 'image'
                           for key, preset in visible['presets'].items()) or bool(visible.get('animations'))
         public_kit = target / 'kit'
@@ -421,7 +416,6 @@ class CharacterKitStudio:
         for animation in visible.get('animations', {}).values():
             animation.pop('gif', None)
         paths = published_preview_paths(visible)
-        write_json(public_kit / 'character_presets.json', visible)
         published_reference = public_kit / 'source.png'
         if reference.is_file() and not metadata.get('original', {}).get('hidden'):
             if reference != published_reference:
@@ -444,6 +438,8 @@ class CharacterKitStudio:
                     if 'composition' in animation:
                         content['composition'] = animation['composition']
                     write_json(path, content)
+        # Readers can resolve every new entry as soon as the manifest revision is visible.
+        write_json(public_kit / 'character_presets.json', visible)
         prune_previews(public_kit, paths)
         outputs = self.output_items(style_id, kit_id)
         latest = next((output for output in reversed(outputs) if output['outputId'] != 'original'), None)
@@ -679,12 +675,14 @@ class CharacterKitStudio:
             text = request.text.strip()
             if not text:
                 raise ValueError('Hãy mô tả tư thế hoặc hành động bạn muốn tạo.')
-            config = read_json(directory / 'kit/character_presets.json', {'presets': {}})
-            if request.basePresetId and request.basePresetId not in config['presets']:
-                raise ValueError('Preset tham chiếu không tồn tại trong nhân vật này.')
+            search = parse_search(text)
+            if search is None and request.basePresetId:
+                config = read_json(directory / 'kit/character_presets.json', {'presets': {}})
+                if request.basePresetId not in config['presets']:
+                    raise ValueError('Preset tham chiếu không tồn tại trong nhân vật này.')
             directory = self.ensure_workspace(style_id, kit_id)
-            image = read_json(directory / 'image.json')
-            self.prepare_source(directory, image)
+            if search is None:
+                self.prepare_source(directory, read_json(directory / 'image.json'))
             turn = uuid.uuid4().hex
             created = now()
             chat = self.get_chat(directory, kit_id)
@@ -757,7 +755,7 @@ class CharacterKitStudio:
             directory = self.directory(style_id, kit_id)
             job = self.get_job(directory, kit_id)
             job.update(status='running', updatedAt=now())
-            self.update_assistant(directory, job, status='running', text='AI đang tạo theo mô tả của bạn…')
+            self.update_assistant(directory, job, status='running', text='AI đang xử lý yêu cầu…')
             self.rebuild_index(style_id)
         def emit(message):
             with self.lock:
@@ -769,14 +767,25 @@ class CharacterKitStudio:
             root = directory / 'kit'
             error = None
             request = read_json(directory / 'chat_requests' / (job['activeTurnId'] + '.json'))
-            if isinstance(self.state, PgState):
-                with capture_calls('character_chat', lambda call: self.state.save_call(job['id'], call)):
-                    if getattr(self.chat_runner, 'uses_worker', False):
-                        result = self.chat_runner(root, request, emit=emit, state=self.state, job_id=job['id'])
-                    else:
-                        result = self.chat_runner(root, request, emit=emit)
-            else:
-                result = self.chat_runner(root, request, emit=emit)
+            database = isinstance(self.state, PgState)
+            with (capture_calls('character_chat', lambda call: self.state.save_call(job['id'], call))
+                  if database else nullcontext()):
+                search = parse_search(request['text'])
+                if search is not None:
+                    from plant_kurzge import request_text
+                    from token_usage import collect_usage, operation_usage, usage_stage
+
+                    emit('Đang tìm trong thư viện nhân vật…')
+                    with (collect_usage(root / '_internal', 'character_chat', lambda **event: None,
+                                        compact=True, forward_to_parent=True),
+                          operation_usage(request['id']), usage_stage('character_plan')):
+                        message = search_library(self.public_directory(kit_id) / 'kit', kit_id, search,
+                                                 request=request_text)
+                    result = {'operation': 'reply', 'message': message}
+                elif database and getattr(self.chat_runner, 'uses_worker', False):
+                    result = self.chat_runner(root, request, emit=emit, state=self.state, job_id=job['id'])
+                else:
+                    result = self.chat_runner(root, request, emit=emit)
             with self.lock:
                 chat = self.get_chat(directory, kit_id)
                 if result['operation'] == 'reply':

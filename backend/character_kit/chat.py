@@ -11,7 +11,7 @@ import unicodedata
 from PIL import Image, ImageDraw
 
 from . import prompts
-from .catalog import custom_results, read_json, restore_custom, safe_file
+from .catalog import read_json, restore_custom, safe_file
 from .models import ChatPlan, Identity, Review, ShotChatPlan
 from .pipeline import (CANVAS, Service, png_bytes, sha, sheet, source_references, write_bytes, write_json)
 
@@ -38,33 +38,37 @@ def prepare_context(root, request, turn, *, reference_only=False):
             animation = read_json(config_path).get('animations', {}).get(motion_id)
             if animation:
                 config['animations'] = {motion_id: animation}
-        context = {'request': request['text'], 'history': [],
-                   'selected_preset_id': None, 'available': []}
+        context = {'request': request['text'], 'history': [], 'selected_preset': None}
         write_json(context_path, context)
         return {**context, 'config': config}
     config = read_json(config_path) if config_path.exists() else {'presets': {}}
-    available = {key: value for key, value in config['presets'].items()
-                 if value.get('kind') == 'image' and value.get('image')
-                 and (root / value['image']).is_file()}
-    names = {row['presetId']: row['name'] for row in custom_results(root)}
+    presets = config['presets']
+
+    def reference(key):
+        preset = presets.get(key, {})
+        if preset.get('kind') == 'image' and preset.get('image') and safe_file(root, preset['image']).is_file():
+            return preset
+        return None
+
     chosen = request.get('basePresetId')
-    if not chosen:
-        previous = [row.get('presetId') for row in request['history'] if row.get('presetId') in available]
-        chosen = previous[-1] if previous else config.get('default_preset')
+    if chosen:
+        preset = reference(chosen)
+        if preset is None:
+            raise ValueError('Preset tham chiếu không còn tồn tại. Hãy chọn lại.')
+    else:
+        previous = (row.get('presetId') for row in reversed(request['history']))
+        chosen, preset = next(((key, item) for key in previous if key and (item := reference(key))), (None, None))
+        if chosen is None:
+            chosen = config.get('default_preset')
+            preset = reference(chosen)
         if reference_only and chosen == 'master':
-            chosen = None
-        if chosen not in available:
-            chosen = None
-    if chosen and chosen not in available:
-        raise ValueError('Preset tham chiếu không còn tồn tại. Hãy chọn lại.')
+            preset = None
+    selected = ({'id': chosen, 'description': preset['description'], 'view': preset.get('view', 'front')}
+                if preset else None)
     context = {'request': request['text'], 'history': request['history'][-16:],
-               'selected_preset_id': chosen,
-               'available': [{'id': key, 'name': names.get(key, key), 'description': value['description'],
-                              'view': value.get('view', 'front')}
-                             for key, value in available.items() if not reference_only or key != 'master'],
-               'config': config}
+               'selected_preset': selected}
     write_json(context_path, context)
-    return context
+    return {**context, 'config': config}
 
 
 def direct_reference_prompt(prompt, references):
@@ -238,12 +242,12 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                                       [root / 'source.png'] if source_only else source_references(root), Identity)
             write_json(root / '_internal/identity.json', identity)
         references = [root / 'source.png'] if reference_only or source_only else [root / 'source.png', root / 'master.png']
-        chosen = context['selected_preset_id']
+        chosen = (context['selected_preset'] or {}).get('id')
         if chosen:
             path = turn / 'selected_reference.png'
             if not path.exists():
                 preset = context['config']['presets'][chosen]
-                write_bytes(path, (root / (preset.get('image') or f'previews/{chosen}.png')).read_bytes())
+                write_bytes(path, safe_file(root, preset['image']).read_bytes())
             references.append(path)
         if request.get('motionReferenceId'):
             motion = context['config'].get('animations', {}).get(request['motionReferenceId'])
@@ -327,7 +331,7 @@ def run_chat(root, request, *, service_factory=Service, emit=print, reference_on
                 planning += '\nAUTHORED MOTION BEATS:\n' + json.dumps(screenplay['motion_plan'], ensure_ascii=False)
         else:
             planning += '\nCONTEXT:\n' + json.dumps({
-                **{key: context[key] for key in ('request', 'history', 'selected_preset_id', 'available')},
+                **{key: context[key] for key in ('request', 'history', 'selected_preset')},
                 'original_view': identity.get('view', 'front')}, ensure_ascii=False)
         plan_path = turn / 'plan.json'
         plan = saved_plan(plan_path) if plan_path.exists() else screenplay_plan(request)

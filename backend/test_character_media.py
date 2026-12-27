@@ -74,6 +74,36 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(cues['p1_0']['frames'], cues['p2_0']['frames'])
         self.assertNotEqual(cues['p2_0']['frames'], cues['p3_0']['frames'])
 
+    def test_cached_cue_skips_catalog_lookup_and_a_new_cue_sees_publication(self):
+        from copy import deepcopy
+        from backend.character_kit.pipeline import write_json
+        from character_media import KitMediaCatalog
+
+        (self.public / 'pose.png').write_bytes(png('green'))
+        media = {'kind': 'image', 'view': 'side_right', 'status': 'review_passed', 'image': 'pose.png'}
+        self.config['presets']['smile'] = {**media, 'description': 'Đứng và cười.'}
+        self.save()
+        script = self.script('pose', 'Đứng nghiêng, mỉm cười.')
+        for phase_id, description in enumerate(('Đứng nghiêng, mỉm cười.', 'Quỳ gối.'), 2):
+            phase = deepcopy(script['phases'][0])
+            phase['id'] = phase_id
+            phase['character_media'][0]['description'] = description
+            script['phases'].append(phase)
+
+        def select(_):
+            self.config['presets']['kneel'] = {**media, 'description': 'Quỳ gối.'}
+            write_json(self.public / 'character_presets.json', self.config)
+            return '{"id": "smile"}'
+
+        with (patch.object(KitMediaCatalog, 'read', autospec=True, side_effect=KitMediaCatalog.read) as reads,
+              patch('character_media._generate') as generate):
+            _, results = prepare_media(script, self.context, self.output, templates=self.root / 'templates',
+                                       request=select)
+        self.assertEqual(reads.call_count, 2)
+        generate.assert_not_called()
+        self.assertEqual([cue['description'] for cue in results['xeko']['cues'].values()],
+                         ['Đứng và cười.', 'Đứng và cười.', 'Quỳ gối.'])
+
     def test_end_frame_reuse_requires_exact_pose_and_continuous_contact(self):
         from copy import deepcopy
         from character_media import motion_hold
@@ -462,6 +492,37 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(_choose(cue, [entry], lambda _: '{"id": "run"}')['id'], 'run')
         entry['description'] = cue['description']
         self.assertEqual(_choose(cue, [entry], lambda _: self.fail('Exact action should reuse'))['id'], 'run')
+
+    def test_ranked_shortlists_skip_missing_files_and_try_only_two_batches(self):
+        cue = {'kind': 'pose', 'view': 'front', 'description': 'Ngồi trên ghế, cầm sách.'}
+        base = {'kind': 'pose', 'view': 'front', 'description': 'Ngồi ghế với quyển sách.',
+                'status': 'review_passed'}
+        rows = [{**base, 'id': f'pose-{i:02}'} for i in range(30)]
+        sent = []
+
+        def choose(prompt):
+            batch = json.loads(prompt.split('\nCANDIDATES: ')[1])
+            sent.append([row['id'] for row in batch])
+            # An ID from another batch must never be accepted.
+            return json.dumps({'id': 'pose-20' if len(sent) == 1 else 'pose-22'})
+
+        usable = lambda row: row['id'] not in {'pose-01', 'pose-02'}
+        self.assertEqual(_choose(cue, rows, choose, usable=usable)['id'], 'pose-22')
+        self.assertEqual([len(batch) for batch in sent], [12, 12])
+        ids = sent[0] + sent[1]
+        self.assertEqual(len(set(ids)), 24)
+        self.assertNotIn('pose-01', ids)
+        self.assertNotIn('pose-02', ids)
+        self.assertIsNone(_choose(cue, rows, lambda _: '{"id": "absent"}'))
+
+    def test_exact_match_is_resolved_before_ranking_large_catalog(self):
+        cue = {'kind': 'pose', 'view': 'front', 'description': 'Ngồi trên ghế, cầm sách.'}
+        base = {**cue, 'status': 'review_passed'}
+        rows = [{**base, 'id': f'other-{i}', 'description': 'Ngồi ghế với quyển sách.'} for i in range(30)]
+        rows.extend([{**base, 'id': 'missing'}, {**base, 'id': 'existing', 'description': '  NGỒI trên ghế, cầm sách. '}])
+        selected = _choose(cue, rows, lambda _: self.fail('Exact match should bypass AI'),
+                           usable=lambda row: row['id'] != 'missing')
+        self.assertEqual(selected['id'], 'existing')
 
     def test_motion_component_frames_are_not_standalone_pose_candidates(self):
         config = {'presets': {'frame': {'kind': 'image'}, 'still': {'kind': 'image'}},

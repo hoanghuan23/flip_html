@@ -217,7 +217,7 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(len(followup['presets']), 2)
         turn = followup['chat'][-1]['turnId']
         context = json.loads((self.path(kit) / f'kit/_internal/chat/{turn}/context.json').read_text())
-        self.assertEqual(context['selected_preset_id'], preset['id'])
+        self.assertEqual(context['selected_preset']['id'], preset['id'])
         image_prompt, references = service.requests['chat_pose']
         self.assertIn('There is no separate MASTER image', image_prompt)
         self.assertEqual([path.name for path in references], ['source.png', 'selected_reference.png'])
@@ -807,6 +807,26 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.client.post(self.url + '/' + kit['id'] + '/resume')
         self.assertEqual(self.wait(kit)['status'], 'review_passed')
         self.assertEqual(len(self.client.get(self.url + '?origin=ai').json()['kits']), 1)
+
+    def test_explicit_preset_search_replies_without_creating_media(self):
+        kit = self.reference()
+        created = self.chat(kit)
+        preset = created['chat'][-1]['presetId']
+        self.manager.chat_runner = lambda *a, **kw: self.fail('A search must not use the image planner')
+
+        def select(prompt):
+            query, candidates = prompt.split('\nREQUEST: ')[1].split('\nCANDIDATES: ')
+            self.assertEqual(json.loads(query), {'description': 'cười mỉm', 'kind': None})
+            self.assertEqual([row['id'] for row in json.loads(candidates)], [preset])
+            return json.dumps({'id': preset})
+
+        with patch('plant_kurzge.request_text', side_effect=select) as lookup:
+            found = self.chat(kit, 'Tìm preset cười mỉm')
+        lookup.assert_called_once()
+        self.assertEqual(found['chat'][-1]['status'], 'succeeded')
+        self.assertIn('Cười mỉm chính diện', found['chat'][-1]['text'])
+        self.assertEqual(len(found['presets']), len(created['presets']))
+        self.assertNotIn('presetId', found['chat'][-1])
 
     def test_original_only_characters_appear_in_picker_without_chat_after_restart(self):
         expected = {}

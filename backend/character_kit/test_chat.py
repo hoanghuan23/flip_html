@@ -38,7 +38,7 @@ class ChatFixtureService(FixtureService):
             context = json.loads(prompt.split('\nCONTEXT:\n')[1]) if '\nCONTEXT:\n' in prompt else {}
             value = self.plan or (new_plan(name='Buồn hơn', description='Buồn hơn, giữ nguyên tư thế.',
                     pose_instruction='Sadder face; keep the pose.')
-                    if context.get('available') else new_plan())
+                    if context.get('selected_preset') else new_plan())
         else:
             value = self.review
         return schema.model_validate(value).model_dump()
@@ -149,13 +149,45 @@ class ChatTests(unittest.TestCase):
                    'basePresetId': first['presetId'],
                    'history': [{'role': 'assistant', 'text': 'Old pose', 'presetId': first['presetId']}]}
         context = prepare_context(self.kit, request, turn, reference_only=True)
-        self.assertEqual(context['available'], [])
         self.assertEqual(context['history'], [])
-        self.assertIsNone(context['selected_preset_id'])
+        self.assertIsNone(context['selected_preset'])
         self.assertEqual(context['config'], {'presets': {}})
         saved = read_json(turn / 'context.json')
         self.assertNotIn('config', saved)
-        self.assertEqual(saved['available'], [])
+        self.assertIsNone(saved['selected_preset'])
+        self.assertNotIn('available', saved)
+
+    def test_large_kit_only_sends_the_selected_frame_metadata(self):
+        from unittest.mock import patch
+
+        result = self.chat(text='Tạo một dáng đang đứng.')
+        config_path = self.kit / 'character_presets.json'
+        config = read_json(config_path)
+        preset_id = result['presetId']
+        for index in range(10_000):
+            config['presets'][f'other_{index}'] = {**result['preset'], 'description': 'Không gửi mô tả này.'}
+        config['animations'] = {'motion': {'frames': [{'presetId': preset_id}]}}
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        turn = self.kit / '_internal/chat' / ('f' * 32)
+        history = [{'role': 'assistant', 'text': 'Kết quả trước đó.', 'presetId': 'missing'},
+                   {'role': 'assistant', 'text': 'Ảnh đang sửa.', 'presetId': preset_id}]
+        request = {'text': 'Cười hơn.', 'history': history}
+        from .catalog import safe_file
+        with patch('backend.character_kit.chat.safe_file', wraps=safe_file) as checks:
+            context = prepare_context(self.kit, request, turn)
+        self.assertEqual(checks.call_count, 1)
+        self.assertEqual(context['selected_preset']['id'], preset_id)
+        saved = read_json(turn / 'context.json')
+        self.assertEqual(saved, {'request': request['text'], 'history': history,
+                                 'selected_preset': context['selected_preset']})
+
+        self.service.plan = new_plan(operation='reply', assistant_message='Đã hiểu yêu cầu.')
+        self.chat(number=2, text=request['text'], basePresetId=preset_id)
+        prompt, references = self.service.requests['chat_plan']
+        sent = json.loads(prompt.split('\nCONTEXT:\n')[1])
+        self.assertEqual(sent['selected_preset'], context['selected_preset'])
+        self.assertNotIn('Không gửi mô tả này.', prompt)
+        self.assertEqual(sum(path.name == 'selected_reference.png' for path in references), 1)
 
     def test_complete_screenplay_pose_skips_planner_but_keeps_semantic_review(self):
         text = 'Đứng nhìn sang trái, mặc áo xanh và mỉm cười.'
