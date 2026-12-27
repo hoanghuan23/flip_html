@@ -218,6 +218,12 @@ def _expand_visual_groups(value):
             mode = 'default'
         groups = item.get('group')
         if not isinstance(groups, list):
+            # Models sometimes copy the group label into mode, for example
+            # group=pose/mode=pose or group=graphics/mode=graphics. Those
+            # groups have no specialized mode, so the intended value is default.
+            if (isinstance(groups, str) and isinstance(mode, str)
+                    and groups.casefold() == mode.casefold() and groups in GROUPS):
+                mode = 'default'
             rows.append({**item, 'mode': mode})
             continue
         if not groups or not all(isinstance(group, str) for group in groups):
@@ -226,7 +232,9 @@ def _expand_visual_groups(value):
         # Apply a specific mode only to its group. Keep unmatched modes for validation.
         matched = any(mode in MODES.get(group, {}) for group in groups)
         for group in groups:
-            group_mode = 'default' if matched and mode not in MODES.get(group, {}) else mode
+            same_label = (isinstance(mode, str) and mode.casefold() == group.casefold()
+                          and group in GROUPS)
+            group_mode = 'default' if same_label or (matched and mode not in MODES.get(group, {})) else mode
             rows.append({**item, 'group': group, 'mode': group_mode})
     return rows
 
@@ -277,6 +285,10 @@ def input_rules(context, *, include_summary=True):
               'mode (bỏ trường này nếu không có mức kỹ thuật, hoặc dùng đúng giá trị default), '
               'method (png|code, chỉ khi người dùng bắt buộc kỹ thuật tạo chuyển động).\n'
             + groups + '. Mức kỹ thuật: ' + modes + '.\n'
+              'group và mode là hai trường khác nhau. Không chép tên group vào mode. Với group=pose, '
+              'group=graphics, group=expression hoặc group=interaction, bỏ mode hoặc dùng mode=default. '
+              'Ví dụ hợp lệ là {"subject":"character","group":"pose","source":"..."} và '
+              '{"subject":"scene","group":"graphics","source":"...","mode":"default"}.\n'
               'Xét chủ thể phải hiện diện trong cảnh, kể cả nhân vật tĩnh (pose), bỏ qua người chỉ được nhắc trong lời đọc. '
               'kit là nhân vật Kit, character là nhân vật khác, scene là vật thể hoặc đồ họa. '
               'Ghi cả yêu cầu được hỗ trợ. group là một chuỗi duy nhất. Nếu cần nhiều nhóm, '

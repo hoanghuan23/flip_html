@@ -24,7 +24,7 @@ Minh họa chibi 2D ấm áp với đường viền nâu mềm, màu pastel sán
   "chuyển_động": "Ưu tiên chuyển động nhỏ, mềm và dễ đọc: chớp mắt, nghiêng đầu, vẫy tay, cử chỉ hội thoại và chuyển trọng tâm.",
   "nhịp": "Nhịp kể chuyện nhẹ nhàng; vào cảnh và ra cảnh bằng chuyển động chậm, tránh giật hoặc rung mạnh.",
   "biểu_cảm": "Thay đổi mắt, lông mày và miệng theo từng ý thoại; giữ mức phóng đại vừa phải.",
-  "camera": "Dùng pan, zoom và parallax nhẹ; không làm biến dạng tỷ lệ chibi hoặc cắt mất bàn tay, bàn chân.",
+  "camera": "Ưu tiên hard cut giữa các cỡ cảnh theo lượt nói, không dùng zoom liên tục nếu không có yêu cầu riêng. Cảnh hội thoại hai người mở bằng medium two-shot. Khi đổi người nói, cắt sang medium close-up, close-up hoặc over-the-shoulder của người đang nói. Với một nhân vật nhìn vào máy và nói, dùng medium shot mở đầu, chuyển sang close-up ở ý nhấn rồi quay lại medium. Khi lời thoại nhắc đến điện thoại, ảnh, vật thể hoặc thông tin minh họa, chèn insert hoặc close-up ngắn rồi quay lại người nói. Giữ tay, chân, đạo cụ và vùng phụ đề trong khung, không làm biến dạng tỷ lệ chibi hoặc cắt mất silhouette.",
   "render": "Có thể kết hợp asset hình ảnh cho nhân vật và đạo cụ với chuyển động code cho camera, hiệu ứng và các chi tiết phụ."
 }
 

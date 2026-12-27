@@ -30,6 +30,35 @@ def requirement(subject, group, source, **options):
 
 
 class StyleCapabilitiesTests(unittest.TestCase):
+    def test_storytelling_style_includes_speaker_camera_grammar_without_affecting_other_styles(self):
+        storytelling = script_planning_rules(load_render_style('storytelling-cartoon-2d'))
+        character = script_planning_rules(load_render_style('character-cartoon'))
+
+        for phrase in ('medium two-shot', 'over-the-shoulder', 'insert',
+                       'shot_id', 'hard cut', 'một đến hai lần'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, storytelling)
+        self.assertNotIn('medium two-shot', character)
+        self.assertNotIn('over-the-shoulder', character)
+
+    def test_storytelling_dialogue_characters_use_png_mouth_capability(self):
+        ctx = load_render_style('storytelling-cartoon-2d')
+        rules = capabilities(ctx)
+
+        self.assertEqual(rules.other_characters, 'image')
+        self.assertEqual(motion_profiles(rules)['character'], ['image_pose'])
+        self.assertIn('png_speaker', script_planning_rules(ctx))
+
+    def test_visual_requirement_group_labels_copied_into_mode_use_default(self):
+        ctx = load_render_style('storytelling-cartoon-2d')
+        text = 'An đứng cạnh Bình và chỉ vào điện thoại.'
+        requirements = [
+            {'subject': 'character', 'group': 'pose', 'source': text, 'mode': 'pose'},
+            {'subject': 'scene', 'group': 'graphics', 'source': text, 'mode': 'graphics'},
+        ]
+
+        self.assertEqual(visual_issues(ctx, text, requirements), [])
+
     def test_visual_requirement_treats_literal_skip_mode_as_default(self):
         ctx = load_render_style('animated-map-infographics-2d')
         self.assertEqual(visual_issues(ctx, 'Vẽ bản đồ.', [
