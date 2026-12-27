@@ -14,7 +14,6 @@ from .jobs import JobManager, ROOT, now
 from .models import GraphicsRequest
 from .scripts import ACTIVE, ScriptJobManager, project_script
 from .state import job_state, screenplay_bytes
-from .users import worker_env
 from image_asset_generator import atomic_write
 from render_style import load_render_context
 from .still_previews import load_stills
@@ -187,7 +186,7 @@ class GraphicsJobManager(ScriptJobManager):
         super().__init__(storage, kind='graphics', label='đồ họa', event_sink=event_sink)
         self.storage = storage
 
-    def create(self, request: GraphicsRequest, *, style_context=None):
+    def create(self, request: GraphicsRequest, *, style_context=None, agent_workspace=None):
         config = request.model_dump(exclude={'previewOnly'})
         source = resolve_output(self.storage / 'scripts', request.scriptId)
         try:
@@ -307,6 +306,8 @@ class GraphicsJobManager(ScriptJobManager):
                 job.update(workflow='assets-v1', confirmed=bool(retry and retry.get('confirmed')),
                            sourceSignature=signature(config), previews=load_stills(output))
             self.write(job_id, job)
+            if agent_workspace is not None:
+                self.agent_workspaces[job_id] = agent_workspace
             self.submit_job(job_id)
             return job
 
@@ -350,7 +351,7 @@ class GraphicsJobManager(ScriptJobManager):
                     process = subprocess.Popen(
                         [sys.executable, '-u', '-m', 'backend.graphics_worker', str(output), mode],
                         cwd=ROOT, stdout=subprocess.PIPE, stderr=log,
-                        text=True, encoding='utf-8', start_new_session=True, env=worker_env(self.state, job_id))
+                        text=True, encoding='utf-8', start_new_session=True, env=self.worker_environment(job_id))
                     self.process = process
                     self.process_job_id = job_id
                 outcome = None

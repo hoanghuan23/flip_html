@@ -117,6 +117,8 @@ def normalize_png(data, size, *, transparent):
 
 
 def image_config():
+    if config.codex_cli.enabled():
+        return {'url': 'codex-cli', **config.codex_cli.identity(), 'quality': os.getenv('IMAGE_QUALITY', 'medium')}
     base = (os.getenv("IMAGE_API_BASE_URL") or os.getenv('CODEX_IMAGE_API_URL', '')).strip()
     if not base:
         parts = urlsplit(config.API_URL or "")
@@ -195,6 +197,8 @@ class ImageAssetGenerator:
                             'face, hair silhouette, proportions and default outfit. Do not copy their backgrounds.'))
         recipe = {"version": 2 if references else 1, "endpoint": self.config["url"], "model": self.config["model"],
                   "prompt": full_prompt, "transparent": transparent, "requested_size": list(requested_size)}
+        if self.config.get('backend') == 'codex-cli':
+            recipe['effort'] = self.config['effort']
         if references:
             recipe['reference_sha256'] = [hashlib.sha256(data).hexdigest() for data in references]
         key = hashlib.sha256(json.dumps(recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -208,7 +212,6 @@ class ImageAssetGenerator:
         transparent = recipe['transparent']
         requested_size = recipe['requested_size']
         path = self.output_dir / f"{key}.png"
-        meta_path = path.with_suffix(".json")
         candidates = [(path, recipe)]
         for old_prompt in legacy_prompts:
             old_recipe = {**recipe, 'prompt': old_prompt + full_prompt[len(prompt):]}
@@ -224,6 +227,24 @@ class ImageAssetGenerator:
                     return candidate, {**info, 'request_key': candidate.stem, 'resumed': True}
             except (OSError, ValueError):
                 pass
+        if self.config.get('backend') == 'codex-cli':
+            with usage_stage(self.usage_stage):
+                started = time.monotonic()
+                try:
+                    with image_generation_usage():
+                        data = config.codex_cli.request(full_prompt, references=references, image=True,
+                                                        transparent=transparent, size=requested_size)
+                        return self.save_image(path, data, recipe, {}, key, started)
+                except config.codex_cli.CodexError:
+                    raise
+                except ValueError as error:
+                    from token_usage import retry_usage
+                    repair = full_prompt + ('\nThe previous output failed PNG validation: ' + str(error)
+                                             + '\nRepair this output and inspect it before completing the request.')
+                    with retry_usage(), image_generation_usage():
+                        data = config.codex_cli.request(repair, references=references, image=True,
+                                                        transparent=transparent, size=requested_size)
+                        return self.save_image(path, data, recipe, {}, key, started)
         if not self.config.get("key"):
             raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
         # Local recipes already live inside one job. The server keys its shared
@@ -271,18 +292,26 @@ class ImageAssetGenerator:
                         raise
             except (URLError, TimeoutError) as error:
                 raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
-            original = data
-            data = normalize_png(data, requested_size, transparent=transparent)
-            info = validate_png(data, transparent=transparent, expected_size=requested_size)
-            # Keep a source only when local resizing actually changes the response.
-            source_path = path.with_suffix('.source.png')
-            if original != data:
-                atomic_write(source_path, original)
-            else:
-                source_path.unlink(missing_ok=True)
-            atomic_write(path, data)
-            atomic_write(meta_path, (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
-                        "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
-                        'elapsed_seconds': round(time.monotonic() - started, 3)},
-                        ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
-            return path, {**info, "request_key": key, 'resumed': False}
+            return self.save_image(path, data, recipe, payload, key, started)
+
+    def save_image(self, path, original, recipe, payload, key, started):
+        size = recipe['requested_size']
+        transparent = recipe['transparent']
+        try:
+            data = normalize_png(original, size, transparent=transparent)
+            info = validate_png(data, transparent=transparent, expected_size=size)
+        except ValueError:
+            atomic_write(path.with_suffix('.rejected.png'), original)
+            raise
+        # Keep a source only when local resizing actually changes the response.
+        source_path = path.with_suffix('.source.png')
+        if original != data:
+            atomic_write(source_path, original)
+        else:
+            source_path.unlink(missing_ok=True)
+        atomic_write(path, data)
+        atomic_write(path.with_suffix('.json'), (json.dumps({"recipe": recipe, "sha256": hashlib.sha256(data).hexdigest(),
+                    "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
+                    'elapsed_seconds': round(time.monotonic() - started, 3)},
+                    ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
+        return path, {**info, "request_key": key, 'resumed': False}

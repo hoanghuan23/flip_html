@@ -51,17 +51,22 @@ class WhiteboardTests(unittest.TestCase):
         self.assertFalse(wb.enabled(load_render_style('data-visualization')))
         self.assertEqual(wb.lesson_text('@Xeko mặc đồ bay. @image_1', config), 'Xeko mặc đồ bay. @image_1')
         draft = example()
-        decision = json.dumps({**json.loads(sample.ACCEPTED), 'visual_requirements': []})
+        content = 'Giải thích vì sao có mưa và đồng bộ khẩu hình theo lời dẫn.'
+        decision = json.dumps({**json.loads(sample.ACCEPTED), 'visual_requirements': [
+            {'subject': 'character', 'group': 'mouth', 'mode': 'narration', 'source': content},
+        ]})
+        replies = [decision] + [json.dumps(draft)] * 3
         with tempfile.TemporaryDirectory() as folder, patch.object(wb, 'presenter', return_value=HOST), \
                 patch.multiple(sample.planner, API_URL='mock', API_KEY='mock', MODEL='mock'), \
-                patch.object(sample.planner, 'request_text', side_effect=[decision, json.dumps(draft)]) as ask, \
+                patch.object(sample.planner, 'request_text', side_effect=replies) as ask, \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             root = Path(folder)
             (root / 'render_config.json').write_text(json.dumps(config))
-            (root / 'input.txt').write_text('Vì sao có mưa?', encoding='utf-8')
+            (root / 'input.txt').write_text(content, encoding='utf-8')
             sample.run_worker(root)
             self.assertEqual(json.loads(output.getvalue().splitlines()[-1])['status'], 'succeeded', output.getvalue()[-400:])
             script = json.loads((root / 'kich_ban.json').read_text())
+        self.assertEqual(ask.call_count, 2)
         self.assertIn('whiteboard', ask.call_args.args[0])
         phase = script['phases'][0]
         self.assertEqual(phase['voiceover'], draft['phases'][0]['voiceover'])

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from backend import codex_cli
 from scene_logic import REAL_WORLD_RULES
 from motion_policy import MOTION_RULES
 from scene_design import DESIGN_RULES, complete_shot_layers, design_errors, normalize_shot_metadata
@@ -37,6 +38,14 @@ load_env()
 API_URL = os.getenv("CODEX_API_URL")
 API_KEY = os.getenv("CODEX_API_TOKEN")
 MODEL = os.getenv("CODEX_MODEL")
+
+
+def configured():
+    return codex_cli.enabled() or all((API_URL, API_KEY, MODEL))
+
+
+def request_identity():
+    return codex_cli.identity() if codex_cli.enabled() else [API_URL, MODEL]
 
 VALIDATE_PROMPT = """\
 Đánh giá nội dung đầu vào có đủ thông tin để phát triển
@@ -303,6 +312,8 @@ phân tích được yêu cầu. Đánh giá dữ kiện nguồn độc lập v�
 
 def request_text(prompt, *, api_url=None, api_key=None, model=None, reference_images=None,
                  reasoning_effort=None):
+    if codex_cli.enabled():
+        return codex_cli.request(prompt, references=codex_cli.text_references(reference_images))
     from token_usage import track_request
     payload = {"prompt": prompt, "model": MODEL if model is None else model}
     if reference_images:
@@ -721,7 +732,8 @@ def _apply_text_repairs(draft, reply, text_issues):
 
 
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='',
-                    validation_text=None, saved_step=None, style_context=None, uploads=(), map_cache=None):
+                    validation_text=None, saved_step=None, style_context=None, uploads=(), map_cache=None,
+                    whiteboard_presenter=False):
     from token_usage import usage_task
     from style_capabilities import (complete_pose_modes, contract, input_issues, input_rules, rejection,
                                     screenplay_issues, speech_plan_issues, visual_issues)
@@ -776,7 +788,7 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
                 raise rejection(style_context, issues)
             return result
 
-    try_single_call = os.getenv('SCRIPT_DETAILED_SINGLE_CALL') == '1'
+    try_single_call = os.getenv('SCRIPT_DETAILED_SINGLE_CALL', '1' if codex_cli.enabled() else '') == '1'
     layout_error = None
     try:
         sources = parse_detailed(original, include_visual_evidence=try_single_call)
@@ -917,7 +929,8 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
             if not errors and style_check:
                 complete_pose_modes(script, style_context)
                 errors = screenplay_issues(script, style_context)
-                errors.extend(speech_plan_issues(script['phases'], requirements))
+                errors.extend(speech_plan_issues(script['phases'], requirements,
+                                                 whiteboard_presenter=whiteboard_presenter))
             if not errors and map_style:
                 from map_scene import validate_map_script
                 errors.extend(validate_map_script(

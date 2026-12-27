@@ -32,6 +32,13 @@ class VisualReviewMismatch(ValueError):
         self.preview = _uri(board)
 
 
+class ArtworkReviewMismatch(VisualReviewMismatch):
+    def __init__(self, asset_id, detail, board):
+        super().__init__(detail, board)
+        self.asset_id = asset_id
+        self.detail = detail
+
+
 def _layout_signature(script, phase, categories):
     composition = phase.get('scene_design', {}).get('composition') or {}
     drawn = tuple(sorted(aid for layer in phase_layers(script, phase) if layer['render_mode'] == 'code'
@@ -78,12 +85,14 @@ def _map_review(phase, context):
 
 
 def review_plan(script, index, context, has_reference=False, *, edited=False):
+    from backend.codex_cli import enabled as codex_enabled
     from map_scene import is_map_presentation
     if is_map_presentation(context):
         return _map_review(script['phases'][index - 1], context)
     design = context.get('visual_design_rules')
     motion = context.get('character_motion_rules')
-    if not (design or motion):
+    local = codex_enabled()
+    if not (design or motion or local):
         return None
     phase = script['phases'][index - 1]
     composition = phase.get('scene_design', {}).get('composition') or {}
@@ -108,6 +117,8 @@ def review_plan(script, index, context, has_reference=False, *, edited=False):
     has_motion = bool(motion and (cues or pose_actions))
     if has_motion:
         reasons.append('chuyển động nhân vật có điểm tựa, đạo cụ hoặc chuỗi tư thế')
+    if local and not reasons:
+        reasons.append('kiểm tra bản dựng theo yêu cầu của cảnh')
     if not reasons:
         return None
     duration = phase['duration']
@@ -128,7 +139,7 @@ def review_plan(script, index, context, has_reference=False, *, edited=False):
               **({'gestures': ([cue['description'] for cue in cues] or
                                [action.get('note') or action['via'] for action in pose_actions])}
                  if has_motion else {})}
-    rules = ' '.join(part for part in ((context.get('visual_review_rules') or VISUAL_CRITERIA) if design else '',
+    rules = ' '.join(part for part in ((context.get('visual_review_rules') or VISUAL_CRITERIA) if design or local else '',
                                       MOTION_CRITERIA if has_motion else '') if part)
     if has_reference:
         rules += ' Judge the requested traits against the appearance reference when attached.'
@@ -144,6 +155,7 @@ def check_verdict(verdict, board, *, only_visual=False):
 
 
 def review_scene(output, folder, report, visual, contact_plan, request):
+    from backend.codex_cli import enabled as codex_enabled
     import contact_alignment as contacts
     from motion_canvas_motion import reference_options
     from plant_kurzge import extract_json
@@ -166,13 +178,25 @@ def review_scene(output, folder, report, visual, contact_plan, request):
         return
     try:
         with usage_stage('visual_review'):
-            raw = request(visual['instructions'] + '\nReturn JSON only.\n'
+            artwork = visual.get('repairable_artwork', ())
+            instructions = visual['instructions']
+            if artwork:
+                instructions += ('\nFor a material defect baked into a generated PNG, use target asset:<exact ID> '
+                                 'and describe the fix. Use a normal visual target for layout or animation defects. '
+                                 'Allowed PNG IDs: ' + ', '.join(artwork))
+            raw = request(instructions + '\nReturn JSON only.\n'
                           + json.dumps(Review.model_json_schema()),
                           reference_images=[contacts._uri(board), *visual.get('references', [])])
         verdict = Review.model_validate(extract_json(raw))
     except (URLError, TimeoutError, ValueError, TypeError) as error:
+        if codex_enabled():
+            raise ValueError('Chưa kiểm tra được hình ảnh của cảnh: ' + str(error)) from error
         status['reason'] = 'Không lấy được kết quả kiểm duyệt hợp lệ: ' + str(error)[:240]
         return
     atomic_write(Path(folder) / f'{kind}-review.json', verdict.model_dump_json(indent=2).encode())
+    for issue in verdict.issues:
+        asset_id = issue.target.removeprefix('asset:')
+        if issue.severity == 'error' and issue.target.startswith('asset:') and asset_id in artwork:
+            raise ArtworkReviewMismatch(asset_id, issue.detail, board)
     check_verdict(verdict, board)
     status.update(status='passed', issues=verdict.model_dump()['issues'])

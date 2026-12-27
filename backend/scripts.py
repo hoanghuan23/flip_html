@@ -18,6 +18,7 @@ from .illustrations import MENTION
 from .output_paths import named_output, resolve_output
 from .state import PgState, job_state
 from .users import run_in_slot, worker_env
+from .codex_cli import WORKSPACE_ENV
 
 ACTIVE = ('queued', 'running')
 
@@ -82,6 +83,7 @@ class ScriptJobManager:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=kind)
         self.process = None
         self.process_job_id = None
+        self.agent_workspaces = {}
         self.stopping = False
         self.event_sink = event_sink
         for data in self.state.list():
@@ -120,13 +122,14 @@ class ScriptJobManager:
         with self.lock:
             job = self.read(job_id)
             if job['status'] in (*ACTIVE, 'awaiting_confirmation'):
+                self.agent_workspaces.pop(job_id, None)
                 job = self.update(job_id, status='cancelled', stage='cancelled',
                                   error=None, completedAt=now())
                 if self.process_job_id == job_id:
                     JobManager.kill_process(self.process)
             return job
 
-    def create(self, request: ScriptRequest, *, style_context=None):
+    def create(self, request: ScriptRequest, *, style_context=None, agent_workspace=None):
         with self.lock:
             if self.stopping:
                 raise RuntimeError('Máy chủ đang dừng. Hãy thử lại.')
@@ -161,8 +164,17 @@ class ScriptJobManager:
             if request.styleId:
                 job['styleId'] = request.styleId
             self.write(job_id, job)
+            if agent_workspace is not None:
+                self.agent_workspaces[job_id] = agent_workspace
             self.submit_job(job_id)
             return job
+
+    def worker_environment(self, job_id):
+        env = worker_env(self.state, job_id)
+        workspace = self.agent_workspaces.pop(job_id, None)
+        if workspace is not None and workspace.is_dir():
+            env[WORKSPACE_ENV] = str(workspace)
+        return env
 
     def run(self, job_id):
         process = None
@@ -171,7 +183,7 @@ class ScriptJobManager:
                 if self.stopping or self.read(job_id)['status'] == 'cancelled':
                     return
                 job = self.update(job_id, status='running', stage='validating')
-                env = worker_env(self.state, job_id)
+                env = self.worker_environment(job_id)
                 self.state.hand_off(job_id, self.directory(job_id))
                 (self.directory(job_id) / 'saved_steps.json').write_text(
                     json.dumps(self.state.saved_steps(job.get('projectId')), ensure_ascii=False), encoding='utf-8')

@@ -207,7 +207,10 @@ class JobManager:
     def kill_process(process):
         if process is not None and process.poll() is None:
             try:
-                if os.name == 'nt':
+                from .codex_cli import enabled, kill_tree
+                if enabled():
+                    kill_tree(process)
+                elif os.name == 'nt':
                     process.kill()
                 else:
                     os.killpg(process.pid, signal.SIGKILL)

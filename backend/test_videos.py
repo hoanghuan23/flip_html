@@ -1,4 +1,5 @@
 """Exercise persistent orchestration without AI requests or costly renders."""
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
@@ -100,6 +101,33 @@ class VideoPipelineTests(unittest.TestCase):
         response = self.client.post('/api/videos', json=self.payload)
         self.assertEqual(response.status_code, 202, response.text)
         return response.json()
+
+    def test_codex_video_shares_one_session_between_script_and_graphics(self):
+        script_create = ScriptJobManager.create
+        graphics_create = GraphicsJobManager.create
+        workspace = self.root / 'codex-test-workspace'
+        workspaces = []
+        starts = []
+
+        @contextmanager
+        def session(brief, *, metrics):
+            starts.append((brief, metrics))
+            workspace.mkdir()
+            yield workspace
+
+        def script(manager, request, **options):
+            workspaces.append(options.get('agent_workspace'))
+            return script_create(manager, request, **options)
+
+        def graphics(manager, request, **options):
+            workspaces.append(options.get('agent_workspace'))
+            return graphics_create(manager, request, **options)
+
+        with (patch('backend.videos.codex_enabled', return_value=True), patch('backend.videos.video_session', session),
+              patch.object(ScriptJobManager, 'create', script), patch.object(GraphicsJobManager, 'create', graphics)):
+            self.finish(self.start()['id'])
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(workspaces, [workspace, workspace])
 
     def finish(self, job_id, status='succeeded'):
         deadline = time.monotonic() + 8

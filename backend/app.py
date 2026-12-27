@@ -59,13 +59,14 @@ class Managers:
 
     def __init__(self, storage, templates, *, shared, events):
         from .character_chat_worker import run_for
+        from .codex_cli import enabled as codex_enabled
         from .character_kit_studio import CharacterKitStudio
         from .phase_edits import PhaseEditManager
         from .skill_improvements import SkillImprovementManager
         from .style_studio import StyleStudioManager
         self.events = events
         self.styles = StyleStudioManager(storage)
-        runner = {'chat_runner': run_for(self.styles.state.user)} if service_token() else {}
+        runner = {'chat_runner': run_for(getattr(self.styles.state, 'user', None))} if service_token() or codex_enabled() else {}
         self.character_kits = CharacterKitStudio(templates, storage=storage, **runner)
         self.phase_edits = PhaseEditManager(storage, event_sink=events.publish)
         self.jobs = JobManager(storage, event_sink=events.publish)

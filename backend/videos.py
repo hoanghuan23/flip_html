@@ -8,6 +8,7 @@ import uuid
 from .jobs import now
 from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest, VideoRequest
 from .scripts import ACTIVE, ScriptJobManager
+from .codex_cli import enabled as codex_enabled, video_session
 
 
 def retry_after_runtime_fix(directory, job, payload, context):
@@ -146,36 +147,14 @@ class VideoJobManager(ScriptJobManager):
             request = VideoRequest.model_validate_json((self.root / job_id / 'request.json').read_text(encoding='utf-8'))
             context_path = self.root / job_id / 'render_config.json'
             context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else None
-            with self.lock:
-                self.ensure_active(job_id)
-                script = self.existing(job_id, 'scriptJobId', self.scripts)
-                if request.scriptId and (not script or script['status'] != 'succeeded'):
-                    raise ValueError('Kịch bản đã chọn không còn khả dụng. Hãy chọn lại kịch bản.')
-                if not script or script['status'] not in (*ACTIVE, 'succeeded'):
-                    script = self.scripts.create(ScriptRequest(**request.model_dump()), **({'style_context': context} if context else {}))
-                self.update(job_id, scriptJobId=script['id'])
-            script = self.wait_for(job_id, self.scripts, script['id'])
-            if script['status'] != 'succeeded':
-                raise RuntimeError(script.get('error') or 'Không thể tạo kịch bản.')
-
-            with self.lock:
-                self.ensure_active(job_id)
-                self.update(job_id, stage='graphics')
-                graphics = self.existing(job_id, 'graphicsJobId', self.graphics)
-                if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
-                    graphics = self.graphics.create(GraphicsRequest(
-                        projectId=request.projectId, scriptId=script['id'],
-                        categoryId=request.categoryId, styleId=request.styleId,
-                        previewOnly=False), **({'style_context': context} if context else {}))
-                self.update(job_id, graphicsJobId=graphics['id'])
-            graphics = self.wait_for(job_id, self.graphics, graphics['id'])
-            if graphics['status'] == 'awaiting_confirmation':
-                with self.lock:
-                    self.ensure_active(job_id)
-                    self.graphics.confirm(graphics['id'])
-                graphics = self.wait_for(job_id, self.graphics, graphics['id'])
-            if graphics['status'] != 'succeeded' or not graphics.get('result') or graphics['result'].get('complete') is False:
-                raise RuntimeError(graphics.get('error') or 'Chưa hoàn tất HTML animation.')
+            prior = self.existing(job_id, 'graphicsJobId', self.graphics)
+            if codex_enabled() and not (prior and prior['status'] == 'succeeded' and prior.get('result')):
+                brief = {'operation': 'Create and review a video', 'content': request.content,
+                         'style': request.styleId, 'category': request.categoryId}
+                with video_session(brief, metrics=self.directory(job_id) / 'codex_usage.json') as workspace:
+                    script, graphics = self.build_video(job_id, request, context, workspace)
+            else:
+                script, graphics = self.build_video(job_id, request, context)
 
             with self.lock:
                 self.ensure_active(job_id)
@@ -192,6 +171,46 @@ class VideoJobManager(ScriptJobManager):
             self.update(job_id, status='succeeded', stage='completed', error=None)
         except Exception as error:
             self.update(job_id, status='failed', error=str(error) or 'Không thể hoàn tất video. Bấm Tạo lại để tiếp tục.')
+
+    def build_video(self, job_id, request, context, workspace=None):
+        options = {'style_context': context} if context else {}
+        if workspace is not None:
+            options['agent_workspace'] = workspace
+        with self.lock:
+            self.ensure_active(job_id)
+            script = self.existing(job_id, 'scriptJobId', self.scripts)
+            if request.scriptId and (not script or script['status'] != 'succeeded'):
+                raise ValueError('Kịch bản đã chọn không còn khả dụng. Hãy chọn lại kịch bản.')
+            if not script or script['status'] not in (*ACTIVE, 'succeeded'):
+                script = self.scripts.create(ScriptRequest(**request.model_dump()), **options)
+            self.update(job_id, scriptJobId=script['id'])
+        script = self.wait_for(job_id, self.scripts, script['id'])
+        if script['status'] != 'succeeded':
+            raise RuntimeError(script.get('error') or 'Không thể tạo kịch bản.')
+
+        with self.lock:
+            self.ensure_active(job_id)
+            self.update(job_id, stage='graphics')
+            graphics = self.existing(job_id, 'graphicsJobId', self.graphics)
+            if not graphics or graphics['status'] not in (*ACTIVE, 'awaiting_confirmation', 'succeeded'):
+                graphics = self.graphics.create(GraphicsRequest(projectId=request.projectId, scriptId=script['id'],
+                    categoryId=request.categoryId, styleId=request.styleId, previewOnly=False), **options)
+            self.update(job_id, graphicsJobId=graphics['id'])
+        graphics = self.wait_for(job_id, self.graphics, graphics['id'])
+        if graphics['status'] == 'awaiting_confirmation':
+            with self.lock:
+                self.ensure_active(job_id)
+                if workspace is not None:
+                    with self.graphics.lock:
+                        self.graphics.agent_workspaces[graphics['id']] = workspace
+                        self.graphics.confirm(graphics['id'])
+                else:
+                    self.graphics.confirm(graphics['id'])
+            graphics = self.wait_for(job_id, self.graphics, graphics['id'])
+        if (graphics['status'] != 'succeeded' or not graphics.get('result')
+                or graphics['result'].get('complete') is False):
+            raise RuntimeError(graphics.get('error') or 'Chưa hoàn tất HTML animation.')
+        return script, graphics
 
     def close(self):
         self.stop_event.set()

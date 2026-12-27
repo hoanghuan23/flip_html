@@ -431,9 +431,11 @@ def check_page(page, phase, output, *, screenshot=None, motion=None, text_checks
 
 
 def reference_options():
-    return {'enabled': os.getenv('MOTION_CANVAS_REFERENCE_IMAGES', '').lower() in ('1', 'true'),
+    from backend.codex_cli import enabled as codex_enabled
+    local = codex_enabled()
+    return {'enabled': local or os.getenv('MOTION_CANVAS_REFERENCE_IMAGES', '').lower() in ('1', 'true'),
             'contacts': contacts.enabled(),
-            'supported': os.getenv('CODEX_SUPPORTS_REFERENCE_IMAGES', '').lower() in ('1', 'true')}
+            'supported': local or os.getenv('CODEX_SUPPORTS_REFERENCE_IMAGES', '').lower() in ('1', 'true')}
 
 
 def scene_reference_sheet(output, index, assets, request):
@@ -586,7 +588,7 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
     from image_asset_generator import atomic_write
     from plant_kurzge import extract_json
     from token_usage import phase_usage, retry_usage
-    from cartoon_review import VisualReviewMismatch
+    from cartoon_review import ArtworkReviewMismatch, VisualReviewMismatch
 
     prompts = output / 'prompts'
     signature = repair_prompt_signature(prompt)
@@ -626,8 +628,16 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
             if not isinstance(result, dict) or set(result) != {'code'} or not isinstance(result['code'], str):
                 raise ValueError('Response must be a JSON object with exactly one code string')
             candidate = compile_candidate(result['code'])
-            report = verify_candidate(candidate, checks, contact_plan, f'attempt_{attempt}')
+            try:
+                report = verify_candidate(candidate, checks, contact_plan, f'attempt_{attempt}')
+            except ArtworkReviewMismatch as error:
+                save_error(str(error))
+                atomic_write(prompts / f'phase_{index}_artwork_candidate.json', json.dumps({
+                    'phase': digest(phase), 'code': candidate[0]}, ensure_ascii=False).encode())
+                raise
             return candidate, report
+        except ArtworkReviewMismatch:
+            raise
         except (ValueError, KeyError, URLError, TimeoutError) as error:
             detail = str(error)
             if isinstance(error, contacts.ContactMismatch):
@@ -653,14 +663,14 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
 
 
 def build_preview(script, output, request, *, style_context=None, on_progress=None,
-                  resume=True, redo=False, phase_number=None, plan_only=False, engine=None):
+                  resume=True, redo=False, phase_number=None, plan_only=False, engine=None, artwork_repair=None):
     from plant_kurzge import validate
     from token_usage import phase_usage
     from generate_kurzge import write_index
     from image_asset_generator import atomic_write
     from png_assets import PNGAssetLibrary, normalize_assets, write_asset_prompts, embedded_assets, image_specs
     from style_capabilities import require_screenplay, capabilities
-    from cartoon_review import review_plan
+    from cartoon_review import ArtworkReviewMismatch, review_plan
     output = Path(output)
     errors = validate(script, allow_empty_actions=isinstance(script, dict) and script.get('allow_static_phases') is True)
     if errors:
@@ -725,7 +735,15 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         assets = []
         media = {}
     else:
-        library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare()
+        options = {}
+        if artwork_repair:
+            from asset_review import load_review_images
+            asset_id, detail = artwork_repair
+            if on_progress:
+                on_progress('repairing', 0, len(script['phases']))
+            options = {'reuse_reviewed': load_review_images(output, script, complete=True),
+                       'corrections': {asset_id: detail}}
+        library = PNGAssetLibrary(script, output, style_context=context, on_progress=on_progress).prepare(**options)
         script, assets = library.script, library.metadata
         from character_media import load_media
         media = load_media(output, script, assets)
@@ -740,6 +758,13 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         raise ValueError('Số phase không hợp lệ.')
     previous = None
     completed = 0
+    from backend.codex_cli import enabled as codex_enabled
+    repairable_artwork = set()
+    if codex_enabled() and not plan_only:
+        from asset_review import review_specs
+        for asset in review_specs(output, script):
+            if 'illustration_number' not in asset:
+                repairable_artwork.update([asset['id'], *(pose['id'] for pose in asset['poses'])])
 
     def continuity_source(index, code):
         path = output / f'phase_{index}.decisions.json'
@@ -828,6 +853,8 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         visual = review_plan(script, index, context, bool(has_references))
         if visual and extra:
             visual['references'] = extra[:1]
+        if visual and repairable_artwork:
+            visual['repairable_artwork'] = sorted(repairable_artwork.intersection(row['id'] for row in reference_assets))
 
         def on_stage(stage):
             if on_progress:
@@ -852,15 +879,24 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                                    **({'cartoon_checks': True} if context.get('visual_design_rules') else {}))
 
         candidate = None
-        if old_prompt_matches:
+        artwork_candidate = prompts / f'phase_{index}_artwork_candidate.json'
+        if old_prompt_matches or artwork_repair:
             # Recheck formerly approved source under the current runtime before
             # asking AI to redraft a scene that was already finished.
             try:
-                saved = json.loads((output / f'phase_{index}.scene.json').read_text(encoding='utf-8'))
-                source = check_phase(output, index, phase, saved['fingerprint'])
+                if artwork_repair and artwork_candidate.is_file():
+                    draft = json.loads(artwork_candidate.read_text(encoding='utf-8'))
+                    if draft['phase'] != digest(phase) or not isinstance(draft['code'], str):
+                        raise ValueError('Cảnh đã đổi sau khi yêu cầu sửa ảnh.')
+                    source = draft['code']
+                else:
+                    saved = json.loads((output / f'phase_{index}.scene.json').read_text(encoding='utf-8'))
+                    source = check_phase(output, index, phase, saved['fingerprint'])
                 cached = compile_candidate(source)
                 report = verify_candidate(cached, checks, contact_plan, 'restored')
                 candidate = cached
+            except ArtworkReviewMismatch:
+                raise
             except (OSError, ValueError, KeyError, TypeError, URLError, TimeoutError):
                 pass
         if candidate is None:
@@ -885,6 +921,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
         atomic_write(output / f'phase_{index}.tsx', code.encode())
         atomic_write(output / f'phase_{index}.html', page.encode())
         (prompts / f'phase_{index}_repair.json').unlink(missing_ok=True)
+        artwork_candidate.unlink(missing_ok=True)
         previous = code
         completed = index
         if on_progress:

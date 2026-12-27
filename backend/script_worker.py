@@ -35,7 +35,7 @@ def run_script(directory):
                    else load_render_style(metadata['styleId']) if metadata.get('styleId') else None)
         references_path = directory / 'references.json'
         references = json.loads(references_path.read_text(encoding='utf-8')) if references_path.exists() else []
-        if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+        if not planner.configured():
             if issues := input_issues(context, content, references):
                 raise rejection(context, issues)
             raise ValueError('Thiếu cấu hình CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trên máy chủ.')
@@ -67,7 +67,9 @@ def run_script(directory):
 
         def saved_step(name, identity, compute):
             """Đầu vào, model và prompt không đổi thì dùng lại JSON đã lưu, không gọi AI."""
-            key = hashlib.sha256(json.dumps([name, planner.API_URL, planner.MODEL, *identity], ensure_ascii=False).encode()).hexdigest()
+            provider = planner.request_identity()
+            parts = provider if isinstance(provider, list) else [provider]
+            key = hashlib.sha256(json.dumps([name, *parts, *identity], ensure_ascii=False).encode()).hexdigest()
             if key in saved:
                 data = saved[key]
             else:
@@ -82,6 +84,7 @@ def run_script(directory):
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
             style_context=context, uploads=references, map_cache=directory / 'maps',
+            whiteboard_presenter=host is not None,
         )
         attach_events(script, parse_detailed(content), references, content=content)
         if host:

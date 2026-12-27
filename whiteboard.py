@@ -100,6 +100,10 @@ def validate_plan(script, host):
         design(script, phase)
 
 
+def presenter_speaks(phase):
+    return bool((phase.get('voiceover') or '').strip())
+
+
 def presenter_cue(phase, outfit):
     identity = (f'Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc {outfit}. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, '
                 'miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh '
@@ -116,7 +120,7 @@ def presenter_cue(phase, outfit):
                             'pose_set': [{'name': name, 'description': instruction, 'grounded': True,
                                           'pose_instruction': identity + ' ' + instruction}
                                          for name, instruction in poses]},
-            **({'speech': 'narration'} if (phase.get('voiceover') or '').strip() else {})}
+            **({'speech': 'narration'} if presenter_speaks(phase) else {})}
 
 
 def measure_board(data):

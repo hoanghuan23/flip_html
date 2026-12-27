@@ -732,7 +732,8 @@ class PNGAssetLibrary:
         self.context = style_context or {}
         self.progress = on_progress or (lambda *args: None)
 
-    def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None, edit_instruction=''):
+    def prepare(self, *, on_asset=None, reuse_reviewed=None, redraw=(), edit_references=None, edit_instruction='',
+                corrections=None):
         from token_usage import retry_usage
         from asset_review import IMAGE_SPECS_VERSION, MANIFEST, load_review_images, review_spec_version
         self.output.mkdir(parents=True, exist_ok=True)
@@ -751,6 +752,13 @@ class PNGAssetLibrary:
         spec_version = review_spec_version(self.output) if specs else IMAGE_SPECS_VERSION
         if spec_version == 1:
             specs = image_specs(self.script, legacy=True)
+        corrections = corrections or {}
+        repairs = {(asset['id'], description): (aid, corrections[aid]) for asset in specs
+                   for aid, description in [(asset['id'], asset['base_pose']),
+                       *((pose['id'], pose['description']) for pose in asset['poses'])]
+                   if aid in corrections}
+        if corrections and not repairs:
+            raise ValueError('Không tìm thấy PNG cần sửa trong thư viện của cảnh.')
         write_asset_prompts(self.script, self.output, self.context, specs=specs)
         workers = _image_workers() if specs else 1
         # A previously approved background can still contain a support/object
@@ -767,7 +775,7 @@ class PNGAssetLibrary:
         same_recipes = {row['id']: row.get('recipe') for row in saved_rows} == recipes
         reviewed = (load_review_images(self.output, self.script, complete=True, specs=specs)
                     if reuse_reviewed is None and specs and not changed_images and same_recipes
-                    and on_asset is None and review_path.exists() else {})
+                    and not repairs and on_asset is None and review_path.exists() else {})
         reused = {} if reuse_reviewed is None else {
             aid: reuse_reviewed[aid] for aid in recipes
             if aid in reuse_reviewed and recipes[aid] == reuse_reviewed[aid][1]['recipe']}
@@ -801,7 +809,7 @@ class PNGAssetLibrary:
         total = len(recipes)
         self.progress('images', 0, total)
         generator = None
-        if not reviewed and any('illustration_number' not in asset and (
+        if repairs or not reviewed and any('illustration_number' not in asset and (
                 set(asset['asset_ids']).intersection(redraw)
                 or any(aid not in reused for aid in [asset['id'], *(pose['id'] for pose in asset['poses'])]))
                 for asset in specs):
@@ -821,10 +829,19 @@ class PNGAssetLibrary:
                 return path, info
             if reviewed:
                 return reviewed[aid]
-            if aid in reused and not set(asset['asset_ids']).intersection(redraw):
+            repair = repairs.get((asset['id'], pose))
+            if aid in reused and not repair and not set(asset['asset_ids']).intersection(redraw):
                 return reused[aid]
 
             prompt = asset_prompt(self.script, asset, pose, self.context)
+            if repair:
+                asset_id, instruction = repair
+                previous = reused.get(asset_id)
+                if previous:
+                    identity = previous[0]
+                prompt += ('\nThe assembled scene review requested this correction to the generated PNG: '
+                           + instruction + '\nKeep the accepted style, pose and dimensions. '
+                           'If attached, the first reference is the previous artwork to correct.')
             try:
                 refs = references_for(asset, identity)
                 if asset.get('board_in_background'):

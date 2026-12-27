@@ -77,7 +77,7 @@ example with a small engine-compatible snippet. Do not add external dependencies
 
 
 def ask(request, rules, schema, payload):
-    if request is planner.request_text and not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+    if request is planner.request_text and not planner.configured():
         raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL cho dịch vụ AI văn bản.')
     prompt = rules + '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
     prompt += '\nDATA:\n' + json.dumps(payload, ensure_ascii=False)

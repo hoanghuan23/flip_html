@@ -407,13 +407,19 @@ def screenplay_issues(script, context):
     return list(dict.fromkeys(problems))
 
 
-def speech_plan_issues(phases, requirements):
+def speech_plan_issues(phases, requirements, *, whiteboard_presenter=False):
     sources = [normalized_quote(row['source']) for row in _expand_visual_groups(requirements or [])
                if row['group'] == 'mouth' and row.get('mode') == 'narration']
     if not sources:
         return []
-    voiced = {phase['id'] for phase in phases if phase.get('png_speaker')
-              or any(cue.get('speech') for cue in phase.get('character_media', []))}
+    if whiteboard_presenter:
+        from whiteboard import presenter_speaks
+
+        # The stage supplies Xeko's cue from the voiceover after planning.
+        voiced = {phase['id'] for phase in phases if presenter_speaks(phase)}
+    else:
+        voiced = {phase['id'] for phase in phases if phase.get('png_speaker')
+                  or any(cue.get('speech') for cue in phase.get('character_media', []))}
     if not voiced:
         return ['Lập cue speech cho nhân vật Kit hoặc png_speaker cho nhân vật PNG ngoài Kit cần khẩu hình theo lời đọc.']
     missing = [phase['id'] for phase in phases if phase['id'] not in voiced and any(

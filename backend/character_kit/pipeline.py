@@ -159,7 +159,7 @@ class Service:
     def __init__(self, output, resume=False, regenerate=()):
         import plant_kurzge as planner
         from image_asset_generator import ImageAssetGenerator
-        if not planner.API_URL or not planner.API_KEY or not planner.MODEL:
+        if not planner.configured():
             raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trong .env.')
         self.planner = planner
         self.output = work_dir(output)
@@ -176,7 +176,8 @@ class Service:
             prompt, references, self.output / 'prompts' / (label + '_references.png'))
         options = {}
         review = label in ('chat_review', 'chat_set_review')
-        if review:
+        local = self.planner.codex_cli.enabled()
+        if review and not local:
             endpoint = urlsplit(self.planner.API_URL)
             options['api_url'] = urlunsplit(endpoint._replace(
                 path=endpoint.path.rstrip('/').rsplit('/', 1)[0] + '/review-image', fragment=''))
@@ -189,7 +190,9 @@ class Service:
         recipe = {'version': prompts.VERSION, 'prompt': prompt,
                   'model': self.planner.MODEL, 'endpoint': options.get('api_url', self.planner.API_URL),
                   'references': [sha(data) for data in reference_data]}
-        if review:
+        if local:
+            recipe.update(self.planner.codex_cli.identity(), endpoint='codex-cli')
+        if review and not local:
             recipe.update(effort=options['reasoning_effort'], schema=schema.model_json_schema())
         key = sha(json.dumps(recipe, sort_keys=True).encode())
         cached = self.output / 'cache/vision' / (key + '.json')

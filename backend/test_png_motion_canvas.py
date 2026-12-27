@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -76,6 +77,38 @@ class PNGCompositionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 embedded_assets(output, first.metadata)
 
+    def test_render_feedback_redraws_only_the_rejected_png(self):
+        from asset_review import load_review_images
+
+        script = short_script()
+        script['assets'][0]['render_mode'] = 'png'
+        script['assets'].append({'id': 'LEAF', 'name': 'Leaf', 'category': 'object',
+                                 'description': 'A green leaf', 'render_mode': 'png'})
+        context = load_render_context('data-visualization')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            original = fixture_png(output / 'fixture.png')
+            corrected, info = fixture_png(output / 'corrected.png')
+            with Image.open(corrected) as image:
+                image.putpixel((35, 35), (0, 200, 0, 255))
+                image.save(corrected)
+            with patch('png_assets.ImageAssetGenerator') as generator:
+                generate = generator.return_value.generate
+                generate.return_value = original
+                initial = PNGAssetLibrary(script, output, style_context=context).prepare()
+                approved = load_review_images(output, initial.script, complete=True)
+                leaf_before = approved['LEAF'][1]['sha256']
+                cloud_before = approved['CLOUD'][1]['sha256']
+                generate.reset_mock()
+                generate.return_value = corrected, info
+                repaired = PNGAssetLibrary(script, output, style_context=context).prepare(
+                    reuse_reviewed=approved, corrections={'CLOUD': 'Sửa màu trên đám mây.'})
+                generate.assert_called_once()
+                self.assertIn('Sửa màu trên đám mây.', generate.call_args.args[0])
+            rows = load_review_images(output, repaired.script, complete=True)
+            self.assertEqual(rows['LEAF'][1]['sha256'], leaf_before)
+            self.assertNotEqual(rows['CLOUD'][1]['sha256'], cloud_before)
+
     def test_real_hybrid_scene_seeks_reloads_and_exports_without_svg(self):
         script = short_script()
         script['assets'][0].update(render_mode='png', image_size=[96, 96])
@@ -113,6 +146,40 @@ class PNGCompositionTests(unittest.TestCase):
             changed.write_bytes(source.read_bytes() + b'changed')
             with self.assertRaisesRegex(ValueError, 'PNG đã thay đổi'):
                 mc.validate_published(output, script, fingerprint, context)
+
+    def test_cli_artwork_repair_reuses_compiled_scene_source(self):
+        script = short_script()
+        script['assets'][0].update(render_mode='png', image_size=[96, 96])
+        context = load_render_context('data-visualization')
+        calls = {'author': 0, 'review': 0}
+
+        def request(prompt, *, reference_images=None):
+            if 'Allowed PNG IDs:' not in prompt:
+                calls['author'] += 1
+                return json.dumps({'code': CODE})
+            self.assertTrue(reference_images)
+            calls['review'] += 1
+            if calls['review'] == 1:
+                return json.dumps({'passed': False, 'summary': 'Màu đám mây sai.', 'issues': [
+                    {'target': 'asset:CLOUD', 'severity': 'error', 'detail': 'Sửa màu đám mây.'}]})
+            return json.dumps({'passed': True, 'summary': 'Đạt.', 'issues': []})
+
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.dict(os.environ, {'VIDEO_AI_BACKEND': 'codex-cli'}),
+              patch('png_assets.ImageAssetGenerator') as generator):
+            root = Path(directory)
+            output = root / 'previews' / ('d' * 32)
+            first = fixture_png(root / 'fixture.png')
+            second, info = fixture_png(root / 'corrected.png')
+            with Image.open(second) as image:
+                image.putpixel((35, 35), (0, 200, 0, 255))
+                image.save(second)
+            generator.return_value.generate.side_effect = [first, (second, info)]
+            fingerprint = build_preview(script, output, request, style_context=context)
+            snapshot = completed_snapshot(root, {'id': output.name, 'config': {'styleId': 'data-visualization'}}, fingerprint)
+            self.assertTrue(snapshot['complete'])
+            self.assertEqual(calls, {'author': 1, 'review': 2})
+            self.assertIn('Sửa màu đám mây.', generator.return_value.generate.call_args.args[0])
 
     def test_compiler_only_accepts_manifest_images_and_rejects_svg(self):
         with tempfile.TemporaryDirectory() as directory:

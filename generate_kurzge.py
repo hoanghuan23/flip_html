@@ -139,9 +139,20 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     context = style_context or load_render_context('character-cartoon')
     if renderer in ENGINE_NAMES and renderer != context.get('render_engine', 'motion-canvas'):
         raise ValueError('Renderer không khớp phong cách đã chọn.')
-    return engine_for_context(context).build_preview(script, Path(output), request, style_context=context,
-                              on_progress=on_progress, resume=resume, redo=redo,
-                              phase_number=phase_number, plan_only=plan_only)
+    from cartoon_review import ArtworkReviewMismatch
+    engine = engine_for_context(context)
+    repaired = set()
+    repair = {}
+    while True:
+        try:
+            return engine.build_preview(script, Path(output), request, style_context=context, on_progress=on_progress,
+                                        resume=resume, redo=redo, phase_number=phase_number, plan_only=plan_only, **repair)
+        except ArtworkReviewMismatch as error:
+            if error.asset_id in repaired:
+                raise
+            repaired.add(error.asset_id)
+            repair = {'artwork_repair': (error.asset_id, error.detail)}
+            resume, redo = True, False
 
 
 def main(argv=None):

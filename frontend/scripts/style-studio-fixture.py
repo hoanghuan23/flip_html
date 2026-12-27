@@ -45,7 +45,7 @@ if __name__ == '__main__':
     server = ThreadingHTTPServer(('127.0.0.1', 0), AI)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     endpoint = f'http://127.0.0.1:{server.server_port}'
-    os.environ.update(CODEX_API_URL=endpoint + '/generate', CODEX_API_TOKEN='fixture', CODEX_MODEL='fixture',
+    os.environ.update(VIDEO_AI_BACKEND='http', CODEX_API_URL=endpoint + '/generate', CODEX_API_TOKEN='fixture', CODEX_MODEL='fixture',
                       IMAGE_API_BASE_URL=endpoint + '/generate-image', IMAGE_API_KEY='fixture', IMAGE_MODEL='fixture')
     from backend import models, style_studio, style_routes
     import render_style

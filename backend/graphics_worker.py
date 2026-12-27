@@ -44,7 +44,7 @@ def run(output, mode='complete'):
                 build_stills(script, output, context, progress)
                 emit(status='succeeded')
                 return
-            if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+            if not planner.configured():
                 raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL.')
             fingerprint = build_preview(script, output, planner.request_text,
                                         style_context=context, on_progress=progress, resume=True)

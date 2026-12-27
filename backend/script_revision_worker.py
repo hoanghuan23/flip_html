@@ -172,7 +172,7 @@ def run(directory):
             request = json.loads((directory / 'revision.json').read_text(encoding='utf-8'))
             original = json.loads((directory / 'base_script.json').read_text(encoding='utf-8'))
             content = (directory / 'input.txt').read_text(encoding='utf-8')
-            if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
+            if not planner.configured():
                 raise ValueError('Thiếu cấu hình dịch vụ AI văn bản trên máy chủ.')
             path = directory / 'references.json'
             references = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else []

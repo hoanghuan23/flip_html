@@ -35,11 +35,16 @@ def service_token():
 
 
 def check_settings():
-    if not service_token():
+    from .codex_cli import enabled
+    token = service_token()
+    local = enabled()
+    if not token:
         return
+    if local:
+        raise RuntimeError('Chế độ Codex CLI dùng tài khoản local. Hãy bỏ AGENT_SERVICE_TOKEN hoặc dùng chế độ HTTP.')
     if not database.enabled():
         raise RuntimeError('AGENT_SERVICE_TOKEN cần đi cùng AGENT_DATABASE_URL.')
-    if len(service_token()) < 32:
+    if len(token) < 32:
         raise RuntimeError('AGENT_SERVICE_TOKEN cần ít nhất 32 ký tự.')
     private_key()
 
@@ -188,7 +193,9 @@ def find_config(db, user, agent):
 def worker_env(state=None, job_id=None, *, user=None, agent=None):
     """Môi trường cho tiến trình con. Có job_id hoặc user thì kèm key AI của đúng user đó."""
     from . import database as db_module
+    from .codex_cli import WORKSPACE_ENV
     env = os.environ.copy()
+    env.pop(WORKSPACE_ENV, None)
     env['VIDEO_DB_JOB_INPUT'] = '1' if db_module.enabled() else ''
     if db_module.enabled() and job_id:
         env.update(VIDEO_USAGE_EVENTS='1', VIDEO_USAGE_JOB=job_id, VIDEO_USAGE_ATTEMPT=str(state.current_attempt(job_id)))

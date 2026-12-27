@@ -52,6 +52,29 @@ Vite chuyển tiếp `/api` tới backend ở cổng `8001`.
 Đặt trong `.env` hoặc biến môi trường. Có thể bỏ `AGENT_DATABASE_URL` để dùng
 lưu trữ file mặc định trong `storage/`.
 
+### Codex CLI trên Windows
+
+Cài Codex CLI và chạy `codex login` bằng tài khoản Windows chạy backend. Sau đó
+đặt cấu hình sau trong `.env` và khởi động lại FastAPI:
+
+```dotenv
+VIDEO_AI_BACKEND=codex-cli
+CODEX_REASONING_EFFORT=medium
+# CODEX_MODEL= tên model mà tài khoản Codex cho phép, hoặc để trống
+# CODEX_CLI_PATH= đường dẫn codex.exe nếu chưa có trong PATH
+```
+
+Một phiên Codex xử lý kịch bản, ảnh, mã animation và phản hồi kiểm tra cho cả lượt
+**Tạo video**. Mỗi tác vụ độc lập trong Studio dùng phiên riêng. Luồng tạo ảnh dùng công
+cụ tích hợp của Codex. FFmpeg, VieNeu, renderer và API Studio tiếp tục chạy ở backend `8001`.
+Chế độ này dùng phiên đăng nhập local, hỗ trợ `low`, `medium`, `high` và không cần key cổng
+`8000`. Khi để trống model hoặc effort, CLI lấy mặc định từ tài khoản và cấu hình Codex.
+Khi chạy bộ kiểm thử dùng gateway HTTP giả lập, đặt `VIDEO_AI_BACKEND=http` trong môi trường lệnh kiểm thử.
+
+### Dịch vụ AI HTTP
+
+Dùng `VIDEO_AI_BACKEND=http` cho dịch vụ AI HTTP hiện có và triển khai Docker:
+
 ```dotenv
 CODEX_API_URL=http://127.0.0.1:8000/generate
 CODEX_API_TOKEN=your-api-key
