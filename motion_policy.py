@@ -47,12 +47,6 @@ def action_motion(action, asset):
     return 'rigid'
 
 
-def articulated_assets(script):
-    assets = {a['id']: a for a in script['assets']}
-    return {action['target'] for phase in script['phases'] for action in phase['actions']
-            if action_motion(action, assets[action['target']]) == 'articulated'}
-
-
 def motion_checks(script, index):
     assets = {a['id']: a for a in script['assets']}
     phase = script['phases'][index - 1]

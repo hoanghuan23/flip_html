@@ -12,7 +12,7 @@ from typing import Annotated
 from .image_store import IMAGE_ID, PROJECT, ImageBinding, image_metadata, resolve_images
 from .jobs import ROOT, JobManager, now
 from .output_paths import resolve_output
-from .phase_edits import EditConflict, read_json
+from .edit_common import EditConflict, read_json
 from .project_state import get_project_state
 from .script_revisions import copy_references, latest_script
 from .scripts import ACTIVE, ScriptJobManager, project_script

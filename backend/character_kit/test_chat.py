@@ -173,7 +173,7 @@ class ChatTests(unittest.TestCase):
                    {'role': 'assistant', 'text': 'Ảnh đang sửa.', 'presetId': preset_id}]
         request = {'text': 'Cười hơn.', 'history': history}
         from .catalog import safe_file
-        with patch('backend.character_kit.chat.safe_file', wraps=safe_file) as checks:
+        with patch(f'{__package__}.chat.safe_file', wraps=safe_file) as checks:
             context = prepare_context(self.kit, request, turn)
         self.assertEqual(checks.call_count, 1)
         self.assertEqual(context['selected_preset']['id'], preset_id)
@@ -213,7 +213,7 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(images[-1].name, 'appearance_reference.png')
 
     def test_technical_failure_does_not_call_semantic_reviewer(self):
-        with patch('backend.character_kit.chat.image_checks', return_value=[
+        with patch(f'{__package__}.chat.image_checks', return_value=[
                 {'severity': 'error', 'target': 'pose', 'detail': 'Invalid silhouette.'}]):
             result = self.chat()
         self.assertEqual(result['status'], 'needs_revision')
@@ -425,7 +425,7 @@ class ChatTests(unittest.TestCase):
 
     def test_supported_pose_repair_uses_layout_to_generate_the_cutout(self):
         from hashlib import sha256
-        from backend.character_kit.models import ShotChatPlan
+        from .models import ShotChatPlan
 
         scene = self.root / 'desk.png'
         scene.write_bytes(fixture_image('master'))
@@ -509,7 +509,7 @@ class ChatTests(unittest.TestCase):
                 if motion:
                     self.service = CycleFixtureService(self.kit)
                     self.service.plan['align_ground'] = False
-                with patch('backend.character_kit.motion_grid.align_grounded_frames',
+                with patch(f'{__package__}.motion_grid.align_grounded_frames',
                            side_effect=AssertionError('Feet intentionally change elevation')):
                     result = self.chat(number=number, text='Tạo GIF ngồi dậy' if motion else 'Ngồi trên giường',
                                        composition=composition)
@@ -768,7 +768,7 @@ class RunCycleTests(unittest.TestCase):
             reviewed.append(prompt)
             return original_review(label, prompt, references, schema)
 
-        with patch('backend.character_kit.chat.CANVAS', (64, 64)), \
+        with patch(f'{__package__}.chat.CANVAS', (64, 64)), \
                 patch.object(self.service, 'image', side_effect=paint), patch.object(self.service, 'vision', side_effect=review):
             result = self.chat(text=screenplay['description'], sourceOnly=True, screenplayCue=screenplay)
         self.assertEqual(result['status'], 'review_passed')

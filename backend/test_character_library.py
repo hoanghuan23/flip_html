@@ -57,7 +57,7 @@ class CharacterLibraryMigrationTests(unittest.TestCase):
                 self.assertEqual((work / 'kit/source.png').read_bytes(), raster())
                 self.assertEqual(json.loads((work / 'job.json').read_text())['styleId'], 'shared')
                 request = json.loads((work / 'kit/_internal/request.json').read_text())
-                self.assertEqual(request['source'], str(work / 'kit/source.png'))
+                self.assertEqual(Path(request['source']), work / 'kit/source.png')
                 old_url = f'/api/styles/{style}/kits/{kit_id}'
                 self.assertEqual(client.get(old_url + '/files/source.png').content, raster())
                 detail = client.get(old_url)

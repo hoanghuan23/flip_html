@@ -255,7 +255,7 @@ class StyleCapabilitiesTests(unittest.TestCase):
             config = json.loads((source / 'config/style_config.json').read_text(encoding='utf-8'))
             (pack / 'style_config.json').write_text(json.dumps(config), encoding='utf-8')
             for entry in config['styles']:
-                entry.pop('bundle_revision')
+                entry.pop('bundle_revision', None)
             config_path = root / 'style_config.json'
             config_path.write_text(json.dumps(config), encoding='utf-8')
             data_style = target / 'data-visualization'

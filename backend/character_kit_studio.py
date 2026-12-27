@@ -102,7 +102,7 @@ def run_direct_chat(*args, **kwargs):
 
 
 class CharacterKitStudio:
-    def __init__(self, templates, *, storage=None, chat_runner=run_direct_chat):
+    def __init__(self, templates, *, storage=None, chat_runner=run_direct_chat, recover=True):
         self.root = library_root(Path(templates).resolve())
         self.work_root = (Path(storage).resolve() if storage else self.root.parent) / 'character_kit_requests'
         migrate_character_storage(templates, self.work_root.parent)
@@ -111,6 +111,9 @@ class CharacterKitStudio:
         self.lock = threading.RLock()
         self.closed = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='character-kit')
+        if not recover:
+            # A preview worker only publishes its kit. Startup recovery belongs to the server.
+            return
         if isinstance(self.state, PgState):
             for job in self.state.list():
                 if job['status'] in BUSY:
@@ -478,15 +481,16 @@ class CharacterKitStudio:
                 raise FileNotFoundError
             shutil.rmtree(path)
 
-    def rebuild_index(self, style_id):
+    def rebuild_index(self, style_id, *, restore=True):
         """Derived lookup only: each kit's config is the source of truth."""
+        from character_library import library_lock
         style_id = SHARED_LIBRARY
-        with self.lock:
+        with self.lock, library_lock(self.root.parent):
             style = self.root
             rows = []
             # A saved session can outlive missing publication metadata/config.
             # Restore its visible outputs before deriving the character lookup.
-            for metadata in sorted(self.work_root.glob('*/image.json')):
+            for metadata in sorted(self.work_root.glob('*/image.json')) if restore else ():
                 public = style / metadata.parent.name
                 if (public / 'ai.json').is_file() and (public / 'kit/character_presets.json').is_file():
                     continue

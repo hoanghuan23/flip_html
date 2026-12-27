@@ -9,6 +9,8 @@ import time
 import unicodedata
 import uuid
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from contextlib import contextmanager
 from itertools import accumulate, islice
 from pathlib import Path
@@ -616,12 +618,6 @@ def _revision_feedback(result):
                       ensure_ascii=False)
 
 
-def _previous_revision(root, text, composition):
-    """Carry the latest failed review into a new attempt at the same scene cue."""
-    previous = _previous_failed_result(root, text, composition)
-    return _revision_feedback(previous) if previous else ''
-
-
 def _pending_pose_request(root, request):
     """Continue a pose or its support layout after an interrupted worker."""
     ephemeral = {'id', 'createdAt'}
@@ -713,7 +709,7 @@ def _pending_motion_request(root, request):
 def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
     from backend.character_kit_studio import CharacterKitStudio, read_json, run_direct_chat
     from token_usage import character_pipeline_usage
-    manager = CharacterKitStudio(templates, storage=storage)
+    manager = CharacterKitStudio(templates, storage=storage, recover=False)
     try:
         directory = manager.ensure_workspace(style_id, kit_id)
         root = directory / 'kit'
@@ -784,7 +780,7 @@ def _generate_locked(style_id, kit_id, cue, storage, templates, emit):
         if result.get('operation') != 'create' or bool(result.get('animation')) != (cue['kind'] == 'motion'):
             raise ValueError('AI chưa tạo đúng loại tư thế hoặc chuyển động được yêu cầu.')
         manager.publish(style_id, kit_id, result)
-        manager.rebuild_index(style_id)
+        manager.rebuild_index(style_id, restore=False)
         config = read_json(root / 'character_presets.json')
         selected = next(row for row in _entries(config) if row['id'] ==
                         (result['turnId'] if cue['kind'] == 'motion' else result['presetId']))
@@ -861,10 +857,30 @@ def motion_hold(cue, before):
     return end
 
 
+def _saved_choice(path, catalog, cue):
+    """A checkpoint selects an existing approved record, never supplies its own paths."""
+    try:
+        saved = json.loads(path.read_text(encoding='utf-8'))
+        candidate = next(row for row in catalog.candidates(cue) if row['id'] == saved['id'])
+        if saved['entry'] != _entry_digest(candidate) or not _compatible(cue, candidate):
+            return None
+        paths, _ = _frames(candidate)
+        if paths and [hashlib.sha256(safe_file(catalog.root, p).read_bytes()).hexdigest()
+                      for p in paths] == saved['frames']:
+            return candidate
+    except (StopIteration, OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _entry_digest(entry):
+    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()
+
+
 def prepare_media(script, context, output, *, request=None, templates=None, emit=lambda message: None):
     """Resolve and snapshot media; called before scenes are compiled."""
     from plant_kurzge import request_text
-    from token_usage import phase_usage, retry_usage
+    from backend.character_kit.progress import CharacterProgress
     request = request or request_text
     output = Path(output).resolve()
     assets = {a['id']: a for a in script['assets'] if a.get('animation_mode') == 'kit_media'}
@@ -873,12 +889,11 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
     templates = Path(templates or TEMPLATES)
     migrate_character_storage(templates, output.parent.parent)
     validate_cues(script)
-    style_id = context['id']
-    definitions, rows = {}, []
     from scene_design import kit_layer, shot_keys
     shots = shot_keys(script)
     scheduled = {}
-    groups = {}
+    kits = {}
+    dependent = False
     for phase in script['phases']:
         cues = sorted(enumerate(phase.get('character_media', [])), key=lambda pair: pair[1]['start'])
         scheduled[phase['id']] = []
@@ -887,14 +902,78 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
             composition = None if layer else composition_for_cue(script, phase, cue)
             key = (assets[cue['assetId']]['kit_id'], cue_contract(cue, composition))
             scheduled[phase['id']].append((index, cue, layer, composition, key))
-            groups.setdefault(key, {})
+            kits.setdefault(key[0], None)
+            if layer or any(item['assetId'] in assets and item['assetId'] != cue['assetId']
+                            for item in cue.get('interactions', [])):
+                dependent = True
+    if not kits:
+        return [], {}
+    progress = CharacterProgress(assets, scheduled)
+    meta_path = output / 'scene_reference_assets.json'
+    metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
+
+    def resolve(kit):
+        with progress.track() as track:
+            return _resolve_media(script, context, output, request, templates, emit, scheduled,
+                                  assets, shots, metadata, kit, track)
+
+    from backend import codex_cli
+    parallel = (len(kits) > 1 and not dependent and codex_cli.enabled()
+                and os.getenv('CHARACTER_MEDIA_WORKERS', '2').strip() == '2')
+    try:
+        if parallel:
+            # Each thread owns entire kits, including all their cross-shot references.
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix='kit-media') as pool:
+                pending = [pool.submit(copy_context().run, resolve, kit) for kit in kits]
+                try:
+                    results = [future.result() for future in as_completed(pending)]
+                except BaseException:
+                    progress.stopped.set()
+                    for future in pending:
+                        future.cancel()
+                    raise
+            definitions, rows = _ordered_media(scheduled, results)
+        else:
+            rows, definitions = resolve(None)
+        progress.set_stage('aligning')
+        from backend.character_kit_artwork import align_seated_media
+        align_seated_media(script, shots, definitions, rows, output)
+        from character_speech import prepare_speech
+        progress.set_stage('speech')
+        prepare_speech(script, definitions, rows, output)
+        atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
+        progress.set_stage('done')
+        return rows, definitions
+    except Exception:
+        progress.set_stage('failed')
+        raise
+
+
+def _ordered_media(scheduled, results):
+    """Reconstruct the same insertion order as a single pass over the screenplay."""
+    actors = {aid: actor for _, definitions in results for aid, actor in definitions.items()}
+    frames = {row['id']: row for rows, _ in results for row in rows}
+    ordered, indexed = {}, {}
+    for batch in scheduled.values():
+        for _, cue, *_ in batch:
+            aid = cue['assetId']
+            actor = ordered.setdefault(aid, actors[aid])
+            for key in actor['cues'][cue['media_id']]['frames']:
+                if key in frames:
+                    indexed.setdefault(key, frames[key])
+    return ordered, list(indexed.values())
+
+
+def _resolve_media(script, context, output, request, templates, emit, scheduled, assets, shots,
+                   metadata, only_kit, track):
+    from token_usage import phase_usage, retry_usage
     from whiteboard import HOST, active
+    definitions, rows = {}, []
+    groups = defaultdict(dict)
     presenter_outfits = {}
     catalogs = {}
     previous, appearances, last_shot = {}, {}, None
     source_hashes = {}
-    meta_path = output / 'scene_reference_assets.json'
-    metadata = json.loads(meta_path.read_text()) if meta_path.is_file() else []
     for phase in script['phases']:
         shot = shots[phase['id']]
         if shot != last_shot or phase.get('branch_from'):
@@ -904,7 +983,12 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
         last_shot = shot
         phase_rows = [r for r in metadata if not r.get('phase_ids') or phase['id'] in r['phase_ids']]
         for index, cue, layer, composition, group_key in scheduled[phase['id']]:
+            if track.progress.stopped.is_set():
+                return rows, definitions
+            if only_kit and group_key[0] != only_kit:
+                continue
             aid = cue['assetId']
+            track.start(aid, phase['id'], cue['kind'])
             if layer:
                 candidates = [r for r in phase_rows if r.get('reviewed_layer') and r['assetId'] == aid
                               and set(r['asset_ids']) == set(layer['asset_ids'])]
@@ -926,6 +1010,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 cue['media_id'] = cue_id
                 previous.pop(aid, None)
                 appearances.pop(aid, None)
+                track.finish(reused=True)
                 continue
             if composition and composition.get('static_composite'):
                 kit_id = assets[cue['assetId']]['kit_id']
@@ -1026,12 +1111,17 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 public = kit_path(library_root(templates), kit_id, output.parent.parent / 'character_kit_requests') / 'kit'
                 catalog = catalogs[kit_id] = KitMediaCatalog(public)
             public = catalog.root
+            if kit_id not in source_hashes:
+                source = public / 'source.png'
+                source_hashes[kit_id] = hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else None
             recipe = json.dumps([
+                kit_id, source_hashes[kit_id], context['id'],
                 cue_contract(media_cue, composition), media_cue.get('performance'), media_cue.get('motion_rules'),
                 media_cue.get('continuityReference', {}).get('sha256'),
                 media_cue.get('appearanceReference', {}).get('sha256'),
                 [ref['sha256'] for ref in media_cue.get('sceneReferences', ())],
             ], sort_keys=True, ensure_ascii=False)
+            checkpoint = output / 'character_choices' / (hashlib.sha256(recipe.encode()).hexdigest() + '.json')
             entry = presenter_outfits.get(group_key) if is_host else groups[group_key].get(recipe)
             if not entry and media_cue.get('continuityReference'):
                 entry = motion_hold(media_cue, before)
@@ -1039,9 +1129,12 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 entry = None
             if not entry:
                 config = catalog.read(kit_id)
-                with phase_usage(phase['id']):
-                    entry = _choose(media_cue, catalog.candidates(media_cue), request,
-                                    usable=lambda row: _entry_files_available(public, row))
+                entry = _saved_choice(checkpoint, catalog, media_cue)
+                if not entry:
+                    with phase_usage(phase['id']):
+                        entry = _choose(media_cue, catalog.candidates(media_cue), request,
+                                        usable=lambda row: _entry_files_available(public, row))
+            reused = entry is not None
             if entry:
                 emit(f'Phase {phase["id"]}: tái sử dụng {entry.get("name") or entry["description"]} từ thư viện kit.')
             if entry is None:
@@ -1057,6 +1150,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                             usable=lambda row: _motion_reference_available(public, row))
                     if reference:
                         media_cue['motionReferenceId'] = reference['id']
+                track.step('planning')
                 with phase_usage(phase['id']):
                     entry = _generate(library_id, kit_id, media_cue, output.parent.parent, templates, emit,
                                       request=request, known_config=config)
@@ -1074,6 +1168,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                                          'Review feedback is diagnostic, not a new requested action.',
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
+                    track.step('repairing')
                     with phase_usage(phase['id']), retry_usage():
                         entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
                                           request=request, known_config=config)
@@ -1088,7 +1183,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 groups[group_key][recipe] = entry
             cue_id = f'p{phase["id"]}_{index}'
             target = definitions.setdefault(aid, {'assetId': aid, 'kitId': kit_id, 'cues': {}})
-            frame_ids = []
+            frame_ids, frame_hashes = [], []
             paths, durations = _frames(entry)
             if not paths or any(type(ms) is not int or ms <= 0 for ms in durations):
                 raise ValueError('Kit cần có các khung PNG với thời lượng hợp lệ.')
@@ -1105,6 +1200,7 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 destination = output / 'assets/characters/media' / (digest + '.png')
                 atomic_write(destination, raw)
                 frame_ids.append(frame_id)
+                frame_hashes.append(digest)
                 if not any(row['id'] == frame_id for row in rows):
                     rows.append({**info, 'id': frame_id, 'assetId': aid, 'file': destination.relative_to(output).as_posix(),
                                  'sha256': digest, 'display_size': info['size'], 'transparent': True,
@@ -1134,6 +1230,16 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 target['cues'][cue_id]['composition'] = composition
             target['cues'][cue_id].update(start=cue['start'], end=cue['end'], size=size)
             cue['media_id'] = cue_id
+            if entry.get('id'):
+                published = entry
+                if not reused:
+                    catalog.read(kit_id)
+                    published = next((row for row in catalog.candidates(media_cue)
+                                      if row['id'] == entry['id']), None)
+                if published:
+                    choice = dict(id=published['id'], entry=_entry_digest(published), frames=frame_hashes)
+                    atomic_write(checkpoint, json.dumps(choice).encode())
+            track.finish(reused)
         # The last displayed pose holds through a narration tail. A continuous
         # shot may therefore start the next cue from it even if its authored
         # motion ended before the preceding phase's measured duration.
@@ -1151,12 +1257,6 @@ def prepare_media(script, context, output, *, request=None, templates=None, emit
                 continue
             carried[aid] = {**row, 'end': 0}
         previous = carried
-    if definitions:
-        from backend.character_kit_artwork import align_seated_media
-        align_seated_media(script, shots, definitions, rows, output)
-        from character_speech import prepare_speech
-        prepare_speech(script, definitions, rows, output)
-        atomic_write(output / MANIFEST, json.dumps(definitions, ensure_ascii=False, sort_keys=True).encode())
     return rows, definitions
 
 

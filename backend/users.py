@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 import secrets
 import threading
-import uuid
 
 from . import database
 from .state import bind_user, default_user

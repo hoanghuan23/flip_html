@@ -1,7 +1,8 @@
 """Read saved phase-edit sessions and retire phase-local mutations."""
 from fastapi import HTTPException
 from .api_docs import LEGACY
-from .phase_edits import OpenEdit, EditMessage, EditConflict, checked_id
+from .edit_common import EditConflict, checked_id
+from .phase_edits import OpenEdit, EditMessage
 
 
 def install_phase_edit_routes(app):

@@ -11,6 +11,7 @@ import unicodedata
 from PIL import Image, ImageDraw
 
 from . import prompts
+from .progress import character_step
 from .catalog import read_json, restore_custom, safe_file
 from .models import ChatPlan, Identity, Review, ShotChatPlan
 from .pipeline import (CANVAS, Service, png_bytes, sha, sheet, source_references, write_bytes, write_json)
@@ -463,6 +464,7 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
     pose_path = turn / 'pose.png'
     support_layout = turn / 'support_pose_layout.png'
     if not pose_path.exists():
+        character_step('generating')
         emit('2. Tạo ảnh tư thế hoàn chỉnh…')
         prompt = direct_reference_prompt(prompts.chat_pose_prompt(plan, identity, request['text']), references)
         prompt += prompts.composition_prompt(request.get('composition'), compact=bool(request.get('sourceOnly')))
@@ -497,6 +499,7 @@ def create_pose(root, request, turn, plan, identity, references, service, emit):
         raw = pose_path.read_bytes()
         validate_png(raw, transparent=True, expected_size=canvas)
     checks = image_checks(raw, 'pose', canvas)
+    character_step('reviewing')
     emit('3. Kiểm tra ảnh tư thế…')
     additional = [path for path in references[1:] if path.name != 'master.png']
     selected = any(path.name == 'selected_reference.png' for path in additional)
@@ -608,6 +611,7 @@ def author_motion_sheet(root, request, turn, plan, identity, references, service
             return normalize_png(raw, size, transparent=True)
 
     if not author_path.exists():
+        character_step('generating', frames=count)
         emit(f'2. Tạo sprite sheet {count} khung hình…')
         if retry_marker.exists():
             emit('2. Thử lại sprite sheet với yêu cầu nền trong suốt…')
@@ -626,6 +630,7 @@ def author_motion_sheet(root, request, turn, plan, identity, references, service
     else:
         emit(f'2. Dùng lại sprite sheet {count} khung đã lưu…')
     from .motion_grid import (align_grounded_frames, align_stationary_feet, locomotion_shape_review, slice_motion_sheet)
+    character_step('slicing', frames=count)
     grid_retry_marker = turn / 'motion_sheet_grid_retry.json'
     for attempt in range(3):
         try:
@@ -722,6 +727,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
             sliced.extend(frames)
             grids.append({'firstFrame': start, 'frameCount': end - start, **grid})
         source_grid = {'panels': grids}
+    character_step('slicing', frames=count)
     columns = min(3, count) if panel_count == 1 else math.ceil(math.sqrt(count * CANVAS[1] / CANVAS[0]))
     rows = math.ceil(count / columns)
     size = (CANVAS[0] * columns, CANVAS[1] * rows)
@@ -800,6 +806,7 @@ def create_motion_sequence(root, request, turn, plan, identity, references, serv
     else:
         comparison_frames = [('1 (start)', images[0]), (f'{count} (end)', images[-1])]
     write_bytes(comparison, png_bytes(sheet(comparison_frames)))
+    character_step('reviewing')
     emit('4. Kiểm tra các pha chuyển động' + (' và đoạn nối cuối về đầu…' if loop else ' và tư thế kết thúc…'))
     additional = [path for path in references[1:] if path.name != 'master.png']
     selected = any(path.name == 'selected_reference.png' for path in additional)

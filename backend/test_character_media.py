@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request, _pending_pose_request, _previous_revision, bind_script, load_media,
-                             composition_for_phase, mentions, prepare_media, script_prompt)
+from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request,
+                             _pending_pose_request, _previous_failed_result, _revision_feedback, bind_script,
+                             load_media, composition_for_phase, mentions, prepare_media, script_prompt)
 from token_usage import collect_usage
 
 
@@ -620,13 +621,15 @@ class CharacterMediaTests(unittest.TestCase):
             folder = self.root / '_internal/chat' / str(i)
             folder.mkdir(parents=True)
             (folder / 'result.json').write_text(json.dumps(entry), encoding='utf-8')
-        notes = _previous_revision(self.root, text, composition)
+        previous = _previous_failed_result(self.root, text, composition)
+        self.assertEqual(previous, entries[1])
+        notes = _revision_feedback(previous)
         self.assertIn('Vẫn thiếu khoảng cách ở ngón tay.', notes)
         self.assertIn('Khung cuối bị cắt.', notes)
         self.assertNotIn('OLD_FEEDBACK', notes)
         self.assertNotIn('Thiếu pha rút ngón.', notes)
-        self.assertEqual(_previous_revision(self.root, 'Hành động khác', composition), '')
-        self.assertEqual(_previous_revision(self.root, text, {'external_assets': []}), '')
+        self.assertIsNone(_previous_failed_result(self.root, 'Hành động khác', composition))
+        self.assertIsNone(_previous_failed_result(self.root, text, {'external_assets': []}))
 
     def test_interrupted_pose_reuses_layout_only_for_same_request(self):
         saved = {'id': 'a' * 32, 'createdAt': '2026-12-14T01:00:00+00:00',

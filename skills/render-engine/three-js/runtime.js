@@ -436,7 +436,7 @@ export function mount(setup, config) {
         const geometry = serialize([...object.matrixWorld.elements, ...shape, object.geometry?.drawRange?.count ?? 0]);
         const pose = object === root ? null : serialize(inverse.clone().multiply(object.matrixWorld).elements);
         nodes[key].push({key: object.uuid, root: object === root, opacity, geometry, pose, anchor: key,
-          appearance: object.material?.map?.uuid});
+          appearance: object.material?.map?.uuid + (kits.get(root) ? ':' + kits.get(root).frame : '')});
       });
     }
     return {hash: (hash >>> 0).toString(16), different, subjects: nodes, media,

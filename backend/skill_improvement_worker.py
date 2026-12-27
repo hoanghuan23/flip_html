@@ -7,7 +7,7 @@ import uuid
 
 import plant_kurzge as planner
 from token_usage import collect_usage
-from .phase_edits import read_json, write_json
+from .edit_common import read_json, write_json
 from .state import read_worker_input
 from .jobs import now
 from .skill_improvements import (AnalysisReply, ChatReply, PatchReply, apply_patches,

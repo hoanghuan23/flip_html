@@ -348,10 +348,13 @@ class GraphicsJobManager(ScriptJobManager):
                     if self.stopping or self.read(job_id)['status'] == 'cancelled':
                         return
                     self.update(job_id, status='running', stage='preparing')
+                    from .video_tools import configure_video_tools
+                    env = self.worker_environment(job_id)
+                    configure_video_tools(env, self.storage)
                     process = subprocess.Popen(
                         [sys.executable, '-u', '-m', 'backend.graphics_worker', str(output), mode],
                         cwd=ROOT, stdout=subprocess.PIPE, stderr=log,
-                        text=True, encoding='utf-8', start_new_session=True, env=self.worker_environment(job_id))
+                        text=True, encoding='utf-8', start_new_session=True, env=env)
                     self.process = process
                     self.process_job_id = job_id
                 outcome = None
@@ -359,6 +362,8 @@ class GraphicsJobManager(ScriptJobManager):
                     event = json.loads(line)
                     if event.get('usageCall'):
                         self.state.save_call(job_id, event['usageCall'])
+                    if isinstance(event.get('characterProgress'), dict):
+                        self.update(job_id, characterProgress=event['characterProgress'])
                     if isinstance(event.get('tokenUsage'), dict):
                         self.update(job_id, tokenUsage=event['tokenUsage'])
                     if event.get('stage') in ('preparing', 'narration', 'synchronizing', 'images', 'phases',

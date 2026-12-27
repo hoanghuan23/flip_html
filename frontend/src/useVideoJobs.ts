@@ -4,6 +4,7 @@ import { useStudio } from "./store";
 import { restoreCategory } from "./styleConfig";
 import { usesRevisedScript, type ProjectDraft, type VideoJob } from "./types";
 import { videoUsage } from "./videoUsage";
+import { characterStatus } from "./CharacterProgress";
 
 const graphicsStages: Record<string, string> = {
   queued: "Đang chờ tạo đồ họa…", preparing: "Đang chuẩn bị đồ họa…",
@@ -118,7 +119,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
   const graphics = job?.graphics;
   const progress = graphics?.total ? ` · ${graphics.completed}/${graphics.total}` : "";
   const status = isStopping ? "Đang dừng tạo video…" : error || (queued ? "Video đang xếp hàng, chưa bắt đầu tạo kịch bản…" : busy ? job?.stage === "graphics"
-    ? `${graphicsStages[graphics?.stage || "queued"] || "Đang hoàn tất đồ họa…"}${progress}`
+    ? characterStatus(graphics?.characterProgress) || `${graphicsStages[graphics?.stage || "queued"] || "Đang hoàn tất đồ họa…"}${progress}`
     : job?.stage === "export" ? "Đang xuất video MP4…"
     : scriptStages[job?.script?.stage || "queued"] || "Đang tạo kịch bản…"
     : job?.status === "cancelled" ? "Đã dừng tạo video. Bấm Tạo để bắt đầu lại." : "");

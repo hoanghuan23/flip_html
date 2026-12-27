@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from backend import models
 from backend.app import create_app
-from backend.phase_edits import EditConflict, read_json, write_json
+from backend.edit_common import EditConflict, read_json, write_json
 from backend.skill_improvements import (SkillImprovementManager, OpenImprovement, ImprovementMessage,
     ImprovementRevision, StyleChanged, apply_patches, gather_evidence, style_documents)
 from backend.skill_improvement_worker import execute

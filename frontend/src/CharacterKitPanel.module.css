@@ -17,27 +17,6 @@
   border-radius: 14px;
   background: #fff;
 }
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 14px;
-}
-.tab {
-  min-height: 34px;
-  padding: 7px 16px;
-  border: 0;
-  border-radius: 20px;
-  background: transparent;
-  color: #8b8b8b;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.tab:hover,
-.tab[aria-selected="true"] {
-  background: #f3f3f3;
-  color: #232323;
-}
 .dropZone {
   display: flex;
   flex-direction: column;
@@ -93,93 +72,6 @@
 }
 .chooseFilesButton:hover:enabled {
   background: #e3d6f7;
-}
-.chat {
-  overflow: hidden;
-  border-radius: 12px;
-  background: #fcfbff;
-}
-.messageAvatar {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: #eeebff;
-  color: #6750d6;
-}
-.conversation {
-  min-height: 220px;
-  max-height: 400px;
-  padding: 24px 20px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #d9d1ed transparent;
-}
-.conversation:focus-visible {
-  outline: 2px solid #aaa1f1;
-  outline-offset: -3px;
-}
-.assistantMessage {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.assistantBubble {
-  max-width: 590px;
-  padding: 14px 16px;
-  border: 1px solid #eeeaf5;
-  border-radius: 0 13px 13px;
-  background: #fff;
-  color: #726a83;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.assistantBubble strong {
-  display: block;
-  margin-bottom: 4px;
-  color: #3e3552;
-  font-size: 13px;
-  font-weight: 600;
-}
-.userMessage {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  margin-top: 18px;
-}
-.speaker {
-  color: #827b92;
-  font-size: 10px;
-}
-.userBubble {
-  max-width: 80%;
-  min-width: 0;
-  padding: 11px 14px;
-  border-radius: 13px 0 13px 13px;
-  background: #eee9fc;
-  color: #46376b;
-  font-size: 12px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.userBubble img {
-  display: block;
-  max-width: 100%;
-  width: 180px;
-  height: 130px;
-  object-fit: contain;
-  border-radius: 7px;
-  background: #fff;
-}
-.imageCaption {
-  display: block;
-  margin-top: 6px;
-  font-size: 11px;
 }
 .libraryHeader {
   display: flex;
@@ -328,12 +220,6 @@
   line-height: 1.5;
 }
 @media (max-width: 700px) {
-  .conversation {
-    padding: 18px 12px;
-  }
-  .assistantBubble {
-    padding: 11px 12px;
-  }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
@@ -344,42 +230,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.characterPicker { padding: 16px 20px 0; }
-.historyToolbar { display: flex; align-items: flex-end; gap: 10px; }
-.historyToolbar label { flex: 0 1 auto; min-width: 0; }
-.historyToolbar select { width: 220px; min-width: 0; }
-.historyActions { position: relative; }
-.historyActions summary { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ded6ef; border-radius: 8px; background: #fff; color: #625475; cursor: pointer; list-style: none; }
-.historyActions summary::-webkit-details-marker { display: none; }
-.historyActions button { position: absolute; z-index: 2; top: calc(100% + 6px); right: 0; min-width: 220px; padding: 10px 12px; border: 1px solid #e6dfe9; border-radius: 8px; background: #fff; box-shadow: 0 8px 24px #30294320; color: #aa3030; font-size: 12px; text-align: left; cursor: pointer; }
-.historyActions button:hover:enabled { background: #fff4f4; }
-.historyActions button:disabled { opacity: .5; cursor: default; }
-.pickerHint { margin-top: 6px; color: #827b92; font-size: 11px; line-height: 1.5; }
-.characterPicker label, .baseSelect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #625475; font-size: 12px; }
-.characterPicker select, .baseSelect select { min-width: 0; max-width: 100%; padding: 8px; border: 1px solid #ded6ef; border-radius: 7px; background: white; color: #302943; }
-.baseSelect { margin: 12px 0; }
-.baseSelect select { flex: 1; }
-.assistantMessage { margin-top: 16px; }
-.resultImage, .animation > img { display: block; width: 180px; max-width: 100%; height: 220px; object-fit: contain; background: #f7f5fc; border-radius: 8px; margin: 8px 0; }
-.assistantBubble .previewTrigger, .userBubble .previewTrigger { display: block; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: zoom-in; }
-.previewTrigger:focus-visible { outline: 2px solid #6750d6; outline-offset: 3px; }
 .imagePreview { position: fixed; width: min(520px, 88vw); max-width: 88vw; max-height: 76vh; padding: 42px 16px 16px; border: 1px solid #ded6ef; border-radius: 14px; background: #fff; box-shadow: 0 20px 70px #211a3b40; }
 .previewImage { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(76vh - 60px); margin: auto; object-fit: contain; }
 .previewClose { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: #f3effc; color: #46376b; cursor: pointer; }
 .previewClose:hover { background: #e6dcfa; }
 .previewClose:focus-visible { outline: 2px solid #6750d6; outline-offset: 2px; }
-.badge { display: block; font-size: 11px; color: #726480; margin-top: 5px; }
-.configLink { display: inline-block; margin: 12px; color: #6750b5; font-size: 12px; }
-.savedResults { margin-top: 14px; color: #625475; font-size: 12px; }
-.savedResults summary { cursor: pointer; padding: 8px 0; }
-.poseGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.poseGrid button { min-width: 0; padding: 8px; border: 1px solid #ded6ef; border-radius: 8px; background: #fff; color: #625475; text-align: left; overflow-wrap: anywhere; }
-.poseGrid button[aria-pressed="true"] { border-color: #6750d6; background: #f3efff; }
-.poseGrid img { width: 100%; height: 120px; object-fit: contain; }
-.poseGrid strong, .poseGrid span { display: block; font-size: 11px; }
-.poseGrid p { font-size: 10px; line-height: 1.5; }
-.playerControls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; }
-.playerControls button, .assistantBubble button { padding: 5px 9px; border: 1px solid #ded6ef; border-radius: 6px; background: #f5f1ff; color: #625475; }
-.useKitButton { margin: 8px 4px 0; border: 0; border-radius: 6px; padding: 6px; background: #f3effc; color: #6a53a1; font-size: 11px; }
-.useKitButton[aria-pressed="true"] { background: #e6dcfa; }
-@media (max-width: 700px) { .characterPicker { padding: 12px 12px 0; } }

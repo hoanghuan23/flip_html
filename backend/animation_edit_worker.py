@@ -30,8 +30,7 @@ from token_usage import collect_usage, merge_usage, phase_usage
 from .graphics import completed_snapshot
 from .narration import prepare_narration
 from .output_paths import resolve_output
-from .phase_edit_worker import TextCheck
-from .phase_edits import read_json, validate_edit_source, write_json
+from .edit_common import TextCheck, read_json, validate_edit_source, write_json
 from .scripts import project_script
 from .state import read_worker_input
 from .still_previews import load_stills

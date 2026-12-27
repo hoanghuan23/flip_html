@@ -168,7 +168,6 @@ class WhiteboardTests(unittest.TestCase):
                              [396, 108, 1490, 836])
 
     def test_phase_edit_changes_one_attribute_and_preserves_other_phases(self):
-        from backend.phase_edit_worker import EditPlan, prepare_edit
         from backend.animation_edit_worker import Plan, prepare_candidate
         script = example(3)
         wb.apply_stage(script, host=HOST)
@@ -176,8 +175,9 @@ class WhiteboardTests(unittest.TestCase):
         from png_assets import normalize_assets
         script = normalize_assets(script, context)
         original = copy.deepcopy(script)
-        change = EditPlan(intent='edit', message='Chỉnh áo', whiteboard={'outfit': 'áo blouse trắng'})
-        updated, _ = prepare_edit(script, 2, change, '@xeko đổi áo', context['id'], context=context)
+        change = Plan(intent='edit', message='Chỉnh áo', phases=[{
+            'id': 2, 'fields': {'whiteboard': {'outfit': 'áo blouse trắng'}}, 'instruction': '@xeko đổi áo'}])
+        updated, _ = prepare_candidate(script, change, [], context)
         self.assertEqual(original, script)
         self.assertEqual(updated['phases'][0], script['phases'][0])
         self.assertEqual(updated['phases'][2], script['phases'][2])

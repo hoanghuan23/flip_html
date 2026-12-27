@@ -24,7 +24,7 @@ from .script_revisions import RevisionConflict, create_revision
 from .scripts import ScriptJobManager
 from .image_store import ImageUpload, save_image
 from .animation_edits import AnimationEditManager, AnimationEditRequest
-from .phase_edits import EditConflict
+from .edit_common import EditConflict
 from .graphics import GraphicsInputError, GraphicsJobManager
 from .videos import VideoJobManager
 from .projects import list_projects
@@ -61,24 +61,24 @@ class Managers:
         from .character_chat_worker import run_for
         from .codex_cli import enabled as codex_enabled
         from .character_kit_studio import CharacterKitStudio
-        from .phase_edits import PhaseEditManager
+        from .phase_edits import PhaseEditHistory
         from .skill_improvements import SkillImprovementManager
         from .style_studio import StyleStudioManager
         self.events = events
         self.styles = StyleStudioManager(storage)
         runner = {'chat_runner': run_for(getattr(self.styles.state, 'user', None))} if service_token() or codex_enabled() else {}
         self.character_kits = CharacterKitStudio(templates, storage=storage, **runner)
-        self.phase_edits = PhaseEditManager(storage, event_sink=events.publish)
+        self.phase_edits = PhaseEditHistory(storage, event_sink=events.publish)
         self.jobs = JobManager(storage, event_sink=events.publish)
         self.scripts = ScriptJobManager(storage, event_sink=events.publish)
         self.animation_edits = AnimationEditManager(storage, self.scripts, event_sink=events.publish)
         self.skill_improvements = SkillImprovementManager(
-            storage, self.phase_edits, animation_edits=self.animation_edits, shared=shared)
+            storage, animation_edits=self.animation_edits, shared=shared)
         self.graphics = GraphicsJobManager(storage, event_sink=events.publish)
         self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs, event_sink=events.publish)
 
     def close(self):
-        for manager in (self.character_kits, self.videos, self.animation_edits, self.skill_improvements, self.phase_edits,
+        for manager in (self.character_kits, self.videos, self.animation_edits, self.skill_improvements,
                         self.graphics, self.scripts, self.jobs, self.styles):
             manager.close()
 

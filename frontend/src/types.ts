@@ -128,7 +128,31 @@ export interface PreviewSnapshot {
   styleId?: StyleId;
   renderer?: string;
 }
+export interface CharacterTask {
+  assetId: string;
+  name: string;
+  total: number;
+  completed: number;
+  generated: number;
+  reused: number;
+  step: "waiting" | "lookup" | "planning" | "generating" | "slicing" | "reviewing" | "repairing" | "done" | "failed";
+  phase?: string | number;
+  kind?: "pose" | "motion";
+  frames?: number | null;
+  retry?: boolean;
+  startedAt?: string;
+  timingsMs?: Record<string, number>;
+}
+
+export interface CharacterProgress {
+  stage: "preparing" | "aligning" | "speech" | "done" | "failed";
+  startedAt: string;
+  elapsedMs: number;
+  actors: CharacterTask[];
+}
+
 export interface GraphicsJob {
+  characterProgress?: CharacterProgress;
   tokenUsage?: PipelineUsage;
   id: string;
   projectId: string;

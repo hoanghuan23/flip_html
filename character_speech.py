@@ -11,6 +11,7 @@ from sys import byteorder
 
 from PIL import Image, ImageDraw, ImageFilter, ImageStat
 
+from backend.video_tools import speech_ffmpeg
 from image_asset_generator import atomic_write, validate_png
 
 SPEECH_FPS = 30
@@ -37,16 +38,20 @@ def mouth_states(levels):
 
 def audio_states(output, audio):
     path = (output / audio['src']).resolve()
-    if (not path.is_relative_to(output / 'assets/audio')
+    if (not path.is_relative_to(output / 'assets/audio') or not path.is_file()
             or hashlib.sha256(path.read_bytes()).hexdigest() != audio['sha256']):
         raise ValueError('Audio khẩu hình không khớp với lời thoại đã lưu.')
     rate = 12000
     try:
-        pcm = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path),
+        pcm = subprocess.run([speech_ffmpeg(), '-nostdin', '-v', 'error', '-i', str(path),
                               '-map', '0:a:0', '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'],
                              check=True, capture_output=True, timeout=30).stdout
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ValueError('Không phân tích được âm lượng lời thoại cho khẩu hình bằng ffmpeg.') from error
+    except OSError as error:
+        raise ValueError('Không chạy được ffmpeg để tạo khẩu hình. Kiểm tra quyền và đường dẫn.') from error
+    except subprocess.TimeoutExpired as error:
+        raise ValueError('Quá thời gian giải mã lời thoại để tạo khẩu hình.') from error
+    except subprocess.CalledProcessError as error:
+        raise ValueError('ffmpeg không giải mã được file lời thoại để tạo khẩu hình.') from error
     samples = array('h', pcm)
     if byteorder != 'little':
         samples.byteswap()

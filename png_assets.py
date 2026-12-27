@@ -744,6 +744,10 @@ class PNGAssetLibrary:
         rules = capabilities(self.context)
         if edit_references and rules and not rules.reference_images:
             raise ValueError('Phong cách này không hỗ trợ ảnh tham chiếu.')
+        if any(p.get('audio') and (p.get('png_speaker') or any(
+                cue.get('speech') for cue in p.get('character_media', []))) for p in self.script['phases']):
+            from backend.video_tools import speech_ffmpeg
+            speech_ffmpeg()
         beats = [p for p in self.script['phases'] if p.get('character_media')]
         if beats:
             from character_composition import prepare_composition

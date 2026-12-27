@@ -1,0 +1,38 @@
+.panel {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 16px;
+  border: 1px solid #e4dffd;
+  border-radius: 12px;
+  background: #faf9ff;
+  color: #514b70;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.actor > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #35314c;
+  overflow-wrap: anywhere;
+}
+.actor progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin: 6px 0;
+  border: 0;
+  border-radius: 5px;
+  background: #e8e5f7;
+  accent-color: #5947e9;
+  overflow: hidden;
+}
+.actor progress::-webkit-progress-bar { background: #e8e5f7; }
+.actor progress::-webkit-progress-value { background: #5947e9; }
+.actor progress::-moz-progress-bar { background: #5947e9; }
+.panel footer {
+  padding-top: 10px;
+  border-top: 1px solid #e4dffd;
+}

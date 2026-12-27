@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 import plant_kurzge as planner
 from generate_kurzge import build_preview
 from token_usage import collect_usage
+from .character_kit.progress import report_characters
 
 
 def run(output, mode='complete'):
@@ -40,14 +41,15 @@ def run(output, mode='complete'):
         with collect_usage(output, 'images' if mode == 'stills' else 'animation', emit,
                            phase_ids=[phase['id'] for phase in script['phases']]), \
                 (output / 'render.log').open('a', encoding='utf-8') as log, redirect_stdout(log):
-            if mode == 'stills':
-                build_stills(script, output, context, progress)
-                emit(status='succeeded')
-                return
-            if not planner.configured():
-                raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL.')
-            fingerprint = build_preview(script, output, planner.request_text,
-                                        style_context=context, on_progress=progress, resume=True)
+            with report_characters(emit):
+                if mode == 'stills':
+                    build_stills(script, output, context, progress)
+                    emit(status='succeeded')
+                    return
+                if not planner.configured():
+                    raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL.')
+                fingerprint = build_preview(script, output, planner.request_text,
+                                            style_context=context, on_progress=progress, resume=True)
         emit(stage='checking')
         emit(status='succeeded', fingerprint=fingerprint)
     except HTTPError as error:

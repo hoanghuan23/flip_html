@@ -2,7 +2,7 @@
 from fastapi import HTTPException
 
 from .api_docs import SKILL_IMPROVEMENTS
-from .phase_edits import EditConflict, checked_id
+from .edit_common import EditConflict, checked_id
 from .skill_improvements import OpenImprovement, ImprovementMessage, ImprovementRevision
 
 

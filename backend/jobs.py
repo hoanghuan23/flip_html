@@ -14,6 +14,7 @@ from .output_paths import resolve_output
 from .models import ExportRequest
 from .state import PgState, job_state, preview_record
 from .users import run_in_slot, worker_env
+from .video_tools import configure_video_tools
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -113,14 +114,7 @@ class JobManager:
                        '--input', str(snapshot),
                        '--output', str(output)]
             tool_env = worker_env(self.state)
-            local_tools = Path(tool_env.get('VIDEO_TOOLS_DIR') or self.storage / 'tools')
-            if os.name == 'nt':
-                binary_root = local_tools / 'video-binaries/node_modules'
-                ffmpeg = binary_root / '@ffmpeg-installer/win32-x64/ffmpeg.exe'
-                ffprobe = binary_root / '@ffprobe-installer/win32-x64/ffprobe.exe'
-                if ffmpeg.is_file() and ffprobe.is_file():
-                    tool_env['PATH'] = os.pathsep.join((str(ffmpeg.parent), str(ffprobe.parent),
-                                                        tool_env.get('PATH', '')))
+            local_tools = configure_video_tools(tool_env, self.storage)
             hyperframes_command = os.environ.get('HYPERFRAMES_COMMAND')
             bundled_cli = local_tools / 'hyperframes/node_modules/hyperframes/bin/hyperframes.mjs'
             if not hyperframes_command and bundled_cli.is_file():

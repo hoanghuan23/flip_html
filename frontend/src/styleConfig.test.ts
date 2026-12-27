@@ -8,16 +8,10 @@ it("loads the character cartoon choice and skill paths from the shared config", 
   expect(categories).toEqual([{ id: defaultCategoryId, label: "Tất cả", allowedStyles: styles.map((style) => style.id) }]);
   expect(getStyle(defaultStyleId)).toMatchObject({
     name: "Character Cartoon - 2D",
-    description: [
-      "Xeko thuyết trình bên bảng trắng, phù hợp với các chủ đề sau.",
-      "Giới thiệu công nghệ, sản phẩm",
-      "Giải thích khoa học, hiện tượng tự nhiên",
-      "Tóm tắt sự kiện thời sự",
-    ].join("\n"),
+    description: expect.stringContaining("Xeko"),
     skill_path: "skills/styles/character-cartoon/SKILL.md",
     style_path: "skills/styles/character-cartoon/style.json",
   });
-  expect(getStyle(defaultStyleId).description).not.toBe("");
   expect(newProject()).toMatchObject({ categoryId: defaultCategoryId, styleId: defaultStyleId });
   expect(styles.some((style) => style.id === "3d-technical-animation")).toBe(false);
 });

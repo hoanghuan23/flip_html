@@ -32,7 +32,7 @@ def allocate_character_folder(templates, filename, work_root=None):
     templates = Path(templates)
     root = library_root(templates)
     slug = character_slug(filename)
-    with _migration_lock(templates):
+    with library_lock(templates):
         root.mkdir(parents=True, exist_ok=True)
         number = 1
         while True:
@@ -96,7 +96,7 @@ def _write(path, data):
 
 
 @contextmanager
-def _migration_lock(templates):
+def library_lock(templates):
     templates.mkdir(parents=True, exist_ok=True)
     with (templates / '.character-library.lock').open('a+b') as handle:
         if os.name == 'nt':
@@ -138,7 +138,7 @@ def migrate_character_storage(templates, storage=None):
     work = (Path(storage).resolve() if storage else templates) / 'character_kit_requests'
     if not old_public.exists() and not _buckets(work):
         return
-    with _migration_lock(templates):
+    with library_lock(templates):
         moves, aliases, indexes, buckets = [], set(legacy_styles(templates)), [], []
         for source_root, target_root in ((old_public, public), (work, work)):
             if source_root.is_symlink() or target_root.is_symlink():

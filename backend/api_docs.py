@@ -261,6 +261,7 @@ FIELD_DESCRIPTIONS = {
     },
     'SaveRequest': {
         'name': 'Tên phong cách hiển thị trong danh mục.',
+        'capabilities': 'Các khả năng dựng hình của phong cách. Bỏ qua để giữ cấu hình trong bản nháp.',
         'baseStyleRevision': 'Khi cập nhật phong cách có sẵn, lấy giá trị này từ bản nháp. '
                              'Khi lưu phong cách mới có thể bỏ qua hoặc dùng `null`.',
     },

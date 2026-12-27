@@ -303,6 +303,7 @@ def text_references(references):
 
 def request(prompt, *, references=(), image=False, transparent=False, size=None):
     from token_usage import track_request
+    from backend.character_kit.progress import measure_cli_wait
 
     root = workspace()
     task = root / 'tasks' / uuid.uuid4().hex
@@ -318,7 +319,7 @@ def request(prompt, *, references=(), image=False, transparent=False, size=None)
     output = 'result.png' if image else 'result.txt'
     deadline = time.monotonic() + timeout()
     with track_request(operation='image' if image else 'text', requested_model=model(), requested_effort=effort(),
-                       provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER):
+                       provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER), measure_cli_wait():
         write_json(task / 'request.json', {'id': task.name, 'kind': 'image' if image else 'text',
                    'references': files, 'output': output,
                    **({'size': size, 'transparent': transparent} if image else {})})

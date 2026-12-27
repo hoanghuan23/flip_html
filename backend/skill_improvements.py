@@ -3,7 +3,7 @@
 Workers only propose changes. The server owns validation, optimistic concurrency,
 transactional publication and the durable receipt used after a lost response.
 """
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import models
 from .jobs import JobManager, ROOT, now
 from .output_paths import resolve_output
-from .phase_edits import ID, EditConflict, checked_id, read_json, write_json
+from .edit_common import ID, EditConflict, checked_id, read_json, write_json
 from .scripts import ACTIVE, ScriptJobManager
 from .state import job_state, preview_record, PgState
 from .users import worker_env
@@ -358,22 +358,18 @@ def apply_patches(style_id, documents, reply, selected):
 
 
 class SkillImprovementManager(ScriptJobManager):
-    def __init__(self, storage, phase_edits=None, *, animation_edits=None, shared=None):
+    def __init__(self, storage, *, animation_edits=None, shared=None):
         self.storage = storage
         # Danh mục phong cách dùng chung, nên bản lưu để khôi phục cũng phải ở chỗ chung.
         self.versions = (shared or storage) / 'style_versions'
-        self.phase_edits = phase_edits
         self.animation_edits = animation_edits
         with catalog_lock():
             self.recover_publication()
         super().__init__(storage, kind='skill_improvements', label='cải tiến Skill')
         self.recover_receipts()
 
-    @contextmanager
     def edit_lock(self):
-        with (self.phase_edits.lock if self.phase_edits else nullcontext()), (
-                self.animation_edits.lock if self.animation_edits else nullcontext()):
-            yield
+        return self.animation_edits.lock if self.animation_edits else nullcontext()
 
     def journal_path(self):
         return models.STYLE_CONFIG_PATH.with_suffix('.skill-improvement.json')

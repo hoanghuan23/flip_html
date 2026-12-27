@@ -60,7 +60,7 @@ class NameRequest(RevisionRequest):
 class SaveRequest(RevisionRequest):
     baseStyleRevision: int | None = Field(default=None, ge=1, strict=True)
     name: str = Field(min_length=1, max_length=80)
-    capabilities: StyleCapabilities | None = None
+    capabilities: StyleCapabilities | None = Field(default=None, description='Các khả năng dựng hình của phong cách. Bỏ qua để giữ cấu hình trong bản nháp.')
 
     @field_validator('name')
     @classmethod
@@ -86,7 +86,7 @@ class StyleDesignSpec(BaseModel):
     visual: dict = Field(min_length=1)
     composition: dict = Field(default_factory=dict)
     animation: dict = Field(min_length=1)
-    capabilities: StyleCapabilities | None = None
+    capabilities: StyleCapabilities | None = Field(default=None, description='Các khả năng dựng hình của phong cách. Bỏ qua để giữ cấu hình trong bản nháp.')
     input_rules: str = Field(default='', max_length=4000)
     planning_rules: str = Field(default='', max_length=4000)
     assets_rules: str = Field(default='', max_length=4000)

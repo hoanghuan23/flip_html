@@ -8,6 +8,7 @@ import {
 import { X, CircleCheck, Plus, Sparkles, Square, Expand, ChevronUp, ChevronDown } from "lucide-react";
 import { type StyleId, type CategoryId, type GraphicsJob, type Scene } from "./types";
 import { StageUsage } from "./TokenUsage";
+import { CharacterProgressPanel } from "./CharacterProgress";
 import type { TokenUsage } from "./types";
 import { getStyle } from "./styleCatalog";
 import { categories, useStyleCatalog } from "./styleConfig";
@@ -281,6 +282,10 @@ export function StylePicker({
         imagePreviews={imagePreviews} referenceImages={referenceImages} />}
       {!hasScript && <p className={s.scriptStatus}>Nhập nội dung ở mục 1, chọn phong cách và bấm Tạo để bắt đầu.</p>}
       {status && <p className={s.scriptStatus} role={statusError ? "alert" : "status"}>{status}</p>}
+      {graphicsJob?.characterProgress && !stopping &&
+        (graphicsJob.status === "running" || graphicsJob.status === "failed") &&
+        graphicsJob.characterProgress.stage !== "done" &&
+        <CharacterProgressPanel data={graphicsJob.characterProgress} />}
       <StageUsage label="Ảnh PNG thành phần" usage={usage} />
       <div className={`${s.sectionFooter} ${s.styleFooter}`}>
         <button
