@@ -12,6 +12,9 @@ VISUAL_CRITERIA = (
     'Review the actual frames for focal hierarchy, typography, alignment, color harmony and contrast, '
     'density, consistent linework, and whether the image communicates the scene intent at a reduced size. '
     'Check graphic reveals and emphasis against the supplied narration cues. '
+    'For gaze direction, a face in a three-quarter turn toward the intended subject passes; do not require '
+    'a full profile or eyes turned completely sideways. Fail only when the face is clearly front-facing or '
+    'turned away from the intended subject. '
     'Allow intentional cropping, held shots, transitions and expressive Cartoon proportions. '
     'For a material failure name the target, timestamp and concrete correction in Vietnamese.'
 )

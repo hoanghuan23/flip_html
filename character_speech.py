@@ -84,7 +84,7 @@ def mouth_layout_path(output, digest):
 def locate_mouths(output, frames):
     """Find each closed mouth on the actual painted frames, reusing unchanged results."""
     from plant_kurzge import extract_json, request_text
-    from token_usage import usage_stage
+    from token_usage import usage_stage, request_details
 
     locations, pending = {}, []
     for frame in frames:
@@ -113,7 +113,10 @@ def locate_mouths(output, frames):
                   'Box the complete dark lip stroke tightly. Do not include the nose, chin, eyes, '
                   'cheeks or face outline. Use null if the mouth is fully hidden. '
                   f'Return exactly {len(batch)} entries.')
-        with usage_stage('character_plan'):
+        with usage_stage('character_plan'), request_details(
+                work_kind='mouth_layout', asset_id=batch[0].get('assetId'),
+                asset_ids=[frame.get('assetId') for frame in batch],
+                frame_hashes=[frame['sha256'] for frame in batch]):
             result = extract_json(request_text(prompt, reference_images=references))
         boxes = result.get('mouths')
         if (not isinstance(boxes, list) or len(boxes) != len(batch)

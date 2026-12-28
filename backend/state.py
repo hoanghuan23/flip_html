@@ -470,7 +470,8 @@ class PgState:
                     call = json.loads(line)
                 except ValueError:
                     continue  # The process may have stopped while writing the final line.
-                if call.get('job_id') == job_id and call.get('attempt'):
+                if (call.get('job_id') == job_id and call.get('attempt')
+                        and call.get('journal_event', 'final') == 'final'):
                     self.save_call(job_id, call)
 
     def save_call(self, job_id, call):

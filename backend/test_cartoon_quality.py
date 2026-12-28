@@ -40,6 +40,21 @@ class CartoonDesignTests(unittest.TestCase):
         self.assertIsNotNone(review_plan(script, 2, context, has_reference=True))
         self.assertIsNone(review_plan(script, 1, {}))
 
+    def test_gaze_review_allows_three_quarter_and_keeps_other_checks(self):
+        script = example()
+        context = {
+            'visual_design_rules': 'enabled',
+            'visual_review_rules': (
+                'Hướng nhìn đạt khi mặt quay ba phần tư về phía đối tượng; '
+                'Chỉ fail khi nhìn chính diện rõ ràng hoặc quay ngược phía đối tượng. '
+                'Không để close-up cắt mất phụ đề.'
+            ),
+        }
+        instructions = review_plan(script, 1, context)['instructions']
+        self.assertIn('ba phần tư về phía đối tượng', instructions)
+        self.assertIn('Chỉ fail khi nhìn chính diện rõ ràng', instructions)
+        self.assertIn('Không để close-up cắt mất phụ đề', instructions)
+
     def test_cartoon_guidance_is_loaded_once_and_uses_the_normal_resource_contract(self):
         with patch.dict('os.environ', {'VIDEO_CARTOON_QUALITY': '1'}):
             context = load_render_style('character-cartoon')

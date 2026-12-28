@@ -413,6 +413,10 @@ class GraphicsJobManager(ScriptJobManager):
                 JobManager.kill_process(process)
                 process.wait()
                 process.stdout.close()
+                from token_usage import finish_interrupted_calls
+                finish_interrupted_calls(output, cancelled=self.read(job_id)['status'] == 'cancelled')
+                if hasattr(self.state, 'replay_calls'):
+                    self.state.replay_calls(job_id, output)
             with self.lock:
                 if self.process is process:
                     self.process = None

@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 import threading
+from pathlib import Path
 from urllib.error import HTTPError
 
 _collector = ContextVar('token_usage_collector', default=None)
@@ -21,6 +22,11 @@ _task = ContextVar('usage_task', default=None)
 _retry = ContextVar('usage_retry', default=False)
 _pipeline_stage = ContextVar('pipeline_usage_stage', default=None)
 _character_pipeline = ContextVar('character_pipeline_usage', default=False)
+_details = ContextVar('usage_request_details', default=None)
+_journal = ContextVar('usage_journal', default=None)
+_default_stage = ContextVar('usage_default_stage', default=None)
+_job_scope = ContextVar('usage_job_scope', default=None)
+_journal_lock = threading.RLock()
 FIELDS = ('input_tokens', 'output_tokens', 'cached_input_tokens')
 GENERATION_FIELDS = ('generation_attempts', 'generation_failures', 'generation_retries')
 METRIC_FIELDS = ('model_steps', 'tool_calls', 'image_tool_calls')
@@ -93,8 +99,9 @@ def collect_request_usage(directory, stage, emit, *, forward_to_parent=False):
 
     token = _collector.set(record)
     try:
-        publish()
-        yield
+        with worker_calls(directory, stage, emit):
+            publish()
+            yield
     finally:
         _collector.reset(token)
 
@@ -336,6 +343,25 @@ def usage_task(name):
 
 
 @contextmanager
+def request_details(**details):
+    token = _details.set({**(_details.get() or {}), **details})
+    try:
+        yield
+    finally:
+        _details.reset(token)
+
+
+def request_metadata():
+    stage = _pipeline_stage.get() or _stage.get() or _default_stage.get()
+    name = _task.get() or _step.get() or stage or 'text'
+    kinds = {'chat_plan': 'pose_plan', 'chat_review': 'character_review',
+             'chat_pose': 'character_image', 'animation': 'animation',
+             'visual_review': 'animation_review', 'images': 'asset_image'}
+    return {'stage': stage, 'phase': _phase.get(), 'scope_id': _job_scope.get(),
+            'work_kind': kinds.get(name, name), **(_details.get() or {})}
+
+
+@contextmanager
 def retry_usage(retry=True):
     token = _retry.set(_retry.get() or retry)
     try:
@@ -357,22 +383,64 @@ def capture_calls(stage, emit):
 
 @contextmanager
 def worker_calls(directory, stage, emit):
-    if not os.environ.get('VIDEO_USAGE_EVENTS') or _calls.get() is not None:
+    if _journal.get() is not None:
         yield
         return
-
-    lock = threading.RLock()
-
-    def publish(call):
-        call = {**call, 'job_id': os.environ['VIDEO_USAGE_JOB'], 'attempt': int(os.environ['VIDEO_USAGE_ATTEMPT'])}
-        with lock, (directory / 'usage_calls.jsonl').open('a', encoding='utf-8') as journal:
+    def journal_row(call):
+        call = {**call, 'job_id': os.environ.get('VIDEO_USAGE_JOB'),
+                'attempt': int(os.environ.get('VIDEO_USAGE_ATTEMPT', '1'))}
+        with _journal_lock, (directory / 'usage_calls.jsonl').open('a', encoding='utf-8') as journal:
             journal.write(json.dumps(call, ensure_ascii=True) + '\n')
             journal.flush()
             os.fsync(journal.fileno())
-            emit(usageCall=call)
+        return call
 
-    with capture_calls(stage, publish):
-        yield
+    def publish(call):
+        # Only final rows go to the DB/event consumer; progress is durable locally.
+        if os.environ.get('VIDEO_USAGE_EVENTS'):
+            emit(usageCall={**call, 'job_id': os.environ.get('VIDEO_USAGE_JOB'),
+                            'attempt': int(os.environ.get('VIDEO_USAGE_ATTEMPT', '1'))})
+
+    journal_token = _journal.set(journal_row)
+    stage_token = _default_stage.set(stage)
+    scope_token = _job_scope.set(str(Path(directory).resolve()))
+    try:
+        if _calls.get() is None:
+            with capture_calls(stage, publish):
+                yield
+        else:
+            yield
+    finally:
+        _default_stage.reset(stage_token)
+        _job_scope.reset(scope_token)
+        _journal.reset(journal_token)
+
+
+def finish_interrupted_calls(directory, *, cancelled=False):
+    """Called by the parent only after the worker has exited (including hard kills)."""
+    path = Path(directory) / 'usage_calls.jsonl'
+    if not path.is_file():
+        return
+    latest = {}
+    content = path.read_text(encoding='utf-8')
+    for line in content.splitlines():
+        try:
+            row = json.loads(line)
+            latest[row['id']] = row
+        except (ValueError, KeyError):
+            continue
+    with _journal_lock, path.open('a', encoding='utf-8') as stream:
+        if content and not content.endswith('\n'):
+            stream.write('\n')
+        for row in latest.values():
+            if row.get('journal_event') not in ('started', 'progress'):
+                continue
+            row.update(journal_event='final', outcome='failed',
+                       termination='cancelled' if cancelled else 'interrupted',
+                       usage_complete=False)
+            stream.write(json.dumps(row, ensure_ascii=True) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def response_usage(payload):
@@ -421,16 +489,46 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
     """Record each actual call once, including HTTP errors and missing measurements."""
     record = _collector.get() if aggregate else None
     capture = _calls.get()
-    start = time.perf_counter() if capture else None
+    journal = _journal.get()
+    start = time.perf_counter()
+    call_id = uuid.uuid4().hex
+    created_at = datetime.now(timezone.utc).isoformat()
+    metadata = request_metadata()
+    operation_label = _task.get() or _step.get() or operation
+    operation_id = _operation.get()
+    retry = _retry.get()
     payload = {}
     failed = False
+
+    def snapshot(event, **extra):
+        counts = response_usage(payload)
+        fresh = (counts['input_tokens'] - counts['cached_input_tokens']
+                 if counts['input_tokens'] is not None and counts['cached_input_tokens'] is not None else None)
+        return {'id': call_id, 'created_at': created_at, **metadata,
+                'operation': operation_label,
+                'operation_id': operation_id, 'retry': retry,
+                'elapsed_ms': round((time.perf_counter() - start) * 1000, 2),
+                'updated_at': datetime.now(timezone.utc).isoformat(),
+                'request_kind': operation, 'journal_event': event,
+                'thread_id': None, 'turn_id': None, 'resumed': None,
+                'model_steps': None, 'tool_calls': None, 'image_tool_calls': None,
+                'context_start_tokens': None, 'context_end_tokens': None,
+                'provider': payload.get('provider') or provider,
+                'model': payload.get('model'), 'requested_model': requested_model,
+                'requested_effort': requested_effort,
+                **counts, 'fresh_input_tokens': fresh,
+                **(payload.get('trace') or {}), **extra}
 
     def observe(value):
         nonlocal payload
         if isinstance(value, dict):
             payload = value
+            if journal:
+                journal(snapshot('progress', outcome='running', usage_complete=False))
 
     try:
+        if journal:
+            journal(snapshot('started', outcome='running', usage_complete=False))
         yield observe
     except BaseException as error:
         failed = True
@@ -447,6 +545,11 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
                    if type(value := raw_metrics.get(key)) is int and value >= 0}
         effort = label(raw_metrics.get('reasoning_effort')) or label(payload.get('reasoning_effort'))
         model = label(payload.get('model')) or label(raw_metrics.get('model'))
+        if journal:
+            journal(snapshot('final', **metrics,
+                             outcome='failed' if failed or payload.get('success') is False else 'completed',
+                             termination=payload.get('termination'),
+                             usage_complete=payload.get('usage_complete', not failed)))
         if capture:
             step = _step.get()
             agent_metrics = payload.get('agent_metrics')
@@ -455,7 +558,8 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
                                          'read_calls', 'read_bytes', 'usage_notifications')
                               and type(value) is int and value >= 0}
                              if isinstance(agent_metrics, dict) else {})
-            capture({'id': uuid.uuid4().hex, 'created_at': datetime.now(timezone.utc).isoformat(),
+            capture({'id': call_id, 'created_at': created_at,
+                     **metadata, **(payload.get('trace') or {}),
                      'phase': _phase.get(), 'operation_id': _operation.get(),
                      'operation': _task.get() or step or operation, 'request_kind': operation,
                      'retry': _retry.get() or bool(step and step.endswith('_retry')),

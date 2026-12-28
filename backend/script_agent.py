@@ -397,6 +397,10 @@ class ScriptTask:
         if self.failure:
             raise ValueError(self.failure)
         if not self.completed or self.validated_version != self.version or self.accepted is None:
+            errors = self.report.get('errors', [])
+            if errors:
+                details = '; '.join(dict.fromkeys(error['message'] for error in errors))
+                raise cli.CodexError('Kịch bản chưa qua validator Python: ' + details)
             raise cli.CodexError('Codex chưa hoàn tất kịch bản đã qua validator Python.')
         return copy.deepcopy(self.accepted)
 

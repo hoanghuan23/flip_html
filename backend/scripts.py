@@ -88,6 +88,9 @@ class ScriptJobManager:
         self.event_sink = event_sink
         for data in self.state.list():
             if data['status'] in ACTIVE:
+                from token_usage import finish_interrupted_calls
+                usage_root = storage / ('previews' if kind == 'graphics' else kind)
+                finish_interrupted_calls(resolve_output(usage_root, data['id']))
                 if isinstance(self.state, PgState):
                     self.state.replay_calls(data['id'])
                 self.update(data['id'], status='failed', stage='failed', storageStatus='interrupted',
@@ -249,6 +252,11 @@ class ScriptJobManager:
                 process.wait()
                 if process.stdout:
                     process.stdout.close()
+                from token_usage import finish_interrupted_calls
+                output = self.directory(job_id)
+                finish_interrupted_calls(output, cancelled=self.read(job_id)['status'] == 'cancelled')
+                if isinstance(self.state, PgState):
+                    self.state.replay_calls(job_id, output)
             with self.lock:
                 if self.process is process:
                     self.process = None

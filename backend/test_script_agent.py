@@ -172,6 +172,20 @@ class ScriptCandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'hết số vòng'):
             task.result()
 
+    def test_incomplete_task_reports_the_actual_validator_error(self):
+        task = task_for(extra_validate=lambda _script: [
+            'Kit mặc định của An không có trong thư viện nhân vật.'])
+        write(task, accepted_draft())
+        self.assertFalse(validate(task)['valid'])
+        with self.assertRaisesRegex(codex_cli.CodexError, 'Kit mặc định của An'):
+            task.result()
+
+    def test_incomplete_task_without_validation_keeps_completion_error(self):
+        task = task_for()
+        write(task, accepted_draft())
+        with self.assertRaisesRegex(codex_cli.CodexError, 'chưa hoàn tất'):
+            task.result()
+
     def test_refusal_does_not_generate_a_new_script(self):
         task = task_for('Một vài số liệu rời rạc')
         report = task.call('script_write', {'version': 0, 'classification': {
@@ -329,6 +343,8 @@ class ScriptTransportTests(unittest.TestCase):
         launched = []
 
         def popen(command, **kwargs):
+            if command[0] != 'codex-test':
+                return actual_popen(command, **kwargs)
             launched.append(command)
             return actual_popen([sys.executable, '-u', '-c', FAKE_SCRIPT_SERVER,
                                  json.dumps(accepted_draft())], **kwargs)

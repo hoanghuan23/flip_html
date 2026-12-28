@@ -578,11 +578,11 @@ def _choose(cue, entries, request, *, usable=None):
              'Return null only for a substantive mismatch, not different wording. '
              'The actor_contract in REQUEST applies to all candidates. '
              'Return JSON {"id": string|null}. No prose.')
-    from token_usage import usage_stage
+    from token_usage import usage_stage, request_details
 
     ranked = (row for row in rank_entries(cue['description'], choices) if usable(row))
     wanted = {**selection_details(cue), 'actor_contract': actor_contract}
-    with usage_stage('character_plan'):
+    with usage_stage('character_plan'), request_details(work_kind='library_lookup', asset_id=cue.get('assetId')):
         for _ in range(2):
             batch = list(islice(ranked, SHORTLIST_SIZE))
             if not batch:
@@ -999,7 +999,7 @@ def _ordered_media(scheduled, results):
 
 def _resolve_media(script, context, output, request, templates, emit, scheduled, assets, shots,
                    metadata, only_kit, track):
-    from token_usage import phase_usage, retry_usage
+    from token_usage import phase_usage, retry_usage, request_details
     from whiteboard import HOST, active
     definitions, rows = {}, []
     groups = defaultdict(dict)
@@ -1184,7 +1184,7 @@ def _resolve_media(script, context, output, request, templates, emit, scheduled,
                     if reference:
                         media_cue['motionReferenceId'] = reference['id']
                 track.step('planning')
-                with phase_usage(phase['id']):
+                with phase_usage(phase['id']), request_details(asset_id=aid):
                     entry = _generate(library_id, kit_id, media_cue, output.parent.parent, templates, emit,
                                       request=request, known_config=config)
                 if (entry.get('status') == 'needs_revision'
@@ -1202,7 +1202,7 @@ def _resolve_media(script, context, output, request, templates, emit, scheduled,
                         'visual_review': {key: value for key, value in review.items() if key != 'technical_issues'},
                         'technical_issues': review.get('technical_issues', [])}, ensure_ascii=False)}
                     track.step('repairing')
-                    with phase_usage(phase['id']), retry_usage():
+                    with phase_usage(phase['id']), retry_usage(), request_details(asset_id=aid):
                         entry = _generate(library_id, kit_id, retry_cue, output.parent.parent, templates, emit,
                                           request=request, known_config=config)
                 if entry.get('status') != 'review_passed':

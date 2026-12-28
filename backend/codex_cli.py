@@ -138,7 +138,18 @@ def kill_tree(process):
 def write_json(path, value):
     temporary = path.with_name(path.name + '.tmp')
     temporary.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
-    temporary.replace(path)
+    # Windows readers (including another worker process) may briefly open the
+    # destination without FILE_SHARE_DELETE. Keep the previous valid snapshot
+    # until the replace succeeds; never truncate the destination as a fallback.
+    deadline = time.monotonic() + 1
+    while True:
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            if os.name != 'nt' or time.monotonic() >= deadline:
+                raise
+            time.sleep(.01)
 
 
 def read_json(path):
@@ -486,11 +497,8 @@ class ExecTaskWorkspace(AgentSession):
 
 
 def start_session(brief, metrics=None):
-    try:
-        return VideoAgentSession(brief, metrics=metrics).start()
-    except AppServerUnavailable:
-        logger.warning('Codex App Server unavailable. Using one Codex CLI process per task for token accounting.')
-        return ExecTaskWorkspace(brief).start()
+    from .codex_task_session import TaskVideoSession
+    return TaskVideoSession(brief, metrics=metrics).start()
 
 
 def run_exec_task(root, task, observe):
@@ -574,7 +582,20 @@ def text_references(references):
 
 
 def request(prompt, *, references=(), image=False, transparent=False, size=None):
-    from token_usage import track_request
+    from token_usage import track_request, request_metadata, request_details
+    metadata = request_metadata()
+    kind = metadata['work_kind']
+    if kind == 'asset_image' and not image:
+        kind = 'asset_plan'
+    with request_details(work_kind=kind), track_request(
+            operation='image' if image else 'text', requested_model=model(), requested_effort=effort(),
+            provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER) as observe:
+        return _request(prompt, references=references, image=image, transparent=transparent,
+                        size=size, observe=observe)
+
+
+def _request(prompt, *, references, image, transparent, size, observe):
+    from token_usage import request_metadata
     from backend.character_kit.progress import measure_cli_wait
 
     root = workspace()
@@ -591,23 +612,39 @@ def request(prompt, *, references=(), image=False, transparent=False, size=None)
     output = 'result.png' if image else 'result.txt'
     deadline = time.monotonic() + timeout()
     started = False
-    with track_request(operation='image' if image else 'text', requested_model=model(), requested_effort=effort(),
-                       provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER) as observe, measure_cli_wait():
+    last_telemetry = None
+    with measure_cli_wait():
         write_json(task / 'request.json', {'id': task.name, 'kind': 'image' if image else 'text',
                    'references': files, 'output': output,
+                   'metadata': request_metadata(),
                    **({'size': size, 'transparent': transparent} if image else {})})
         if (root / 'exec_tasks').exists():
             run_exec_task(root, task, observe)
         while True:
+            telemetry = task / 'telemetry.json'
+            if telemetry.is_file():
+                current = read_json(telemetry)
+                if current != last_telemetry:
+                    observe(current)
+                    last_telemetry = current
             if not started and (task / 'started').exists():
                 started = True
                 deadline = time.monotonic() + timeout()
             done = (task / 'ready').exists() or (task / 'failed').exists()
             if done and (root / 'task_accounting').exists() and not (task / 'accounted').exists():
                 done = False
+            if done and telemetry.is_file():
+                # The dispatcher may have published final telemetry after this poll began.
+                current = read_json(telemetry)
+                if current != last_telemetry:
+                    observe(current)
+                    last_telemetry = current
             if done and (task / 'usage.json').is_file():
-                observe({'usage': read_json(task / 'usage.json'), 'model': model(),
-                         'reasoning_effort': effort()})
+                usage = read_json(task / 'usage.json')
+                if isinstance(usage.get('_payload'), dict):
+                    observe(usage['_payload'])
+                elif last_telemetry is None:
+                    observe({'usage': usage, 'model': model(), 'reasoning_effort': effort()})
             if done and (task / 'ready').exists() and not (task / 'failed').exists():
                 return read_result(task, output, image=image)
             if done and (task / 'failed').exists():

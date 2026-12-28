@@ -206,7 +206,10 @@ class Service:
                 return schema.model_validate(saved['result']).model_dump()
         attachments = ['data:image/png;base64,' + base64.b64encode(data).decode('ascii')
                        for data in reference_data]
-        with step_usage(label, character_stage='character_review' if review else 'character_plan'):
+        from token_usage import request_details, request_metadata
+        with step_usage(label, character_stage='character_review' if review else 'character_plan'), request_details(
+                work_kind='character_review' if review else ('pose_plan' if label == 'chat_plan' else label),
+                asset_id=request_metadata().get('asset_id', str(self.output))):
             try:
                 response = self.planner.request_text(prompt, reference_images=attachments, **options)
             except HTTPError as error:

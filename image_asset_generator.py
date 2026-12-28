@@ -228,7 +228,9 @@ class ImageAssetGenerator:
             except (OSError, ValueError):
                 pass
         if self.config.get('backend') == 'codex-cli':
-            with usage_stage(self.usage_stage):
+            from token_usage import request_details, request_metadata
+            with usage_stage(self.usage_stage), request_details(
+                    unit_id='image:' + key, asset_id=request_metadata().get('asset_id', key), asset_key=key):
                 started = time.monotonic()
                 try:
                     with image_generation_usage():

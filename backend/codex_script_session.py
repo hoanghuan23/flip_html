@@ -46,6 +46,9 @@ class ScriptAgentSession(cli.VideoAgentSession):
         self.request_count = 0
         self.usage_notifications = 0
         self.completed_turn = False
+        self.observe = None
+        self.context_start = None
+        self.context_end = None
 
     def start(self):
         require_script_tools(cli.executable())
@@ -125,6 +128,22 @@ class ScriptAgentSession(cli.VideoAgentSession):
             self.task.event('transport_error', retrying=params.get('willRetry', False),
                             error_code=params.get('code') or params.get('errorCode'))
         super().handle_event(event)
+        if event.get('method') == 'thread/tokenUsage/updated' and self.observe:
+            last = ((event.get('params') or {}).get('tokenUsage') or {}).get('last') or {}
+            context = last.get('totalTokens')
+            if type(context) is int:
+                if self.context_start is None:
+                    self.context_start = context
+                self.context_end = context
+            self.observe({'usage': self.usage, 'model': cli.model(),
+                          'metrics': {'tool_calls': self.tool_calls, 'image_tool_calls': 0},
+                          'trace': self.trace(), 'usage_complete': False})
+
+    def trace(self):
+        return {'thread_id': self.thread_id, 'turn_id': self.turn_id, 'resumed': False,
+                'context_start_tokens': self.context_start, 'context_end_tokens': self.context_end,
+                'context_measurement': 'tokenUsage.last.totalTokens after sampling',
+                'model_steps': None, 'usage_updates': self.usage_notifications}
 
     def dispatch_tools(self):
         while not self.stopping.is_set():
@@ -167,10 +186,12 @@ class ScriptAgentSession(cli.VideoAgentSession):
         with usage_task('script'), track_request(
                 requested_model=cli.model(), requested_effort=cli.effort(),
                 provider=cli.LOCAL_PROVIDER, endpoint_id=cli.LOCAL_PROVIDER) as observe:
+            self.observe = observe
             try:
                 result = self.call('turn/start', {'threadId': self.thread_id, 'effort': cli.effort(),
                                                 'input': [{'type': 'text', 'text': prompt}]})
                 self.turn_id = (result.get('turn') or {}).get('id')
+                observe({'usage': self.usage, 'trace': self.trace(), 'usage_complete': False})
                 if not self.turn_done.wait(cli.timeout()):
                     self.stop_turn('Codex CLI quá thời gian xử lý kịch bản.')
                 if self.error:
@@ -180,12 +201,18 @@ class ScriptAgentSession(cli.VideoAgentSession):
                 return self.task.result()
             finally:
                 metrics = {'tool_calls': self.tool_calls, 'image_tool_calls': 0}
+                from .codex_sampling_metrics import sampling_metrics
+                sampling = sampling_metrics(self.thread_id, self.turn_id)
+                if 'model_steps' in sampling:
+                    metrics['model_steps'] = sampling['model_steps']
                 # Token notifications are not assumed to be one-to-one with model steps.
                 details = {**self.task.metrics(), 'turns': 1,
                            'usage_notifications': self.usage_notifications}
                 observe({'usage': self.usage, 'model': cli.model(), 'reasoning_effort': cli.effort(),
                          'metrics': metrics, 'agent_metrics': details,
+                         'trace': {**self.trace(), **sampling}, 'usage_complete': self.completed_turn and not self.error,
                          'success': self.task.completed and not self.error})
+                self.observe = None
                 self.task.event('finished', completed=self.task.completed, **details, **metrics)
 
     def finish(self):
