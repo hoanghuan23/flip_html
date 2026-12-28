@@ -108,11 +108,14 @@ class VideoPipelineTests(unittest.TestCase):
         workspace = self.root / 'codex-test-workspace'
         workspaces = []
         starts = []
+        self.release_graphics.clear()
 
         @contextmanager
         def session(brief, *, metrics):
             starts.append((brief, metrics))
             workspace.mkdir()
+            metrics.write_text(json.dumps({'provider': 'codex-cli',
+                                           'usage': {'input_tokens': 125, 'cached_input_tokens': 80, 'output_tokens': 25}}))
             yield workspace
 
         def script(manager, request, **options):
@@ -125,7 +128,13 @@ class VideoPipelineTests(unittest.TestCase):
 
         with (patch('backend.videos.codex_enabled', return_value=True), patch('backend.videos.video_session', session),
               patch.object(ScriptJobManager, 'create', script), patch.object(GraphicsJobManager, 'create', graphics)):
-            self.finish(self.start()['id'])
+            job_id = self.start()['id']
+            self.assertTrue(self.graphics_started.wait(5))
+            running = self.client.get('/api/videos/' + job_id).json()
+            self.assertEqual(running['stage'], 'graphics')
+            self.assertNotIn('codexUsage', running)
+            self.release_graphics.set()
+            self.assertNotIn('codexUsage', self.finish(job_id))
         self.assertEqual(len(starts), 1)
         self.assertEqual(workspaces, [workspace, workspace])
 

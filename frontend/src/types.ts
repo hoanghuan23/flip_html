@@ -56,7 +56,7 @@ export interface TokenUsage extends TokenCounts {
   shared?: TokenCounts;
 }
 export const pipelineStages = ["script", "graphics", "images", "character_plan", "character_images",
-  "character_review", "animation", "phase_edits", "narration"] as const;
+  "character_review", "animation", "visual_review", "phase_edits", "narration"] as const;
 export type PipelineUsage = Partial<Record<typeof pipelineStages[number], TokenUsage>>;
 
 function validTokenCounts(value: unknown): value is TokenCounts {

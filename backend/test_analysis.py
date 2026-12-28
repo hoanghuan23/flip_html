@@ -421,18 +421,19 @@ class DetailedTests(unittest.TestCase):
     def test_phase_count_title_audio_and_repeated_sentences_survive_repairs(self):
         correct = generated('detailed_script')
         variants = []
-        changed = copy.deepcopy(correct); changed['phases'].reverse(); variants.append(changed)
-        changed = copy.deepcopy(correct); changed['phases'].pop(); variants.append(changed)
-        changed = copy.deepcopy(correct); changed['phases'][0]['name'] = 'Đổi tên'; variants.append(changed)
-        for broken in variants:
-            with self.subTest(broken=broken), patch.object(planner, 'request_text', side_effect=[
+        changed = copy.deepcopy(correct); changed['phases'].reverse(); variants.append(('order', changed, 3))
+        changed = copy.deepcopy(correct); changed['phases'].pop(); variants.append(('count', changed, 3))
+        changed = copy.deepcopy(correct); changed['phases'][0]['name'] = 'Đổi tên'; variants.append(('name', changed, 2))
+        for defect, broken, calls in variants:
+            with self.subTest(defect=defect), patch.object(planner, 'request_text', side_effect=[
                     classification('legacy'), json.dumps(broken), json.dumps(correct)]) as call:
                 result = planner.generate_script(DETAIL)
                 self.assertEqual(result['input_type'], 'detailed_script')
                 for phase, source in zip(result['phases'], parse_detailed(DETAIL)):
                     self.assertEqual(phase['voiceover'], source['voiceover'])
                     self.assertEqual(phase['source'], source)
-                self.assertEqual(call.call_count, 3)
+                # Exact source names are already restored by Python when order/IDs agree.
+                self.assertEqual(call.call_count, calls)
 
     def test_source_audio_is_restored_without_requiring_an_exact_model_copy(self):
         for speech in ['Độ cao 550 km! Câu lặp lại…', 'Độ cao 600 km.', '', None]:

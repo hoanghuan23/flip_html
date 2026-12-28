@@ -190,12 +190,16 @@ class WorkerTests(unittest.TestCase):
         broken['phases'][0]['character_media'] = [
             {**cue, 'start': i, 'end': i + 1, 'description': beat}
             for i, beat in enumerate(('Chùng gối', 'Bật lên', 'Qua vật cản', 'Tiếp đất'), 1)]
+        repair = {'patches': [{'phase_id': 1, 'asset_id': 'CLOUD', 'character_media': [cue]}]}
         with patch('character_media.TEMPLATES', templates), patch.object(
-                planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(correct)]) as call:
+                planner, 'request_text', side_effect=[ACCEPTED, json.dumps(broken), json.dumps(repair)]) as call:
             events = self.run_events()
         self.assertEqual(events[-1], {'status': 'succeeded'})
         self.assertEqual(call.call_count, 3)
         self.assertIn('gom các nhịp', call.call_args.args[0])
+        context = json.loads(call.call_args.args[0].rsplit('\n', 1)[-1])
+        self.assertEqual(context['targets'], [{'phase_id': 1, 'asset_id': 'CLOUD'}])
+        self.assertEqual(context['phases'][0]['character_media'], broken['phases'][0]['character_media'])
         saved = json.loads((self.root / 'kich_ban.json').read_text(encoding='utf-8'))
         self.assertEqual(saved['phases'][0]['character_media'], [cue])
         self.assertEqual(saved['phases'][0]['actions'][0]['via'], phase['actions'][0]['via'])

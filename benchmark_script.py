@@ -79,6 +79,12 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
             status = 'failed'
             error = str(exc)
     elapsed = (time.perf_counter() - start) * 1000
+    # A native script task calls host tools internally rather than request_text().
+    # Keep its actual usage event, including failed tasks, without counting legacy calls twice.
+    measured = {call['id']: call for call in calls if call.get('id')}
+    unmatched = [call for call in calls if not call.get('id')]
+    calls = [measured.get(event.get('id'), {**event, 'prompt_bytes': None, 'response_bytes': None})
+             for event in observed] + unmatched
     if status == 'succeeded' and script_path:
         with script_path.open('x', encoding='utf-8') as output:
             json.dump(result, output, ensure_ascii=False, indent=2, allow_nan=False)
@@ -88,7 +94,7 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
     generation = [call for call in calls if call['operation'] == 'script']
     initial, retries = generation[:1], generation[1:]
     for call in calls:
-        call['retry'] = False
+        call['retry'] = bool(call.get('retry'))
     for call in retries:
         call['retry'] = True
 
@@ -99,7 +105,9 @@ def measure(planner, capture_calls, content, suffix, validate, saved_step, *, sc
         'status': status, 'error': error, 'phase_count': count, 'total_ms': round(elapsed, 2),
         'classify_ms': elapsed_ms(classifications), 'research_ms': elapsed_ms(research),
         'generate_ms': elapsed_ms(initial), 'retry_ms': elapsed_ms(retries),
-        'first_pass': status == 'succeeded' and bool(initial) and not retries,
+        'first_pass': status == 'succeeded' and bool(initial) and not retries
+                      and not any((call.get('agent_metrics') or {}).get('semantic_repairs', 0)
+                                  for call in generation),
         'script_file': script_path.name if status == 'succeeded' and script_path else None,
         'structure': {'assets': len(result['assets']),
                       'actions': sum(len(p['actions']) for p in result['phases']),
@@ -245,7 +253,8 @@ def main(argv=None):
     parser.add_argument('inputs', type=Path, nargs='+', help='UTF-8 screenplay text or saved JSON with --render-saved')
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parent,
                         help='Repository checkout to measure, including a baseline')
-    parser.add_argument('--single-call', choices=('0', '1'), default='0')
+    parser.add_argument('--single-call', choices=('0', '1'),
+                        help='Override the configured planning mode; otherwise retain production defaults')
     parser.add_argument('--style', help='Use this style and its renderer rules')
     parser.add_argument('--runs', type=int, default=1, help='Runs per input')
     parser.add_argument('--warm-steps', action='store_true', help='Reuse successful classify/research results')
@@ -276,14 +285,15 @@ def main(argv=None):
     if not (repo / 'plant_kurzge.py').is_file():
         parser.error('--repo must contain plant_kurzge.py')
     sys.path.insert(0, str(repo))
-    os.environ['SCRIPT_DETAILED_SINGLE_CALL'] = args.single_call
+    if args.single_call is not None:
+        os.environ['SCRIPT_DETAILED_SINGLE_CALL'] = args.single_call
 
     import plant_kurzge as planner
     from backend.scripts import validate_for_ui
     from token_usage import capture_calls
 
-    if not all((planner.API_URL, planner.API_KEY, planner.MODEL)):
-        parser.error('Configure CODEX_API_URL, CODEX_API_TOKEN and CODEX_MODEL first')
+    if not planner.configured():
+        parser.error('Configure Codex CLI or the HTTP AI service first')
 
     def output_for(index):
         return args.render_dir / f'sample_{index:03}' / 'previews' / 'render'
@@ -359,7 +369,8 @@ def main(argv=None):
                 renders.append({'sample': index, 'input': selected['input'], 'run': selected['run'],
                                 **render, 'pipeline': measure_pipeline(selected, render)})
     print(json.dumps({
-        'single_call': args.single_call, 'style': args.style, 'warm_steps': args.warm_steps, 'model': planner.MODEL,
+        'single_call': os.getenv('SCRIPT_DETAILED_SINGLE_CALL', '1' if planner.codex_cli.enabled() else '0'),
+        'style': args.style, 'warm_steps': args.warm_steps, 'model': planner.MODEL,
         'cartoon_variant': args.cartoon_variant,
         'summary': summary(rows), 'samples': rows, 'renders': renders,
     }, ensure_ascii=False, indent=2))

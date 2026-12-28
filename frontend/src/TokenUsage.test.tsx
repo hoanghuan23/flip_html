@@ -38,7 +38,7 @@ describe("AI usage reporting", () => {
     expect(html).toContain("Sinh ảnh đồ họa");
     expect(html).toContain("Kiểm duyệt ảnh nhân vật");
     expect(html).toContain("fixture · high");
-    expect(html).toContain("Request HTTP");
+    expect(html).toContain("Lượt gọi AI");
     expect(html).toContain("Gọi công cụ");
     expect(html).toContain("Input mới");
     expect(html).toContain("Cached input");

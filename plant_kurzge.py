@@ -648,8 +648,8 @@ def research_topic(text, *, retries=0, structured_summary=False, allow_incomplet
     raise ValueError(error_text)
 
 
-def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, single_call=False):
-    rules = {
+def mode_rules(kind):
+    return {
         'detailed_script': DETAILED_RULES,
         'general_script': (
             '\nKỊCH BẢN TỔNG QUÁT (CASE 1): Tự chia phase theo diễn biến, không dùng mọi tiêu đề '
@@ -673,14 +673,26 @@ def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, si
             'vì thiếu hình học GIS. Chỉ trả rejection_reason khi không xác định được chủ đề hoặc '
             'không thể dựng hình từ văn bản.\n'
         ),
-    }
-    prompt = (PROMPT + rules[kind] + (DETAILED_INPUT_CHECK if single_call else '')
+    }[kind]
+
+
+def mode_prompt(kind, text, *, prompt_suffix='', voiceover='', research=None, single_call=False, sources=()):
+    prompt = (PROMPT + mode_rules(kind) + (DETAILED_INPUT_CHECK if single_call else '')
               + REAL_WORLD_RULES + MOTION_RULES + DESIGN_RULES
               + prompt_suffix.replace(MOTION_RULES, '') + SCRIPT_SCHEMA)
     if research is not None:
         prompt += '\nKẾT QUẢ NGHIÊN CỨU\n' + json.dumps(research, ensure_ascii=False)
     if voiceover:
         prompt += '\nVOICEOVER NGUỒN\n' + voiceover
+    if sources:
+        headings = '\n'.join(f'{index}. {source["heading"]}' for index, source in enumerate(sources, 1))
+        prompt += (
+            f'\nRANH GIỚI CẢNH NGUỒN: Trả đúng {len(sources)} phần tử trong phases, '
+            'mỗi cảnh dưới đây tương ứng với một phần tử, theo đúng thứ tự và id. '
+            'Quy tắc này ưu tiên hơn các mặc định phong cách. Mô tả đổi góc máy, '
+            'đổi lượt thoại và hình chèn trong timeline của cảnh tương ứng. '
+            'Không tạo thêm phase cho các điểm cắt.\n' + headings
+        )
     return prompt + '\nNỘI DUNG ĐẦU VÀO\n' + text
 
 
@@ -690,7 +702,8 @@ def _normalize_draft(script, kind, sources, production_notes, original, voiceove
         raise ValueError('Thiếu danh sách phases hợp lệ.')
     if sources:
         if len(phases) != len(sources):
-            raise ValueError(f'Phải giữ đúng {len(sources)} phase, không tách hoặc gộp.')
+            raise ValueError(f'Nguồn có {len(sources)} cảnh nhưng bản nháp có {len(phases)} phase. '
+                             'Giữ một phase cho mỗi cảnh và mô tả các điểm cắt trong timeline.')
         for i, (phase, source) in enumerate(zip(phases, sources), 1):
             if source['name'] and phase.get('name') != source['name']:
                 # The source document is authoritative for scene names. Models
@@ -809,12 +822,167 @@ def _apply_text_repairs(draft, reply, text_issues):
     return candidate
 
 
+def _motion_repair_prompt(script, errors):
+    from character_media import KIT_ACTION_RULES, motion_cue_issues, validate_cues
+
+    try:
+        validate_cues(script)
+    except ValueError:
+        return None, []
+    issues = motion_cue_issues(script)
+    if not issues or '\n'.join(errors) != '\n'.join(issue['message'] for issue in issues):
+        return None, []
+    targets = list(dict.fromkeys((issue['phase_id'], issue['asset_id']) for issue in issues))
+    phase_ids = {phase_id for phase_id, _ in targets}
+    return (
+        'LẦN TRƯỚC BỊ LỖI. Sửa character_media của đúng các nhân vật và phase trong targets. '
+        'Trả duy nhất JSON {"patches":[{"phase_id":1,"asset_id":"ACTOR",'
+        '"character_media":[...]}]}, đúng một mục cho mỗi target. Mỗi danh sách chứa '
+        'toàn bộ cue của riêng nhân vật đó trong phase, kể cả các cue giữ tư thế không đổi. '
+        'Gom các nhịp cùng động tác thành một motion cue bao phủ khoảng hành động bị lỗi; '
+        'giữ diễn biến và mốc trung gian trong description. Giữ các cue ngoài động tác lỗi. '
+        'Giữ continuity, speech và các tương tác với đạo cụ; tính lại interactions.start/end '
+        'theo tỷ lệ 0–1 của cue mới để giữ nguyên thời điểm tiếp xúc và chuyển giao. '
+        'Không sửa actions, action.via, thời lượng, camera, lời thoại, assets hoặc cảnh khác.\n'
+        + KIT_ACTION_RULES + '\n'
+        + json.dumps({'targets': [{'phase_id': phase_id, 'asset_id': asset_id}
+                                  for phase_id, asset_id in targets],
+                      'issues': issues, 'assets': script['assets'],
+                      'phases': [phase for phase in script['phases'] if phase['id'] in phase_ids]},
+                     ensure_ascii=False, separators=(',', ':')),
+        targets,
+    )
+
+
+def _apply_motion_repairs(draft, reply, targets):
+    from character_media import motion_cue_issues
+
+    if not isinstance(reply, dict) or set(reply) != {'patches'} or not isinstance(reply['patches'], list):
+        raise ValueError('Phản hồi sửa cue cần danh sách patches.')
+    remaining = set(targets)
+    replacements = {}
+    for patch in reply['patches']:
+        if (not isinstance(patch, dict) or set(patch) != {'phase_id', 'asset_id', 'character_media'}
+                or type(patch['phase_id']) is not int or not isinstance(patch['asset_id'], str)):
+            raise ValueError('Mục sửa cue JSON có định dạng không hợp lệ.')
+        target = (patch['phase_id'], patch['asset_id'])
+        if target not in remaining:
+            raise ValueError('Phản hồi sửa cue có vị trí trùng hoặc nằm ngoài phạm vi.')
+        cues = patch['character_media']
+        if not isinstance(cues, list) or not cues or any(
+                not isinstance(cue, dict) or cue.get('assetId') != patch['asset_id'] for cue in cues):
+            raise ValueError('Danh sách sửa cue chỉ được chứa nhân vật được yêu cầu.')
+        remaining.remove(target)
+        replacements[target] = cues
+    if remaining:
+        raise ValueError('Phản hồi sửa cue thiếu vị trí được yêu cầu.')
+    phases = {phase['id']: phase for phase in draft['phases']}
+    windows = {}
+    for issue in motion_cue_issues(draft):
+        action = phases[issue['phase_id']]['actions'][issue['action_index']]
+        windows.setdefault((issue['phase_id'], issue['asset_id']), []).append((action['start'], action['end']))
+    for (phase_id, asset_id), cues in replacements.items():
+        protected = [cue for cue in phases[phase_id]['character_media'] if cue['assetId'] == asset_id
+                     and not any(cue['start'] < end and start < cue['end']
+                                 for start, end in windows.get((phase_id, asset_id), []))]
+        ordered = iter(cues)
+        if any(not any(replacement == cue for replacement in ordered) for cue in protected):
+            raise ValueError('Giữ nguyên các cue ngoài động tác cần sửa.')
+    candidate = copy.deepcopy(draft)
+    for phase in candidate['phases']:
+        cues, replaced = [], set()
+        for cue in phase.get('character_media', []):
+            target = (phase['id'], cue['assetId'])
+            if target not in replacements:
+                cues.append(cue)
+            elif target not in replaced:
+                cues.extend(copy.deepcopy(replacements[target]))
+                replaced.add(target)
+        if replaced:
+            phase['character_media'] = cues
+    return candidate
+
+
+def prepare_script_research(kind, original, *, map_style, saved_step, stage,
+                            deferred_research=False):
+    """Keep research orchestration in Python, outside the script agent's context."""
+    from token_usage import usage_task
+
+    research = {'status': 'not_required', 'sources': []}
+    research_prompt = RESEARCH_PROMPT
+    lookup = kind == 'topic' or (map_style and bool(SOURCE_REFERENCE.search(original)))
+    if map_style and lookup:
+        research_prompt += ('\nVới vùng có đường bao theo phố, tìm phụ lục hoặc văn bản gốc. '
+                            'Trong claims của từng nguồn giữ nguyên chuỗi đầy đủ các tên đường '
+                            'đúng thứ tự bao quanh từng khu vực và dấu phân cách. '
+                            'Không ghép nguồn hoặc suy đoán đường thiếu.\n')
+    if lookup:
+        stage('researching')
+        with usage_task('research'):
+            research = saved_step(
+                'research', [research_prompt, original, deferred_research],
+                lambda: research_topic(original, allow_incomplete=deferred_research, prompt=research_prompt))
+
+    return research, lookup
+
+
+def check_script_draft(draft, *, kind, sources, production_notes, original, voiceover, research,
+                       uploads=(), single_call=False, visual='', extra_validate=None,
+                       style_check='', style_context=None, requirements=(), map_style=False,
+                       map_cache=None, whiteboard_presenter=False, stage=lambda _name: None,
+                       finalize=None):
+    """The shared Python normalization and validation pipeline, also used by agent tools."""
+    from style_capabilities import complete_pose_modes, screenplay_issues, speech_plan_issues
+
+    text_issues = []
+    extra_errors = False
+    script = copy.deepcopy(draft)
+    if script.pop('input_validated', None) is not True and single_call:
+        raise ValueError('Cần input_validated=true khi mô tả đủ, hoặc rejection_reason nếu thiếu.')
+    _normalize_draft(script, kind, sources, production_notes, original, voiceover, research,
+                     has_uploads=bool(uploads))
+    errors = validate_generated(script, require_voiceover=True, text_issues=text_issues)
+    if len(errors) == len(text_issues) and any(
+            len(layer['asset_ids']) > 1 for phase in script['phases']
+            for layer in phase.get('scene_design', {}).get('layers', [])):
+        errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
+    if not errors and not sources:
+        for label in requested_labels(visual):
+            if not any(label in p['description'] for p in script['phases']):
+                errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
+    if not errors:
+        limits = limit_errors(script)
+        if not limits:
+            stage('normalizing')
+            normalize_timing(script)
+            limits = limit_errors(script)
+            errors = validate_generated(script, require_voiceover=True)
+        if limits and sources:
+            raise InputRejectedError('\n'.join(limits))
+        errors.extend(limits)
+    if not errors and extra_validate:
+        errors = extra_validate(script)
+        extra_errors = bool(errors)
+    if not errors and style_check:
+        complete_pose_modes(script, style_context)
+        errors = screenplay_issues(script, style_context)
+        errors.extend(speech_plan_issues(script['phases'], requirements,
+                                         whiteboard_presenter=whiteboard_presenter))
+    if not errors and map_style:
+        from map_scene import validate_map_script
+        errors.extend(validate_map_script(
+            script, style_context, original=original, cache=map_cache,
+            require_sourced='chính thức' in original.casefold()))
+    if not errors and finalize is not None:
+        finalize(script)
+    return script, errors, text_issues, extra_errors
+
+
 def generate_script(text, retries=2, *, on_stage=None, extra_validate=None, prompt_suffix='',
                     validation_text=None, saved_step=None, style_context=None, uploads=(), map_cache=None,
-                    whiteboard_presenter=False):
-    from token_usage import usage_task
-    from style_capabilities import (complete_pose_modes, contract, input_issues, input_rules, rejection,
-                                    screenplay_issues, speech_plan_issues, visual_issues)
+                    whiteboard_presenter=False, finalize=None, diagnostics_dir=None):
+    from token_usage import retry_usage, usage_task
+    from style_capabilities import contract, input_issues, input_rules, rejection, visual_issues
 
     saved_step = saved_step or (lambda name, identity, compute: compute())
 
@@ -855,7 +1023,8 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
         feedback = ''
         for attempt in range(attempts):
             try:
-                result = validate_input(original, style_check + feedback)
+                with retry_usage(attempt > 0):
+                    result = validate_input(original, style_check + feedback)
                 issues = known_issues + visual_issues(style_context, original, result.get('visual_requirements') or [])
             except ValueError as error:
                 if attempt == attempts - 1:
@@ -881,6 +1050,15 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
     single_call = (try_single_call and original == text and bool(sources)
                    and all(any(char.isalpha() for char in ILLUSTRATION_MENTION.sub('', visual))
                            and (bool(uploads) or not IMAGE_MENTION.search(visual)) for visual in explicit_visuals))
+    if codex_cli.enabled() and codex_cli.script_agent_enabled():
+        from backend.script_agent import generate_with_agent
+        return generate_with_agent(
+            text, original=original, sources=sources, layout_error=layout_error,
+            known_issues=known_issues, prompt_suffix=prompt_suffix, style_context=style_context,
+            uploads=uploads, extra_validate=extra_validate, finalize=finalize,
+            saved_step=saved_step, map_style=map_style, map_cache=map_cache,
+            whiteboard_presenter=whiteboard_presenter, stage=stage, retries=retries,
+            diagnostics_dir=diagnostics_dir)
     kind = 'detailed_script'
     requirements = []
     if not single_call:
@@ -916,20 +1094,9 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
         kind = 'legacy'
     elif kind == 'legacy':
         kind = 'general_script'
-    research = {'status': 'not_required', 'sources': []}
-    research_prompt = RESEARCH_PROMPT
-    lookup = kind == 'topic' or (map_style and bool(SOURCE_REFERENCE.search(original)))
-    if map_style and lookup:
-        research_prompt += ('\nVới vùng có đường bao theo phố, tìm phụ lục hoặc văn bản gốc. '
-                            'Trong claims của từng nguồn giữ nguyên chuỗi đầy đủ các tên đường '
-                            'đúng thứ tự bao quanh từng khu vực và dấu phân cách. '
-                            'Không ghép nguồn hoặc suy đoán đường thiếu.\n')
-    if lookup:
-        stage('researching')
-        with usage_task('research'):
-            research = saved_step(
-                'research', [research_prompt, original, deferred_research],
-                lambda: research_topic(original, allow_incomplete=deferred_research, prompt=research_prompt))
+    research, lookup = prepare_script_research(
+        kind, original, map_style=map_style, saved_step=saved_step, stage=stage,
+        deferred_research=deferred_research)
 
     production_notes = document_footer(original)
     source_text = visual
@@ -942,22 +1109,32 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
                           'để Python kiểm tra. Nếu đủ và có cách dựng, trả kịch bản trong cùng JSON.\n'
                         + ('Python đã phát hiện lỗi tệp hoặc Kit. Chỉ trả visual_requirements.\n' if known_issues else ''))
     prompt = mode_prompt(kind, source_text, prompt_suffix=prompt_suffix + single_check, voiceover=voiceover,
-                         research=research if lookup else None, single_call=single_call)
+                         research=research if lookup else None, single_call=single_call, sources=sources)
     stage('generating')
     errors = []
-    draft, repair_prompt, repair_locations = None, None, []
-    for _ in range(attempts):
+    draft, repair_prompt, repair_locations, repair_kind = None, None, [], None
+    motion_repair_attempted = False
+    for attempt in range(attempts + 1):
+        # Text/JSON repairs can expose the first motion error on the last regular attempt.
+        # Give that compact repair one chance, without extending repeated motion failures.
+        if attempt == attempts and (not retries or motion_repair_attempted or repair_kind != 'motion'):
+            break
         text_issues = []
+        extra_errors = False
         attempted_patch = repair_prompt is not None
+        attempted_kind = repair_kind
+        motion_repair_attempted |= attempted_kind == 'motion'
         request_prompt = repair_prompt if attempted_patch else prompt
         if not attempted_patch and errors:
             request_prompt += '\n\nLẦN TRƯỚC BỊ LỖI, hãy sửa và trả lại JSON đầy đủ:\n- ' + '\n- '.join(dict.fromkeys(errors))
         repair_prompt = None
+        repair_kind = None
         try:
-            with usage_task('script'):
+            with usage_task('script'), retry_usage(attempt > 0):
                 reply = extract_json(request_text(request_prompt))
             if attempted_patch:
-                draft = _apply_text_repairs(draft, reply, repair_locations)
+                draft = (_apply_motion_repairs(draft, reply, repair_locations) if attempted_kind == 'motion'
+                         else _apply_text_repairs(draft, reply, repair_locations))
             else:
                 if not isinstance(reply, dict):
                     raise ValueError('Kịch bản phải là một đối tượng JSON.')
@@ -978,47 +1155,26 @@ Nếu thiếu đường bao có nguồn, ghi warnings và không tự vẽ các 
                         continue
                     raise InputRejectedError(reply['rejection_reason'])
                 draft = reply
-            script = copy.deepcopy(draft)
-            if script.pop('input_validated', None) is not True and single_call:
-                raise ValueError('Cần input_validated=true khi mô tả đủ, hoặc rejection_reason nếu thiếu.')
-            _normalize_draft(script, kind, sources, production_notes, original, voiceover, research,
-                             has_uploads=bool(uploads))
-            errors = validate_generated(script, require_voiceover=True, text_issues=text_issues)
-            if len(errors) == len(text_issues) and any(
-                    len(layer['asset_ids']) > 1 for phase in script['phases']
-                    for layer in phase.get('scene_design', {}).get('layers', [])):
-                errors.append('scene_design.layers phải có đúng một asset_id trên mỗi lớp.')
-            if not errors and not sources:
-                for label in requested_labels(visual):
-                    if not any(label in p['description'] for p in script['phases']):
-                        errors.append('Giữ nguyên nhãn trong description của cảnh tương ứng: "' + label + '".')
-            if not errors:
-                limits = limit_errors(script)
-                if not limits:
-                    stage('normalizing')
-                    normalize_timing(script)
-                    limits = limit_errors(script)
-                    errors = validate_generated(script, require_voiceover=True)
-                if limits and sources:
-                    raise InputRejectedError('\n'.join(limits))
-                errors.extend(limits)
-            if not errors and extra_validate:
-                errors = extra_validate(script)
-            if not errors and style_check:
-                complete_pose_modes(script, style_context)
-                errors = screenplay_issues(script, style_context)
-                errors.extend(speech_plan_issues(script['phases'], requirements,
-                                                 whiteboard_presenter=whiteboard_presenter))
-            if not errors and map_style:
-                from map_scene import validate_map_script
-                errors.extend(validate_map_script(
-                    script, style_context, original=original, cache=map_cache,
-                    require_sourced='chính thức' in original.casefold()))
+            script, errors, text_issues, extra_errors = check_script_draft(
+                draft, kind=kind, sources=sources, production_notes=production_notes,
+                original=original, voiceover=voiceover, research=research, uploads=uploads,
+                single_call=single_call, visual=visual, extra_validate=extra_validate,
+                style_check=style_check, style_context=style_context, requirements=requirements,
+                map_style=map_style, map_cache=map_cache,
+                whiteboard_presenter=whiteboard_presenter, stage=stage)
             if not errors:
                 return script
             if not attempted_patch:
                 repair_prompt = _repair_prompt(script, text_issues, visual, errors)
                 repair_locations = text_issues
+            if repair_prompt is None and extra_errors:
+                repair_prompt, repair_locations = _motion_repair_prompt(script, errors)
+                if repair_prompt is not None:
+                    # Cue times and IDs in the repair context have already been normalized.
+                    draft = copy.deepcopy(script)
+                    if single_call:
+                        draft['input_validated'] = True
+                    repair_kind = 'motion'
         except InputRejectedError:
             raise
         except ValueError as error:

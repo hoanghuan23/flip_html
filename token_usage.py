@@ -449,6 +449,12 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
         model = label(payload.get('model')) or label(raw_metrics.get('model'))
         if capture:
             step = _step.get()
+            agent_metrics = payload.get('agent_metrics')
+            agent_metrics = ({key: value for key, value in agent_metrics.items()
+                              if key in ('validation_rounds', 'semantic_repairs', 'turns',
+                                         'read_calls', 'read_bytes', 'usage_notifications')
+                              and type(value) is int and value >= 0}
+                             if isinstance(agent_metrics, dict) else {})
             capture({'id': uuid.uuid4().hex, 'created_at': datetime.now(timezone.utc).isoformat(),
                      'phase': _phase.get(), 'operation_id': _operation.get(),
                      'operation': _task.get() or step or operation, 'request_kind': operation,
@@ -458,6 +464,7 @@ def track_request(*, operation='text', requested_model=None, requested_effort=No
                      'provider': label(payload.get('provider')) or label(provider),
                      'model': model, 'requested_effort': label(requested_effort), 'reasoning_effort': effort,
                      **metrics, 'outcome': 'failed' if failed or payload.get('success') is False else 'completed',
+                     **({'agent_metrics': agent_metrics} if agent_metrics else {}),
                      **response_usage(payload)})
         if record:
             record(payload.get('usage'), metrics={**metrics, 'model': model or label(requested_model),

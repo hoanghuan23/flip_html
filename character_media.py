@@ -117,7 +117,10 @@ KIT_ACTION_RULES = '''
 Each character_media motion cue produces ONE sprite-sheet animation. Use one cue for a
 continuous same-shot action from its preparation through recovery, with the meaningful
 body and contact beats in its description. Use action.via for intermediate renderer states
-when needed. Use distinct cues for distinct actions,
+when needed. A same-view articulated morph or action.via interval must be covered by
+one motion cue, not consecutive pose cues for its start, middle and end. Keep those
+timed beats inside the motion description and leave the action.via states intact.
+Use distinct cues for distinct actions,
 held poses or real view changes. Keep authored phase boundaries. A completed non-looping
 cue holds its last pose until the next cue or an authored hide; reuse the identical pose
 description for a subsequent hold. Transfers change interaction intervals inside the cue.
@@ -128,8 +131,19 @@ For one visible kit speaker per phase, set "speech":"narration" on each body
 cue during its line. Keep naturally closed lips visible on its separate layer.
 Mouth opening follows the voiceover amplitude independently of body motion.
 Use "speech":"narration_then_smile" on the final cue for a requested smile
-after the line. Keep authored expression changes in the pose or motion cues.
+after the line. Use it only when the source explicitly requests a smile, smiling,
+or a grin. Never infer a smile from an ordinary greeting, a closing line, or a
+default character expression. Keep authored expression changes in the pose or
+motion cues.
 '''
+
+
+def smile_requested(text):
+    """Return whether the source explicitly asks a character to smile."""
+    normalized = plain(text)
+    if not re.search(r'\b(?:nu cuoi|cuoi|mim cuoi|smile|smiling|grin)\b', normalized):
+        return False
+    return not re.search(r'\b(?:khong|chua|dung)\s+(?:nu cuoi|cuoi|mim cuoi)\b', normalized)
 
 
 def script_prompt(text, style_id, templates=None):
@@ -245,6 +259,14 @@ def bind_script(script, text, style_id, templates=None, *, add_missing=False, st
     if strict and any(asset.get('animation_mode') == 'kit_media' and asset.get('kit_id') not in allowed
                       for asset in script['assets']):
         raise ValueError('Kịch bản dùng nhân vật kit chưa được gọi bằng @ trong văn bản đầu vào.')
+    if strict and not smile_requested(text):
+        # The source is authoritative for facial expression. Models sometimes
+        # choose narration_then_smile for a polite sign-off even though the
+        # screenplay only asks for speech. Treat that as ordinary narration.
+        for phase in script.get('phases', []):
+            for cue in phase.get('character_media', []):
+                if cue.get('speech') == 'narration_then_smile':
+                    cue['speech'] = 'narration'
     validate_cues(script, require_layers=strict)
     if strict:
         # Return ambiguous handoffs to the script planner before any artwork is billed.
@@ -299,13 +321,14 @@ def validate_cues(script, *, require_layers=False):
     return script
 
 
-def validate_motion_cues(script, *, phases=None):
-    """Ask the planner to repair cues that split one explicitly articulated action."""
+def motion_cue_issues(script, *, phases=None):
+    """Locate split actions so a retry can repair their cues without rewriting the script."""
+    issues = []
     bound = {asset['id'] for asset in script['assets'] if asset.get('animation_mode') == 'kit_media'}
     if not bound:
-        return
+        return issues
     for phase in (script['phases'] if phases is None else phases):
-        for action in phase.get('actions', []):
+        for action_index, action in enumerate(phase.get('actions', [])):
             mode = action.get('motion')
             if (action['target'] not in bound or mode in ('expression', 'presentation', 'rigid')
                     or not (action.get('via') or (action['type'] == 'morph' and mode == 'articulated'))):
@@ -324,9 +347,19 @@ def validate_motion_cues(script, *, phases=None):
                     break
                 covered = max(covered, cue['end'])
             if covered >= end - 1e-6:
-                raise ValueError(f'Phase {phase["id"]}: gom các nhịp của cùng động tác {action["target"]} '
-                                 f'({start:g}–{end:g}s) vào một cue motion trong character_media. '
-                                 'Giữ mốc chuyển động trung gian trong mô tả chuyển động và actions.')
+                issues.append({
+                    'phase_id': phase['id'], 'asset_id': action['target'], 'action_index': action_index,
+                    'message': f'Phase {phase["id"]}: gom các nhịp của cùng động tác {action["target"]} '
+                               f'({start:g}–{end:g}s) vào một cue motion trong character_media. '
+                               'Giữ mốc chuyển động trung gian trong mô tả chuyển động và actions.',
+                })
+    return issues
+
+
+def validate_motion_cues(script, *, phases=None):
+    """Ask the planner to repair all split actions in the same retry."""
+    if issues := motion_cue_issues(script, phases=phases):
+        raise ValueError('\n'.join(issue['message'] for issue in issues))
 
 
 class KitMediaCatalog:

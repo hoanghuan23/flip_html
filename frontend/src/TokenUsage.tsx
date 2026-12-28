@@ -9,6 +9,7 @@ const stages = [
   ["character_images", "Sinh ảnh nhân vật"],
   ["character_review", "Kiểm duyệt ảnh nhân vật"],
   ["animation", "Dựng HTML animation"],
+  ["visual_review", "Kiểm duyệt animation"],
   ["phase_edits", "Chỉnh sửa animation"],
 ] as const;
 const number = (value: number) => value.toLocaleString("vi-VN");
@@ -51,7 +52,7 @@ export function StageUsage({ label, usage, codeOnly = false }: { label: string; 
     <div><span>Input <b>{count(usage, "input_tokens")}</b></span>
       <span>Output <b>{count(usage, "output_tokens")}</b></span></div>
     {!usage ? <small>Chưa có dữ liệu token cho giai đoạn này.</small> :
-      <small>{number(usage.requests)} request HTTP
+      <small>{number(usage.requests)} lượt gọi AI
         {usage.cached_input_tokens > 0 && ` · ${number(usage.cached_input_tokens)} input token từ cache`}
         {usage.unknown_requests > 0 && ` · ${usage.unknown_requests} lần chưa có số liệu`}
         {` · Bước model: ${metric(usage, "model_steps")}`}
@@ -91,7 +92,11 @@ export function PhaseUsage({ phaseId, label, usage, codeOnly = false }: { phaseI
   </div>;
 }
 
-export function TokenSummary({ usage, codeOnly = false, queued = false }: { usage?: PipelineUsage; codeOnly?: boolean; queued?: boolean }) {
+export function TokenSummary({ usage, codeOnly = false, queued = false }: {
+  usage?: PipelineUsage;
+  codeOnly?: boolean;
+  queued?: boolean;
+}) {
   const visibleStages = stages.filter(([key]) => key === "script" || key === "animation" ||
     (!codeOnly && key === "images") || (key !== "images" && usage?.[key]));
   const rows = visibleStages.flatMap(([key]) => usage?.[key] ? [usage[key]!] : []);
@@ -101,7 +106,7 @@ export function TokenSummary({ usage, codeOnly = false, queued = false }: { usag
     <h3>Thống kê token AI</h3>
     {queued && !total?.requests && <p role="status">Video đang xếp hàng, chưa phát sinh lượt gọi AI. Token sẽ cập nhật khi tác vụ bắt đầu xử lý.</p>}
     <div className={s.tokenTableScroll}><table>
-      <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Request HTTP</th><th scope="col">Bước model</th><th scope="col">Gọi công cụ</th>{!codeOnly && <th scope="col">Lần sinh ảnh</th>}<th scope="col">Model và effort</th></tr></thead>
+      <thead><tr><th scope="col">Giai đoạn</th><th scope="col">Input mới</th><th scope="col">Cached input</th><th scope="col">Output</th><th scope="col">Tổng token</th><th scope="col">Lượt gọi AI</th><th scope="col">Bước model</th><th scope="col">Gọi công cụ</th>{!codeOnly && <th scope="col">Lần sinh ảnh</th>}<th scope="col">Model và effort</th></tr></thead>
       <tbody>{visibleStages.map(([key, label]) => <tr key={key}>
         <th scope="row">{label}</th><td>{count(usage?.[key], "fresh_input_tokens")}</td>
         <td>{count(usage?.[key], "cached_input_tokens")}</td>
@@ -116,8 +121,8 @@ export function TokenSummary({ usage, codeOnly = false, queued = false }: { usag
         <td>{metric(total, "tool_calls")}</td>{!codeOnly && <td>{metric(total, "image_tool_calls")}</td>}<td>—</td>
       </tr></tfoot>
     </table></div>
-    <p>Input mới và cached input được tách riêng; tổng token = input mới + cached input + output.
+    <p>Tổng token bằng input mới + cached input + output.
       {!codeOnly && " Các lượt gọi mới ghi riêng từng công đoạn chuẩn bị ảnh nhân vật. Tổng cũ giữ nhóm đã lưu."}
-      {incomplete && " Tổng sẽ đầy đủ khi các giai đoạn có số liệu. Dấu ≥ chỉ phần token đã ghi nhận khi có lần gọi thiếu dữ liệu."}</p>
+      {incomplete && " Dấu ≥ chỉ phần token đã ghi nhận khi có lần gọi thiếu dữ liệu."}</p>
   </div>;
 }

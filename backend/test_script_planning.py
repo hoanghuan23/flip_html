@@ -11,6 +11,7 @@ import plant_kurzge as planner
 from backend.script_worker import run as run_worker
 from backend.test_analysis import classification, generated
 from backend.test_scene_design import designed_shot
+from render_style import load_render_style, script_planning_rules
 from scene_design import image_layers
 from token_usage import capture_calls, retry_usage, track_request, usage_stage
 from benchmark_script import measure, measure_pipeline, measure_render, summary
@@ -124,6 +125,27 @@ class SingleCallTests(unittest.TestCase):
         self.assertIn('phải giữ tên', ai.call_args_list[2].args[0])
         self.assertNotIn('Cần input_validated', ai.call_args_list[2].args[0])
         self.assertEqual([p['name'] for p in result['phases']], ['Mây xuất hiện', 'Quan sát'])
+
+    def test_storytelling_camera_cuts_stay_inside_authored_scenes(self):
+        text = ('Cảnh 1: Trò chuyện\nHoạt ảnh: An và Bình ngồi trên ghế. Cắt sang cận cảnh điện thoại.\n'
+                'Audio:\nAn: Em đọc tin này rồi.\nBình: Chị cũng đọc rồi.\n'
+                'Cảnh 2: Minh họa\nHoạt ảnh: Một thẻ thông tin xuất hiện.\nAudio: Đây là thông tin chính.\n'
+                'Cảnh 3: Quay lại công viên\nHoạt ảnh: Bình nhìn sang An.\nAudio: Bình: Em nghĩ sao?\n'
+                'Cảnh 4: Kết thúc\nHoạt ảnh: Thẻ kết xuất hiện.\nAudio: Hẹn gặp lại.')
+        draft = generated('detailed_script', text)
+        draft['input_validated'] = True
+        split = {**draft, 'phases': [*draft['phases'], draft['phases'][-1]]}
+        style = load_render_style('storytelling-cartoon-2d')
+        with patch.object(planner, 'request_text', side_effect=[json.dumps(split), json.dumps(draft)]) as ai:
+            result = planner.generate_script(text, prompt_suffix=script_planning_rules(style))
+
+        initial_prompt = ai.call_args_list[0].args[0]
+        self.assertIn('Trả đúng 4 phần tử trong phases', initial_prompt)
+        self.assertIn('3. Cảnh 3: Quay lại công viên', initial_prompt)
+        self.assertIn('các hard cut, góc máy và hình chèn vào mô tả timeline bên trong phase', initial_prompt)
+        self.assertIn('bản nháp có 5 phase', ai.call_args.args[0])
+        self.assertEqual([phase['id'] for phase in result['phases']], [1, 2, 3, 4])
+        self.assertEqual(result['phases'][0]['voiceover'], 'An: Em đọc tin này rồi.\nBình: Chị cũng đọc rồi.')
 
     def test_static_phase_keeps_layers_and_uses_speech_for_duration(self):
         text = 'Phase 1: Đứng yên\nDiễn biến: Nhân vật đứng yên cạnh bàn.\nAudio: Người đứng cạnh bàn.'

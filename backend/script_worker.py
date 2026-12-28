@@ -80,19 +80,31 @@ def run_script(directory):
             emit(savedStep={'name': name, 'hash': key, 'data': data})
             return data
 
+        def finalize_script(script):
+            if voices := (context or {}).get('preset', {}).get('character_voices'):
+                script['character_voices'] = dict(voices)
+            attach_events(script, parse_detailed(content), references, content=content)
+            if host:
+                whiteboard.apply_stage(script, host=host)
+            validate_events(script, references)
+            project_script(script)
+
+        # Runtime-owned whiteboard layers must be installed exactly once after
+        # the agent candidate is accepted. If the agent called this finalizer
+        # while validating, the second apply_stage would reject its own host.
+        agent_finalize = finalize_script
+        if planner.codex_cli.enabled() and planner.codex_cli.script_agent_enabled():
+            agent_finalize = None
+
         script = planner.generate_script(
             content, on_stage=lambda stage: emit(stage=stage),
             extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
             style_context=context, uploads=references, map_cache=directory / 'maps',
             whiteboard_presenter=host is not None,
+            finalize=agent_finalize, diagnostics_dir=directory,
         )
-        if voices := (context or {}).get('preset', {}).get('character_voices'):
-            script['character_voices'] = dict(voices)
-        attach_events(script, parse_detailed(content), references, content=content)
-        if host:
-            whiteboard.apply_stage(script, host=host)
-        validate_events(script, references)
-        project_script(script)
+        # Check once more at the publication boundary, including the legacy HTTP path.
+        finalize_script(script)
         emit(stage='saving')
         temporary = directory / 'kich_ban.tmp'
         temporary.write_text(json.dumps(script, ensure_ascii=False, indent=2, allow_nan=False) + '\n',

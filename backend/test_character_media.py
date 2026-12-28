@@ -12,7 +12,8 @@ from PIL import Image
 
 from character_media import (REVIEW_CORRECTION, _actor_contract, _choose, _entries, _generate, _pending_motion_request,
                              _pending_pose_request, _previous_failed_result, _revision_feedback, bind_script,
-                             load_media, composition_for_phase, mentions, prepare_media, script_prompt)
+                             load_media, composition_for_phase, mentions, prepare_media, script_prompt,
+                             smile_requested)
 from token_usage import collect_usage
 
 
@@ -230,6 +231,17 @@ class CharacterMediaTests(unittest.TestCase):
         self.assertEqual(script['assets'][0]['kit_id'], self.kit)
         self.assertIn('character_media', script_prompt('@xeko chạy sang phải', self.style,
                                                       self.root / 'templates'))
+
+    def test_unrequested_smile_is_removed_from_kit_speech(self):
+        script = self.script('pose', 'Đứng nghiêng.')
+        phase = script['phases'][0]
+        phase['voiceover'] = 'Xin chào và hẹn gặp lại.'
+        phase['character_media'][0]['speech'] = 'narration_then_smile'
+        bind_script(script, '@xeko nói: Xin chào và hẹn gặp lại.', self.style,
+                    self.root / 'templates', strict=True)
+        self.assertEqual(phase['character_media'][0]['speech'], 'narration')
+        self.assertFalse(smile_requested('@xeko nói: Xin chào và hẹn gặp lại.'))
+        self.assertTrue(smile_requested('@xeko mỉm cười sau lời thoại.'))
 
     def test_style_cast_pins_the_visible_character_without_a_mention(self):
         context = {'id': 'storytelling-cartoon-2d', 'preset': {

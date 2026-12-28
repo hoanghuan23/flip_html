@@ -64,12 +64,30 @@ CODEX_REASONING_EFFORT=medium
 # CODEX_CLI_PATH= đường dẫn codex.exe nếu chưa có trong PATH
 ```
 
-Một phiên Codex xử lý kịch bản, ảnh, mã animation và phản hồi kiểm tra cho cả lượt
-**Tạo video**. Mỗi tác vụ độc lập trong Studio dùng phiên riêng. Luồng tạo ảnh dùng công
+Kịch bản dùng một tác vụ Codex riêng, gộp đánh giá đầu vào, sinh bản nháp và sửa lỗi.
+Agent chỉ có công cụ đọc dữ liệu của job, sửa JSON và gọi validator Python; không có
+shell hoặc plugin kế thừa. Python tiếp tục chuẩn hóa, tính thời lượng, tìm/lọc preset,
+kiểm tra phong cách và quyết định kết quả hợp lệ. Các bước ảnh và animation nhận
+kịch bản đã duyệt và tiếp tục dùng phiên dựng video hiện có. Luồng tạo ảnh dùng công
 cụ tích hợp của Codex. FFmpeg, VieNeu, renderer và API Studio tiếp tục chạy ở backend `8001`.
 Chế độ này dùng phiên đăng nhập local, hỗ trợ `low`, `medium`, `high` và không cần key cổng
 `8000`. Khi để trống model hoặc effort, CLI lấy mặc định từ tài khoản và cấu hình Codex.
 Khi chạy bộ kiểm thử dùng gateway HTTP giả lập, đặt `VIDEO_AI_BACKEND=http` trong môi trường lệnh kiểm thử.
+
+Luồng kịch bản mới mặc định bật (`CODEX_SCRIPT_AGENT=1`) và kiểm tra schema CLI cục bộ
+trước khi chạy. CLI phải hỗ trợ `dynamicTools` và `isolatedDynamicTools`; nếu chưa hỗ trợ,
+hệ thống báo lỗi rõ ràng. Có thể đặt `CODEX_SCRIPT_AGENT=0` để chủ động dùng luồng cũ.
+`SCRIPT_DETAILED_SINGLE_CALL` tiếp tục điều khiển nhánh gộp của planner cũ; luồng agent
+mới gộp phân tích và tạo bản nháp trong cùng tác vụ.
+`CODEX_SCRIPT_MAX_TOOL_CALLS` mặc định là 80 và `CODEX_SCRIPT_MAX_VALIDATIONS` mặc định
+là 4 khi cho phép sửa lỗi. Giới hạn thời gian dùng `CODEX_CLI_TIMEOUT_SECONDS` như trước.
+Đổi cấu hình cần khởi động lại backend.
+
+Mỗi job lưu `script_agent_candidate.json`, `script_agent_report.json` và
+`script_agent_events.jsonl` để xem candidate, lỗi Python, phiên bản và hoạt động công cụ.
+Log sự kiện chỉ ghi metadata/kích thước/fingerprint, không ghi suy luận nội bộ hoặc
+thông tin đăng nhập. Usage phân biệt tác vụ với số vòng kiểm tra/sửa; bước model chưa
+đo được vẫn để thiếu dữ liệu, không suy ra từ số thông báo token.
 
 ### Dịch vụ AI HTTP
 

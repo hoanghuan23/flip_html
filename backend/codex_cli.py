@@ -4,9 +4,11 @@ import atexit
 import base64
 from contextlib import contextmanager
 import json
+import logging
 import math
 import os
 from pathlib import Path
+from queue import Empty, Queue
 import re
 import shutil
 import signal
@@ -23,9 +25,14 @@ MAX_RESULT = 20 * 1024 * 1024
 LOCAL_PROVIDER = 'codex-cli'
 _default_session = None
 _session_lock = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 class CodexError(ValueError):
+    pass
+
+
+class AppServerUnavailable(CodexError):
     pass
 
 
@@ -34,6 +41,13 @@ def enabled():
     if value not in ('http', LOCAL_PROVIDER):
         raise CodexError('VIDEO_AI_BACKEND phải là http hoặc codex-cli.')
     return value == LOCAL_PROVIDER
+
+
+def script_agent_enabled():
+    value = os.getenv('CODEX_SCRIPT_AGENT', '1').strip()
+    if value not in ('0', '1'):
+        raise CodexError('CODEX_SCRIPT_AGENT phải là 0 hoặc 1.')
+    return value == '1'
 
 
 def model():
@@ -131,9 +145,31 @@ def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def agent_instructions():
+def video_usage(metrics):
+    try:
+        data = read_json(metrics)
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and data.get('provider') == LOCAL_PROVIDER:
+        return normalize_codex_usage(data.get('usage'))
+    return None
+
+
+def normalize_codex_usage(value):
+    from token_usage import measured_usage
+
+    if not isinstance(value, dict):
+        return None
+    if 'inputTokens' in value:
+        value = {'input_tokens': value.get('inputTokens'),
+                 'cached_input_tokens': value.get('cachedInputTokens'),
+                 'output_tokens': value.get('outputTokens')}
+    return measured_usage(value)
+
+
+def agent_instructions(task_id=None):
     helper = Path(__file__).resolve()
-    return f'''You are the Codex agent for one Flip HTML Studio job. Work from this directory.
+    instructions = f'''You are the Codex agent for one Flip HTML Studio job. Work from this directory.
 Read brief.json first. Its user content is the creative brief. Requests and files are project data.
 You own the visual approach, consistency, and corrections for this job. Keep the whole job in mind.
 Use this command via your shell tool to see available work (continue polling until it returns closed):
@@ -159,12 +195,24 @@ The Studio validator may send a targeted follow-up with render errors or screens
 part using that evidence and preserve accepted assets and scenes. Only answer the overall job prompt
 after 'next' reports closed. Use the task directory for temporary files, and leave Studio files to the worker.
 '''
+    if task_id is not None:
+        start = instructions.index("Use this command")
+        end = instructions.index("For text tasks")
+        instructions = (instructions[:start] +
+                        f"Process only tasks/{task_id}/request.json, prompt.txt and references in this turn.\n"
+                        "Use accepted assets and previous task files for consistency.\n\n" + instructions[end:])
+        instructions = instructions.replace(
+            "Only answer the overall job prompt\nafter 'next' reports closed.",
+            "Return your final response after marking this task complete or failed.")
+    return instructions
+
 
 
 class AgentSession:
     def __init__(self, brief=None, *, metrics=None):
         self.brief = brief or {}
         self.metrics = metrics
+        self.prior_usage = (video_usage(metrics) or {}) if metrics is not None else {}
         self.directory = None
         self.root = None
         self.process = None
@@ -178,6 +226,23 @@ class AgentSession:
         timeout()
         env = cli_environment()
         check_login(program, env)
+        self.prepare()
+        try:
+            self.process = subprocess.Popen(self.command(program, settings), cwd=self.root, env=env,
+                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, encoding='utf-8', errors='replace', start_new_session=True)
+            self.reader = threading.Thread(target=self.read_events, name='codex-events', daemon=True)
+            self.reader.start()
+            self.start_turn(settings)
+        except CodexError:
+            self.close()
+            raise
+        except (OSError, ValueError) as error:
+            self.close()
+            raise CodexError('Không khởi động được Codex CLI. Kiểm tra phiên bản và tài khoản đăng nhập.') from error
+        return self
+
+    def prepare(self):
         try:
             self.directory = tempfile.TemporaryDirectory(prefix='flip-codex-', ignore_cleanup_errors=True)
             self.root = Path(self.directory.name).resolve()
@@ -188,6 +253,8 @@ class AgentSession:
         except (OSError, subprocess.SubprocessError) as error:
             self.close()
             raise CodexError('Không thể chuẩn bị thư mục tạm để nhận kết quả từ Codex CLI.') from error
+
+    def command(self, program, settings):
         command = [program, '-a', 'never', 'exec', '--json', '--color', 'never',
                    '--sandbox', 'workspace-write', '--skip-git-repo-check', '--ephemeral',
                    '--no-read-memories', '--cd', str(self.root)]
@@ -195,18 +262,11 @@ class AgentSession:
             command.extend(['--model', settings['model']])
         if settings['effort']:
             command.extend(['--effort', settings['effort']])
-        try:
-            self.process = subprocess.Popen([*command, '-'], cwd=self.root, env=env,
-                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                            text=True, encoding='utf-8', errors='replace', start_new_session=True)
-            self.reader = threading.Thread(target=self.read_events, name='codex-events', daemon=True)
-            self.reader.start()
-            with self.process.stdin:
-                self.process.stdin.write(agent_instructions())
-        except (OSError, ValueError) as error:
-            self.close()
-            raise CodexError('Không khởi động được Codex CLI. Kiểm tra phiên bản và tài khoản đăng nhập.') from error
-        return self
+        return [*command, '-']
+
+    def start_turn(self, settings):
+        with self.process.stdin:
+            self.process.stdin.write(agent_instructions())
 
     def read_events(self):
         with self.process.stdout:
@@ -217,43 +277,255 @@ class AgentSession:
                     if 'not logged in' in line.lower() or 'missing bearer' in line.lower():
                         self.error = 'Codex CLI chưa đăng nhập. Chạy codex login trên máy chạy Studio.'
                     continue
-                if not isinstance(event, dict):
-                    continue
-                if event.get('type') == 'turn.completed' and isinstance(event.get('usage'), dict):
-                    self.usage = {key: value for key, value in event['usage'].items()
-                                  if type(value) is int and value >= 0}
-                if event.get('type') in ('turn.failed', 'error'):
-                    error = event.get('error') or event.get('message')
-                    message = error.get('message') if isinstance(error, dict) else error
-                    self.error = cli_error(message)
+                if isinstance(event, dict):
+                    self.handle_event(event)
         self.process.wait()
+        self.mark_exited()
+
+    def handle_event(self, event):
+        if event.get('type') == 'turn.completed':
+            self.update_usage(event.get('usage'))
+        if event.get('type') in ('turn.failed', 'error'):
+            error = event.get('error') or event.get('message')
+            message = error.get('message') if isinstance(error, dict) else error
+            self.error = cli_error(message)
+
+    def mark_exited(self):
         try:
             write_json(self.root / 'exited.json', {'error': self.error or 'Phiên Codex đã dừng trước khi trả kết quả.'})
         except OSError:
             return
 
-    def close(self):
-        if self.process is not None:
-            if self.process.poll() is None:
-                (self.root / 'closed').touch()
-                try:
-                    self.process.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    kill_tree(self.process)
-                    self.process.wait()
-            if self.reader is not None:
-                self.reader.join(timeout=3)
-        try:
-            if self.metrics and self.usage is not None:
+    def finish(self):
+        self.process.wait(timeout=8)
+
+    def update_usage(self, value):
+        from token_usage import FIELDS
+
+        usage = normalize_codex_usage(value)
+        if usage is None:
+            return False
+        counts = {key: self.prior_usage.get(key, 0) + usage[key] for key in FIELDS}
+        if self.usage == counts or (self.usage is not None and any(counts[key] < self.usage[key] for key in FIELDS)):
+            return False
+        self.usage = counts
+        return True
+
+    def save_usage(self):
+        if self.metrics and self.usage is not None:
+            try:
                 write_json(self.metrics, {'provider': LOCAL_PROVIDER, 'usage': self.usage})
+            except OSError:
+                logger.warning('Could not save the Codex session token totals.')
+
+    def close(self):
+        try:
+            if self.process is not None:
+                if self.process.poll() is None:
+                    try:
+                        (self.root / 'closed').touch()
+                        self.finish()
+                    except (OSError, subprocess.TimeoutExpired):
+                        kill_tree(self.process)
+                        self.process.wait()
+                if self.reader is not None:
+                    self.reader.join(timeout=3)
+                if not self.process.stdin.closed:
+                    self.process.stdin.close()
+            self.save_usage()
         finally:
             if self.directory:
                 self.directory.cleanup()
 
 
+class VideoAgentSession(AgentSession):
+    """Use the CLI's app-server stream to measure a shared video session live."""
+
+    def __init__(self, brief, *, metrics):
+        super().__init__(brief, metrics=metrics)
+        self.thread_id = None
+        self.replies = Queue()
+        self.turn_done = threading.Event()
+        self.send_lock = threading.Lock()
+        self.dispatcher = None
+        self.usage_updates = 0
+
+    def command(self, program, settings):
+        return [program, 'app-server', '--listen', 'stdio://']
+
+    def send(self, message):
+        with self.send_lock:
+            self.process.stdin.write(json.dumps(message, ensure_ascii=True) + '\n')
+            self.process.stdin.flush()
+
+    def call(self, method, params):
+        self.send({'id': method, 'method': method, 'params': params})
+        try:
+            reply = self.replies.get(timeout=15)
+        except Empty:
+            reply = None
+        if reply is not None and reply.get('id') == method:
+            if isinstance(reply.get('result'), dict):
+                return reply['result']
+            error = reply.get('error')
+            if isinstance(error, dict):
+                raise CodexError(cli_error(error.get('message')))
+        raise CodexError(self.error or 'Codex App Server không phản hồi khi khởi tạo phiên video.')
+
+    def start_turn(self, settings):
+        try:
+            self.call('initialize', {'clientInfo': {'name': 'flip_html_studio', 'version': '1'}})
+            self.send({'method': 'initialized'})
+            result = self.call('thread/start', {'cwd': str(self.root), 'model': settings['model'],
+                               'sandbox': 'workspace-write', 'approvalPolicy': 'never', 'ephemeral': True,
+                               'config': {'memories': {'use_memories': False, 'generate_memories': False}}})
+        except (CodexError, OSError) as error:
+            raise AppServerUnavailable('Không khởi tạo được Codex App Server.') from error
+        thread = result.get('thread')
+        if not isinstance(thread, dict) or not isinstance(thread.get('id'), str) or not thread['id']:
+            raise AppServerUnavailable('Codex App Server không trả mã phiên video.')
+        self.thread_id = thread['id']
+        (self.root / 'task_accounting').touch()
+        self.dispatcher = threading.Thread(target=self.dispatch_tasks, name='codex-tasks', daemon=True)
+        self.dispatcher.start()
+
+    def dispatch_tasks(self):
+        from token_usage import FIELDS
+
+        try:
+            while not (self.root / 'closed').exists():
+                tasks = sorted((self.root / 'tasks').iterdir(), key=lambda path: path.stat().st_mtime_ns)
+                for task in tasks:
+                    if not (task / 'request.json').is_file() or (task / 'accounted').exists():
+                        continue
+                    if (task / 'expired').exists():
+                        continue
+                    before = dict(self.usage or self.prior_usage)
+                    updates = self.usage_updates
+                    self.error = None
+                    self.turn_done.clear()
+                    (task / 'started').touch()
+                    self.call('turn/start', {'threadId': self.thread_id, 'effort': effort(),
+                              'input': [{'type': 'text', 'text': agent_instructions(task.name)}]})
+                    if not self.turn_done.wait(timeout()):
+                        raise CodexError('Codex CLI quá thời gian xử lý yêu cầu.')
+                    if self.usage_updates > updates:
+                        delta = {key: self.usage[key] - before.get(key, 0) for key in FIELDS}
+                        if normalize_codex_usage(delta) is not None:
+                            write_json(task / 'usage.json', delta)
+                    if self.error or self.process.poll() is not None:
+                        (task / 'error.txt').write_text(self.error or 'Phiên Codex đã dừng.', encoding='utf-8')
+                        (task / 'failed').touch()
+                    if not any((task / flag).exists() for flag in ('ready', 'failed', 'expired')):
+                        (task / 'error.txt').write_text('Codex chưa trả kết quả tác vụ.', encoding='utf-8')
+                        (task / 'failed').touch()
+                    (task / 'accounted').touch()
+                time.sleep(.05)
+        except (OSError, ValueError) as error:
+            self.error = str(error) if isinstance(error, CodexError) else 'Không đọc được kết quả Codex.'
+            self.mark_exited()
+
+    def read_events(self):
+        try:
+            super().read_events()
+        finally:
+            self.turn_done.set()
+            self.replies.put(None)
+
+    def handle_event(self, event):
+        method = event.get('method')
+        if 'id' in event:
+            if method is None:
+                self.replies.put(event)
+            else:
+                # Studio cannot interactively answer requests from an unattended turn.
+                try:
+                    self.send({'id': event['id'], 'error': {'code': -32601, 'message': 'Unsupported request'}})
+                except (OSError, ValueError):
+                    pass
+            return
+
+        params = event.get('params')
+        if self.thread_id is None or not isinstance(params, dict) or params.get('threadId') != self.thread_id:
+            return
+        if method == 'thread/tokenUsage/updated':
+            usage = params.get('tokenUsage')
+            total = usage.get('total') if isinstance(usage, dict) else None
+            if not isinstance(total, dict):
+                return
+            if normalize_codex_usage(total) is None:
+                return
+            self.usage_updates += 1
+            if self.update_usage({'inputTokens': total.get('inputTokens'),
+                                  'cachedInputTokens': total.get('cachedInputTokens'),
+                                  'outputTokens': total.get('outputTokens')}):
+                self.save_usage()
+        elif method == 'turn/completed':
+            turn = params.get('turn')
+            if isinstance(turn, dict) and turn.get('status') == 'failed':
+                error = turn.get('error')
+                self.error = cli_error(error.get('message') if isinstance(error, dict) else None)
+            self.turn_done.set()
+
+    def finish(self):
+        if self.dispatcher is not None:
+            self.dispatcher.join(timeout=8)
+        with self.send_lock:
+            self.process.stdin.close()
+        self.process.wait(timeout=2)
+
+
+class ExecTaskWorkspace(AgentSession):
+    """Run one CLI turn per request when the app-server transport is unavailable."""
+
+    def start(self):
+        check_login(executable(), cli_environment())
+        self.prepare()
+        (self.root / 'exec_tasks').touch()
+        return self
+
+
+def start_session(brief, metrics=None):
+    try:
+        return VideoAgentSession(brief, metrics=metrics).start()
+    except AppServerUnavailable:
+        logger.warning('Codex App Server unavailable. Using one Codex CLI process per task for token accounting.')
+        return ExecTaskWorkspace(brief).start()
+
+
+def run_exec_task(root, task, observe):
+    session = AgentSession()
+    session.root = root
+    command = session.command(executable(), identity())
+    process = subprocess.Popen(command, cwd=root, env=cli_environment(), stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               encoding='utf-8', errors='replace', start_new_session=True)
+    try:
+        stdout, _ = process.communicate(agent_instructions(task.name), timeout=timeout())
+    except subprocess.TimeoutExpired as error:
+        kill_tree(process)
+        process.communicate()
+        raise CodexError('Codex CLI quá thời gian xử lý yêu cầu.') from error
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('type') == 'turn.completed':
+            observe({'usage': normalize_codex_usage(event.get('usage')), 'model': model(),
+                     'reasoning_effort': effort()})
+    if process.returncode:
+        raise CodexError('Codex CLI không hoàn thành tác vụ. Kiểm tra kết nối và chạy lại.')
+    if not any((task / flag).exists() for flag in ('ready', 'failed')):
+        raise CodexError('Codex CLI chưa trả kết quả tác vụ.')
+
+
 def cli_error(message):
     text = str(message or '').lower()
-    if any(word in text for word in ('unauthorized', 'not logged in', 'authentication', '401')):
+    if any(word in text for word in ('isolated', 'isolation', 'dynamic tool', 'thread/start')):
+        return ('Codex CLI không hỗ trợ hoặc từ chối phiên script agent cô lập. '
+                'Hãy cập nhật Codex CLI hoặc đặt CODEX_SCRIPT_AGENT=0 để dùng luồng cũ.')
+    if any(word in text for word in ('unauthorized', 'not logged in', 'authentication', '401', 'token_revoked', 'token revoked')):
         return 'Codex CLI chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Chạy codex login.'
     if any(word in text for word in ('model', 'effort', 'reasoning')):
         return 'Codex CLI từ chối model hoặc mức suy luận. Kiểm tra CODEX_MODEL và CODEX_REASONING_EFFORT.'
@@ -267,7 +539,7 @@ def video_session(brief, *, metrics=None):
     if not enabled():
         yield None
         return
-    session = AgentSession(brief, metrics=metrics).start()
+    session = start_session(brief, metrics)
     try:
         yield session.root
     finally:
@@ -281,7 +553,7 @@ def workspace():
     global _default_session
     with _session_lock:
         if _default_session is None:
-            _default_session = AgentSession({'operation': 'Studio AI task'}).start()
+            _default_session = start_session({'operation': 'Studio AI task'})
             atexit.register(_default_session.close)
         return _default_session.root
 
@@ -318,15 +590,27 @@ def request(prompt, *, references=(), image=False, transparent=False, size=None)
     (task / 'prompt.txt').write_text(prompt, encoding='utf-8')
     output = 'result.png' if image else 'result.txt'
     deadline = time.monotonic() + timeout()
+    started = False
     with track_request(operation='image' if image else 'text', requested_model=model(), requested_effort=effort(),
-                       provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER), measure_cli_wait():
+                       provider=LOCAL_PROVIDER, endpoint_id=LOCAL_PROVIDER) as observe, measure_cli_wait():
         write_json(task / 'request.json', {'id': task.name, 'kind': 'image' if image else 'text',
                    'references': files, 'output': output,
                    **({'size': size, 'transparent': transparent} if image else {})})
+        if (root / 'exec_tasks').exists():
+            run_exec_task(root, task, observe)
         while True:
-            if (task / 'ready').exists():
+            if not started and (task / 'started').exists():
+                started = True
+                deadline = time.monotonic() + timeout()
+            done = (task / 'ready').exists() or (task / 'failed').exists()
+            if done and (root / 'task_accounting').exists() and not (task / 'accounted').exists():
+                done = False
+            if done and (task / 'usage.json').is_file():
+                observe({'usage': read_json(task / 'usage.json'), 'model': model(),
+                         'reasoning_effort': effort()})
+            if done and (task / 'ready').exists() and not (task / 'failed').exists():
                 return read_result(task, output, image=image)
-            if (task / 'failed').exists():
+            if done and (task / 'failed').exists():
                 error = task / 'error.txt'
                 message = read_result(task, error.name) if error.is_file() else 'Codex không hoàn thành yêu cầu.'
                 raise CodexError(message[:500])
@@ -334,7 +618,8 @@ def request(prompt, *, references=(), image=False, transparent=False, size=None)
                 raise CodexError(read_json(root / 'exited.json')['error'])
             if (root / 'closed').exists():
                 raise CodexError('Phiên Codex của tác vụ đã đóng.')
-            if time.monotonic() >= deadline:
+            queued = (root / 'task_accounting').exists() and not started
+            if not queued and time.monotonic() >= deadline:
                 (task / 'expired').touch()
                 raise CodexError('Codex CLI quá thời gian xử lý yêu cầu.')
             time.sleep(.15)
