@@ -15,7 +15,7 @@ from plant_kurzge import generate_script, InputRejectedError
 from png_assets import image_specs, normalize_assets
 from render_style import load_render_style, script_planning_rules
 from style_capabilities import (
-    capabilities, complete_pose_modes, input_issues, motion_profiles, screenplay_issues,
+    capabilities, complete_pose_modes, input_issues, input_rules, motion_profiles, screenplay_issues,
     StyleCapabilities, speech_plan_issues, visual_issues,
 )
 
@@ -30,6 +30,21 @@ def requirement(subject, group, source, **options):
 
 
 class StyleCapabilitiesTests(unittest.TestCase):
+    def test_visual_requirement_prompt_limits_source_to_short_verbatim_excerpt(self):
+        rules = input_rules(load_render_style('data-visualization'))
+
+        self.assertIn('source', rules)
+        self.assertIn('1000', rules)
+        self.assertIn('visual_requirements', rules)
+
+    def test_visual_requirement_length_error_explains_how_to_repair_source(self):
+        source = 'x' * 1001
+
+        with self.assertRaisesRegex(ValueError, r'source vượt quá 1000 ký tự'):
+            visual_issues(load_render_style('data-visualization'), source, [
+                requirement('scene', 'graphics', source),
+            ])
+
     def test_storytelling_style_includes_speaker_camera_grammar_without_affecting_other_styles(self):
         storytelling = script_planning_rules(load_render_style('storytelling-cartoon-2d'))
         character = script_planning_rules(load_render_style('character-cartoon'))

@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from backend import codex_cli
@@ -399,6 +400,75 @@ def is_number(value):
         return False
 
 
+_ASSET_REFERENCE_FIELDS = frozenset({'asset_id', 'asset_ids', 'assetId', 'assetIds', 'png_speaker', 'target'})
+
+
+def _ascii_asset_id(value, index, used):
+    """Return a stable ASCII asset id without changing already-valid ids."""
+    if (isinstance(value, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', value)
+            and value not in used):
+        used.add(value)
+        return value
+    if isinstance(value, str):
+        base = unicodedata.normalize('NFKD', value).encode('ascii', 'ignore').decode('ascii')
+        base = re.sub(r'[^A-Za-z0-9_-]+', '_', base).strip('_-')
+    else:
+        base = ''
+    if not base:
+        base = f'ASSET_{index}'
+    if not re.match(r'[A-Za-z_]', base):
+        base = '_' + base
+    candidate = base
+    suffix = 2
+    while candidate in used:
+        candidate = f'{base}_{suffix}'
+        suffix += 1
+    used.add(candidate)
+    return candidate
+
+
+def normalize_asset_ids(script):
+    """Repair model-generated asset ids and every structured reference to them."""
+    assets = script.get('assets') if isinstance(script, dict) else None
+    if not isinstance(assets, list):
+        return
+    used = set()
+    mapping = {}
+    for index, asset in enumerate(assets, 1):
+        if not isinstance(asset, dict):
+            continue
+        old = asset.get('id')
+        new = _ascii_asset_id(old, index, used)
+        if isinstance(old, str) and old not in mapping:
+            mapping[old] = new
+        asset['id'] = new
+
+    if not mapping:
+        return
+
+    def replace(value):
+        if isinstance(value, dict):
+            for key, child in list(value.items()):
+                if key in _ASSET_REFERENCE_FIELDS:
+                    if isinstance(child, str):
+                        value[key] = mapping.get(child, child)
+                    elif isinstance(child, list):
+                        value[key] = [mapping.get(item, item) if isinstance(item, str) else item
+                                      for item in child]
+                    continue
+                replace(child)
+        elif isinstance(value, list):
+            for child in value:
+                replace(child)
+
+    replace(script)
+    for phase in script.get('phases', []):
+        design = phase.get('scene_design') if isinstance(phase, dict) else None
+        for layer in design.get('layers', []) if isinstance(design, dict) else []:
+            if isinstance(layer, dict) and isinstance(layer.get('id'), str):
+                layer['id'] = mapping.get(layer['id'], layer['id'])
+
+
 def validate(script, *, allow_empty_actions=False):
     """Trả về danh sách lỗi; rỗng nghĩa là kịch bản hợp lệ."""
     if isinstance(script, dict) and 'schema_version' in script:
@@ -623,7 +693,14 @@ def _normalize_draft(script, kind, sources, production_notes, original, voiceove
             raise ValueError(f'Phải giữ đúng {len(sources)} phase, không tách hoặc gộp.')
         for i, (phase, source) in enumerate(zip(phases, sources), 1):
             if source['name'] and phase.get('name') != source['name']:
-                raise ValueError(f'Phase {i}: phải giữ tên {source["name"]!r}.')
+                # The source document is authoritative for scene names. Models
+                # occasionally paraphrase a heading even when phase order and
+                # ids are intact. Restore the exact source heading in that
+                # case, while still rejecting reordered phases below.
+                if phase.get('id') == i:
+                    phase['name'] = source['name']
+                else:
+                    raise ValueError(f'Phase {i}: phải giữ tên {source["name"]!r}.')
             if source['voiceover']:
                 phase['voiceover'] = source['voiceover']
             phase['source'] = {**source, 'voiceover': phase.get('voiceover', '')}
@@ -643,6 +720,7 @@ def _normalize_draft(script, kind, sources, production_notes, original, voiceove
             warnings.append(UNVERIFIED_WARNING)
 
     separate_voiceover_requirements(script)
+    normalize_asset_ids(script)
     raw_assets = script.get('assets')
     assets = {asset['id']: asset for asset in raw_assets
               if isinstance(asset, dict) and isinstance(asset.get('id'), str)} if isinstance(raw_assets, list) else {}

@@ -60,6 +60,23 @@ class SingleCallTests(unittest.TestCase):
         self.assertIn('Giữ cùng góc máy.', script['production_notes'])
         self.assertEqual(planner.validate_generated(script, require_voiceover=True), [])
 
+    def test_non_ascii_asset_ids_are_normalized_with_references(self):
+        draft = accepted_draft()
+        for phase in draft['phases']:
+            for action in phase['actions']:
+                action['target'] = 'Mây trắng'
+            for annotation in phase['annotations']:
+                annotation['target'] = 'Mây trắng'
+        draft['assets'][0]['id'] = 'Mây trắng'
+        with patch.object(planner, 'request_text', return_value=json.dumps(draft)):
+            result = planner.generate_script(SOURCE)
+
+        self.assertEqual(result['assets'][0]['id'], 'May_trang')
+        self.assertTrue(all(action['target'] == 'May_trang'
+                            for phase in result['phases'] for action in phase['actions']))
+        self.assertTrue(all(note['target'] == 'May_trang'
+                            for phase in result['phases'] for note in phase['annotations']))
+
     def test_freeform_scene_and_indirect_image_description_use_classifier(self):
         for content in ('Cảnh 1: Mây\nMây bay ngang bầu trời.',
                         'Cảnh 1: Mây\nHoạt ảnh: Làm theo ảnh này.',

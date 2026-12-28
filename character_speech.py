@@ -138,8 +138,6 @@ def mouth_art(source, box):
     area = (x, y, right + pad_x, bottom + pad_y)
     crop = source.crop(area)
     w, h = crop.size
-    if crop.getchannel('A').getextrema()[0] < 245:
-        raise ValueError('Vùng khẩu hình chạm mép nhân vật. Cần xác định lại vùng môi.')
     rgb = crop.convert('RGB')
     surrounding = [rgb.crop((0, 0, w, pad_y)), rgb.crop((0, h - pad_y, w, h))]
     upper, lower = [tuple(round(v) for v in ImageStat.Stat(part).median) for part in surrounding]
@@ -175,23 +173,81 @@ def mouth_art(source, box):
     return [x, y, w, h], variants
 
 
+def dialogue_windows(script, phase, output):
+    """Map distinct cast voices to measured TTS intervals, including split lines."""
+    from backend.narration import character_voices
+    audio = phase.get('audio') or {}
+    if not audio.get('alignment') or not script.get('character_voices'):
+        return {}
+    path = (output / audio['alignment']).resolve()
+    if not path.is_relative_to((output / 'assets/audio').resolve()) or not path.is_file():
+        return {}
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    if saved.get('sha256') != audio['sha256']:
+        return {}
+    voices = character_voices(script)
+    cast = {}
+    for asset in script['assets']:
+        if asset.get('category') == 'character':
+            voice = voices.get(asset['id'].casefold())
+            if voice:
+                cast.setdefault(str(voice).casefold(), []).append(asset['id'])
+    windows = {}
+    for segment in saved.get('segments', []):
+        actors = cast.get(str(segment.get('voice', '')).casefold(), [])
+        if len(actors) == 1:
+            windows.setdefault(actors[0], []).append((segment['start'], segment['end']))
+    return windows
+
+
+def speaking_frames(states, windows):
+    result = ['0'] * len(states)
+    for start, end in windows:
+        # Keep a segment closed on its right edge. This prevents a mouth from
+        # opening one frame before a speaker starts or lingering into the next
+        # speaker's turn when a TTS boundary falls between video frames.
+        first = max(0, math.ceil(start * SPEECH_FPS - 1e-9))
+        last = min(len(states), math.ceil(end * SPEECH_FPS - 1e-9))
+        result[first:last] = states[first:last]
+    return ''.join(result)
+
+
 def prepare_speech(script, definitions, rows, output):
     from token_usage import phase_usage
+    from scene_design import kit_layer
 
     by_id = {row['id']: row for row in rows}
     artwork = {}
     for phase in script['phases']:
         audio = phase.get('audio')
-        cues = [(cue['speech'], definitions[cue['assetId']]['cues'][cue['media_id']])
-                for cue in phase.get('character_media', []) if cue.get('speech') and cue['assetId'] in definitions]
+        windows = dialogue_windows(script, phase, output) if phase.get('character_media') else {}
+        cues = []
+        for cue in phase.get('character_media', []):
+            actor = cue['assetId']
+            if actor not in definitions:
+                continue
+            saved = definitions[actor]['cues'][cue['media_id']]
+            # A resumed preview may carry speech data made with an earlier
+            # audio snapshot. Never leave that track attached when this phase
+            # is rebuilt, even if the current cue no longer has a speaker
+            # window.
+            saved.pop('speech', None)
+            mode = cue.get('speech')
+            if (not mode and actor in windows and cue.get('view') != 'back'
+                    and not cue.get('static_composite') and not kit_layer(phase, actor)):
+                mode = 'narration'
+            if mode:
+                cues.append((mode, saved, windows.get(actor)))
         png_speaker = phase.get('png_speaker')
         png_cues = [cue for cue in definitions.get(png_speaker, {}).get('cues', {}).values()
                     if cue.get('phaseId') == phase['id']]
+        for saved in png_cues:
+            saved.pop('speech', None)
         if not audio or not (cues or png_cues):
             continue
         states = audio_states(output, audio)
-        all_cues = cues + [('narration', cue) for cue in png_cues]
-        pending = {frame_id: by_id[frame_id] for _, saved in all_cues
+        all_cues = cues + [('narration', cue, windows.get(png_speaker)) for cue in png_cues]
+        pending = {frame_id: by_id[frame_id] for _, saved, _ in all_cues
                    for frame_id in saved['frames']
                    if frame_id not in artwork}
         with phase_usage(phase['id']):
@@ -219,13 +275,14 @@ def prepare_speech(script, definitions, rows, output):
                     rows.append(metadata)
                 images.append(image_id)
             artwork[frame_id] = {'rect': rect, 'images': images}
-        for mode, saved in all_cues:
+        for mode, saved, intervals in all_cues:
             patches = [artwork[frame_id] for frame_id in saved['frames']]
             if not any(patches):
                 if 'phaseId' in saved:
                     continue
                 raise ValueError(f'Phase {phase["id"]}: không thấy miệng nhân vật trong các khung ảnh Kit.')
-            saved['speech'] = {'states': states, 'patches': patches, 'audioSha256': audio['sha256'],
+            track = speaking_frames(states, intervals) if intervals is not None else states
+            saved['speech'] = {'states': track, 'patches': patches, 'audioSha256': audio['sha256'],
                                'audioEnd': audio['duration'], 'smile': mode == 'narration_then_smile'}
         if png_cues and not any(cue.get('speech') for cue in png_cues):
             raise ValueError(f'Phase {phase["id"]}: không thấy miệng nhân vật {png_speaker} trong các pose PNG.')

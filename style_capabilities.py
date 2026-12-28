@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 
 class StyleCapabilities(BaseModel):
@@ -244,7 +244,19 @@ def visual_issues(context, text, value):
     rules = capabilities(context)
     if rules is None:
         return []
-    requirements = VISUAL_REQUIREMENTS.validate_python(_expand_visual_groups(value))
+    try:
+        requirements = VISUAL_REQUIREMENTS.validate_python(_expand_visual_groups(value))
+    except ValidationError as error:
+        too_long = [item for item in error.errors()
+                    if item.get('type') == 'string_too_long'
+                    and item.get('loc', ())[-1:] == ('source',)]
+        if too_long:
+            indexes = ', '.join(str(item['loc'][0]) for item in too_long)
+            raise ValueError(
+                f'visual_requirements.source vượt quá 1000 ký tự ở mục {indexes}. '
+                'Hãy dùng một đoạn trích nguyên văn ngắn hơn, không chép toàn bộ kịch bản.'
+            ) from error
+        raise
     original = normalized_quote(text)
     visual, voice = map(normalized_quote, split_visual_source(text))
     profiles = motion_profiles(rules)
@@ -281,7 +293,9 @@ def input_rules(context, *, include_summary=True):
     return ('\nPHÂN TÍCH YÊU CẦU HÌNH ẢNH\n'
             + (motion_summary(rules) if include_summary else '')
             + 'Thêm visual_requirements vào JSON, trả [] nếu không có yêu cầu hình ảnh bắt buộc. '
-              'Mỗi mục gồm subject (kit|character|scene), group, source (trích nguyên văn yêu cầu hiện tại), '
+              'Mỗi mục gồm subject (kit|character|scene), group, source (trích nguyên văn yêu cầu hiện tại). '
+              'source phải là một đoạn trích nguyên văn ngắn, từ 1 đến 1000 ký tự. '
+              'Không chép toàn bộ kịch bản, không thêm nhãn Kịch bản vào source, và không tóm tắt lại yêu cầu. '
               'mode (bỏ trường này nếu không có mức kỹ thuật, hoặc dùng đúng giá trị default), '
               'method (png|code, chỉ khi người dùng bắt buộc kỹ thuật tạo chuyển động).\n'
             + groups + '. Mức kỹ thuật: ' + modes + '.\n'

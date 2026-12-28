@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-from backend.narration import (character_voices, get_tts, phase_voice, prepare_narration, probe_audio,
+from backend.narration import (character_voices, dialogue_turns, get_tts, phase_voice, prepare_narration, probe_audio,
                                retime_visuals, synthesize, tts_config)
 from backend.test_scripts import screenplay
 from generate_audio import generate_audio, main
@@ -160,6 +160,15 @@ class NarrationTests(unittest.TestCase):
             prepare_narration(script, output, self.root / 'cache')
             self.assertNotEqual(phase['audio']['src'], original_audio)
             factory.return_value.infer.assert_called_with(text='Chào cậu!', voice='Minh Quân')
+
+    def test_inline_dialogue_labels_are_removed_from_speech(self):
+        source = 'An: Hello. Binh: Chao!'
+        turns = dialogue_turns(source, {'an': 'Voice A', 'binh': 'Voice B'}, None)
+        self.assertEqual([(source[start:end].strip(), voice)
+                          for start, end, voice in turns], [
+                              ('Hello.', 'Voice A'),
+                              ('Chao!', 'Voice B'),
+                          ])
 
     def test_story_planner_receives_character_voice_assignment(self):
         from render_style import load_render_style, script_planning_rules

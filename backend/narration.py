@@ -143,7 +143,9 @@ def dialogue_turns(text, voices, default_voice):
     """Keep offsets in the source text while excluding speaker labels from TTS."""
     if not voices:
         return None
-    pattern = re.compile(r'(?m)^[ \t]*@?([^\r\n:：]+)[ \t]*[:：][ \t]*')
+    # Speaker labels can appear inline or at the start of a line. Only names in the voice map are accepted below.
+    names = '|'.join(re.escape(str(name).lstrip('@')) for name in voices)
+    pattern = re.compile(r'(?<!\w)@?(' + names + r')[ \t]*[:ï¼š][ \t]*', re.IGNORECASE)
     labels = [(match, voices[_speaker_key(match[1])]) for match in pattern.finditer(text)
               if _speaker_key(match[1]) in voices]
     if not labels:
