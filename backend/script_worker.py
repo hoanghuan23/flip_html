@@ -83,7 +83,8 @@ def run_script(directory):
         def finalize_script(script):
             if voices := (context or {}).get('preset', {}).get('character_voices'):
                 script['character_voices'] = dict(voices)
-            attach_events(script, parse_detailed(content), references, content=content)
+            attach_events(script, parse_detailed(content), references,
+                          content=planner.parse_script_brief(content).scene_text)
             if host:
                 whiteboard.apply_stage(script, host=host)
             validate_events(script, references)

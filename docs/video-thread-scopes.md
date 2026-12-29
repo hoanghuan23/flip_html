@@ -9,6 +9,15 @@ theo asset recipe; retry kiểm tra PNG dùng tiếp đúng thread asset đó. C
 chí review không thay đổi. App Server không hỗ trợ thì báo lỗi, không tự hạ sang
 transport không giữ được các bảo đảm này.
 
+Ngoại lệ có chủ đích: work_kind=research có thêm research_search và research_read
+do Python phục vụ. Vẫn là thread cô lập, không bật shell/network trực tiếp hay plugin
+cho model. Host chỉ đọc HTTP/HTTPS công khai, kiểm tra redirect, giới hạn dung lượng,
+phân trang, số lần gọi và deadline; I/O chạy ngoài protocol reader để usage/cancel
+không bị chặn. Completion sources_reported phải dẫn URL đã đọc trong đúng tác vụ.
+Các trang là dữ liệu không tin cậy. Bản trích phục vụ planner giữ cùng nguồn;
+research_evidence.json của tác vụ lưu nội dung tải về. Các work_kind khác không có
+công cụ đọc/tìm web. Yêu cầu source-only bỏ qua bước research như trước.
+
 Journal nằm cạnh token_usage.json, kể cả chế độ lưu file không dùng DB. Các snapshot
 started/progress/final có chung id: lấy dòng cuối theo id, tuyệt đối không cộng mọi
 dòng. Progress được flush/fsync. Tiến trình cha hoàn tất các lượt dang dở sau khi

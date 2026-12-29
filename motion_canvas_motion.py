@@ -44,7 +44,7 @@ def runtime_fingerprint():
                ROOT / 'backend/character_kit_artwork.py',
                ROOT / 'character_composition.py', ROOT / 'scene_design.py', ROOT / 'backend/character_kit/chat.py',
                ROOT / 'backend/character_kit/prompts.py', ROOT / 'backend/character_kit/motion_grid.py',
-               ROOT / 'map_scene.py', ROOT / 'map_boundaries.py', ENGINE_ROOT / 'runtime/map.tsx',
+               ROOT / 'map_scene.py', ROOT / 'map_boundaries.py', ROOT / 'map_routes.py', ENGINE_ROOT / 'runtime/map.tsx',
                *sorted((ROOT / 'maps').glob('*.geojson')),
                *sorted((ROOT / 'frontend/public/fonts').glob('inter-*.woff2'))]
     return hashlib.sha256(b''.join(path.read_bytes() for path in sources)).hexdigest()
@@ -112,7 +112,9 @@ def phase_resources(script, phase, context, assets, images, media, map_root=None
     from character_media import phase_media
     from map_scene import is_map_presentation, map_payload
     scoped = bool(capabilities(context))
-    ids = {row['id'] for row in assets if row.get('role') != 'kit_media_mouth'
+    # Character frames and mouth patches belong only to the selected cues below;
+    # their global cache entries have no phase_ids and must not leak into code scenes.
+    ids = {row['id'] for row in assets if row.get('role') not in ('kit_media_frame', 'kit_media_mouth')
            and (not scoped or not row.get('phase_ids') or phase['id'] in row['phase_ids'])}
     definitions = phase_media(phase, media)
     for definition in definitions.values():
@@ -197,6 +199,25 @@ def scene_prompt(script, index, context, previous, assets=(), media=None, map_ro
                      + json.dumps({'view': map_data['view'], 'views': map_data['views'],
                                    'selected': map_data['selected'], 'source': map_data['source'],
                                    'boundaries': map_data['boundaries']}, ensure_ascii=False))
+        if map_data.get('layout') == 'editorial':
+            map_rules += ('\nEDITORIAL MAP RUNTIME: Import {MapStory,mapData} from "@flip/map". '
+                          'Render exactly one <MapStory data={mapData} progress={progress}/> where progress is '
+                          'a createSignal(0) animated to 1 within this phase. MapStory supplies the navy '
+                          'left panel, light base map on the right, all selected geographic layers, cumulative '
+                          'routes, dashed planned/solid operating styling and attribution. '
+                          'Do not redraw the panel, roads or route geometry, or add MapBase/MapFeature again. '
+                          'Pass key="subject:ASSET_ID" for the main code map asset when required by motion checks. '
+                          'Optional zoom and pan props transform the shared geographic world only. '
+                          'For a moving vehicle import routePoint. Put its keyed Node inside MapStory children '
+                          'and set position={() => routePoint(mapData,"EXACT_FEATURE_ID",ride(),progress())}. '
+                          'Animate ride 0 to 1 after/during the intended route reveal. Do not place the vehicle '
+                          'in full-frame coordinates or draw stations for a route-only brief. '
+                          'Retained routes start fully visible; revealed routes use progress. '
+                          'All stage/card data is Python-provided, never replace mapData. '
+                          'Keep other required subject roots separate for genuinely separate icons or overlays. '
+                          'Use real changes of route progress/camera, not an opacity-only map animation.\n'
+                          + json.dumps({key: map_data[key] for key in
+                                        ('header', 'card', 'stage', 'retained', 'revealed')}, ensure_ascii=False))
     return ('Create ONE complete Motion Canvas TSX scene as JSON with exactly one field: code.\n'
             + context['skill'] + '\n' + context.get('engine_skill', '')
             + '\n' + references
@@ -599,7 +620,8 @@ def recover_scene(phase, index, prompt, references, checks, contact_plan,
                 + '\nLAST FAILED RESPONSE:\n' + last_response[-200000:]
                 + '\nSAVED ERROR:\n' + prior_error[-4500:]) if prior_error else ''
     diagnostics = ['Previous run: ' + prior_error[-4500:]] if prior_error else []
-    repaired_visual = prior_error.startswith(VisualReviewMismatch.prefix)
+    # A saved failure supplies diagnostics; this run still gets one visual repair.
+    repaired_visual = False
 
     def save_error(detail):
         atomic_write(checkpoint, json.dumps({'signature': signature, 'error': detail[-4500:],
@@ -678,11 +700,11 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
     if not style_context:
         raise ValueError('Motion Canvas cần phong cách đồ họa đã chọn để dựng cảnh.')
     context = style_context
-    from map_scene import acquire_dataset, validate_map_script
+    from map_scene import prepare_map_dataset, validate_map_script
     map_root = output / 'maps'
     if context.get('preset', {}).get('presentation') == 'map_v1' and script.get('map'):
         try:
-            acquire_dataset(script['map'], map_root)
+            prepare_map_dataset(script, map_root)
         except Exception as error:
             raise ValueError(f'Không lấy được dữ liệu bản đồ: {error}') from error
     map_errors = validate_map_script(script, context, map_root)

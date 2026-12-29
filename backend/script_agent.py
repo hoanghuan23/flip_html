@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 
 from . import codex_cli as cli
+from script_brief import brief_timing_report
 
 
 def positive_setting(name, default):
@@ -87,6 +88,7 @@ class ScriptTask:
         from style_capabilities import input_rules
 
         self.text, self.original = text, original
+        self.brief = planner.parse_script_brief(original)
         self.sources = copy.deepcopy(sources)
         self.context = style_context
         self.uploads = uploads
@@ -152,7 +154,8 @@ class ScriptTask:
                                     'required': required, 'additionalProperties': False}}
         version = {'type': 'integer', 'minimum': 0}
         return [
-            spec('script_read', 'Read only task-owned data or a JSON pointer in the current candidate; paginated.',
+            spec('script_read', 'Read only task-owned data or a JSON pointer in the current candidate; paginated. '
+                 'When reading context, request limit=16000 (tiny context pages are coalesced automatically).',
                  {'resource': {'type': 'string', 'enum': ['input', 'rules', 'context', 'draft', 'report']},
                   'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0},
                   'limit': {'type': 'integer', 'minimum': 1, 'maximum': 16000}}, ['resource']),
@@ -194,6 +197,8 @@ class ScriptTask:
             if value.get('image_dependent'):
                 raise planner.InputRejectedError('Nội dung phụ thuộc ảnh; cần bổ sung mô tả bằng chữ.')
             self.kind = value.get('input_type', 'general_script')
+            if self.brief.adaptation:
+                self.kind = 'general_script'
             if self.kind == 'detailed_script':
                 raise planner.InputRejectedError('Hãy ghi rõ từng Phase/Cảnh/Phần và mô tả hình ảnh của từng cảnh.')
             self.requirements = value.get('visual_requirements', [])
@@ -229,6 +234,13 @@ class ScriptTask:
         offset, limit = args.get('offset', 0), args.get('limit', 12000)
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 16000:
             raise ValueError('offset/limit không hợp lệ.')
+        # Context is a prepared manifest, not a stream to inspect one hundred
+        # bytes at a time. Some models choose an unnecessarily tiny page size;
+        # coalesce those reads so pagination cannot consume the whole tool
+        # budget before the first draft is written. The returned next_offset is
+        # based on the effective size, so the caller can continue normally.
+        if resource == 'context' and limit < 4000:
+            limit = 8000
         text = data[offset:offset + limit]
         self.read_count += 1
         self.read_bytes += len(text.encode('utf-8'))
@@ -290,10 +302,16 @@ class ScriptTask:
             return self.report
         if self.validations >= self.max_validations:
             self.failure = 'Script agent đã hết số vòng kiểm tra/sửa; chưa có kết quả hợp lệ.'
+            details = '; '.join(dict.fromkeys(error['message'] for error in self.report.get('errors', [])))
+            if details:
+                self.failure += f' Lần kiểm tra gần nhất (version={self.report["version"]}): {details}'
+            self.report['failure'] = self.failure
+            self.persist()
             raise ValueError(self.failure)
         self.validations += 1
         self.allowed_paths = []
         asset_id_map = {}
+        timing = None
         draft = copy.deepcopy(self.draft)
         requirements = draft.pop('visual_requirements', self.requirements)
         draft.pop('unsupported_requirements', None)
@@ -316,6 +334,9 @@ class ScriptTask:
                 style_check=self.style_check, style_context=self.context, requirements=requirements,
                 map_style=self.map_style, map_cache=self.map_cache,
                 whiteboard_presenter=self.whiteboard_presenter, stage=self.stage, finalize=self.finalize)
+            timing_errors = planner.brief_timing_errors(script, self.brief)
+            if any(error in errors for error in timing_errors):
+                timing = brief_timing_report(script, self.brief)
             if (isinstance(self.draft.get('assets'), list) and isinstance(script.get('assets'), list)
                     and len(self.draft['assets']) == len(script['assets'])):
                 asset_id_map = {before['id']: after['id'] for before, after in zip(self.draft['assets'], script['assets'])
@@ -352,7 +373,11 @@ class ScriptTask:
                                    'scope': 'local' if self.allowed_paths else 'script',
                                    'paths': self.allowed_paths} for message in errors],
                        'remaining_validations': self.max_validations - self.validations}
-        self.event('validation', errors=len(errors), paths=self.allowed_paths)
+        if timing is not None:
+            self.report['timing'] = timing
+        self.event('validation', errors=len(errors), paths=self.allowed_paths,
+                   remaining_validations=self.report['remaining_validations'],
+                   timing_total=timing['total_seconds'] if timing else None)
         self.persist()
         return self.report
 
@@ -431,6 +456,11 @@ visual_requirements} through script_write in this same task; no separate classif
 For topic/research, write classification first, read all prepared context pages, then
 write the initial draft using Python's research. Never search for sources or presets yourself.
 After each validation use its returned version. Read affected JSON with script_read/path.
+For a timing error, use report.timing to find each scene's speech, reading and visual
+limits. Python preserves existing duration and action/character_media end times.
+Shortening voiceover alone does not shrink an already normalized duration. Patch the
+affected duration and related visual end times together, allowing enough time for
+all remaining content. Plan repairs within remaining_validations; stop when it is zero.
 If a report has local paths, edit only those paths. Broaden edits only for actual
 dependencies reported by the validator. Respect all original scene boundaries,
 speech, data, style rules, asset identity and continuity. Call script_complete on the

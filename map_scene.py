@@ -3,19 +3,57 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import threading
+import time
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from map_boundaries import BoundaryError, boundary_specs, trace_boundaries
+from map_routes import (EDITORIAL_RULES, RouteError, add_route_warnings, editorial_errors, prepare_routes,
+                        route_features, route_specs, route_view, timeline_errors)
 
 
 ROOT = Path(__file__).resolve().parent
 MAP_ROOT = ROOT / "maps"
 MAP_PRESENTATION = "map_v1"
+BASE_MAP_VERSION = "compact-v1"
+MAX_BASE_ROADS = 1500
+MAX_BASE_WATER = 250
+MAX_LINE_POINTS = 32
+MAX_RING_POINTS = 256
+_OSM_LOCK = threading.Lock()
+_LAST_OSM_REQUEST = 0.0
 
 
 class MapDataError(ValueError):
     """A screenplay refers to unavailable or malformed map data."""
+
+
+def _sample_points(points, limit):
+    if len(points) <= limit:
+        return points
+    if limit < 2:
+        return points[:limit]
+    step = (len(points) - 1) / (limit - 1)
+    chosen = [points[round(i * step)] for i in range(limit)]
+    chosen[0], chosen[-1] = points[0], points[-1]
+    return chosen
+
+
+def _compact_geometry(geometry):
+    if not isinstance(geometry, dict):
+        return geometry
+    kind, coordinates = geometry.get('type'), geometry.get('coordinates')
+    if kind == 'LineString' and isinstance(coordinates, list):
+        return {**geometry, 'coordinates': _sample_points(coordinates, MAX_LINE_POINTS)}
+    if kind == 'MultiLineString' and isinstance(coordinates, list):
+        return {**geometry, 'coordinates': [_sample_points(line, MAX_LINE_POINTS) for line in coordinates]}
+    if kind == 'Polygon' and isinstance(coordinates, list):
+        return {**geometry, 'coordinates': [_sample_points(ring, MAX_RING_POINTS) for ring in coordinates]}
+    if kind == 'MultiPolygon' and isinstance(coordinates, list):
+        return {**geometry, 'coordinates': [[_sample_points(ring, MAX_RING_POINTS) for ring in polygon]
+                                             for polygon in coordinates]}
+    return geometry
 
 
 def is_map_presentation(context):
@@ -45,7 +83,7 @@ MAP PRESENTATION map_v1
   ranh giới chính sách. Nếu chưa có dữ liệu,
   ghi warning và không vẽ ranh giới chính xác.
 - Nhãn, số liệu, icon và cảnh báo là lớp Motion Canvas riêng, không nhúng vào GeoJSON.
-"""
+""" + EDITORIAL_RULES
 
 
 def catalog_prompt():
@@ -131,7 +169,23 @@ def _script_dataset(script, root, *, original=None):
         derived = trace_boundaries(features, specs)
         features.update(derived)
         data['features'].extend(derived.values())
+    routes = route_features(plan, script.get('research'), MAP_ROOT if root is None else root)
+    add_route_warnings(script, routes)
+    for feature in routes:
+        fid = feature['properties']['feature_id']
+        if fid in features:
+            raise RouteError(f'{fid}: ID tuyến trùng feature bản đồ nền hoặc đường bao.')
+        features[fid] = feature
+        data['features'].append(feature)
     return data, features
+
+
+def prepare_map_dataset(script, root, *, original=None):
+    plan = script['map']
+    route_specs(plan, script.get('research'), original)
+    acquire_dataset(plan, root)
+    routes = prepare_routes(plan, script.get('research'), root, _json_request, original=original)
+    add_route_warnings(script, routes)
 
 
 def validate_map_script(script, context=None, root=None, *, require_sourced=False, original=None, cache=None):
@@ -141,19 +195,35 @@ def validate_map_script(script, context=None, root=None, *, require_sourced=Fals
     if not isinstance(plan, dict):
         return ["Map presentation cần trường map với dataset và views."]
     try:
+        routes = route_specs(plan, script.get('research'), original)
+        contract_errors = timeline_errors(script.get('phases', []), routes)
+        contract_errors.extend(editorial_errors(plan, script.get('phases', [])))
+        if contract_errors:
+            return contract_errors
         # During planning, ground the street list before asking the renderer for code.
         # This lets the existing screenplay repair loop report missing or ambiguous streets.
-        if cache is not None and plan.get('boundaries'):
+        # A map can request only a background (no route or boundary overlay).
+        # It still needs its region fetched into the task-owned cache before
+        # _script_dataset tries to read the GeoJSON. Otherwise a generic dataset
+        # such as "osm" fails immediately even though region is sufficient.
+        if cache is not None and (plan.get('boundaries') or routes or plan.get('region')):
             boundary_specs(plan, script.get('research'), original)
-            acquire_dataset(plan, cache)
+            prepare_map_dataset(script, cache, original=original)
             root = cache
-        data, features = _script_dataset(script, root, original=original)
+        if routes and root is None:
+            # CLI planning may defer geocoding until the render worker. IDs and
+            # evidence are still checked; no invented geometry enters the script.
+            data, features = load_dataset(plan.get('dataset'))
+        else:
+            data, features = _script_dataset(script, root, original=original)
+    except RouteError as error:
+        return error.errors
     except BoundaryError as error:
         return [str(error)]
     except MapDataError as error:
         dataset = plan.get('dataset')
         if (not isinstance(dataset, str) or not dataset or Path(dataset).name != dataset
-                or root is not None or (MAP_ROOT / f'{dataset}.geojson').exists()
+                or root is not None or cache is not None or (MAP_ROOT / f'{dataset}.geojson').exists()
                 or not isinstance(plan.get("region"), str) or not plan["region"].strip()):
             return [str(error)]
         # The OSM ways arrive in the render worker. Only declared overlays are known now.
@@ -170,7 +240,7 @@ def validate_map_script(script, context=None, root=None, *, require_sourced=Fals
             errors.append(f"View bản đồ {name!r} có bbox không tăng dần.")
     for index, phase in enumerate(script.get("phases", []), 1):
         view = phase.get("view", "city")
-        if not isinstance(view, str) or view not in views:
+        if not isinstance(view, str) or (view not in views and not (routes and view in ('city', 'center'))):
             errors.append(f"Phase {index}: view bản đồ {view!r} chưa được khai báo.")
         if not isinstance(phase.get("show", []), list):
             errors.append(f'Phase {index}: show phải là danh sách.')
@@ -179,9 +249,10 @@ def validate_map_script(script, context=None, root=None, *, require_sourced=Fals
             feature_id = item.get("feature_id") if isinstance(item, dict) else None
             if not isinstance(feature_id, str) or not feature_id.strip():
                 errors.append(f'Phase {index}: cần feature_id dạng chuỗi.')
-            elif feature_id not in features and (data or not feature_id.startswith('osm_way_')):
+            elif feature_id not in features and feature_id not in routes and (data or not feature_id.startswith('osm_way_')):
                 errors.append(f"Phase {index}: feature_id {feature_id!r} không có trong dataset.")
-            elif require_sourced and feature_id in features and features[feature_id]['properties'].get('illustrative'):
+            elif (require_sourced and feature_id in features and features[feature_id]['properties'].get('illustrative')
+                  and features[feature_id]['properties'].get('method') != 'source_waypoint_schematic'):
                 errors.append(f"Phase {index}: {feature_id} trong {plan['dataset']} là dữ liệu minh họa. "
                               "Chọn dataset có nguồn phù hợp với ranh giới được yêu cầu.")
             if not isinstance(item, dict) or not isinstance(item.get("effect", "show"), str):
@@ -206,10 +277,34 @@ def map_payload(script, phase, root=None):
     data, features = _script_dataset(script, root)
     view = phase.get("view", "city")
     selected = [item["feature_id"] for item in phase.get("show", []) if isinstance(item, dict)]
+    routed = [row for row in data['features'] if row.get('properties', {}).get('method') == 'source_waypoint_schematic']
+    retained, revealed = [], []
+    views = dict(plan['views'])
+    previous_view = views.get(view)
+    if routed:
+        previous_stage = -1
+        previous_phase = None
+        for index, row in enumerate(script['phases']):
+            if row.get('id') == phase.get('id'):
+                if index:
+                    previous_phase = script['phases'][index - 1]
+                    previous_stage = previous_phase.get('map_stage', -1)
+                break
+        stage = phase.get('map_stage', 0)
+        for row in routed:
+            props = row['properties']
+            if props['year'] <= stage:
+                (retained if props['year'] <= previous_stage else revealed).append(props['feature_id'])
+        selected = list(dict.fromkeys([*selected, *retained, *revealed]))
+        views['city'] = route_view(routed)
+        views['center'] = route_view(routed, stage) or views['city']
+        previous_name = previous_phase.get('view', 'city') if previous_phase else view
+        previous_view = ((route_view(routed, previous_stage) or views['city']) if previous_name == 'center'
+                         else views.get(previous_name)) if previous_phase else views.get(view)
     selected_props = [features[fid]['properties'] for fid in selected if fid in features]
-    return {
+    payload = {
         "dataset": plan["dataset"],
-        "views": plan["views"],
+        "views": views,
         "view": view,
         "features": data["features"],
         "selected": selected,
@@ -217,12 +312,44 @@ def map_payload(script, phase, root=None):
         "boundaries": [{k: v for k, v in props.items() if k != 'legs'} for props in selected_props
                        if props.get('method') == 'osm_street_loop'],
         "illustrative": any(props.get('illustrative') for props in selected_props),
+        "route_notes": [props['partial_note'] for props in selected_props if props.get('partial_note')],
     }
+    if routed or plan.get('layout') == 'editorial':
+        if not routed:
+            previous = []
+            if plan.get('cumulative') is True:
+                for row in script['phases']:
+                    if row.get('id') == phase.get('id'):
+                        break
+                    previous.extend(item['feature_id'] for item in row.get('show', []) if isinstance(item, dict))
+            retained = list(dict.fromkeys(previous))
+            revealed = [fid for fid in selected if fid not in retained]
+            payload['selected'] = list(dict.fromkeys([*retained, *selected]))
+            payload['illustrative'] = any(features[fid]['properties'].get('illustrative')
+                                           for fid in payload['selected'] if fid in features)
+        payload.update(layout=plan.get('layout', 'editorial'), header=plan.get('header', ''),
+                       card=phase.get('map_card', {}), stage=phase.get('map_stage'),
+                       retained=retained, revealed=revealed,
+                       stages=sorted({row['properties']['year'] for row in routed}),
+                       previous_view=previous_view,
+                       route_labels=phase.get('map_labels', []))
+    return payload
 
 
 def _json_request(url):
+    global _LAST_OSM_REQUEST
     request = Request(url, headers={"User-Agent": "AI-Video-Studio/1.0 map-data"})
-    with urlopen(request, timeout=30) as response:
+    # Public Nominatim allows at most one request per second. Route landmarks
+    # share a persistent cache; rendering never geocodes a second time.
+    if url.startswith('https://nominatim.openstreetmap.org/'):
+        with _OSM_LOCK:
+            delay = 1.05 - (time.monotonic() - _LAST_OSM_REQUEST)
+            if delay > 0:
+                time.sleep(delay)
+            _LAST_OSM_REQUEST = time.monotonic()
+            with urlopen(request, timeout=30) as response:
+                return json.load(response)
+    with urlopen(request, timeout=60) as response:
         return json.load(response)
 
 
@@ -233,12 +360,19 @@ def acquire_dataset(plan, root):
         raise MapDataError("dataset bản đồ không hợp lệ.")
     target = Path(root) / f"{dataset}.geojson"
     if target.is_file():
-        if plan.get('region') and plan.get('boundaries'):
+        if plan.get('region') and (plan.get('boundaries') or plan.get('routes')):
             snapshot, _ = load_dataset(dataset, root)
             cached_region = snapshot.get('metadata', {}).get('region')
             if cached_region and cached_region != plan['region'].strip():
                 raise MapDataError('Dataset đã gắn với khu vực khác. Chọn tên dataset mới khi đổi region.')
-        return target
+            if plan.get('routes') and snapshot.get('metadata', {}).get('base_map_version') != BASE_MAP_VERSION:
+                # Older snapshots can contain millions of OSM vertices and make
+                # the browser bundle exceed Node's heap. Rebuild them compactly.
+                target.unlink()
+            else:
+                return target
+        else:
+            return target
     bundled = MAP_ROOT / target.name
     if bundled.is_file():
         from image_asset_generator import atomic_write
@@ -249,7 +383,7 @@ def acquire_dataset(plan, root):
     if not isinstance(region, str) or not region.strip():
         raise MapDataError(f"Chưa có GeoJSON {dataset!r} và screenplay thiếu region để tìm bản đồ.")
     query = quote(region.strip())
-    search = _json_request(f"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q={query}")
+    search = _json_request(f"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&polygon_geojson=1&q={query}")
     if not search or not isinstance(search[0].get("boundingbox"), list):
         raise MapDataError(f"Không tìm được bbox bản đồ cho khu vực {region!r}.")
     south, north, west, east = (float(value) for value in search[0]["boundingbox"])
@@ -259,19 +393,24 @@ def acquire_dataset(plan, root):
             or bbox[0] >= bbox[2] or bbox[1] >= bbox[3] for bbox in views.values()):
         plan["views"] = {"city": [west, south, east, north]}
     bbox = f"{south},{west},{north},{east}"
+    highways = 'highway~"^(motorway|trunk|primary|secondary)$"' if plan.get('routes') else 'highway'
     overpass = (
         "[out:json][timeout:60];("
-        f"way[highway]({bbox});"
+        f"way[{highways}]({bbox});"
         f"way[waterway]({bbox});"
         f"way[natural=water]({bbox});"
         ");out geom;"
     )
     result = _json_request("https://overpass-api.de/api/interpreter?data=" + quote(overpass))
+    outline = search[0].get('geojson')
+    if not isinstance(outline, dict) or outline.get('type') not in ('Polygon', 'MultiPolygon'):
+        outline = {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
     features = [{
         "type": "Feature",
         "properties": {"feature_id": "land_outline", "role": "land", "label": region, "source": "OpenStreetMap"},
-        "geometry": {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
+        "geometry": _compact_geometry(outline)
     }]
+    road_count = water_count = 0
     for element in result.get("elements", []):
         geometry = element.get("geometry") or []
         if len(geometry) < 2:
@@ -279,19 +418,28 @@ def acquire_dataset(plan, root):
         coordinates = [[point.get("lon"), point.get("lat")] for point in geometry]
         tags = element.get("tags", {})
         role = "roads" if "highway" in tags else "water"
+        if role == 'roads':
+            if road_count >= MAX_BASE_ROADS:
+                continue
+            road_count += 1
+        elif water_count >= MAX_BASE_WATER:
+            continue
+        else:
+            water_count += 1
         is_polygon = tags.get("natural") == "water" and coordinates[0] == coordinates[-1] and len(coordinates) >= 4
         features.append({
             "type": "Feature",
             "properties": {"feature_id": f"osm_{element.get('type', 'way')}_{element.get('id')}",
                            "role": role, "label": tags.get("name", ""), "source": "OpenStreetMap",
                            **({"osm_nodes": element["nodes"]} if role == "roads" and element.get("nodes") else {})},
-            "geometry": {"type": "Polygon" if is_polygon else "LineString",
-                         "coordinates": [coordinates] if is_polygon else coordinates}
+            "geometry": _compact_geometry({"type": "Polygon" if is_polygon else "LineString",
+                                            "coordinates": [coordinates] if is_polygon else coordinates})
         })
     target.parent.mkdir(parents=True, exist_ok=True)
     from image_asset_generator import atomic_write
     atomic_write(target, json.dumps({"type": "FeatureCollection", "features": features,
                                   "metadata": {"region": region, "source": "OpenStreetMap",
+                                               "base_map_version": BASE_MAP_VERSION,
                                                "retrieved_at": datetime.now(timezone.utc).isoformat()}},
                                  ensure_ascii=False).encode("utf-8"))
     return target

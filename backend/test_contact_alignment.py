@@ -221,7 +221,7 @@ class ContactTests(unittest.TestCase):
         folder = Path(payload['reviewDir'])
         folder.mkdir(parents=True, exist_ok=True)
         frames = []
-        for t in payload.get('contactTimes', []):
+        for t in sorted(set(payload.get('contactTimes', []) + payload.get('visualReviewTimes', []))):
             path = folder / f'frame-{t}.png'
             path.write_bytes(png('green'))
             frames.append({'t': t, 'file': str(path.relative_to(self.root))})
@@ -278,12 +278,13 @@ class ContactTests(unittest.TestCase):
         folder = self.root / 'checks' / 'phase_1' / 'attempt_1'
         plan = {'times': [0, 1, 2, 3, 4, 5], 'measurements': []}
         visual = {'times': [.5, 2.5], 'instructions': 'Check focal hierarchy.', 'reasons': ['bố cục chủ đạo']}
-        report = self.browser([], payload={'reviewDir': folder, 'contactTimes': plan['times']}, timeout=1)
+        report = self.browser([], payload={'reviewDir': folder, 'contactTimes': plan['times'],
+                                         'visualReviewTimes': visual['times']}, timeout=1)
         request = Mock(return_value=PASS)
         review_scene(self.root, folder, report, visual, plan, request)
-        request.assert_called_once()
+        self.assertEqual(request.call_count, 2)
         self.assertIn('Check focal hierarchy.', request.call_args.args[0])
-        self.assertEqual(report['cartoonReview']['times'], plan['times'])
+        self.assertEqual(report['cartoonReview']['times'], sorted(plan['times'] + visual['times']))
 
     def test_low_opacity_only_allowed_during_planned_fade(self):
         self.cue.update(kind='motion', start=0, end=2)
