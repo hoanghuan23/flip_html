@@ -74,6 +74,17 @@ Chế độ này dùng phiên đăng nhập local, hỗ trợ `low`, `medium`, `
 `8000`. Khi để trống model hoặc effort, CLI lấy mặc định từ tài khoản và cấu hình Codex.
 Khi chạy bộ kiểm thử dùng gateway HTTP giả lập, đặt `VIDEO_AI_BACKEND=http` trong môi trường lệnh kiểm thử.
 
+Tác vụ **nghiên cứu nguồn** của Codex có hai công cụ host riêng: `research_search`
+(tìm kiếm web qua Bing RSS) và `research_read` (đọc trang văn bản công khai, có phân trang).
+Thread vẫn dùng `isolatedDynamicTools`, không kế thừa shell, filesystem hay plugin.
+Chỉ URL đã đọc thành công mới được trả với `sources_reported`; lời trích đã đối chiếu
+được chuyển sang planner, toàn bộ trang lưu trong `research_evidence.json` của tác vụ.
+Mỗi lượt nghiên cứu giới hạn 24 lần gọi công cụ và 180 giây. URL nội bộ, URL kèm thông
+tin đăng nhập và tài nguyên vượt 3 MiB bị từ chối; PDF cần bản HTML hoặc nguồn tương
+đương đọc được. Bước ảnh, review, lookup và animation không nhận công cụ web này.
+Backend HTTP giữ hợp đồng dịch vụ hiện có; khả năng tra cứu của backend đó do provider
+HTTP cung cấp. Yêu cầu chỉ dùng nội dung đã cung cấp vẫn bỏ qua nghiên cứu ngoài.
+
 Luồng kịch bản mới mặc định bật (`CODEX_SCRIPT_AGENT=1`) và kiểm tra schema CLI cục bộ
 trước khi chạy. CLI phải hỗ trợ `dynamicTools` và `isolatedDynamicTools`; nếu chưa hỗ trợ,
 hệ thống báo lỗi rõ ràng. Có thể đặt `CODEX_SCRIPT_AGENT=0` để chủ động dùng luồng cũ.
@@ -85,6 +96,10 @@ là 4 khi cho phép sửa lỗi. Giới hạn thời gian dùng `CODEX_CLI_TIMEO
 
 Mỗi job lưu `script_agent_candidate.json`, `script_agent_report.json` và
 `script_agent_events.jsonl` để xem candidate, lỗi Python, phiên bản và hoạt động công cụ.
+Khi lệch thời lượng yêu cầu, report có `timing` với thời gian lời nói, đọc chữ và
+mốc hình ảnh của từng cảnh để sửa đúng phần đang giữ cảnh dài. Python giữ `duration`
+hiện có; rút lời thoại cần điều chỉnh cả `duration` và các mốc hình ảnh liên quan.
+Thông báo hết lượt kiểm tra kèm lỗi và phiên bản đã kiểm tra gần nhất.
 Log sự kiện chỉ ghi metadata/kích thước/fingerprint, không ghi suy luận nội bộ hoặc
 thông tin đăng nhập. Usage phân biệt tác vụ với số vòng kiểm tra/sửa; bước model chưa
 đo được vẫn để thiếu dữ liệu, không suy ra từ số thông báo token.
@@ -114,11 +129,48 @@ AGENT_DATABASE_URL=postgresql://user:password@host:5432/agent_gen_video_animatio
 
 ## Sử dụng Studio
 
-1. Nhập văn bản hoặc tải `.txt`/`.docx`.
+1. Nhập văn bản hoặc tải `.txt`/`.md`/`.markdown`/`.docx`.
 2. Chọn nhóm chủ đề và style ở mục 2.
 3. Tải ảnh tham chiếu nếu cần rồi bấm **Tạo**.
 4. Xem preview, chỉnh kịch bản hoặc animation nếu cần.
 5. Bấm **Xuất video** để tạo MP4 và tải xuống.
+
+Có thể nhập **tài liệu nguồn + yêu cầu chuyển thể**, ví dụ bài báo, báo cáo hoặc
+tài liệu hướng dẫn, rồi thêm: `Từ nội dung trên viết kịch bản đối thoại giữa hai
+nhân vật, 60 giây, chỉ dùng thông tin trong bài`. Hệ thống dùng tài liệu làm nguồn
+dữ kiện và viết lại theo nhân vật, vai trò, hình thức và thời lượng được yêu cầu;
+các trích dẫn trong bài không mặc định là lời đọc phải giữ nguyên. Có thể dùng
+nhãn `Nội dung bài báo:` / `Tài liệu nguồn:` và `Yêu cầu:` để phân tách rõ, hoặc
+đặt yêu cầu trước tài liệu nguồn. Khi chỉ định chỉ dùng nguồn đã cung cấp, bước
+nghiên cứu ngoài sẽ được bỏ qua, kể cả khi bài có URL. Thời lượng video trong
+yêu cầu chuyển thể được kiểm tra **sau chuẩn hóa**, với sai số 5% hoặc 2 giây
+(lấy mức lớn hơn); đây vẫn là ước tính trước khi đo audio TTS.
+Chỉ dẫn thời lượng rõ ở dòng đầu như `Tạo video dài khoảng 60 giây` cũng được kiểm tra,
+kể cả brief không kèm một khối tài liệu nguồn riêng.
+
+Style **Animated Map Infographics - 2D** dùng bố cục editorial kế thừa bản Hà Nội:
+bảng tin navy bên trái, bản đồ sáng bên phải. Planner khai báo `map.layout="editorial"`,
+`map.header` và `map_card` từng cảnh; thành phần Motion Canvas `MapStory` dựng bố cục
+chung và dùng đúng dữ liệu bản đồ đã chuẩn bị.
+
+Với tuyến phát triển theo thời gian, `map.routes` lưu từng đoạn với `feature_id`,
+`route_id`, `year`, `status`, `color`, `waypoints`, `source`, `path_quote` và `stage_quote`.
+Các trích dẫn phải có trong input hoặc nguồn nghiên cứu; năm và thứ tự địa danh được
+kiểm tra trước khi định vị. Python tìm địa danh qua Nominatim, cache vị trí, rồi tạo
+GeoJSON sơ đồ nối các địa danh. Đây là sơ đồ minh họa, không phải hình học hướng tuyến
+chính xác; không yêu cầu dữ liệu nhà ga. Mỗi phase có `map_stage`: tuyến cũ giữ nguyên,
+đoạn mới reveal, tuyến tương lai chưa hiện. Các đoạn cùng tuyến giữ mã/màu nhất quán.
+`city` bao trọn mạng; `center` bao trọn các đoạn đến giai đoạn hiện tại. Xe có thể chạy
+theo `routePoint` bên trong `MapStory`, dùng chung phép chiếu và camera với bản đồ.
+
+Dữ liệu chuẩn bị ở `maps/<dataset>.routes.json` và `maps/route-locations.json` cạnh
+script job, được chuyển sang bước render để không tra cứu lại. Không tìm được địa danh
+hoặc thiếu bằng chứng thì trả lỗi sửa có mục tiêu, không tự đặt tọa độ hay mốc năm.
+Render không truy cập mạng. Kiểm thử bố cục/timeline bằng fixture, không gọi AI:
+
+```bash
+VIDEO_AI_BACKEND=http AGENT_DATABASE_URL='' python3 -m scripts.preview_map_timeline --output /tmp/map-review
+```
 
 Style được đăng ký trong [`config/style_config.json`](config/style_config.json).
 Mỗi style cần có `SKILL.md` và `style.json` trong thư mục style tương ứng.

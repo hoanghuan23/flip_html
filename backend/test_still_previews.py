@@ -1,4 +1,3 @@
-import base64
 import contextlib
 import copy
 import io
@@ -9,7 +8,6 @@ import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
-import xml.etree.ElementTree as ET
 
 from fastapi.testclient import TestClient
 

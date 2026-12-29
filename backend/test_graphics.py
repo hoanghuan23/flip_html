@@ -8,10 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -22,8 +19,6 @@ from backend.app import create_app
 from backend.graphics import GraphicsJobManager
 from backend.models import GraphicsRequest
 from backend.test_scripts import screenplay
-from generate_kurzge import build_preview
-import generate_kurzge as cli
 from render_style import load_render_style
 
 
@@ -160,6 +155,26 @@ class GraphicsApiTests(unittest.TestCase):
         changed=json.loads(source.read_text());changed['title']='Different story';source.write_text(json.dumps(changed))
         context['runtime_revision']='another-fix'
         self.assertNotEqual(manager.create(request(),style_context=context)['id'],job['id'])
+
+    def test_route_geometry_and_location_cache_transfer_from_script_to_render_without_lookup(self):
+        from backend.test_map_routes import mock_network, route_plan
+        from map_scene import prepare_map_dataset
+        plan = route_plan()
+        script = graphics_script()
+        script.update(map=plan['map'], research=plan['research'])
+        for phase, metadata in zip(script['phases'], plan['phases']):
+            phase.update({key: metadata[key] for key in ('map_stage', 'map_card', 'view', 'show')})
+        seed_script(self.root, script)
+        source = resolve_output(self.root / 'scripts', 'a' * 32)
+        with patch('map_scene._json_request', side_effect=mock_network):
+            prepare_map_dataset(script, source / 'maps')
+        with patch('map_scene._json_request', side_effect=AssertionError('Must reuse prepared maps')):
+            response = self.client.post('/api/graphics', json={**self.config,
+                'categoryId': 'all_styles', 'styleId': 'animated-map-infographics-2d'})
+        self.assertEqual(response.status_code, 202, response.text)
+        output = resolve_output(self.root / 'previews', response.json()['id'])
+        for name in ('demo-routes.geojson', 'demo-routes.routes.json', 'route-locations.json'):
+            self.assertEqual((output / 'maps' / name).read_bytes(), (source / 'maps' / name).read_bytes())
 
     def test_rejects_missing_foreign_or_unfinished_script_and_wrong_style(self):
         for changes, code in [({'scriptId': 'b'*32}, 409), ({'projectId': 'another-project'}, 409),

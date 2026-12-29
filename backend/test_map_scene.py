@@ -42,6 +42,21 @@ class MapSceneTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertEqual(load_dataset('demo-region', Path(directory))[1]['osm_way_7']['properties']['role'], 'roads')
 
+    def test_region_only_map_is_prepared_before_loading_generic_dataset(self):
+        context = load_render_style('animated-map-infographics-2d')
+        plan = {'map': {'dataset': 'osm', 'region': 'Demo Region',
+                        'source': 'OpenStreetMap', 'views': {'city': [0, 0, 0, 0]}},
+                'phases': [{'id': 1, 'view': 'city', 'show': []}]}
+        search = [{'boundingbox': ['20.0', '21.0', '105.0', '106.0']}]
+        overpass = {'elements': [{'type': 'way', 'id': 8, 'tags': {'highway': 'primary'},
+                                 'geometry': [{'lon': 105.1, 'lat': 20.1}, {'lon': 105.2, 'lat': 20.2}]}]}
+        with tempfile.TemporaryDirectory() as directory, patch(
+                'map_scene._json_request', side_effect=[search, overpass]):
+            errors = validate_map_script(plan, context, cache=Path(directory))
+            self.assertEqual(errors, [])
+            self.assertTrue((Path(directory) / 'osm.geojson').is_file())
+            self.assertNotEqual(plan['map']['views']['city'], [0, 0, 0, 0])
+
     def test_dataset_and_feature_ids_are_validated(self):
         context = load_render_style('animated-map-infographics-2d')
         self.assertEqual(validate_map_script(script(), context), [])
@@ -51,7 +66,7 @@ class MapSceneTests(unittest.TestCase):
         self.assertTrue(validate_map_script(broken, context))
 
     def test_same_payload_compiles_map_components(self):
-        context = load_render_style('animated-map-infographics-2d')
+        load_render_style('animated-map-infographics-2d')
         data = map_payload(script(), script()['phases'][0])
         code = '''import {makeScene2D} from "@motion-canvas/2d";
 import {MapBase,MapFeature,mapData} from "@flip/map";

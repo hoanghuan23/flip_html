@@ -1,7 +1,7 @@
 """Read saved phase edits and reconcile interrupted operations at startup."""
 from pydantic import BaseModel, ConfigDict, Field
 
-from .edit_common import ID, EditConflict, checked_id, read_json, validate_edit_source, write_json
+from .edit_common import ID, read_json, write_json
 from .jobs import now
 from .scripts import ACTIVE
 from .state import PgState, job_state

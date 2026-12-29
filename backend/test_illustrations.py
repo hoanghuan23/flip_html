@@ -1,16 +1,13 @@
 """Uploaded backgrounds use exact local pixels throughout review and animation."""
-import base64
 import contextlib
 import copy
 import hashlib
 import io
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-import xml.etree.ElementTree as ET
 
 from PIL import Image
 
@@ -19,8 +16,7 @@ from backend.illustrations import (attach_events, background_id, uploaded_backgr
                                    validate_events)
 from backend.script_worker import run_script
 from backend.scripts import project_script
-from backend.still_previews import build_stills, load_stills
-from backend.test_graphics import graphics_script, png_response
+from backend.test_graphics import graphics_script
 from png_assets import image_specs
 from motion_canvas_motion import scene_prompt
 from render_style import load_render_style

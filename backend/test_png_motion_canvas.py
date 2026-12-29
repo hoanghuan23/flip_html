@@ -1,7 +1,6 @@
 """Real PNG + TypeScript composition, immutable assets and offline replay/export."""
 import base64
 import hashlib
-import io
 import json
 import os
 from pathlib import Path

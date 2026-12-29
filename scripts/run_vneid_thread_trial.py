@@ -1,6 +1,5 @@
 """One controlled real run of the saved VNeID job, stopping after scene two."""
 import argparse
-import copy
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -58,7 +57,7 @@ def copy_audio_parts(target):
 
 
 def prepare(target):
-    import plant_kurzge
+    __import__('plant_kurzge')  # Load .env before checking the CLI identity.
     from backend.codex_cli import identity
     from character_library import kit_path, library_root
     from character_media import TEMPLATES

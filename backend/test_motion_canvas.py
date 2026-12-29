@@ -14,12 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 import motion_canvas_motion as mc
 from backend.output_paths import resolve_output
 from backend.app import create_app
-from backend.graphics import completed_snapshot, GraphicsJobManager, GraphicsInputError, restore_motion_canvas_pages
+from backend.graphics import completed_snapshot, GraphicsJobManager, restore_motion_canvas_pages
 from backend.jobs import JobManager
 from backend.models import GraphicsRequest, ScriptRequest, VideoRequest
 from backend.scripts import ScriptJobManager, project_script
@@ -139,6 +138,23 @@ class PipelineTests(unittest.TestCase):
         self.build(request, script)
         self.assertEqual(request.call_count, 1)
 
+    def test_resumed_visual_failure_still_gets_one_repair_in_the_new_run(self):
+        from cartoon_review import VisualReviewMismatch
+        error = VisualReviewMismatch('Thiếu nội dung trang đầu.', b'board')
+        self.check.side_effect = [error, error]
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        with patch.object(mc, 'reference_options', return_value={'supported': False, 'enabled': False}):
+            with self.assertRaises(VisualReviewMismatch):
+                self.build(request)
+            self.assertEqual(request.call_count, 2)
+            self.check.side_effect = [error, {'passed': True}]
+            request.reset_mock()
+            self.build(request)
+        self.assertEqual(request.call_count, 2)
+        self.assertIn('RESUME THE FAILED SCENE', request.call_args_list[0].args[0])
+        self.assertIn('Thiếu nội dung trang đầu.', request.call_args_list[1].args[0])
+        self.assertTrue((self.output / 'phase_1.html').is_file())
+
     def test_retry_after_upgrade_rechecks_completed_phase_and_uses_legacy_error_for_failed_phase(self):
         script = short_script(two=True)
         request = Mock(side_effect=[json.dumps({'code': CODE})] + ['bad'] * 4)
@@ -153,6 +169,47 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('RESUME THE FAILED SCENE', request.call_args.args[0])
         self.assertIn('Không tìm thấy JSON', request.call_args.args[0])
         self.assertEqual(self.check.call_count, 2)
+
+    def test_runtime_fix_resumes_phase_three_without_redrafting_completed_phases(self):
+        script = short_script(two=True)
+        phase = copy.deepcopy(script['phases'][1])
+        phase.update(id=3, name='Cảnh thứ ba')
+        script['phases'].append(phase)
+        script['total_duration'] = 3.75
+        request = Mock(side_effect=[json.dumps({'code': CODE})] * 2 + ['bad'] * 4)
+        with self.assertRaisesRegex(ValueError, 'Phase 3.*4 lượt'):
+            self.build(request, script)
+        original = [(self.output / f'phase_{i}.tsx').read_bytes() for i in (1, 2)]
+        self.compile.reset_mock()
+        self.check.reset_mock()
+        request = Mock(return_value=json.dumps({'code': CODE}))
+        with patch.object(mc, 'runtime_fingerprint', return_value='fixed-phase-resources'):
+            fingerprint = self.build(request, script)
+            mc.validate_published(self.output, script, fingerprint, self.context)
+        request.assert_called_once()
+        self.assertIn('RESUME THE FAILED SCENE', request.call_args.args[0])
+        self.assertEqual(self.compile.call_count, 3)
+        self.assertEqual(self.check.call_count, 3)
+        self.assertEqual(original, [(self.output / f'phase_{i}.tsx').read_bytes() for i in (1, 2)])
+
+    def test_phase_resources_include_character_images_only_for_selected_cues(self):
+        script = short_script()
+        phase = script['phases'][0]
+        assets = [{'id': 'frame1', 'role': 'kit_media_frame'},
+                  {'id': 'frame2', 'role': 'kit_media_frame'},
+                  {'id': 'mouth', 'role': 'kit_media_mouth'}]
+        images = {row['id']: 'image:' + row['id'] for row in assets}
+        media = {'ACTOR': {'assetId': 'ACTOR', 'cues': {
+            'pose1': {'frames': ['frame1']},
+            'pose2': {'frames': ['frame2'], 'speech': {'patches': [{'images': ['mouth']}]}}}}}
+        resources = mc.phase_resources(script, phase, self.context, assets, images, media)
+        self.assertTrue(resources['code_only'])
+        self.assertEqual(resources['assets'], {})
+        self.assertEqual(resources['media'], {})
+        phase['character_media'] = [{'assetId': 'ACTOR', 'media_id': 'pose2'}]
+        resources = mc.phase_resources(script, phase, self.context, assets, images, media)
+        self.assertEqual(resources['assets'], {'frame2': 'image:frame2', 'mouth': 'image:mouth'})
+        self.assertEqual(set(resources['media']['ACTOR']['cues']), {'pose2'})
 
     def test_tampered_source_or_bundle_invalidates_cache_and_publication(self):
         request = Mock(return_value=json.dumps({'code': CODE}))

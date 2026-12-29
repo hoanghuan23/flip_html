@@ -225,6 +225,16 @@ class ScriptCandidateTests(unittest.TestCase):
             offset = task.call('script_read', {'resource': 'context', 'offset': offset, 'limit': 8000})['next_offset']
         write(task, {**planned_screenplay(), 'input_validated': True})
 
+    def test_context_tiny_pages_are_coalesced_to_preserve_tool_budget(self):
+        task = task_for('Vì sao có mưa?')
+        research = {'status': 'unverified', 'sources': [], 'summary': 'Hơi nước. ' * 2000}
+        with patch.object(planner, 'research_topic', return_value=research):
+            task.call('script_write', {'version': 0, 'classification': {
+                'valid': True, 'reason': '', 'topic': 'Mưa', 'input_type': 'topic'}})
+        first = task.call('script_read', {'resource': 'context', 'limit': 100})
+        self.assertGreater(len(first['text']), 100)
+        self.assertEqual(task.read_count, 1)
+
     def test_unsupported_style_requirements_are_rejected_before_research(self):
         context = load_render_style('data-visualization')
         text = 'Nhân vật cần khẩu hình đúng từng âm vị.'

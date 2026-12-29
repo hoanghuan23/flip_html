@@ -55,6 +55,35 @@ class CartoonDesignTests(unittest.TestCase):
         self.assertIn('Chỉ fail khi nhìn chính diện rõ ràng', instructions)
         self.assertIn('Không để close-up cắt mất phụ đề', instructions)
 
+    def test_each_page_has_a_held_frame_before_it_disappears(self):
+        script = example()
+        phase = script['phases'][0]
+        phase.update(duration=17.4, actions=[
+            {'target': 'diagram', 'type': 'fade', 'start': .378261, 'end': .983478,
+             'from': {'opacity': 0}, 'to': {'opacity': 1}},
+            {'target': 'diagram', 'type': 'fade', 'start': 8.321739, 'end': 8.7,
+             'from': {'opacity': 1}, 'to': {'opacity': 0}},
+            {'target': 'second', 'type': 'fade', 'start': 8.7, 'end': 9.305217,
+             'from': {'opacity': 0}, 'to': {'opacity': 1}},
+        ])
+        visual = review_plan(script, 1, {'visual_design_rules': 'enabled'})
+        self.assertTrue(any(5.4 < time < 8.321739 for time in visual['times']))
+        self.assertTrue(any(13.5 < time < 17.4 for time in visual['times']))
+        intent = json.loads(visual['instructions'].split('\n')[-1])
+        self.assertEqual(intent['actions'], phase['actions'])
+        self.assertIn('blank frame before a planned reveal', visual['instructions'])
+
+    def test_many_pages_and_overlapping_actions_keep_every_hold(self):
+        script = example()
+        phase = script['phases'][0]
+        phase.update(duration=24, actions=[
+            {'target': 'diagram', 'type': 'fade', 'start': start, 'end': start + 1}
+            for start in range(0, 24, 3)
+        ] + [{'target': 'presenter', 'type': 'fade', 'start': .5, 'end': 1.5}])
+        visual = review_plan(script, 1, {'visual_design_rules': 'enabled'})
+        for start in range(0, 24, 3):
+            self.assertTrue(any(start + 1.5 < time < start + 3 for time in visual['times']))
+
     def test_cartoon_guidance_is_loaded_once_and_uses_the_normal_resource_contract(self):
         with patch.dict('os.environ', {'VIDEO_CARTOON_QUALITY': '1'}):
             context = load_render_style('character-cartoon')

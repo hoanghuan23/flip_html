@@ -464,8 +464,7 @@ class CharacterKitStudio:
     def publish(self, style_id, kit_id, result):
         """Commit generated images/config only; source and AI caches stay private."""
         style_id = self.library_style(style_id, kit_id)
-        directory = self.directory(style_id, kit_id)
-        root = directory / 'kit'
+        self.directory(style_id, kit_id)
         target = self.public_directory(kit_id)
         metadata_path = target / 'outputs.json'
         metadata = read_json(metadata_path, {})

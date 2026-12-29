@@ -396,7 +396,7 @@ class CharacterKitStudioTests(unittest.TestCase):
 
     def test_deleted_motion_is_removed_from_published_style_kit_and_stays_deleted(self):
         kit = self.reference()
-        still = self.chat(kit)
+        self.chat(kit)
         self.manager.chat_runner = offline_motion
         motion = self.chat(kit, 'Chạy liên tục')
         turn = motion['chat'][-1]['turnId']

@@ -140,7 +140,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     rows = []
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
-        page = (output / filename).read_text(encoding='utf-8')
+        (output / filename).read_text(encoding='utf-8')
         report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
         fallback = report.get('renderDecisions', {}).get('fallback', {}).get('kind')
         needs_review = any(report.get(key, {}).get('status') == 'needs_review'
@@ -267,12 +267,19 @@ class GraphicsJobManager(ScriptJobManager):
                 output = named_output(self.storage / 'previews', job_id, script['title'])
             output.mkdir(parents=True, exist_ok=True)
             # Reuse the exact OSM ways and junction IDs checked during script planning.
-            if isinstance(script.get('map'), dict) and script['map'].get('boundaries'):
+            if isinstance(script.get('map'), dict) and (script['map'].get('boundaries') or script['map'].get('routes')):
                 from map_scene import load_dataset
                 dataset = script['map']['dataset']
                 load_dataset(dataset, source / 'maps')
                 name = f'{dataset}.geojson'
                 atomic_write(output / 'maps' / name, (source / 'maps' / name).read_bytes())
+                if script['map'].get('routes'):
+                    from map_routes import route_features
+                    route_features(script['map'], script.get('research'), source / 'maps')
+                    for name in (f'{dataset}.routes.json', 'route-locations.json'):
+                        snapshot = source / 'maps' / name
+                        if snapshot.is_file():
+                            atomic_write(output / 'maps' / name, snapshot.read_bytes())
             (output / 'kich_ban.json').write_bytes(raw)
             input_path = source / 'input.txt'
             original_input = (input_path.read_bytes() if input_path.is_file()

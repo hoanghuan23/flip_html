@@ -33,8 +33,8 @@ export default function InputPanel({
   const fileRef = useRef<HTMLInputElement>(null);
   async function read(file?: File) {
     if (!file || busy || reading) return;
-    if (!/\.(txt|docx)$/i.test(file.name)) {
-      notify("Chọn file .txt hoặc .docx.", true);
+    if (!/\.(txt|md|markdown|docx)$/i.test(file.name)) {
+      notify("Chọn file .txt, .md, .markdown hoặc .docx.", true);
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -44,7 +44,7 @@ export default function InputPanel({
     setReading(true);
     onReadingChange(true);
     try {
-      const content = /\.txt$/i.test(file.name)
+      const content = /\.(txt|md|markdown)$/i.test(file.name)
         ? await file.text()
         : (
             await (
@@ -146,7 +146,7 @@ export default function InputPanel({
             hidden
             type="file"
             disabled={busy || reading}
-            accept=".txt,.docx"
+            accept=".txt,.md,.markdown,.docx"
             onChange={(e) => void read(e.target.files?.[0])}
           />
           <button
@@ -156,7 +156,7 @@ export default function InputPanel({
           >
             Chọn file <ArrowUpRight size={15} />
           </button>
-          <small>.TXT, .DOCX · tối đa 5 MB</small>
+          <small>.TXT, .MD, .MARKDOWN, .DOCX · tối đa 5 MB</small>
           {project.sourceFilename && (
             <div className={s.fileChip}>
               <FileText size={15} />

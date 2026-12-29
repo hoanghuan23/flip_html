@@ -3,6 +3,7 @@ import math
 import os
 import re
 from urllib.parse import urlsplit
+from script_brief import parse_script_brief
 
 
 class InputRejectedError(ValueError):
@@ -67,6 +68,9 @@ def trailing_document_requirements(text, *, phase_level=0):
 
 
 def document_footer(text):
+    brief = parse_script_brief(text)
+    if brief.adaptation:
+        return brief.instructions
     header = list(PHASE_HEADER.finditer(text))
     if header:
         level = len(header[-1].group('level') or '')
@@ -118,6 +122,7 @@ def separate_voiceover_requirements(script, *, repair_timing=False):
 
 def parse_detailed(text, *, include_visual_evidence=False):
     """Recognized headings lock phase boundaries before any model call."""
+    text = parse_script_brief(text).scene_text
     headers = list(PHASE_HEADER.finditer(text))
     if not headers:
         return []
@@ -395,6 +400,8 @@ def limit_errors(script):
 
 
 def split_input(text):
+    if parse_script_brief(text).adaptation:
+        return text, ''
     sections = list(SECTION.finditer(text))
     if not any(m.group('voiceover') for m in sections):
         return text, ''
@@ -420,6 +427,9 @@ def split_input(text):
 
 def split_visual_source(text):
     """Separate explicit narration while preserving each scene's visual prefix."""
+    brief = parse_script_brief(text)
+    if brief.adaptation:
+        text = brief.instructions
     boundaries = sorted({0, len(text), *(heading.start() for heading in PHASE_HEADER.finditer(text))})
     parts = [split_input(text[start:end]) for start, end in zip(boundaries, boundaries[1:])]
     return ('\n\n'.join(visual for visual, _ in parts if visual),

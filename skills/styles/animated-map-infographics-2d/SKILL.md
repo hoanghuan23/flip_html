@@ -33,4 +33,26 @@ description: "Đồ họa bản đồ thông tin phẳng, hiện đại, lấy d
   "renderer": "thiết kế tương thích với Motion Canvas, ưu tiên vector, path, opacity, clipping và transform"
 }
 
+## Editorial map stories
+
+Use the Hanoi reference composition as the default: a navy `#092843` information
+panel on the left (36%) and a light geographic map on the right (64%). Replace all
+copy, values and geography with the current topic. Set `map.layout="editorial"`,
+`map.header` and each phase's `map_card`. The trusted `MapStory` component in
+`@flip/map` owns the layout and projection; animate its progress and shared camera.
+
+For routes changing over time, plan source-backed route segments and phase
+`map_stage` years. Python geocodes the named areas, prepares a cached GeoJSON
+schematic, and selects all segments visible by that stage. Keep existing segments
+visible while revealing new ones; preserve each route's ID and color. Operating
+routes use solid strokes and planned routes use dashed strokes. A route-only brief
+does not require station locations, station counts or TOD illustrations. Preserve
+the distinction between a planning milestone and a confirmed construction date.
+
+Use source quotations for the ordered places and the stage year. A schematic
+joining geocoded places must be labelled as illustrative; it does not claim exact
+rail alignment. Missing details are researched or explicitly omitted, never filled
+with invented coordinates or arbitrary years. All resources are prepared before
+rendering; generated animation code never fetches data.
+
 Apply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.

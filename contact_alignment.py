@@ -454,10 +454,8 @@ def review(output, folder, plan, report, request, *, visual=None):
             raise ValueError(f"KitMedia {m['actor']} cue {m['cueId']} requires occlusions for {sorted(expected)}")
     results = []
     contact_times = set(plan['times'])
-    remaining = (-len(contact_times)) % 6
     visual_times = (visual or {}).get('times', [])
-    extra_times = [time for time in visual_times if time not in contact_times][:remaining]
-    times = sorted(contact_times.union(extra_times))
+    times = sorted(contact_times.union(visual_times))
     for i in range(0, len(times), 6):
         name = 'contacts' if i == 0 else f'contacts_{1+i//6}'
         results.append(_review_frames(output, folder, plan, report, request, times[i:i+6], name,

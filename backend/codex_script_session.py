@@ -8,7 +8,6 @@ from queue import Empty, Queue
 import subprocess
 import tempfile
 import threading
-import time
 
 from . import codex_cli as cli
 
