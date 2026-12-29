@@ -140,7 +140,7 @@ def completed_snapshot(storage, job, fingerprint, *, completed=None):
     rows = []
     for index, phase in enumerate(phases, 1):
         filename = f'phase_{index}.html'
-        page = (output / filename).read_text(encoding='utf-8')
+        (output / filename).read_text(encoding='utf-8')
         report = json.loads((output / f'phase_{index}.check.json').read_text(encoding='utf-8'))
         fallback = report.get('renderDecisions', {}).get('fallback', {}).get('kind')
         needs_review = any(report.get(key, {}).get('status') == 'needs_review'

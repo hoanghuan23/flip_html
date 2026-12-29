@@ -66,7 +66,7 @@ class MapSceneTests(unittest.TestCase):
         self.assertTrue(validate_map_script(broken, context))
 
     def test_same_payload_compiles_map_components(self):
-        context = load_render_style('animated-map-infographics-2d')
+        load_render_style('animated-map-infographics-2d')
         data = map_payload(script(), script()['phases'][0])
         code = '''import {makeScene2D} from "@motion-canvas/2d";
 import {MapBase,MapFeature,mapData} from "@flip/map";

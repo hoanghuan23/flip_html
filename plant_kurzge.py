@@ -621,7 +621,7 @@ def research_topic(text, *, retries=0, structured_summary=False, allow_incomplet
             value = extract_json(request_text(prompt + text + feedback))
         except (HTTPError, URLError, TimeoutError):
             return dict(RESEARCH_UNAVAILABLE)
-        except ValueError as error:
+        except ValueError:
             value = None
         if structured_summary and isinstance(value, dict) and isinstance(value.get('summary'), (dict, list)):
             # Some providers return a more useful structured anatomy note.

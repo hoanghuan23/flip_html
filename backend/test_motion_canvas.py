@@ -14,12 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 import motion_canvas_motion as mc
 from backend.output_paths import resolve_output
 from backend.app import create_app
-from backend.graphics import completed_snapshot, GraphicsJobManager, GraphicsInputError, restore_motion_canvas_pages
+from backend.graphics import completed_snapshot, GraphicsJobManager, restore_motion_canvas_pages
 from backend.jobs import JobManager
 from backend.models import GraphicsRequest, ScriptRequest, VideoRequest
 from backend.scripts import ScriptJobManager, project_script

@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 from backend.still_previews import build_stills
 from backend.test_graphics import graphics_script, png_response
-from png_assets import PNGAssetLibrary, image_specs
+from png_assets import PNGAssetLibrary
 from render_style import load_render_style
 from token_usage import collect_usage
 

@@ -483,9 +483,9 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     def export_file(job_id: str, download: bool = False):
         return video_response(job_id, download)
 
-    @app.get('/api/exports/{job_id}/video', deprecated=True, tags=[LEGACY],
+    @app.get('/api/exports/{job_id}/video', name='video', deprecated=True, tags=[LEGACY],
              summary='Phát MP4 qua đường dẫn cũ', description='Dùng `GET /api/exports/{job_id}/file`.')
-    def video(job_id: str):
+    def export_video(job_id: str):
         return video_response(job_id, False)
 
     @app.get('/api/exports/{job_id}/download', deprecated=True, tags=[LEGACY],

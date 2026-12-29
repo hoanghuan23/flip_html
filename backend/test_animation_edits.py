@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.graphics import completed_snapshot
 from backend.jobs import JobManager
-from backend.scripts import project_script
 from backend.test_graphics import seed_script
 from backend.test_motion_canvas import short_script
 from backend.test_png_motion_canvas import CODE, fixture_png

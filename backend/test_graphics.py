@@ -8,10 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -22,8 +19,6 @@ from backend.app import create_app
 from backend.graphics import GraphicsJobManager
 from backend.models import GraphicsRequest
 from backend.test_scripts import screenplay
-from generate_kurzge import build_preview
-import generate_kurzge as cli
 from render_style import load_render_style
 
 

@@ -1,6 +1,5 @@
 """Physical-action regressions: legacy planning, opacity-only scenes and real joints."""
 import copy
-import json
 from pathlib import Path
 import tempfile
 import unittest
