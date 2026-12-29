@@ -10,6 +10,7 @@ from script_analysis import parse_detailed
 from .illustrations import attach_events, validate_events
 from .scripts import project_script, validate_for_ui
 from .state import read_worker_input
+from .phase_diagnostics import PhaseDiagnostics
 from token_usage import collect_usage
 
 
@@ -25,6 +26,7 @@ def run(directory):
 
 
 def run_script(directory):
+    diagnostics = PhaseDiagnostics(directory)
     try:
         content = (directory / 'input.txt').read_text(encoding='utf-8')
         metadata = read_worker_input(directory)
@@ -96,32 +98,41 @@ def run_script(directory):
         if planner.codex_cli.enabled() and planner.codex_cli.script_agent_enabled():
             agent_finalize = None
 
-        script = planner.generate_script(
-            content, on_stage=lambda stage: emit(stage=stage),
-            extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
-            style_context=context, uploads=references, map_cache=directory / 'maps',
-            whiteboard_presenter=host is not None,
-            finalize=agent_finalize, diagnostics_dir=directory,
-        )
+        with diagnostics.phase('script') as phase:
+            script = planner.generate_script(
+                content, on_stage=lambda stage: (emit(stage=stage), phase.update(lastStage=stage)),
+                extra_validate=validate_script, prompt_suffix=prompt_suffix, saved_step=saved_step,
+                style_context=context, uploads=references, map_cache=directory / 'maps',
+                whiteboard_presenter=host is not None,
+                finalize=agent_finalize, diagnostics_dir=directory,
+            )
         # Check once more at the publication boundary, including the legacy HTTP path.
-        finalize_script(script)
+        with diagnostics.phase('script_finalize'):
+            finalize_script(script)
         emit(stage='saving')
         temporary = directory / 'kich_ban.tmp'
-        temporary.write_text(json.dumps(script, ensure_ascii=False, indent=2, allow_nan=False) + '\n',
-                             encoding='utf-8')
-        temporary.replace(directory / 'kich_ban.json')
+        with diagnostics.phase('script_publish'):
+            temporary.write_text(json.dumps(script, ensure_ascii=False, indent=2, allow_nan=False) + '\n',
+                                 encoding='utf-8')
+            temporary.replace(directory / 'kich_ban.json')
         emit(status='succeeded')
     except planner.InputRejectedError as error:
+        diagnostics.failure(error, phase='script')
         emit(status='rejected', error=str(error))
     except HTTPError as error:
+        diagnostics.failure(error, phase='script')
         emit(status='failed', error=f'Dịch vụ AI trả HTTP {error.code}. Hãy thử lại.')
-    except (URLError, TimeoutError):
+    except (URLError, TimeoutError) as error:
+        diagnostics.failure(error, phase='script')
         emit(status='failed', error='Không kết nối được dịch vụ AI. Hãy kiểm tra kết nối máy chủ và thử lại.')
-    except OSError:
+    except OSError as error:
+        diagnostics.failure(error, phase='script')
         emit(status='failed', error='Không thể đọc hoặc lưu file kịch bản trên máy chủ.')
     except ValueError as error:
+        diagnostics.failure(error, phase='script')
         emit(status='failed', error=str(error))
-    except Exception:
+    except Exception as error:
+        diagnostics.failure(error, phase='script')
         emit(status='failed', error='Không thể tạo kịch bản. Hãy kiểm tra cấu hình dịch vụ AI.')
 
 

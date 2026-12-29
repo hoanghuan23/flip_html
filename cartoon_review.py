@@ -150,10 +150,25 @@ def review_plan(script, index, context, has_reference=False, *, edited=False):
             'instructions': rules + '\n' + json.dumps(intent, ensure_ascii=False)}
 
 
+def _blocking_issue(issue):
+    """Only defects that prevent rendering or change authored content block."""
+    if issue.severity != 'error':
+        return False
+    text = f'{issue.target} {issue.detail}'.casefold()
+    artistic = ('góc nhìn', 'hướng mặt', 'ánh mắt', 'thẩm mỹ', 'bố cục đẹp',
+                'màu sắc', 'outline', 'đường nét', 'biểu cảm chưa đẹp')
+    if any(token in text for token in artistic):
+        return False
+    return (issue.target.startswith(('asset:', 'content:', 'technical:', 'render:'))
+            or any(token in text for token in ('không render', 'thiếu nội dung', 'sai nội dung',
+                                                'không tồn tại', 'timeline', 'audio', 'tràn chữ',
+                                                'asset hỏng', 'không đọc được')))
+
+
 def check_verdict(verdict, board, *, only_visual=False):
-    errors = [f'{issue.target}: {issue.detail}' for issue in verdict.issues if issue.severity == 'error'
-              and (not only_visual or issue.target.startswith('visual:'))]
-    if errors or (not only_visual and not verdict.passed):
+    errors = [f'{issue.target}: {issue.detail}' for issue in verdict.issues
+              if _blocking_issue(issue) and (not only_visual or issue.target.startswith('visual:'))]
+    if errors or (not verdict.passed and not verdict.issues):
         raise VisualReviewMismatch(' '.join(errors) or verdict.summary, board)
 
 

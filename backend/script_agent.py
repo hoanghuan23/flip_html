@@ -116,7 +116,14 @@ class ScriptTask:
         self.last_failed_hash = None
         self.no_progress = 0
         self.max_tool_calls = positive_setting('CODEX_SCRIPT_MAX_TOOL_CALLS', 80)
-        self.max_validations = positive_setting('CODEX_SCRIPT_MAX_VALIDATIONS', 1 if retries == 0 else min(retries, 2) + 2)
+        # A retry budget covers model repairs, while each repair can require a
+        # fresh validation after Python normalizes the candidate and may expose
+        # another dependent issue.  Reserve one additional validation for that
+        # final repaired candidate.  Keep the zero-retry contract strict: the
+        # initial candidate gets exactly one validation.
+        self.max_validations = positive_setting(
+            'CODEX_SCRIPT_MAX_VALIDATIONS',
+            1 if retries == 0 else min(retries, 2) + 3)
         self.deadline = time.monotonic() + cli.timeout()
         source_text = self.visual
         if sources and original != text:

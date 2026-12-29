@@ -1154,7 +1154,11 @@ def _resolve_media(script, context, output, request, templates, emit, scheduled,
                 media_cue.get('appearanceReference', {}).get('sha256'),
                 [ref['sha256'] for ref in media_cue.get('sceneReferences', ())],
             ], sort_keys=True, ensure_ascii=False)
-            checkpoint = output / 'character_choices' / (hashlib.sha256(recipe.encode()).hexdigest() + '.json')
+            # Choice manifests are shared by all renders.  The kit itself is
+            # immutable, so a matching cue can reuse the approved pose/motion
+            # without asking the model to create Xeko again for every video.
+            choice_root = output.parent.parent / 'character_choices'
+            checkpoint = choice_root / (hashlib.sha256(recipe.encode()).hexdigest() + '.json')
             entry = presenter_outfits.get(group_key) if is_host else groups[group_key].get(recipe)
             if not entry and media_cue.get('continuityReference'):
                 entry = motion_hold(media_cue, before)

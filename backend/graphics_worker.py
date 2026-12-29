@@ -11,11 +11,13 @@ import plant_kurzge as planner
 from generate_kurzge import build_preview
 from token_usage import collect_usage
 from .character_kit.progress import report_characters
+from .phase_diagnostics import PhaseDiagnostics
 
 
 def run(output, mode='complete'):
     protocol = sys.stdout
     protocol_lock=threading.RLock()
+    diagnostics = PhaseDiagnostics(output)
 
     def emit(**event):
         # Child stdout may use a Windows code page that cannot encode Vietnamese.
@@ -43,25 +45,32 @@ def run(output, mode='complete'):
                 (output / 'render.log').open('a', encoding='utf-8') as log, redirect_stdout(log):
             with report_characters(emit):
                 if mode == 'stills':
-                    build_stills(script, output, context, progress)
+                    with diagnostics.phase('images'):
+                        build_stills(script, output, context, progress)
                     emit(status='succeeded')
                     return
                 if not planner.configured():
                     raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL.')
-                fingerprint = build_preview(script, output, planner.request_text,
-                                            style_context=context, on_progress=progress, resume=True)
+                with diagnostics.phase('animation') as phase:
+                    fingerprint = build_preview(script, output, planner.request_text,
+                                                style_context=context, on_progress=progress, resume=True)
+                    phase['fingerprint'] = fingerprint
         emit(stage='checking')
         emit(status='succeeded', fingerprint=fingerprint)
     except HTTPError as error:
+        diagnostics.failure(error, phase='graphics')
         traceback.print_exc(file=sys.stderr)
         emit(status='failed', error=f'Dịch vụ AI trả HTTP {error.code}. Hãy thử lại.')
-    except (URLError, TimeoutError):
+    except (URLError, TimeoutError) as error:
+        diagnostics.failure(error, phase='graphics')
         traceback.print_exc(file=sys.stderr)
         emit(status='failed', error='Không kết nối được dịch vụ AI. Hãy kiểm tra máy chủ.')
     except (OSError, ValueError) as error:
+        diagnostics.failure(error, phase='graphics')
         traceback.print_exc(file=sys.stderr)
         emit(status='failed', error=str(error) if isinstance(error, ValueError) else 'Không đọc hoặc lưu được đồ họa.')
-    except Exception:
+    except Exception as error:
+        diagnostics.failure(error, phase='graphics')
         traceback.print_exc(file=sys.stderr)
         emit(status='failed', error='Không thể dựng đồ họa. Hãy kiểm tra worker.log và thử lại.')
 

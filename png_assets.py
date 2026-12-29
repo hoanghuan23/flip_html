@@ -613,7 +613,14 @@ def _preview_generator(output, *, correction=False):
     if correction:
         # The image provider caches by request body, so a new PNG needs a fresh scope too.
         scope = f'{scope}:{uuid4().hex}'
-    return ImageAssetGenerator(output / 'generated_images', resume=not correction, request_scope=digest(scope)[:32])
+    # Keep a project-level immutable cache as well as the render-local copy.
+    # The recipe hash still includes style, references and dimensions, so assets
+    # from another video are reused only when they are byte-for-byte equivalent.
+    shared = os.getenv('VIDEO_IMAGE_CACHE_DIR')
+    if not shared and output.parent.name == 'previews':
+        shared = output.parent.parent / 'image_cache'
+    return ImageAssetGenerator(output / 'generated_images', resume=not correction,
+                               request_scope=digest(scope)[:32], shared_cache_dir=shared)
 
 
 def generate_backdrop(generator, prompt, size, references):
@@ -964,6 +971,16 @@ class PNGAssetLibrary:
             {'version': 1, 'image_specs_version': spec_version,
              'assets': [{k: row[k] for k in ('id', 'pose', 'file', 'sha256', 'size', 'recipe')} for row in metadata]},
             ensure_ascii=False, indent=2).encode())
+        stats = generator.stats if generator else {}
+        atomic_write(self.output / 'image_diagnostics.json', json.dumps({
+            'version': 1,
+            'requests': int(stats.get('requests', 0)),
+            'generated': int(stats.get('generated', 0)),
+            'cacheHits': int(stats.get('cache_hits', 0)),
+            'assetCount': len(metadata),
+            'reviewedCount': len(reviewed),
+            'reusedCount': len(reused),
+        }, ensure_ascii=False, indent=2).encode())
         self.fingerprint = digest({'script': self.script, 'style': self.context, 'assets': self.metadata})
         atomic_write(self.output / 'png_assets.json', json.dumps(
             {'version': 1, 'assets': self.metadata}, ensure_ascii=False, indent=2).encode())

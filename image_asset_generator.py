@@ -166,16 +166,19 @@ def validate_png(data, *, transparent=False, expected_size=None):
 
 class ImageAssetGenerator:
     def __init__(self, output_dir, configuration=None, *, resume=False, usage_stage='images',
-                 request_scope=None):
+                 request_scope=None, shared_cache_dir=None):
         self.output_dir = Path(output_dir)
+        self.shared_cache_dir = Path(shared_cache_dir) if shared_cache_dir else None
         self.config = configuration if configuration is not None else image_config()
         self.resume = resume
         self.usage_stage = usage_stage
         self.request_scope = request_scope
         self._request_locks = {}
+        self.stats = {'requests': 0, 'cache_hits': 0, 'generated': 0}
 
     def generate(self, prompt, *, transparent, requested_size, reference_images=None, legacy_prompts=(),
                  reference_instructions=None):
+        self.stats['requests'] += 1
         if (len(requested_size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in requested_size)):
             raise ValueError('Kích thước ảnh phải gồm hai số nguyên trong khoảng 1..8192.')
         references = []
@@ -213,6 +216,8 @@ class ImageAssetGenerator:
         requested_size = recipe['requested_size']
         path = self.output_dir / f"{key}.png"
         candidates = [(path, recipe)]
+        if self.shared_cache_dir is not None and self.shared_cache_dir.resolve() != self.output_dir.resolve():
+            candidates.append((self.shared_cache_dir / path.name, recipe))
         for old_prompt in legacy_prompts:
             old_recipe = {**recipe, 'prompt': old_prompt + full_prompt[len(prompt):]}
             old_key = hashlib.sha256(json.dumps(old_recipe, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -224,7 +229,13 @@ class ImageAssetGenerator:
                 if (isinstance(metadata, dict) and metadata.get('recipe') == expected
                         and metadata.get('sha256') == hashlib.sha256(data).hexdigest()):
                     info = validate_png(data, transparent=transparent)
-                    return candidate, {**info, 'request_key': candidate.stem, 'resumed': True}
+                    if candidate.parent.resolve() != self.output_dir.resolve():
+                        self.output_dir.mkdir(parents=True, exist_ok=True)
+                        atomic_write(path, data)
+                        atomic_write(path.with_suffix('.json'), candidate.with_suffix('.json').read_bytes())
+                        candidate = path
+                    self.stats['cache_hits'] += 1
+                    return candidate, {**info, 'request_key': candidate.stem, 'resumed': True, 'shared': True}
             except (OSError, ValueError):
                 pass
         if self.config.get('backend') == 'codex-cli':
@@ -316,4 +327,14 @@ class ImageAssetGenerator:
                     "validation": info, 'usage': payload.get('usage'), 'metrics': payload.get('metrics'),
                     'elapsed_seconds': round(time.monotonic() - started, 3)},
                     ensure_ascii=False, indent=2) + "\n").encode('utf-8'))
+        self.stats['generated'] += 1
+        if self.shared_cache_dir is not None and self.shared_cache_dir.resolve() != self.output_dir.resolve():
+            shared = self.shared_cache_dir / path.name
+            try:
+                atomic_write(shared, data)
+                atomic_write(shared.with_suffix('.json'), path.with_suffix('.json').read_bytes())
+            except OSError:
+                # A read-only or sandboxed shared cache must never make a
+                # render fail. The render-local cache remains authoritative.
+                pass
         return path, {**info, "request_key": key, 'resumed': False}
