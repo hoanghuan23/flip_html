@@ -1,72 +1,49 @@
-import io
-import json
+"""Offline failures at the Codex image request boundary."""
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
 
-from image_asset_generator import ImageAssetGenerator, ImageServiceError
-from token_usage import collect_usage
-
-
-CONFIG = {'url': 'http://localhost/generate-image', 'model': 'fixture',
-          'key': 'private-diagnostic-key', 'quality': 'medium'}
+from backend import codex_cli
+from image_asset_generator import ImageAssetGenerator, image_config
 
 
 class ImageServiceErrorTests(unittest.TestCase):
-    def fail_request(self, directory, body, status=502):
-        error = HTTPError(CONFIG['url'], status, 'Gateway error', {}, io.BytesIO(body))
-        with patch('image_asset_generator.urlopen', side_effect=error):
-            with self.assertRaises(ImageServiceError) as caught:
-                ImageAssetGenerator(Path(directory) / 'images', CONFIG).generate(
-                    'sample', transparent=False, requested_size=[32, 32])
-        return caught.exception
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.generator = ImageAssetGenerator(self.root, resume=True)
 
-    def test_gateway_detail_and_usage_survive_the_same_error_response(self):
-        payload = {'detail': 'Codex image generation failed',
-                   'usage': {'input_tokens': 120, 'cached_input_tokens': 80, 'output_tokens': 30},
-                   'metrics': {'model_steps': 2, 'image_tool_calls': 1}}
-        with tempfile.TemporaryDirectory() as directory:
-            with collect_usage(Path(directory), 'style', lambda **event: None):
-                error = self.fail_request(directory, json.dumps(payload).encode())
-            self.assertIn('HTTP 502: Codex image generation failed', str(error))
-            self.assertEqual(error.status, 502)
-            self.assertTrue(error.transient)
-            row = json.loads((Path(directory) / 'token_usage.json').read_text())['images']
-            self.assertEqual(row['requests'], 1)
-            self.assertEqual(row['unknown_requests'], 0)
-            self.assertEqual(row['total_tokens'], 150)
-            self.assertEqual(row['image_tool_calls'], 1)
-            self.assertEqual(row['model_steps'], 2)
-            self.assertFalse((Path(directory) / 'images').exists())
+    def generate(self):
+        return self.generator.generate('sample', transparent=False, requested_size=[32, 32])
 
-    def test_details_are_redacted_normalized_and_bounded_without_a_collector(self):
-        body = json.dumps({'detail': CONFIG['key'] + '\n' + 'x' * 1000}).encode()
-        with tempfile.TemporaryDirectory() as directory:
-            error = self.fail_request(directory, body)
-        self.assertNotIn(CONFIG['key'], str(error))
-        self.assertIn('[REDACTED]', str(error))
-        self.assertNotIn('\n', str(error))
-        self.assertLess(len(str(error)), 550)
+    def test_disabled_cli_has_no_fallback(self):
+        with patch.object(codex_cli, 'enabled', return_value=False), self.assertRaisesRegex(
+                ValueError, 'Cần VIDEO_AI_BACKEND=codex-cli và đăng nhập Codex CLI.'):
+            image_config()
 
-    def test_non_json_oversized_or_non_string_details_use_the_fallback(self):
-        for body in (b'<html>proxy failure</html>', b'x' * 65537,
-                     b'{"detail":[{"msg":"invalid"}]}', b'[]', b''):
-            with self.subTest(body=body[:40]), tempfile.TemporaryDirectory() as directory:
-                error = self.fail_request(directory, body)
-                self.assertIn('kiểm tra model, API key và server', str(error))
-                self.assertNotIn('<html>', str(error))
+    def test_cli_error_is_not_a_png_repair(self):
+        with patch.object(codex_cli, 'request', side_effect=codex_cli.CodexError('login failed')) as request:
+            with self.assertRaisesRegex(codex_cli.CodexError, 'login failed'):
+                self.generate()
+            request.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [])
 
-    def test_timeout_keeps_its_explanation_and_auth_errors_are_not_transient(self):
-        with tempfile.TemporaryDirectory() as directory:
-            error = self.fail_request(directory, b'{"detail":"Upstream timed out"}', status=504)
-            self.assertIn('timeout ở phía dịch vụ', str(error))
-            self.assertIn('Upstream timed out', str(error))
-            error = self.fail_request(directory, b'{"detail":"Unauthorized"}', status=401)
-            self.assertFalse(error.transient)
-            self.assertIn('HTTP 401: Unauthorized', str(error))
+    def test_invalid_repair_is_rejected_and_never_cached(self):
+        with patch.object(codex_cli, 'request', side_effect=[b'bad', b'still bad']) as request:
+            with self.assertRaisesRegex(ValueError, 'PNG'):
+                self.generate()
+            self.assertEqual(request.call_count, 2)
+            self.assertIn('failed PNG validation', request.call_args.args[0])
+        rejected, = self.root.iterdir()
+        self.assertTrue(rejected.name.endswith('.rejected.png'))
+        self.assertEqual(rejected.read_bytes(), b'still bad')
+        self.assertEqual(self.generator.stats['generated'], 0)
 
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_cli_error_during_repair_propagates(self):
+        with patch.object(codex_cli, 'request', side_effect=[b'bad', codex_cli.CodexError('timeout')]) as request:
+            with self.assertRaisesRegex(codex_cli.CodexError, 'timeout'):
+                self.generate()
+            self.assertEqual(request.call_count, 2)
+        self.assertFalse(list(self.root.glob('*.json')))

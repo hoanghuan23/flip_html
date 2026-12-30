@@ -119,7 +119,6 @@ class PipelineTests(unittest.TestCase):
 
 class ServiceCacheTests(unittest.TestCase):
     def test_vision_bundles_overflow_without_losing_references_and_resumes(self):
-        import plant_kurzge as planner
         from .models import Review
         review = {'passed': True, 'summary': 'Fixture review.', 'issues': []}
         with tempfile.TemporaryDirectory() as temporary:
@@ -129,9 +128,7 @@ class ServiceCacheTests(unittest.TestCase):
                 path = output / f'ref_{index}.png'
                 path.write_bytes(png_bytes(Image.new('RGB', (40, 50), (index * 30, 10, 20))))
                 references.append(path)
-            with patch.object(planner, 'API_URL', 'http://fixture/generate'), \
-                    patch.object(planner, 'API_KEY', 'test'), patch.object(planner, 'MODEL', 'fixture'), \
-                    patch.object(planner, 'request_text', return_value=json.dumps(review)) as api:
+            with patch('backend.agent.text_request.request_text', return_value=json.dumps(review)) as api:
                 service = Service(output, resume=True)
                 service.vision('chat_set_review', 'Image 6 is continuity.', references, Review)
                 sent = api.call_args.kwargs['reference_images']
@@ -150,19 +147,12 @@ class ServiceCacheTests(unittest.TestCase):
                 self.assertEqual(api.call_count, 2)
 
     def test_vision_and_image_resume_hashes_and_selective_regeneration(self):
-        import plant_kurzge as planner
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             reference = output / 'source.png'
             reference.write_bytes(fixture_image('master'))
-            image_payload = json.dumps({'success': True, 'data': [{'b64_json':
-                base64.b64encode(fixture_image('head_happy')).decode()}]}).encode()
-            configuration = {'url': 'http://fixture/generate-image', 'model': 'fixture', 'key': 'test', 'quality': 'medium'}
-            with patch.object(planner, 'API_URL', 'http://fixture/generate'), \
-                    patch.object(planner, 'API_KEY', 'test'), patch.object(planner, 'MODEL', 'fixture'), \
-                    patch.object(planner, 'request_text', return_value=json.dumps(IDENTITY)) as vision, \
-                    patch('image_asset_generator.image_config', return_value=configuration), \
-                    patch('image_asset_generator.urlopen', side_effect=lambda *a, **kw: io.BytesIO(image_payload)) as images:
+            with patch('backend.agent.text_request.request_text', return_value=json.dumps(IDENTITY)) as vision, \
+                    patch('image_asset_generator.config.codex_cli.request', return_value=fixture_image('head_happy')) as images:
                 service = Service(output)
                 service.vision('identity', prompts.IDENTITY, [reference], Identity)
                 service.image('head_happy', 'isolate head', [reference], CANVAS)
@@ -178,17 +168,18 @@ class ServiceCacheTests(unittest.TestCase):
                 resumed.vision('identity', prompts.IDENTITY, [reference], Identity)
                 resumed.image('head_happy', 'isolate head', [reference], CANVAS)
                 self.assertEqual((vision.call_count, images.call_count), (2, 3))
-                body = json.loads(images.call_args.args[0].data)
-                self.assertEqual(len(body['reference_images']), 1)
+                body = images.call_args.kwargs
+                self.assertTrue(body['image'])
+                self.assertEqual(body['references'], [reference.read_bytes()])
                 self.assertTrue(body['transparent'])
 
                 # Chat edits must override the generator's default outfit lock.
                 resumed.image('chat_pose', 'Change the shirt to a white coat and add a book.', [reference], CANVAS)
-                edit_body = json.loads(images.call_args.args[0].data)
-                self.assertNotIn('default outfit', edit_body['prompt'])
-                self.assertIn('Apply explicit USER REQUEST clothing, accessory and prop changes', edit_body['prompt'])
-                self.assertIn('Apply the requested expression, including mouth, eyelids and eyebrows', edit_body['prompt'])
-                self.assertIn('the reference facial state is not a fixed identity trait', edit_body['prompt'])
+                edit_prompt = images.call_args.args[0]
+                self.assertNotIn('default outfit', edit_prompt)
+                self.assertIn('Apply explicit USER REQUEST clothing, accessory and prop changes', edit_prompt)
+                self.assertIn('Apply the requested expression, including mouth, eyelids and eyebrows', edit_prompt)
+                self.assertIn('the reference facial state is not a fixed identity trait', edit_prompt)
 
                 # Alternate views and the expression guide retain their roles
                 # inside the image API's five-attachment limit.
@@ -207,18 +198,17 @@ class ServiceCacheTests(unittest.TestCase):
                 self.assertEqual(len(vision.call_args.kwargs['reference_images']), 4)
                 self.assertIn('Reference 4: right side view', vision.call_args.args[0])
                 resumed.image('multi_head', 'isolate head', [pose, reference, *extra, head], CANVAS)
-                body = json.loads(images.call_args.args[0].data)
-                self.assertEqual(len(body['reference_images']), 5)
-                self.assertEqual(body['reference_images'][:4], ['data:image/png;base64,'
-                                 + base64.b64encode(path.read_bytes()).decode()
-                                 for path in [pose, reference, *extra[:2]]])
-                self.assertIn('Reference 3: back view', body['prompt'])
-                self.assertIn('Reference 5: right side view', body['prompt'])
-                self.assertIn('containing References 5, 6', body['prompt'])
+                body = images.call_args.kwargs
+                self.assertTrue(body['image'])
+                self.assertEqual(len(body['references']), 5)
+                self.assertEqual(body['references'][:4], [path.read_bytes() for path in [pose, reference, *extra[:2]]])
+                self.assertIn('Reference 3: back view', images.call_args.args[0])
+                self.assertIn('Reference 5: right side view', images.call_args.args[0])
+                self.assertIn('containing References 5, 6', images.call_args.args[0])
                 self.assertTrue((service.output / 'prompts/multi_head_references.png').is_file())
 
     def test_static_composite_payload_uses_source_image_and_landscape_canvas(self):
-        from character_composition import STATIC_CANVAS
+        from backend.character_kit.composition import STATIC_CANVAS
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             reference = output / 'source.png'
@@ -227,21 +217,17 @@ class ServiceCacheTests(unittest.TestCase):
             group = Image.new('RGBA', STATIC_CANVAS)
             group.paste('white', (100, 100, 1400, 900))
             raw = png_bytes(group)
-            payload = json.dumps({'success': True, 'data': [{'b64_json': base64.b64encode(raw).decode()}]}).encode()
-            configuration = {'url': 'http://fixture/generate-image', 'model': 'fixture',
-                             'key': 'test', 'quality': 'medium'}
-            with patch('image_asset_generator.image_config', return_value=configuration), \
-                    patch('image_asset_generator.urlopen', side_effect=lambda *a, **k: io.BytesIO(payload)) as api:
+            with patch('image_asset_generator.config.codex_cli.request', return_value=raw) as api:
                 prompt = prompts.composition_prompt({'static_composite': {'description': 'Nằm võng.'},
                                                        'included_assets': [{'id': 'HAMMOCK'}]})
                 service = Service(output, resume=True)
                 service.image('chat_pose', prompt, [reference], STATIC_CANVAS)
-                body = json.loads(api.call_args.args[0].data)
+                body = api.call_args.kwargs
+                self.assertTrue(body['image'])
                 self.assertEqual(body['size'], list(STATIC_CANVAS))
                 self.assertTrue(body['transparent'])
-                self.assertEqual(body['reference_images'], ['data:image/png;base64,'
-                    + base64.b64encode(reference.read_bytes()).decode()])
-                self.assertIn('ORIGINAL CHARACTER AUTHORITY', body['prompt'].split('ATTACHED REFERENCES:')[1])
+                self.assertEqual(body['references'], [reference.read_bytes()])
+                self.assertIn('ORIGINAL CHARACTER AUTHORITY', api.call_args.args[0].split('ATTACHED REFERENCES:')[1])
                 service.image('chat_pose', prompt, [reference], STATIC_CANVAS)
                 self.assertEqual(api.call_count, 1)
                 reference.write_bytes(fixture_image('suit'))

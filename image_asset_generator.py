@@ -1,8 +1,5 @@
 """Validated image assets, local resizing and exact legacy-cache reuse."""
 
-import base64
-import binascii
-from email.utils import parsedate_to_datetime
 import hashlib
 import io
 import json
@@ -11,15 +8,19 @@ import time
 import tempfile
 from threading import Lock
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
 
-from token_usage import image_generation_usage, track_request, usage_stage
+from token_usage import image_generation_usage, usage_stage
 
 from PIL import Image, ImageOps
 
-import plant_kurzge as config  # Loads the existing .env without modifying it.
+from backend import codex_cli
+
+
+class _ImageConfig:
+    codex_cli = codex_cli
+
+
+config = _ImageConfig()
 
 MAX_BYTES = 20 * 1024 * 1024
 
@@ -30,52 +31,6 @@ class ImageServiceError(ValueError):
         super().__init__(message)
         self.status, self.transient = status, transient
         self.retry_after = retry_after
-
-
-def _retry_after(headers):
-    value = (headers or {}).get('Retry-After', '').strip()
-    if not value:
-        return 0
-    try:
-        if value.isdecimal():
-            return float(int(value))
-        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
-    except (TypeError, ValueError, OverflowError, OSError):
-        return 0
-
-
-def image_http_error(error, key, observe, *, references=False):
-    """Read a bounded JSON error once, preserving usage and safe diagnostics."""
-    payload = None
-    try:
-        raw = error.read(65537)
-        if len(raw) <= 65536:
-            payload = json.loads(raw)
-    except (OSError, ValueError):
-        pass
-    finally:
-        error.close()
-    observe(payload)
-    detail = payload.get('detail') if isinstance(payload, dict) else None
-    if isinstance(detail, str):
-        for secret in (key, config.API_KEY, os.getenv('IMAGE_API_KEY')):
-            if secret:
-                detail = detail.replace(secret, '[REDACTED]')
-        detail = ' '.join(detail.split())[:500]
-    else:
-        detail = ''
-    message = f'/generate-image trả HTTP {error.code}'
-    if error.code == 422 and references:
-        message += ('; server từ chối reference_images. Server cần hỗ trợ tối đa 5 PNG '
-                    'tham chiếu; kiểm tra cấu hình server.')
-    elif error.code == 504:
-        message += ' (timeout ở phía dịch vụ). Cần tăng hoặc bỏ giới hạn thời gian của dịch vụ này.'
-    elif not detail:
-        message += '; kiểm tra model, API key và server.'
-    if detail:
-        message += ': ' + detail
-    return ImageServiceError(message, status=error.code, retry_after=_retry_after(error.headers),
-                             transient=error.code in (429, 500, 502, 503))
 
 
 def atomic_write(path, data):
@@ -117,21 +72,9 @@ def normalize_png(data, size, *, transparent):
 
 
 def image_config():
-    if config.codex_cli.enabled():
-        return {'url': 'codex-cli', **config.codex_cli.identity(), 'quality': os.getenv('IMAGE_QUALITY', 'medium')}
-    base = (os.getenv("IMAGE_API_BASE_URL") or os.getenv('CODEX_IMAGE_API_URL', '')).strip()
-    if not base:
-        parts = urlsplit(config.API_URL or "")
-        base = urlunsplit(parts._replace(path="/generate-image", query="", fragment=""))
-    parts = urlsplit(base)
-    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.path.rstrip("/") != "/generate-image":
-        raise ValueError("IMAGE_API_BASE_URL phải là URL đầy đủ của /generate-image.")
-    model = os.getenv("IMAGE_MODEL") or config.MODEL
-    if not model:
-        raise ValueError("Thiếu IMAGE_MODEL hoặc CODEX_MODEL.")
-    return {"url": base, "model": model,
-            "key": os.getenv("IMAGE_API_KEY") or config.API_KEY,
-            "quality": os.getenv("IMAGE_QUALITY", "medium")}
+    if not config.codex_cli.enabled():
+        raise ValueError('Cần VIDEO_AI_BACKEND=codex-cli và đăng nhập Codex CLI.')
+    return {'url': 'codex-cli', **config.codex_cli.identity(), 'quality': os.getenv('IMAGE_QUALITY', 'medium')}
 
 
 def validate_png(data, *, transparent=False, expected_size=None):
@@ -238,74 +181,25 @@ class ImageAssetGenerator:
                     return candidate, {**info, 'request_key': candidate.stem, 'resumed': True, 'shared': True}
             except (OSError, ValueError):
                 pass
-        if self.config.get('backend') == 'codex-cli':
-            from token_usage import request_details, request_metadata
-            with usage_stage(self.usage_stage), request_details(
-                    unit_id='image:' + key, asset_id=request_metadata().get('asset_id', key), asset_key=key):
-                started = time.monotonic()
-                try:
-                    with image_generation_usage():
-                        data = config.codex_cli.request(full_prompt, references=references, image=True,
-                                                        transparent=transparent, size=requested_size)
-                        return self.save_image(path, data, recipe, {}, key, started)
-                except config.codex_cli.CodexError:
-                    raise
-                except ValueError as error:
-                    from token_usage import retry_usage
-                    repair = full_prompt + ('\nThe previous output failed PNG validation: ' + str(error)
-                                             + '\nRepair this output and inspect it before completing the request.')
-                    with retry_usage(), image_generation_usage():
-                        data = config.codex_cli.request(repair, references=references, image=True,
-                                                        transparent=transparent, size=requested_size)
-                        return self.save_image(path, data, recipe, {}, key, started)
-        if not self.config.get("key"):
-            raise ValueError("Thiếu IMAGE_API_KEY hoặc CODEX_API_TOKEN.")
-        # Local recipes already live inside one job. The server keys its shared
-        # cache on the request body and only accepts the existing API fields.
-        if self.request_scope:
-            full_prompt += f"\nInternal render ID (never draw it): {self.request_scope}"
-        body = {"prompt": full_prompt, "model": self.config["model"],
-                "size": list(requested_size), "quality": self.config['quality'], "transparent": transparent}
-        if references:
-            body['reference_images'] = ['data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-                                        for data in references]
-        request = Request(self.config["url"], method="POST",
-                          data=json.dumps(body).encode(),
-                          headers={"Content-Type": "application/json", "x-api-key": self.config["key"]})
-        with usage_stage(self.usage_stage), image_generation_usage():
+        from token_usage import request_details, request_metadata
+        with usage_stage(self.usage_stage), request_details(
+                unit_id='image:' + key, asset_id=request_metadata().get('asset_id', key), asset_key=key):
+            started = time.monotonic()
             try:
-                started = time.monotonic()
-                with track_request(operation='image', requested_model=self.config['model'],
-                                   endpoint_id='image:' + hashlib.sha256(self.config['url'].encode()).hexdigest()[:16]) as observe:
-                    try:
-                        with urlopen(request, timeout=None) as response:
-                            # Base64 adds ~1/3 overhead. Bound the JSON response too.
-                            raw = response.read(MAX_BYTES * 2 + 1)
-                    except HTTPError as error:
-                        raise image_http_error(error, self.config['key'], observe,
-                                               references=bool(references)) from error
-                    if len(raw) > MAX_BYTES * 2:
-                        raise ValueError("Response ảnh vượt giới hạn.")
-                    payload = json.loads(raw)
-                    observe(payload)
-                    try:
-                        if not isinstance(payload, dict):
-                            raise ValueError("/generate-image phải trả một JSON object.")
-                        if payload.get("success") is False:
-                            raise ValueError("/generate-image báo sinh ảnh thất bại.")
-                        data = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
-                    except (KeyError, IndexError, TypeError, binascii.Error) as error:
-                        raise ValueError("/generate-image cần trả data[0].b64_json chứa PNG base64.") from error
-                    self.output_dir.mkdir(parents=True, exist_ok=True)
-                    try:
-                        info = validate_png(data, transparent=transparent)
-                    except ValueError:
-                        # Keep the rejected response for diagnosis.
-                        (self.output_dir / f"{key}.rejected.png").write_bytes(data)
-                        raise
-            except (URLError, TimeoutError) as error:
-                raise ImageServiceError(f"Không kết nối được /generate-image: {error}. Chưa thể kiểm tra sinh ảnh thực tế.", transient=True) from error
-            return self.save_image(path, data, recipe, payload, key, started)
+                with image_generation_usage():
+                    data = config.codex_cli.request(full_prompt, references=references, image=True,
+                                                    transparent=transparent, size=requested_size)
+                    return self.save_image(path, data, recipe, {}, key, started)
+            except config.codex_cli.CodexError:
+                raise
+            except ValueError as error:
+                from token_usage import retry_usage
+                repair = full_prompt + ('\nThe previous output failed PNG validation: ' + str(error)
+                                         + '\nRepair this output and inspect it before completing the request.')
+                with retry_usage(), image_generation_usage():
+                    data = config.codex_cli.request(repair, references=references, image=True,
+                                                    transparent=transparent, size=requested_size)
+                    return self.save_image(path, data, recipe, {}, key, started)
 
     def save_image(self, path, original, recipe, payload, key, started):
         size = recipe['requested_size']

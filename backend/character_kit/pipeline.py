@@ -8,11 +8,8 @@ import hashlib
 import io
 import json
 import math
-import os
 from pathlib import Path
 import re
-from urllib.error import HTTPError
-from urllib.parse import urlsplit, urlunsplit
 
 from PIL import Image, ImageDraw, ImageOps
 from token_usage import step_usage
@@ -155,13 +152,12 @@ def workspace(output, spec, resume):
 
 
 class Service:
-    """Adapter for the project's existing /generate and /generate-image services."""
+    """Codex CLI adapter for character vision and image generation."""
     def __init__(self, output, resume=False, regenerate=()):
-        import plant_kurzge as planner
         from image_asset_generator import ImageAssetGenerator
-        if not planner.configured():
-            raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL trong .env.')
-        self.planner = planner
+        from .. import codex_cli
+        if not codex_cli.enabled():
+            raise ValueError('Cần VIDEO_AI_BACKEND=codex-cli và đăng nhập Codex CLI.')
         self.output = work_dir(output)
         self.resume = resume
         self.regenerate = set(regenerate)
@@ -174,26 +170,15 @@ class Service:
         prompt = reference_view_prompt(prompt, references)
         prompt, references = fit_reference_attachments(
             prompt, references, self.output / 'prompts' / (label + '_references.png'))
-        options = {}
+        from .. import codex_cli
+        from ..agent.text_request import extract_json, request_text
         review = label in ('chat_review', 'chat_set_review')
-        local = self.planner.codex_cli.enabled()
-        if review and not local:
-            endpoint = urlsplit(self.planner.API_URL)
-            options['api_url'] = urlunsplit(endpoint._replace(
-                path=endpoint.path.rstrip('/').rsplit('/', 1)[0] + '/review-image', fragment=''))
-            options['reasoning_effort'] = os.getenv('CHARACTER_REVIEW_EFFORT', 'high').strip()
-            if options['reasoning_effort'] not in ('low', 'medium', 'high'):
-                raise ValueError('CHARACTER_REVIEW_EFFORT phải là low, medium hoặc high.')
-        else:
-            prompt += '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        prompt += '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
         reference_data = [path.read_bytes() for path in references]
+        # Same recipe shape as before so existing vision caches stay valid.
         recipe = {'version': prompts.VERSION, 'prompt': prompt,
-                  'model': self.planner.MODEL, 'endpoint': options.get('api_url', self.planner.API_URL),
                   'references': [sha(data) for data in reference_data]}
-        if local:
-            recipe.update(self.planner.codex_cli.identity(), endpoint='codex-cli')
-        if review and not local:
-            recipe.update(effort=options['reasoning_effort'], schema=schema.model_json_schema())
+        recipe.update(codex_cli.identity(), endpoint='codex-cli')
         key = sha(json.dumps(recipe, sort_keys=True).encode())
         cached = self.output / 'cache/vision' / (key + '.json')
         if label == 'chat_plan' and self.plan_cache is not None:
@@ -210,14 +195,9 @@ class Service:
         with step_usage(label, character_stage='character_review' if review else 'character_plan'), request_details(
                 work_kind='character_review' if review else ('pose_plan' if label == 'chat_plan' else label),
                 asset_id=request_metadata().get('asset_id', str(self.output))):
-            try:
-                response = self.planner.request_text(prompt, reference_images=attachments, **options)
-            except HTTPError as error:
-                if review and error.code == 404:
-                    raise ValueError('Gateway AI cần endpoint /review-image để kiểm duyệt ảnh nhân vật.') from error
-                raise
+            response = request_text(prompt, reference_images=attachments)
         write_bytes(self.output / 'responses' / (label + '.txt'), response.encode())
-        result = schema.model_validate(self.planner.extract_json(response)).model_dump()
+        result = schema.model_validate(extract_json(response)).model_dump()
         write_json(cached, {'recipe': recipe, 'result': result})
         return result
 
