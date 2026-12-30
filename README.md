@@ -71,7 +71,7 @@ và chất lượng, còn Agent tự quyết định phase, renderer và cách t
 đảm nhiệm VieNeu-TTS, đo duration audio, FFmpeg, renderer và API Studio ở backend `8001`.
 Chế độ này dùng phiên đăng nhập local, hỗ trợ `low`, `medium`, `high` và không cần key cổng
 `8000`. Khi để trống model hoặc effort, CLI lấy mặc định từ tài khoản và cấu hình Codex.
-Khi chạy bộ kiểm thử dùng gateway HTTP giả lập, đặt `VIDEO_AI_BACKEND=http` trong môi trường lệnh kiểm thử.
+Codex CLI là backend AI duy nhất; chế độ gateway HTTP (`VIDEO_AI_BACKEND=http`) đã bị bỏ.
 Timeout mặc định của Agent là 1800 giây. `CODEX_TOKEN_BUDGET=0` nghĩa là không giới hạn.
 
 Tác vụ **nghiên cứu nguồn** của Codex có hai công cụ host riêng: `research_search`
@@ -82,94 +82,17 @@ Chỉ URL đã đọc thành công mới được trả với `sources_reported`
 Mỗi lượt nghiên cứu giới hạn 24 lần gọi công cụ và 180 giây. URL nội bộ, URL kèm thông
 tin đăng nhập và tài nguyên vượt 3 MiB bị từ chối; PDF cần bản HTML hoặc nguồn tương
 đương đọc được. Bước ảnh, review, lookup và animation không nhận công cụ web này.
-Backend HTTP giữ hợp đồng dịch vụ hiện có; khả năng tra cứu của backend đó do provider
-HTTP cung cấp. Yêu cầu chỉ dùng nội dung đã cung cấp vẫn bỏ qua nghiên cứu ngoài.
+Yêu cầu chỉ dùng nội dung đã cung cấp vẫn bỏ qua nghiên cứu ngoài.
 
-Luồng kịch bản mới mặc định bật (`CODEX_SCRIPT_AGENT=1`) và kiểm tra schema CLI cục bộ
-trước khi chạy. CLI phải hỗ trợ `dynamicTools`; nếu chưa hỗ trợ,
-hệ thống báo lỗi rõ ràng. Có thể đặt `CODEX_SCRIPT_AGENT=0` để chủ động dùng luồng cũ.
-`SCRIPT_DETAILED_SINGLE_CALL` tiếp tục điều khiển nhánh gộp của planner cũ; luồng agent
-mới gộp phân tích và tạo bản nháp trong cùng tác vụ.
-`CODEX_SCRIPT_MAX_TOOL_CALLS` mặc định là 80 và `CODEX_SCRIPT_MAX_VALIDATIONS` mặc định
-là 4 khi cho phép sửa lỗi. Giới hạn thời gian dùng `CODEX_CLI_TIMEOUT_SECONDS`, mặc định 1800 giây.
-Đổi cấu hình cần khởi động lại backend.
+Sửa video sau khi tạo: chat bằng lời ở khung **Chat với AI** (sửa kịch bản hoặc sửa HTML
+phase). Mỗi lần sửa tiếp tục cùng Codex thread của video, tạo snapshot mới và không tự xuất
+MP4; bấm **Xuất MP4 mới** khi đã ưng.
 
-Mỗi job lưu `script_agent_candidate.json`, `script_agent_report.json` và
-`script_agent_events.jsonl` để xem candidate, lỗi Python, phiên bản và hoạt động công cụ.
-Khi lệch thời lượng yêu cầu, report có `timing` với thời gian lời nói, đọc chữ và
-mốc hình ảnh của từng cảnh để sửa đúng phần đang giữ cảnh dài. Python giữ `duration`
-hiện có; rút lời thoại cần điều chỉnh cả `duration` và các mốc hình ảnh liên quan.
-Thông báo hết lượt kiểm tra kèm lỗi và phiên bản đã kiểm tra gần nhất.
-Log sự kiện chỉ ghi metadata/kích thước/fingerprint, không ghi suy luận nội bộ hoặc
-thông tin đăng nhập. Usage phân biệt tác vụ với số vòng kiểm tra/sửa; bước model chưa
-đo được vẫn để thiếu dữ liệu, không suy ra từ số thông báo token.
-
-### Dịch vụ AI HTTP
-
-Dùng `VIDEO_AI_BACKEND=http` cho dịch vụ AI HTTP hiện có và triển khai Docker:
+### Lưu trữ PostgreSQL (tùy chọn)
 
 ```dotenv
-CODEX_API_URL=http://127.0.0.1:8000/generate
-CODEX_API_TOKEN=your-api-key
-CODEX_MODEL=your-text-model
-
-# Tùy chọn, mặc định suy ra từ CODEX_API_URL
-IMAGE_API_BASE_URL=http://127.0.0.1:8000/generate-image
-IMAGE_API_KEY=your-api-key
-IMAGE_MODEL=your-image-model
 VIENEU_VOICE=Hải Đăng
-
-# Dùng PostgreSQL thay cho lưu trữ file
 AGENT_DATABASE_URL=postgresql://user:password@host:5432/agent_gen_video_animation
-```
-
-`VIDEO_STORAGE_DIR` đổi thư mục lưu media. Cấu hình PostgreSQL và migration xem
-[docs/DATABASE.md](docs/DATABASE.md). Cách chạy bằng Docker Compose xem
-[docs/DOCKER.md](docs/DOCKER.md).
-
-## Sử dụng Studio
-
-1. Nhập văn bản hoặc tải `.txt`/`.md`/`.markdown`/`.docx`.
-2. Chọn nhóm chủ đề và style ở mục 2.
-3. Tải ảnh tham chiếu nếu cần rồi bấm **Tạo**.
-4. Xem preview, chỉnh kịch bản hoặc animation nếu cần.
-5. Bấm **Xuất video** để tạo MP4 và tải xuống.
-
-Có thể nhập **tài liệu nguồn + yêu cầu chuyển thể**, ví dụ bài báo, báo cáo hoặc
-tài liệu hướng dẫn, rồi thêm: `Từ nội dung trên viết kịch bản đối thoại giữa hai
-nhân vật, 60 giây, chỉ dùng thông tin trong bài`. Hệ thống dùng tài liệu làm nguồn
-dữ kiện và viết lại theo nhân vật, vai trò, hình thức và thời lượng được yêu cầu;
-các trích dẫn trong bài không mặc định là lời đọc phải giữ nguyên. Có thể dùng
-nhãn `Nội dung bài báo:` / `Tài liệu nguồn:` và `Yêu cầu:` để phân tách rõ, hoặc
-đặt yêu cầu trước tài liệu nguồn. Khi chỉ định chỉ dùng nguồn đã cung cấp, bước
-nghiên cứu ngoài sẽ được bỏ qua, kể cả khi bài có URL. Thời lượng video trong
-yêu cầu chuyển thể được kiểm tra **sau chuẩn hóa**, với sai số 5% hoặc 2 giây
-(lấy mức lớn hơn); đây vẫn là ước tính trước khi đo audio TTS.
-Chỉ dẫn thời lượng rõ ở dòng đầu như `Tạo video dài khoảng 60 giây` cũng được kiểm tra,
-kể cả brief không kèm một khối tài liệu nguồn riêng.
-
-Style **Animated Map Infographics - 2D** dùng bố cục editorial kế thừa bản Hà Nội:
-bảng tin navy bên trái, bản đồ sáng bên phải. Planner khai báo `map.layout="editorial"`,
-`map.header` và `map_card` từng cảnh; thành phần Motion Canvas `MapStory` dựng bố cục
-chung và dùng đúng dữ liệu bản đồ đã chuẩn bị.
-
-Với tuyến phát triển theo thời gian, `map.routes` lưu từng đoạn với `feature_id`,
-`route_id`, `year`, `status`, `color`, `waypoints`, `source`, `path_quote` và `stage_quote`.
-Các trích dẫn phải có trong input hoặc nguồn nghiên cứu; năm và thứ tự địa danh được
-kiểm tra trước khi định vị. Python tìm địa danh qua Nominatim, cache vị trí, rồi tạo
-GeoJSON sơ đồ nối các địa danh. Đây là sơ đồ minh họa, không phải hình học hướng tuyến
-chính xác; không yêu cầu dữ liệu nhà ga. Mỗi phase có `map_stage`: tuyến cũ giữ nguyên,
-đoạn mới reveal, tuyến tương lai chưa hiện. Các đoạn cùng tuyến giữ mã/màu nhất quán.
-`city` bao trọn mạng; `center` bao trọn các đoạn đến giai đoạn hiện tại. Xe có thể chạy
-theo `routePoint` bên trong `MapStory`, dùng chung phép chiếu và camera với bản đồ.
-
-Dữ liệu chuẩn bị ở `maps/<dataset>.routes.json` và `maps/route-locations.json` cạnh
-script job, được chuyển sang bước render để không tra cứu lại. Không tìm được địa danh
-hoặc thiếu bằng chứng thì trả lỗi sửa có mục tiêu, không tự đặt tọa độ hay mốc năm.
-Render không truy cập mạng. Kiểm thử bố cục/timeline bằng fixture, không gọi AI:
-
-```bash
-VIDEO_AI_BACKEND=http AGENT_DATABASE_URL='' python3 -m scripts.preview_map_timeline --output /tmp/map-review
 ```
 
 Style được đăng ký trong [`config/style_config.json`](config/style_config.json).
@@ -195,6 +118,9 @@ API đầy đủ có tại `/docs` và `/openapi.json` khi backend đang chạy.
 | `POST /api/videos` | Chạy pipeline tạo video, trả HTTP 202 |
 | `GET /api/projects/{project_id}/state` | Lấy trạng thái và kết quả dự án |
 | `POST /api/videos/{video_id}/cancel` | Hủy tác vụ đang chạy |
+| `POST /api/projects/{project_id}/script-edits` | Chat sửa kịch bản (cùng Codex thread) |
+| `POST /api/projects/{project_id}/phase-edits` | Chat sửa HTML phase |
+| `POST /api/projects/{project_id}/exports` | Xuất MP4 mới từ snapshot mới nhất |
 | `POST /api/exports` | Xuất lại MP4 từ preview đã hoàn tất |
 | `GET /api/exports/{job_id}/file` | Phát hoặc tải MP4 |
 
@@ -207,29 +133,12 @@ URL media trả về có dạng `/api/...`. Giao diện chạy ở domain khác 
 
 ## CLI hữu ích
 
-Tạo audio thuyết minh từ kịch bản đã lưu:
-
-```bash
-python3 generate_audio.py \
-  --input storage/scripts/TEN_DU_AN--ID/kich_ban.json \
-  --output storage/narration/ID
-```
-
 Render một preview HTML thành MP4:
 
 ```bash
 python3 render_hyperframes.py \
   --input storage/previews/TEN_DU_AN \
   --output videos/TEN_DU_AN.mp4
-```
-
-Tạo preview trực tiếp từ kịch bản:
-
-```bash
-python3 generate_kurzge.py \
-  --script storage/kich_ban.json \
-  --output storage/previews/demo \
-  --style character-cartoon
 ```
 
 ## Kiểm thử
