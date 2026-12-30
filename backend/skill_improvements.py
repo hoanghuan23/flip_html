@@ -6,6 +6,7 @@ transactional publication and the durable receipt used after a lost response.
 from contextlib import nullcontext
 import hashlib
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -18,11 +19,12 @@ from . import models
 from .jobs import JobManager, ROOT, now
 from .output_paths import resolve_output
 from .edit_common import ID, EditConflict, checked_id, read_json, write_json
-from .scripts import ACTIVE, ScriptJobManager
+from .job_store import ACTIVE, JobStore
 from .state import job_state, preview_record, PgState
 from .users import worker_env
 from .style_studio import catalog_lock
 
+EVIDENCE_HTML_LIMIT = 6000  # characters of each phase HTML sent to the AI
 PRESET_FIELDS = frozenset(('visual', 'palette', 'composition', 'animation', 'background', 'prompt', 'description',
                            'input_rules', 'planning_rules', 'assets_rules', 'review_rules', 'data_rules'))
 
@@ -44,6 +46,11 @@ class ImprovementRevision(BaseModel):
 class ImprovementMessage(ImprovementRevision):
     analysisId: str | None = Field(default=None, pattern=ID)
     text: str = Field(min_length=1, max_length=4000)
+
+
+class ImprovementApply(BaseModel):
+    itemIds: list[str] = Field(default_factory=list, max_length=100)
+    requestId: str | None = Field(default=None, pattern=ID)
 
 
 class StrictModel(BaseModel):
@@ -138,141 +145,121 @@ def style_documents(style_id):
                 'documents': documents, 'name': entry['name']}
 
 
+def edit_chain(storage, project_id, snapshot_id):
+    """Resolve the chat-edit chain that contains ``snapshot_id``.
+
+    Each succeeded project op links ``baseSnapshotId`` to the ``snapshotId`` it produced, so
+    following those links backwards gives the original video and forwards gives the latest one.
+    """
+    ops = [row for row in job_state(storage, 'project_ops').list() if row.get('projectId') == project_id]
+    done = sorted((row for row in ops if row.get('status') == 'succeeded'
+                   and row.get('snapshotId') and row.get('baseSnapshotId')),
+                  key=lambda row: (row.get('updatedAt', ''), row.get('createdAt', ''), row['id']))
+    parent = {row['snapshotId']: row['baseSnapshotId'] for row in done}
+
+    def root_of(value):
+        seen = set()
+        while value in parent and value not in seen:
+            seen.add(value)
+            value = parent[value]
+        return value
+
+    root = root_of(snapshot_id)
+    chain = [row for row in done if root_of(row['snapshotId']) == root]
+    latest = chain[-1]['snapshotId'] if chain else snapshot_id
+    active = any(row.get('status') in ACTIVE for row in ops)
+    return {'id': root, 'rootSnapshotId': root, 'revision': len(chain),
+            'status': 'running' if active else 'succeeded', 'operations': chain}, latest
+
+
 def snapshot_context(storage, project_id, snapshot_id, *, allow_busy=False):
-    _, snapshot = preview_record(storage, checked_id(snapshot_id))
+    """Return the latest snapshot of the edit chain and the chain summary."""
+    edit, latest = edit_chain(storage, project_id, checked_id(snapshot_id))
+    _, snapshot = preview_record(storage, checked_id(latest))
     if snapshot.get('projectId') != project_id:
         raise EditConflict('Preview không thuộc dự án hiện tại.')
-    from render_engines import COMPILED_RENDERERS
-    if (not any(r['id'] == snapshot.get('styleId') for r in models.load_style_config()['styles'])
-            or snapshot.get('renderer') not in COMPILED_RENDERERS):
-        raise ValueError('Cần phong cách đã đăng ký và HTML animation dùng renderer được hỗ trợ.')
     if snapshot.get('complete') is False or not snapshot.get('phases'):
         raise EditConflict('Cần bản HTML animation hoàn chỉnh.')
-    for kind in ('graphics', 'videos', 'animation_edits'):
-        for job in job_state(storage, kind).list():
-            if job.get('projectId') == project_id and job.get('status') in ACTIVE and not (
-                    kind == 'animation_edits' and allow_busy):
-                raise EditConflict('Chờ quá trình tạo video hoàn tất.')
-    full = [job for job in job_state(storage, 'animation_edits').list()
-            if job.get('projectId') == project_id and job['status'] == 'succeeded'
-            and job.get('resultSnapshotId')]
-    by_parent = {job['baseSnapshotId']: job for job in sorted(full, key=lambda row: row['updatedAt'])}
-    visited = {snapshot['id']}
-    while child := by_parent.get(snapshot['id']):
-        child_id = checked_id(child['resultSnapshotId'])
-        if child_id in visited:
-            raise EditConflict('Chuỗi chỉnh sửa animation không hợp lệ.')
-        _, current = preview_record(storage, child_id)
-        if (current.get('projectId') != project_id or current.get('styleId') != snapshot['styleId']
-                or current.get('renderer') != snapshot.get('renderer') or current.get('complete') is False
-                or not current.get('phases')):
-            raise EditConflict('Phiên sửa không khớp preview.')
-        visited.add(child_id)
-        snapshot = current
-    if snapshot.get('animationEditId'):
-        return snapshot, None
-    edit = None
-    for row in job_state(storage, 'phase_edits').list():
-        if row.get('projectId') == project_id and snapshot_id in row.get('snapshotIds', []):
-            edit = row
-            break
-    if edit:
-        if edit['status'] in ACTIVE and not allow_busy:
-            raise EditConflict('Chờ chỉnh sửa phase hoàn tất.')
-        current = edit['snapshot']
-        if (current.get('projectId') != project_id or current.get('styleId') != snapshot['styleId']
-                or not current.get('renderer', '').startswith('motion-canvas-')
-                or current.get('complete') is False or not current.get('phases')):
-            raise EditConflict('Phiên sửa không khớp preview.')
-        snapshot = current
+    if not allow_busy:
+        for kind in ('graphics', 'videos', 'project_ops'):
+            for job in job_state(storage, kind).list():
+                if job.get('projectId') == project_id and job.get('status') in ACTIVE:
+                    raise EditConflict('Chờ quá trình tạo hoặc sửa video hoàn tất.')
     return snapshot, edit
 
 
-def source_state(output, phase, index):
-    """Append-only manifests are not evidence that an asset is still on stage."""
-    source = (output / f'phase_{index}.tsx').read_text(encoding='utf-8')
-    manifest = read_json(output / 'png_assets.json').get('assets', []) if (output / 'png_assets.json').exists() else []
-    rows = []
-    for asset in manifest:
-        asset_id = asset.get('id', '')
-        if asset_id and re.search(r'[\'"]' + re.escape(asset_id) + r'[\'"]', source):
-            rows.append({k: asset[k] for k in ('id', 'sha256', 'file', 'role') if k in asset})
-    return {'phase': phase, 'source': source, 'referencedAssets': rows}
+def _snapshot_data(storage, snapshot_id):
+    root = resolve_output(storage / 'previews', checked_id(snapshot_id))
+    path = root / 'snapshot.json'
+    if not path.exists():
+        path = root / 'preview.json'
+    return root, read_json(path)
+
+
+def _phase_html(root, phase):
+    """Readable evidence for a phase: its saved source, else the published HTML."""
+    source = str(phase.get('source') or '')
+    if source and not source.startswith(('/', '\\')) and '..' not in Path(source).parts:
+        candidate = root / source
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8', errors='replace')[:EVIDENCE_HTML_LIMIT]
+    url = str(phase.get('url') or '')
+    name = url.rsplit('/', 1)[-1] or f"phase_{phase.get('id')}.html"
+    candidate = root / name
+    if not candidate.is_file():
+        candidate = root / f"phase_{phase.get('id')}.html"
+    return candidate.read_text(encoding='utf-8')[:EVIDENCE_HTML_LIMIT] if candidate.is_file() else ''
+
 
 
 def gather_evidence(storage, session):
-    snapshot, edit = snapshot_context(storage, session['projectId'], session['snapshotId'])
-    root_id = edit['rootSnapshotId'] if edit else snapshot.get('rootSnapshotId', snapshot['id'])
-    evidence = {'snapshotId': snapshot['id'], 'editRevision': edit['revision'] if edit else None,
-                'rootSnapshotId': root_id, 'phases': [], 'warnings': [], 'originalStyle': None}
-    full_edit = snapshot.get('animationEditId')
-    if not full_edit and (not edit or not any(t.get('messages') for t in edit['threads'].values())):
-        evidence['notice'] = 'Video hiện tại chưa có lịch sử chỉnh sửa HTML Animation. Chưa phát hiện thay đổi nào để cải tiến Skill.'
+    """Compare each edited phase as first seen against its latest state in the edit chain.
+
+    Comparing against the final state means an edit that was later undone yields no finding.
+    """
+    snapshot, edit = snapshot_context(storage, session['projectId'], session['snapshotId'], allow_busy=True)
+    evidence = {'snapshotId': snapshot['id'], 'editRevision': edit['revision'],
+                'rootSnapshotId': edit['rootSnapshotId'], 'phases': [], 'warnings': [],
+                'originalStyle': None}
+    if not edit['operations']:
+        evidence['notice'] = 'Video hiện tại chưa có lịch sử chỉnh sửa. Chưa phát hiện thay đổi nào để cải tiến phong cách.'
         return evidence
-    original = resolve_output(storage / 'previews', checked_id(root_id))
-    current = resolve_output(storage / 'previews', snapshot['id'])
     try:
-        original_script = read_json(original / 'kich_ban.json')
-        current_script = read_json(current / 'kich_ban.json')
-        evidence['originalStyle'] = read_json(original / 'render_config.json')
+        root_dir, _ = _snapshot_data(storage, edit['rootSnapshotId'])
+        evidence['originalStyle'] = read_json(root_dir / 'render_config.json')
     except (OSError, ValueError):
-        evidence['notice'] = 'Không đủ dữ liệu snapshot gốc và hiện tại để xác minh thay đổi. Chưa thể cải tiến Skill.'
-        return evidence
-    originals = {str(p['id']): (i, p) for i, p in enumerate(original_script['phases'], 1)}
-    operations = []
-    if full_edit:
-        by_snapshot = {row.get('resultSnapshotId'): row for row in job_state(storage, 'animation_edits').list()
-                       if row.get('projectId') == session['projectId'] and row['status'] == 'succeeded'
-                       and row.get('resultSnapshotId')}
-        current_id, visited = snapshot['id'], set()
-        while current_id != root_id:
-            operation = by_snapshot.get(current_id)
-            if not operation or current_id in visited or operation['id'] != current_id:
-                raise EditConflict('Không xác minh được lịch sử chỉnh sửa toàn video.')
-            visited.add(current_id)
-            row = {key: operation[key] for key in ('id', 'instruction', 'baseSnapshotId', 'resultSnapshotId', 'message')
-                   if key in operation}
-            plan_path = storage / 'animation_edits' / checked_id(operation['id']) / 'plan.json'
-            if plan_path.is_file():
-                row['plan'] = read_json(plan_path)
-            operations.append(row)
-            current_id = operation['baseSnapshotId']
-        operations.reverse()
-    legacy_operations = ((storage / 'phase_edits' / edit['id'] / 'operations').glob('*') if edit else ())
-    for path in legacy_operations:
-        row = {'id': path.name, 'status': 'unknown'}
-        if (path / 'operation.json').exists():
-            row.update(read_json(path / 'operation.json'))
-        # A worker result is only accepted if its snapshot is in the session chain.
-        if (path / 'result.json').exists():
-            result = read_json(path / 'result.json')
-            accepted = result.get('snapshot', {}).get('id') in edit['snapshotIds']
-            row.update(message=result.get('message'), resultSnapshotId=result.get('snapshot', {}).get('id'),
-                       acceptedSnapshot=accepted)
-        if (path / 'plan.json').exists():
-            row['plan'] = read_json(path / 'plan.json')
-        if row.get('resultSnapshotId') in edit['snapshotIds']:
-            row['acceptedSnapshotIndex'] = edit['snapshotIds'].index(row['resultSnapshotId'])
-        operations.append(row)
-    if edit:
-        operations.sort(key=lambda row: (row.get('sequence', row.get('acceptedSnapshotIndex', 0)), row['id']))
-    for i, phase in enumerate(current_script['phases'], 1):
-        phase_id = str(phase['id'])
-        try:
-            old_i, old_phase = originals[phase_id]
-            before = source_state(original, old_phase, old_i)
-            after = source_state(current, phase, i)
-        except (OSError, ValueError, KeyError) as error:
-            evidence['warnings'].append(f'Phase {phase_id}: thiếu source để đối chiếu ({type(error).__name__}).')
+        evidence['originalStyle'] = {}
+    touched = {}
+    for row in edit['operations']:
+        for phase_id in (str(x) for x in row.get('phaseIds') or ()):
+            entry = touched.setdefault(phase_id, {'base': row['baseSnapshotId'], 'operations': []})
+            entry['operations'].append(row)
+    after_root, after = _snapshot_data(storage, snapshot['id'])
+    after_by_id = {str(p.get('id')): p for p in after.get('phases', [])}
+    for phase_id, entry in touched.items():
+        if phase_id not in after_by_id:
             continue
-        if before == after:
+        before_root, before = _snapshot_data(storage, entry['base'])
+        before_phase = next((p for p in before.get('phases', []) if str(p.get('id')) == phase_id), None)
+        old_html = _phase_html(before_root, before_phase) if before_phase else ''
+        new_html = _phase_html(after_root, after_by_id[phase_id])
+        if not old_html or not new_html:
+            evidence['warnings'].append(f'Không đủ dữ liệu HTML để so sánh phase {phase_id}.')
             continue
-        evidence['phases'].append({'phaseId': phase_id, 'before': before, 'after': after,
-            'conversation': edit['threads'].get(phase_id, {}).get('messages', []) if edit else [],
-            'operations': [row for row in operations if row.get('phaseId') in (None, phase_id)]})
-    if not evidence['phases']:
-        evidence['notice'] = ('Không đủ source để xác minh thay đổi.' if evidence['warnings'] else
-                              'Chưa phát hiện thay đổi có ý nghĩa để đồng bộ vào Skill gốc.')
+        if old_html == new_html:
+            continue
+        conversation = [message for row in entry['operations']
+                        for thread in (row.get('threads') or {}).values()
+                        for message in thread.get('messages') or ()]
+        evidence['phases'].append({'phaseId': phase_id,
+            'before': {'phase': before_phase, 'html': old_html},
+            'after': {'phase': after_by_id[phase_id], 'html': new_html},
+            'conversation': conversation[-40:],
+            'operations': [{'id': row['id'], 'kind': row.get('operationKind'), 'message': row.get('message'),
+                            'baseSnapshotId': row['baseSnapshotId'], 'resultSnapshotId': row['snapshotId']}
+                           for row in entry['operations']]})
+    if not evidence['phases'] and not evidence['warnings']:
+        evidence['notice'] = 'Chưa phát hiện thay đổi có ý nghĩa để đồng bộ vào Skill gốc.'
     return evidence
 
 
@@ -357,19 +344,19 @@ def apply_patches(style_id, documents, reply, selected):
     return result
 
 
-class SkillImprovementManager(ScriptJobManager):
-    def __init__(self, storage, *, animation_edits=None, shared=None):
+class SkillImprovementManager(JobStore):
+    def __init__(self, storage, *, videos=None, shared=None):
         self.storage = storage
         # Danh mục phong cách dùng chung, nên bản lưu để khôi phục cũng phải ở chỗ chung.
         self.versions = (shared or storage) / 'style_versions'
-        self.animation_edits = animation_edits
+        self.videos = videos
         with catalog_lock():
             self.recover_publication()
         super().__init__(storage, kind='skill_improvements', label='cải tiến Skill')
         self.recover_receipts()
 
     def edit_lock(self):
-        return self.animation_edits.lock if self.animation_edits else nullcontext()
+        return self.videos.lock if self.videos else nullcontext()
 
     def journal_path(self):
         return models.STYLE_CONFIG_PATH.with_suffix('.skill-improvement.json')
@@ -448,7 +435,10 @@ class SkillImprovementManager(ScriptJobManager):
                     if session['status'] == 'idle' and not session.get('analysis') and not session.get('operation'):
                         return self.queue(session, 'analyze', uuid.uuid4().hex)
                     return self.view(session['id'])
-            style = style_documents(snapshot['styleId'])
+            try:
+                style = style_documents(snapshot['styleId'])
+            except FileNotFoundError as error:
+                raise ValueError('Phong cách của video không còn trong danh mục.') from error
             session_id = uuid.uuid4().hex
             session = {'id': session_id, 'projectId': request.projectId, 'rootSnapshotId': root_id,
                 'snapshotId': snapshot['id'], 'editSessionId': edit['id'] if edit else None,

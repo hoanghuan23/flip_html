@@ -1,5 +1,4 @@
 """Skill learning without network, rendering, or writes to the real style library."""
-import copy
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,6 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from fastapi.testclient import TestClient
 
@@ -55,29 +53,36 @@ class ImprovementTests(unittest.TestCase):
         self.root_id, self.current_id, self.edit_id = 'a' * 32, 'b' * 32, 'c' * 32
         self.seed()
 
-    def seed(self, style='data-visualization'):
-        for snapshot_id, color in ((self.root_id, 'yellow'), (self.current_id, 'white')):
-            output = self.storage / 'previews' / snapshot_id
-            snapshot = {'id': snapshot_id, 'projectId': 'project-one', 'styleId': style,
-                        'renderer': 'motion-canvas-v1', 'complete': True,
-                        'phases': [{'id': '1', 'name': 'First', 'duration': 2}]}
-            write_json(output / 'snapshot.json', snapshot)
-            write_json(output / 'kich_ban.json', {'phases': [{'id': 1, 'description': color}], 'assets': []})
-            write_json(output / 'render_config.json', {'skill': SKILL.format(style=style), 'preset': {'color': 'yellow'}})
-            write_json(output / 'png_assets.json', {'assets': []})
-            (output / 'phase_1.tsx').write_text(f'const background = "{color}";')
-        self.edit = {'id': self.edit_id, 'projectId': 'project-one', 'rootSnapshotId': self.root_id,
-            'snapshotIds': [self.root_id, self.current_id], 'snapshot': snapshot, 'revision': 1, 'status': 'succeeded',
-            'threads': {'1': {'messages': [
-                {'id': 'd' * 32, 'role': 'user', 'text': 'Đổi nền thành trắng.', 'images': []},
-                {'id': 'e' * 32, 'role': 'assistant', 'text': 'Đã đổi nền.', 'images': []}], 'history': [self.root_id]}}}
-        self.save_edit()
-        # A legacy result without operation metadata remains usable, without invented status.
-        write_json(self.storage / 'phase_edits' / self.edit_id / 'operations' / ('d' * 32) / 'result.json',
-                   {'snapshot': snapshot, 'message': 'Đã đổi nền.'})
+    def write_snapshot(self, snapshot_id, colors, style='data-visualization'):
+        """A published preview with one HTML file per phase; ``colors`` maps phase id to background."""
+        output = self.storage / 'previews' / snapshot_id
+        snapshot = {'id': snapshot_id, 'projectId': 'project-one', 'styleId': style, 'complete': True,
+                    'phases': [{'id': phase_id, 'name': f'Phase {phase_id}', 'duration': 2,
+                                'url': f'/api/previews/{snapshot_id}/phase_{phase_id}.html'} for phase_id in colors]}
+        write_json(output / 'snapshot.json', snapshot)
+        write_json(output / 'kich_ban.json', {'phases': [{'id': int(k), 'description': v} for k, v in colors.items()]})
+        write_json(output / 'render_config.json', {'skill': SKILL.format(style=style), 'preset': {'color': 'yellow'}})
+        for phase_id, color in colors.items():
+            (output / f'phase_{phase_id}.html').write_text(
+                f'<html><body style="background:{color}"></body></html>', encoding='utf-8')
+        return snapshot
 
-    def save_edit(self):
-        write_json(self.storage / 'phase_edits' / self.edit_id / 'job.json', self.edit)
+    def write_op(self, op_id, base, snapshot_id, *, status='succeeded', phase_ids=('1',),
+                 updated='2026-01-01T00:00:01Z', message='Đổi nền thành trắng.'):
+        """A chat edit (project op) that turned ``base`` into ``snapshot_id``."""
+        op = {'id': op_id, 'projectId': 'project-one', 'operationKind': 'html', 'status': status,
+              'createdAt': updated, 'updatedAt': updated, 'baseSnapshotId': base, 'snapshotId': snapshot_id,
+              'phaseIds': list(phase_ids), 'message': message,
+              'threads': {'html': {'messages': [
+                  {'id': uuid.uuid4().hex, 'role': 'user', 'text': message},
+                  {'id': uuid.uuid4().hex, 'role': 'assistant', 'text': 'Đã đổi nền.'}]}}}
+        write_json(self.storage / 'project_ops' / op_id / 'job.json', op)
+        return op
+
+    def seed(self, style='data-visualization'):
+        self.write_snapshot(self.root_id, {'1': 'yellow'}, style)
+        self.write_snapshot(self.current_id, {'1': 'white'}, style)
+        self.write_op(self.edit_id, self.root_id, self.current_id)
 
     def open(self):
         self.session = self.manager.open(OpenImprovement(projectId='project-one', snapshotId=self.current_id))
@@ -135,35 +140,39 @@ class ImprovementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.open()
 
-    def test_all_supported_planners_consume_updated_defaults_without_renderer_output_rules(self):
+    def test_all_supported_styles_hand_updated_defaults_to_the_agent(self):
         for style_id in SUPPORTED_STYLES:
             path = self.styles / style_id / 'style.json'
             preset = read_json(path)
             preset.setdefault('animation', {})['learned_motion'] = 'Prefer slow, readable motion.'
             write_json(path, preset)
             context = render_style.load_render_context(style_id, 'all_styles')
-            rules = render_style.script_planning_rules(context)
-            self.assertIn('Prefer slow, readable motion.', rules)
-            self.assertNotIn('## Timing', rules, 'Raw SKILL renderer instructions do not belong in planning')
-            self.assertIn('MOTION CANVAS + PNG', rules)
+            # The Codex agent reads the preset from render_config.json in its workspace.
+            self.assertEqual(context['preset']['animation']['learned_motion'], 'Prefer slow, readable motion.')
 
-    def test_gathers_published_full_video_edit_and_excludes_failed_operation(self):
-        snapshot_path = self.storage / 'previews' / self.current_id / 'snapshot.json'
-        snapshot = read_json(snapshot_path)
-        snapshot.update(animationEditId=self.current_id, baseSnapshotId=self.root_id, rootSnapshotId=self.root_id)
-        write_json(snapshot_path, snapshot)
-        jobs = self.storage / 'animation_edits'
-        write_json(jobs / self.current_id / 'job.json', {
-            'id': self.current_id, 'projectId': 'project-one', 'status': 'succeeded',
-            'baseSnapshotId': self.root_id, 'resultSnapshotId': self.current_id,
-            'snapshot': snapshot, 'instruction': 'Đổi nền toàn video.', 'updatedAt': '2026-01-01'})
-        write_json(jobs / ('f' * 32) / 'job.json', {
-            'id': 'f' * 32, 'projectId': 'project-one', 'status': 'failed',
-            'baseSnapshotId': self.root_id, 'instruction': 'Đổi nền thành đỏ.', 'updatedAt': '2026-01-02'})
+    def test_evidence_prefers_saved_phase_source_over_html_loader(self):
+        from backend.skill_improvements import _phase_html
+        root = self.storage.parent / 'source-evidence'
+        (root / 'sources').mkdir(parents=True)
+        (root / 'phase_1.html').write_text('<script src="bundle-123.js"></script>', encoding='utf-8')
+        (root / 'sources' / 'phase_1.tsx').write_text('fill: "#ff9a3c"', encoding='utf-8')
+        phase = {'id': '1', 'url': '/api/previews/x/phase_1.html'}
+        self.assertIn('bundle-123', _phase_html(root, phase))
+        self.assertEqual(_phase_html(root, {**phase, 'source': 'sources/phase_1.tsx'}), 'fill: "#ff9a3c"')
+        self.assertIn('bundle-123', _phase_html(root, {**phase, 'source': '../secret.tsx'}))
+
+    def test_gathers_latest_chat_edit_and_excludes_failed_operation(self):
+        self.write_op('9' * 32, self.current_id, None, status='failed', message='Đổi nền thành đỏ.',
+                      updated='2026-01-02T00:00:00Z')
         evidence = gather_evidence(self.storage, {'projectId': 'project-one', 'snapshotId': self.root_id})
         self.assertEqual(evidence['snapshotId'], self.current_id)
         self.assertEqual(evidence['rootSnapshotId'], self.root_id)
-        self.assertEqual([row['instruction'] for row in evidence['phases'][0]['operations']], ['Đổi nền toàn video.'])
+        self.assertEqual(evidence['editRevision'], 1)
+        [phase] = evidence['phases']
+        self.assertEqual([row['message'] for row in phase['operations']], ['Đổi nền thành trắng.'])
+        self.assertIn('yellow', phase['before']['html'])
+        self.assertIn('white', phase['after']['html'])
+        self.assertEqual([m['text'] for m in phase['conversation']], ['Đổi nền thành trắng.', 'Đã đổi nền.'])
 
     def test_custom_style_uses_its_own_documents_and_protects_capabilities(self):
         style = 'custom-style'
@@ -208,8 +217,8 @@ class ImprovementTests(unittest.TestCase):
         self.assertIn('Prefer yellow.', (archives[0].parent / 'before/SKILL.md').read_text())
         context = render_style.load_render_context('data-visualization', 'all_styles')
         self.assertIn('Prefer white.', context['skill'])
-        self.assertIn('learned_background', render_style.image_style_prompt(context))
-        self.assertIn('Prefer white.', render_style.script_planning_rules(context))
+        self.assertIn('learned_background', json.dumps(context['preset']))
+        self.assertIn('Prefer white.', context['planning_rules'])
         self.assertEqual(self.manager.open(OpenImprovement(projectId='project-one', snapshotId=self.root_id))['id'], self.session['id'])
         self.submit()
         self.process([self.turn(item_id)])
@@ -245,9 +254,8 @@ class ImprovementTests(unittest.TestCase):
         responses = iter([self.turn(item_id), self.patches_for(item_id)])
         result = execute(self.manager.root / session['id'], lambda **event: None,
                          request=lambda prompt: json.dumps(next(responses)))
-        self.edit['revision'] += 1
-        self.edit['status'] = 'running'
-        self.save_edit()
+        # A new chat edit starts while the reply is in flight.
+        self.write_op('9' * 32, self.current_id, None, status='running', updated='2026-01-02T00:00:00Z')
         with self.assertRaises(EditConflict):
             self.manager.accept_result(session['id'], session['operation'], result)
         self.assertTrue(self.manager.view(session['id'])['outdated'])
@@ -306,14 +314,12 @@ class ImprovementTests(unittest.TestCase):
         recovered.recover_receipts()
         self.assertEqual(len(recovered.read(session['id'])['messages']), len(restored['messages']))
 
-    def test_legacy_failures_undo_and_orphan_assets_do_not_create_findings(self):
+    def test_undone_edit_does_not_create_findings(self):
         self.open()
-        current = self.storage / 'previews' / self.current_id
-        original = self.storage / 'previews' / self.root_id
-        # Final visual state restored, though history and orphan PNGs remain.
-        for name in ('phase_1.tsx', 'kich_ban.json'):
-            shutil.copy2(original / name, current / name)
-        write_json(current / 'png_assets.json', {'assets': [{'id': 'unused', 'sha256': 'changed'}]})
+        # A second chat edit restores the original look; history remains but nothing changed overall.
+        newer_id = '9' * 32
+        self.write_snapshot(newer_id, {'1': 'yellow'})
+        self.write_op('8' * 32, self.current_id, newer_id, updated='2026-01-02T00:00:00Z', message='Trả lại nền vàng.')
         evidence = gather_evidence(self.storage, self.session)
         self.assertEqual(evidence['phases'], [])
         self.process([])
@@ -322,26 +328,20 @@ class ImprovementTests(unittest.TestCase):
 
     def test_missing_original_and_no_history_do_not_call_ai(self):
         self.open()
-        (self.storage / 'previews' / self.root_id / 'phase_1.tsx').unlink()
+        (self.storage / 'previews' / self.root_id / 'phase_1.html').unlink()
         self.process([])
         self.assertIn('Không đủ', self.session['messages'][-1]['text'])
         self.assertEqual(self.request.call_count, 0)
-        self.edit['threads']['1'] = {'messages': [], 'history': []}
-        self.save_edit()
+        shutil.rmtree(self.storage / 'project_ops' / self.edit_id)
         self.session = self.manager.submit(self.session['id'], ImprovementRevision(
             revision=self.session['revision'], requestId=uuid.uuid4().hex), reanalyze=True)
         self.process([])
         self.assertIn('chưa có lịch sử', self.session['messages'][-1]['text'])
 
     def test_multi_phase_merge_and_reanalysis_keep_distinct_ids(self):
-        for snapshot_id, color in ((self.root_id, 'yellow'), (self.current_id, 'white')):
-            output = self.storage / 'previews' / snapshot_id
-            script = read_json(output / 'kich_ban.json')
-            script['phases'].append({'id': 2, 'description': color})
-            write_json(output / 'kich_ban.json', script)
-            shutil.copy2(output / 'phase_1.tsx', output / 'phase_2.tsx')
-        self.edit['threads']['2'] = copy.deepcopy(self.edit['threads']['1'])
-        self.save_edit()
+        self.write_snapshot(self.root_id, {'1': 'yellow', '2': 'yellow'})
+        self.write_snapshot(self.current_id, {'1': 'white', '2': 'white'})
+        self.write_op(self.edit_id, self.root_id, self.current_id, phase_ids=('1', '2'))
         self.open()
         self.process([self.reply(), self.reply(('2',)), self.reply(('1', '2'))])
         old_id = self.session['analysis']['id']
@@ -380,15 +380,9 @@ class ImprovementTests(unittest.TestCase):
     def test_changed_video_reanalysis_uses_latest_and_does_not_reuse_old_selection(self):
         self.analyze()
         old_analysis = self.session['analysis']['id']
-        newer_id = 'f' * 32
-        newer = self.storage / 'previews' / newer_id
-        shutil.copytree(self.storage / 'previews' / self.current_id, newer)
-        snapshot = read_json(newer / 'snapshot.json')
-        snapshot['id'] = newer_id
-        write_json(newer / 'snapshot.json', snapshot)
-        self.edit.update(snapshot=snapshot, revision=2)
-        self.edit['snapshotIds'].append(newer_id)
-        self.save_edit()
+        newer_id = '9' * 32
+        self.write_snapshot(newer_id, {'1': 'white'})
+        self.write_op('8' * 32, self.current_id, newer_id, updated='2026-01-02T00:00:00Z', message='Giữ nền trắng.')
         self.assertTrue(self.manager.view(self.session['id'])['outdated'])
         with self.assertRaises(EditConflict):
             self.submit()
@@ -445,31 +439,38 @@ class ImprovementTests(unittest.TestCase):
         self.assertIn('description: White style', result['SKILL.md'])
         self.assertIn('name: data-visualization', result['SKILL.md'])
 
-    def test_real_subprocess_worker_protocol_and_usage_with_fake_local_ai(self):
+    def test_real_subprocess_worker_protocol_and_usage_with_fake_codex(self):
+        """The worker subprocess talks to Codex through task files; a thread answers them here."""
+        from backend.codex_cli import WORKSPACE_ENV
+        workspace = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, workspace, True)
+        (workspace / 'tasks').mkdir()
         payloads = []
-        reply = self.reply()
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
+        reply = json.dumps(self.reply(), ensure_ascii=False)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
 
-            def do_POST(self):
-                payloads.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
-                body = json.dumps({'success': True, 'result': json.dumps(reply),
-                    'usage': {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 2}}).encode()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(body)
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        def answer_tasks():
+            answered = set()
+            while not stop.is_set():
+                for request in (workspace / 'tasks').glob('*/request.json'):
+                    task = request.parent
+                    if task.name in answered:
+                        continue
+                    answered.add(task.name)
+                    payloads.append((task / 'prompt.txt').read_text(encoding='utf-8'))
+                    (task / 'result.txt').write_text(reply, encoding='utf-8')
+                    write_json(task / 'usage.json', {'input_tokens': 10, 'output_tokens': 5, 'cached_input_tokens': 2})
+                    (task / 'ready').touch()
+                time.sleep(.02)
+        threading.Thread(target=answer_tasks, daemon=True).start()
         self.patches[-1].stop()
         popen = subprocess.Popen
         def launch(*args, **kwargs):
             return popen(*args, **{**kwargs, 'cwd': REPOSITORY})
-        with patch.dict(os.environ, {'CODEX_API_URL': f'http://127.0.0.1:{server.server_port}/generate',
-                'CODEX_API_TOKEN': 'test-only', 'CODEX_MODEL': 'fake'}), \
+        env = {'VIDEO_AI_BACKEND': 'codex-cli', WORKSPACE_ENV: str(workspace), 'PYTHONUTF8': '1'}
+        with patch.dict(os.environ, env), \
+                patch('backend.skill_improvements.worker_env', side_effect=lambda *a, **k: os.environ.copy()), \
                 patch('backend.skill_improvements.subprocess.Popen', side_effect=launch):
             session = self.open()
             deadline = time.monotonic() + 15

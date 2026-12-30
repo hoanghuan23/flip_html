@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import uuid
 
-import plant_kurzge as planner
+from .agent import text_request
 from token_usage import collect_usage
 from .edit_common import read_json, write_json
 from .state import read_worker_input
@@ -77,14 +77,14 @@ example with a small engine-compatible snippet. Do not add external dependencies
 
 
 def ask(request, rules, schema, payload):
-    if request is planner.request_text and not planner.configured():
+    if request is text_request.request_text and not text_request.configured():
         raise ValueError('Thiếu CODEX_API_URL, CODEX_API_TOKEN hoặc CODEX_MODEL cho dịch vụ AI văn bản.')
     prompt = rules + '\nSCHEMA:\n' + json.dumps(schema.model_json_schema(), ensure_ascii=False)
     prompt += '\nDATA:\n' + json.dumps(payload, ensure_ascii=False)
     feedback = ''
     for attempt in range(3):
         try:
-            return schema.model_validate(planner.extract_json(request(prompt + feedback)))
+            return schema.model_validate(text_request.extract_json(request(prompt + feedback)))
         except (ValueError, TypeError) as error:
             if attempt == 2:
                 raise ValueError('AI chưa trả được dữ liệu hợp lệ: ' + str(error)) from error
@@ -188,7 +188,7 @@ def chat(directory, session, emit, request):
 def execute(directory, emit, request=None):
     directory = Path(directory)
     session = read_worker_input(directory)
-    request = request or planner.request_text
+    request = request or text_request.request_text
     operation = session['operation']
     work = directory / 'operations' / operation['id']
     work.mkdir(parents=True, exist_ok=True)
