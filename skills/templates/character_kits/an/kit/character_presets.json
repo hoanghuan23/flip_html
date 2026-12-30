@@ -1,0 +1,3039 @@
+{
+  "version": 1,
+  "character": {
+    "id": "kit-31d4794e112e495d88af154cd0965fbe",
+    "name": "An",
+    "description": "Nam chibi đứng gần chính diện, hơi xoay về bên phải ảnh và giơ bàn tay mở ở bên phải ảnh để chào. Đầu lớn tròn, má đầy, cằm thu nhẹ, chiếm khoảng một phần ba chiều cao. Mặt da đào, má hồng, mũi nhỏ một nét cong, mắt bầu dục dọc màu nâu đậm và miệng cười mở. Thân hơi thu ở eo, tay vừa phải với ngón tay vẽ rõ, hai chân dáng thẳng và bàn chân bo tròn. Viền nâu sẫm dày, mượt và nét chi tiết bên trong mảnh hơn. Đổ bóng mềm bằng các mảng màu ấm. Sơ mi xanh lam tay ngắn có cổ, mặc mở ngoài áo thun cổ tròn trắng kem. Quần dài ống thẳng xanh xám đậm. Giày thể thao thấp cổ màu nâu, dây, mũi và đế trắng kem. Kính gọng nâu đậm."
+  },
+  "default_preset": "custom_9d1fb04d0c3b511dbc9185a92739ea3e",
+  "kits": {},
+  "presets": {
+    "custom_9d1fb04d0c3b511dbc9185a92739ea3e": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An cúi nhìn điện thoại.",
+      "image": "previews/custom_9d1fb04d0c3b511dbc9185a92739ea3e.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_0306865e801957828080727b3550fffc": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An vừa nhận ra tin đáng chú ý.",
+      "image": "previews/custom_0306865e801957828080727b3550fffc.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_2b936edf94a35c34b05d3510c2c905da": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Ánh mắt rời màn hình về phía Bình.",
+      "image": "previews/custom_2b936edf94a35c34b05d3510c2c905da.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_e7293341d9145907a72f3417ed2b23b4": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An gần quay hẳn sang Bình.",
+      "image": "previews/custom_e7293341d9145907a72f3417ed2b23b4.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_8ccb86008da55751866bed731bc09166": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An nhìn Bình, máy nằm thấp sát đùi phải.",
+      "image": "previews/custom_8ccb86008da55751866bed731bc09166.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_2e05659c7f88459899dfe31edaf32297": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi hướng phải, giữ điện thoại bằng tay phải và khép môi tự nhiên để gắn khẩu hình.",
+      "image": "previews/custom_2e05659c7f88459899dfe31edaf32297.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_7846b8d7d35d46478249c5d27ae9a83f": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi ba phần tư hướng phải, nhìn Bình và giữ điện thoại trên đùi phải bằng tay phải.",
+      "image": "previews/custom_7846b8d7d35d46478249c5d27ae9a83f.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng góc ghế trong nhịp đầu, rồi chuyển toàn khung."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_5e5435cdaf695f3a9b723d474acd830e": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Tay phải cầm rõ điện thoại xanh than đặt ở đầu đùi, An hơi nhíu mày.",
+      "image": "previews/custom_5e5435cdaf695f3a9b723d474acd830e.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_5c55f1574045511aa367dfe841a22bfe": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Cẳng tay phải đưa điện thoại dọc đùi về gần hông phải, gót bàn tay nhấc nhẹ.",
+      "image": "previews/custom_5c55f1574045511aa367dfe841a22bfe.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_c9b47a71ccda56509b100e288e8c319e": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Tay phải xoay máy theo chiều đứng, cạnh dưới chạm miệng túi quần phải. Lưng máy vẫn thấy rõ.",
+      "image": "previews/custom_c9b47a71ccda56509b100e288e8c319e.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_12fcef6cf7ee5e7ab97f7bcfd932839a": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Ngón tay phải giữ mép trên còn lộ của máy, nửa dưới đã khuất sau mép túi.",
+      "image": "previews/custom_12fcef6cf7ee5e7ab97f7bcfd932839a.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_75336850ef3a5266a86d090a9c83b654": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Điện thoại đã khuất hoàn toàn, các ngón tay phải mở và rời miệng túi. An nhấc mắt về phía Bình.",
+      "image": "previews/custom_75336850ef3a5266a86d090a9c83b654.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_3c25050b50725abd8c96dcee27af7815": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Tay phải rỗng nghỉ trên đùi phải, mắt nhìn Bình ở bên phải. Điện thoại nằm khuất hoàn toàn.",
+      "image": "previews/custom_3c25050b50725abd8c96dcee27af7815.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_88a64569a5d2432e9cf6d59e49d18f7e": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi hướng phải, hai tay trên đùi, nhìn Bình với môi khép tự nhiên để ghép khẩu hình.",
+      "image": "previews/custom_88a64569a5d2432e9cf6d59e49d18f7e.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_77ff706ab57a4f8c963517de8673a525": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An giữ tư thế ngồi hướng phải, hai bàn tay trên đùi, điện thoại khuất trong túi phải.",
+      "image": "previews/custom_77ff706ab57a4f8c963517de8673a525.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_a984bc4326185173afa5b6c1b714bd14": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi trên ghế vô hình như tư thế đã duyệt, hai tay trên đùi, nhìn Bình bên phải.",
+      "image": "previews/custom_a984bc4326185173afa5b6c1b714bd14.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_22109b617ed656ccbef309451444aa56": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Cằm hạ một nhịp rõ, mắt nhìn xuống trong chốc lát, hông vẫn tựa ghế và đế giày cố định.",
+      "image": "previews/custom_22109b617ed656ccbef309451444aa56.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_f84d68692250555ca65d98088aa7a809": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Cằm nâng lại, thân nghiêng về trước, vai đến trên đầu gối, hai bàn tay tì nhẹ vào đùi. Cả hai đế vẫn đặt trên đường.",
+      "image": "previews/custom_f84d68692250555ca65d98088aa7a809.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_7cf28d16ed9e534d8ce1cec89bab6cee": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Hông rời ghế, đầu gối và hông duỗi lên gần thẳng, tay rời đùi, đầu nhìn về hướng di chuyển bên phải.",
+      "image": "previews/custom_7cf28d16ed9e534d8ce1cec89bab6cee.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_7c3dde6388535ad6bc9cc4cc992fa595": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Đứng thẳng và bước về phải, gót phải gần máy chạm phía trước, mũi chân trái xa máy còn tì ở sau, tay trái đưa nhẹ về trước.",
+      "image": "previews/custom_7c3dde6388535ad6bc9cc4cc992fa595.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_0a39bb30b33355d7a6ab6c8051c42978": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Chân phải chịu lực ở dưới hông, chân trái xa máy gập gối đưa giày qua khỏi chân trụ, tay phải đi nhẹ về trước.",
+      "image": "previews/custom_0a39bb30b33355d7a6ab6c8051c42978.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_87eab1f0234a5d9a8369f8df2740afc8": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Gót trái xa máy chạm phía trước, mũi chân phải gần máy đẩy nhẹ phía sau, tay phải ở trước và cánh tay trái qua sau thân.",
+      "image": "previews/custom_87eab1f0234a5d9a8369f8df2740afc8.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_8956844f7d6b525c8f687370e1ce97a1": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Chân trái chịu lực dưới hông, chân phải gần máy nhấc và vung qua, tay trái đi về trước. Mắt theo lối dạo, dáng bước tiếp tục.",
+      "image": "previews/custom_8956844f7d6b525c8f687370e1ce97a1.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "custom_9435eeae450a53268b7a3711e5bfec98": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi trên ghế, mắt nhìn điện thoại trong tay phải, khuỷu tay gập gần thân, tay trái nghỉ trên đùi.",
+      "image": "previews/custom_9435eeae450a53268b7a3711e5bfec98.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.45
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.45,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, cầm điện thoại bằng tay phải lúc đầu rồi cất vào túi; Bình ngồi trên cùng ghế, hai chân chạm đất. Ghế là support của scene suốt cue."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ban ngày ấm, bóng cây mềm.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_d8cb216351e852b39c024d537744a571": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An bắt đầu quay đầu và thân sang phải khỏi màn hình điện thoại để hướng về Bình, vẫn giữ điện thoại bằng tay phải.",
+      "image": "previews/custom_d8cb216351e852b39c024d537744a571.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.45
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.45,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, cầm điện thoại bằng tay phải lúc đầu rồi cất vào túi; Bình ngồi trên cùng ghế, hai chân chạm đất. Ghế là support của scene suốt cue."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ban ngày ấm, bóng cây mềm.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_859cf066e95a570285dcf906666e5ce8": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An đã hướng về Bình, ngồi thẳng với nét mặt tò mò, tay phải hạ điện thoại về phía túi theo mốc cất đồ rồi giữ tư thế hỏi.",
+      "image": "previews/custom_859cf066e95a570285dcf906666e5ce8.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.45
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.45,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, cầm điện thoại bằng tay phải lúc đầu rồi cất vào túi; Bình ngồi trên cùng ghế, hai chân chạm đất. Ghế là support của scene suốt cue."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ban ngày ấm, bóng cây mềm.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_81a16e5c7cfd4f61b988223330712a49": {
+      "kind": "image",
+      "view": "side_left",
+      "description": "Tư thế toàn thân tĩnh của An ngồi ở ngoài mép bảng minh họa, giữ trang phục đã duyệt, quay nhẹ về bảng và quan sát tập trung.",
+      "image": "previews/custom_81a16e5c7cfd4f61b988223330712a49.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "unspecified",
+          "instruction": "An bắt đầu ngồi ngoài mép khung hình và nhìn bảng minh họa; không cầm vật thể trong cue đồ họa."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Nền sáng, màu đồ họa xanh lam và cam tương phản.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_7e09190f91c85e3eac5e122937f6da79": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An ngồi thẳng, tay phải hạ điện thoại vào túi, đầu bắt đầu quay về phía Bình.",
+      "image": "previews/custom_7e09190f91c85e3eac5e122937f6da79.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.35
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.2
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.2,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, chuyển điện thoại từ tay phải vào túi ở đầu cue rồi giữ hai tay rảnh; ghế hỗ trợ scene suốt phần ngồi."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng công viên dịu, chuyển sang nền xanh đậm cho đồ họa pháp lý.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_40e855403ecb5ab4800313dc55f32dc0": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "An đã cất điện thoại, hai tay rảnh, ngồi thẳng và nhìn Bình với vẻ thắc mắc.",
+      "image": "previews/custom_40e855403ecb5ab4800313dc55f32dc0.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.35
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.2
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.2,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, chuyển điện thoại từ tay phải vào túi ở đầu cue rồi giữ hai tay rảnh; ghế hỗ trợ scene suốt phần ngồi."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng công viên dịu, chuyển sang nền xanh đậm cho đồ họa pháp lý.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_91e7f3e81b2755339b10d73dac590f0a": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Bình nghiêng trước và nâng hông khỏi điểm tựa, gối đang duỗi.",
+      "image": "previews/custom_91e7f3e81b2755339b10d73dac590f0a.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "An bắt đầu ngồi cạnh Bình, gật đầu rồi đứng dậy và chuyển sang bước đi; tay rảnh, không mang điện thoại. Lá cây là hiệu ứng scene độc lập."
+        },
+        "shot": {
+          "camera": {
+            "framing": "wide",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh chiều ấm, lá cây lay nhẹ trong gió.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_1c4b021d14e45ccab4ee6a9279b681bc": {
+      "kind": "image",
+      "view": "side_right",
+      "description": "Bình đứng hoàn toàn và bước sang phải với dáng thư thái.",
+      "image": "previews/custom_1c4b021d14e45ccab4ee6a9279b681bc.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [],
+        "interactions": [],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "An bắt đầu ngồi cạnh Bình, gật đầu rồi đứng dậy và chuyển sang bước đi; tay rảnh, không mang điện thoại. Lá cây là hiệu ứng scene độc lập."
+        },
+        "shot": {
+          "camera": {
+            "framing": "wide",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh chiều ấm, lá cây lay nhẹ trong gió.",
+          "contacts": []
+        }
+      }
+    },
+    "custom_3eee257c0d0540a091f37a501a4010ff": {
+      "kind": "image",
+      "view": "front",
+      "description": "An nam chibi đứng trên sàn, thân xoay nhẹ góc ba phần tư, hướng ánh nhìn sang Bình ngoài khung hình. Lông mày nhíu, môi khép tự nhiên; tay phải giữ điện thoại màn hình tối trước ngực.",
+      "image": "previews/custom_3eee257c0d0540a091f37a501a4010ff.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "PHONE",
+            "name": "Điện thoại An",
+            "category": "object",
+            "description": "Máy màn hình tối, trong tay phải An."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "PHONE",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "standing",
+          "end": "standing",
+          "instruction": "Giữ điện thoại tay phải."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium two-shot",
+            "orientation": "three-quarter front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng mềm.",
+          "contacts": [
+            "AN đứng trên sàn ROOM; PHONE trong tay phải AN.",
+            "BINH đứng trên sàn ROOM."
+          ]
+        }
+      }
+    },
+    "custom_3f53c1944bab4568a2e341ce7b5d0c32": {
+      "kind": "image",
+      "view": "front",
+      "description": "Tư thế tĩnh toàn thân của An nam chibi tóc nâu, đeo kính, áo xanh và quần xanh đậm; đứng trên sàn, cầm điện thoại xanh đậm bằng tay phải trước ngực, vai căng, nhìn màn hình với vẻ lo lắng. Giữ môi khép tự nhiên, thấy rõ để gắn khẩu hình riêng; bảo toàn nhận diện, tỷ lệ, hướng thân và phong cách của ảnh gốc.",
+      "image": "previews/custom_3f53c1944bab4568a2e341ce7b5d0c32.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "PHONE",
+            "name": "Điện thoại",
+            "category": "object",
+            "description": "Điện thoại xanh đậm, màn hình hướng camera, hiện cuộc gọi và Zalo minh họa."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "PHONE",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "standing",
+          "end": "standing",
+          "instruction": "Giữ chân trên sàn; điện thoại luôn trong tay phải."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium two-shot",
+            "orientation": "front three-quarter",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ấm trên nền kem.",
+          "contacts": [
+            "An đứng trên sàn; PHONE do An cầm."
+          ]
+        }
+      }
+    },
+    "custom_55c07c62b5244c319dff170b912cb9fa": {
+      "kind": "image",
+      "view": "front",
+      "description": "Tư thế tĩnh của An nam đứng bên trái: áo xanh, áo trong trắng, quần xanh đậm và giày nâu-trắng theo appearance đã duyệt. An cầm điện thoại xanh đậm bằng tay phải trước ngực, màn hình hướng thẳng về camera, ánh mắt và đầu hơi hướng về sơ đồ cảnh báo ngoài khung. Giữ toàn thân nguyên vẹn, hai chân tiếp đất trên nền thẻ vô hình, không chạm sơ đồ; chỉ actor và điện thoại trên nền trong suốt.",
+      "image": "previews/custom_55c07c62b5244c319dff170b912cb9fa.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "PHONE",
+            "name": "Điện thoại",
+            "category": "object",
+            "description": "Điện thoại xanh đậm, màn hình hướng camera, hiện cuộc gọi và Zalo minh họa."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "PHONE",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "standing",
+          "end": "standing",
+          "instruction": "Giữ điện thoại trong tay phải và chân trên nền thẻ."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Nền kem sáng, đường viền nâu.",
+          "contacts": [
+            "An và Bình đứng trên nền thẻ, không chạm sơ đồ."
+          ]
+        }
+      }
+    },
+    "custom_e293469ffc8e4883b39199019b8e18fa": {
+      "kind": "image",
+      "view": "front",
+      "description": "Tư thế tĩnh toàn thân của An nam, giữ đúng nhận dạng và diện mạo đã duyệt: tóc nâu, kính, áo xanh, áo trong sáng màu, quần xanh đậm và giày như ảnh tham chiếu mới nhất. An đứng ở phía trái khung, nhìn camera với biểu cảm bình tĩnh, điện thoại xanh đậm vẫn do tay phải cầm bên hông. Chỉ xuất nhân vật và điện thoại trên nền trong suốt; không thêm phòng khách, thẻ an toàn hay vật thể ngoài quyền sở hữu của An.",
+      "image": "previews/custom_e293469ffc8e4883b39199019b8e18fa.png",
+      "status": "review_passed",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "PHONE",
+            "name": "Điện thoại",
+            "category": "object",
+            "description": "Điện thoại xanh đậm, màn hình hướng camera, hiện cuộc gọi và Zalo minh họa."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "PHONE",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "standing",
+          "end": "standing",
+          "instruction": "Điện thoại vẫn trong tay phải bên hông."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium two-shot",
+            "orientation": "front three-quarter",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ấm; chữ nâu đậm trên nền kem.",
+          "contacts": [
+            "An đứng trên sàn; PHONE vẫn do An cầm bên hông."
+          ]
+        }
+      }
+    }
+  },
+  "animations": {
+    "d2a2ac57c298472586402731ae8a5b42": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "An đọc tin rồi quay sang Bình",
+      "description": "Khoảng 0,55 giây. Mày, mắt, đầu và vai chuyển động nối tiếp trong khi tay phải hạ máy về đùi.",
+      "view": "side_right",
+      "fps": 9.09,
+      "loop": false,
+      "frameCount": 5,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 2,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 2,
+        "sourceIndices": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "adjusted": false,
+        "horizontalOffsets": [
+          0,
+          2,
+          1,
+          0,
+          1
+        ],
+        "lockFeet": true
+      },
+      "sprite": "previews/animations/d2a2ac57c298472586402731ae8a5b42/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 110,
+          "view": "side_right",
+          "presetId": "custom_9d1fb04d0c3b511dbc9185a92739ea3e",
+          "name": "Đọc tin",
+          "image": "previews/custom_9d1fb04d0c3b511dbc9185a92739ea3e.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.25,
+          "durationMs": 110,
+          "view": "side_right",
+          "presetId": "custom_0306865e801957828080727b3550fffc",
+          "name": "Nhướng mày",
+          "image": "previews/custom_0306865e801957828080727b3550fffc.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.5,
+          "durationMs": 110,
+          "view": "side_right",
+          "presetId": "custom_2b936edf94a35c34b05d3510c2c905da",
+          "name": "Bắt đầu quay",
+          "image": "previews/custom_2b936edf94a35c34b05d3510c2c905da.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 3,
+          "phase": 0.75,
+          "durationMs": 110,
+          "view": "side_right",
+          "presetId": "custom_e7293341d9145907a72f3417ed2b23b4",
+          "name": "Xoay vai",
+          "image": "previews/custom_e7293341d9145907a72f3417ed2b23b4.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 4,
+          "phase": 1.0,
+          "durationMs": 110,
+          "view": "side_right",
+          "presetId": "custom_8ccb86008da55751866bed731bc09166",
+          "name": "Hạ máy",
+          "image": "previews/custom_8ccb86008da55751866bed731bc09166.png",
+          "rect": [
+            768,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/d2a2ac57c298472586402731ae8a5b42/animation.json",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cảnh đôi tĩnh, trục máy nhất quán."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "64bc941a1a8840cf9cfbff9f660ef987": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "An cất điện thoại",
+      "description": "Tay phải đưa điện thoại từ đùi vào túi phải rồi trở về đùi trong khoảng 1,10 giây.",
+      "view": "side_right",
+      "fps": 5.46,
+      "loop": false,
+      "frameCount": 6,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 2,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 2,
+        "sourceIndices": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "adjusted": false,
+        "horizontalOffsets": [
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "lockFeet": true
+      },
+      "sprite": "previews/animations/64bc941a1a8840cf9cfbff9f660ef987/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_5e5435cdaf695f3a9b723d474acd830e",
+          "name": "Giữ ở đùi",
+          "image": "previews/custom_5e5435cdaf695f3a9b723d474acd830e.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.2,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_5c55f1574045511aa367dfe841a22bfe",
+          "name": "Rút tay về hông",
+          "image": "previews/custom_5c55f1574045511aa367dfe841a22bfe.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.4,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_c9b47a71ccda56509b100e288e8c319e",
+          "name": "Chạm miệng túi",
+          "image": "previews/custom_c9b47a71ccda56509b100e288e8c319e.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 3,
+          "phase": 0.6,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_12fcef6cf7ee5e7ab97f7bcfd932839a",
+          "name": "Trượt vào túi",
+          "image": "previews/custom_12fcef6cf7ee5e7ab97f7bcfd932839a.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 4,
+          "phase": 0.8,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_75336850ef3a5266a86d090a9c83b654",
+          "name": "Buông máy",
+          "image": "previews/custom_75336850ef3a5266a86d090a9c83b654.png",
+          "rect": [
+            768,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 5,
+          "phase": 1.0,
+          "durationMs": 183,
+          "view": "side_right",
+          "presetId": "custom_3c25050b50725abd8c96dcee27af7815",
+          "name": "Tay về đùi",
+          "image": "previews/custom_3c25050b50725abd8c96dcee27af7815.png",
+          "rect": [
+            1536,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/64bc941a1a8840cf9cfbff9f660ef987/animation.json",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.75
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.75,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "static",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cắt về đúng góc ghế rồi sang đồ họa pháp lý."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "ccc16598d4684b09a8f062c6b0d6fe32": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "An gật, đứng dậy và đi sau Bình",
+      "description": "An gật khi ngồi, chuyển trọng tâm lên chân rồi đứng dậy, đi về phải sau Bình từ khoảng giây 1,29.",
+      "view": "side_right",
+      "fps": 2.99,
+      "loop": false,
+      "frameCount": 8,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 3,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 3,
+        "sourceIndices": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "adjusted": false
+      },
+      "sprite": "previews/animations/ccc16598d4684b09a8f062c6b0d6fe32/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_a984bc4326185173afa5b6c1b714bd14",
+          "name": "Nhìn Bình",
+          "image": "previews/custom_a984bc4326185173afa5b6c1b714bd14.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.14285714285714285,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_22109b617ed656ccbef309451444aa56",
+          "name": "Gật",
+          "image": "previews/custom_22109b617ed656ccbef309451444aa56.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.2857142857142857,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_f84d68692250555ca65d98088aa7a809",
+          "name": "Dồn trọng tâm",
+          "image": "previews/custom_f84d68692250555ca65d98088aa7a809.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 3,
+          "phase": 0.42857142857142855,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_7cf28d16ed9e534d8ce1cec89bab6cee",
+          "name": "Duỗi người",
+          "image": "previews/custom_7cf28d16ed9e534d8ce1cec89bab6cee.png",
+          "rect": [
+            0,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 4,
+          "phase": 0.5714285714285714,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_7c3dde6388535ad6bc9cc4cc992fa595",
+          "name": "Bước đầu",
+          "image": "previews/custom_7c3dde6388535ad6bc9cc4cc992fa595.png",
+          "rect": [
+            768,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 5,
+          "phase": 0.7142857142857143,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_0a39bb30b33355d7a6ab6c8051c42978",
+          "name": "Chân trái vung qua",
+          "image": "previews/custom_0a39bb30b33355d7a6ab6c8051c42978.png",
+          "rect": [
+            1536,
+            1024,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 6,
+          "phase": 0.8571428571428571,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_87eab1f0234a5d9a8369f8df2740afc8",
+          "name": "Gót trái tiếp đất",
+          "image": "previews/custom_87eab1f0234a5d9a8369f8df2740afc8.png",
+          "rect": [
+            0,
+            2048,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 7,
+          "phase": 1.0,
+          "durationMs": 334,
+          "view": "side_right",
+          "presetId": "custom_8956844f7d6b525c8f687370e1ce97a1",
+          "name": "Chân phải vung qua",
+          "image": "previews/custom_8956844f7d6b525c8f687370e1ce97a1.png",
+          "rect": [
+            768,
+            2048,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/ccc16598d4684b09a8f062c6b0d6fe32/animation.json",
+      "composition": {
+        "included_assets": [],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.28
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.0,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài",
+            "category": "object",
+            "description": "Ghế công viên nan gỗ mật ong, chân nâu, lưng tựa và không tay vịn. Ba phần tư nhẹ, thấy mặt ghế để căn hông. Để trống đường phía trước ghế."
+          },
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "object",
+            "description": "Điện thoại nhỏ xanh than bo góc, màn hình quay về An. Thuộc pose An khi cầm; khi cất, nằm khuất trong túi phải."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "Giữ đúng vị trí trên ghế và trạng thái điện thoại theo cue."
+        },
+        "shot": {
+          "camera": {
+            "view": "side",
+            "motion": "zoom",
+            "framing": "Cảnh đôi vừa và đủ bàn chân; đồ họa chuyển toàn khung khi có",
+            "orientation": "Ba phần tư nhẹ ở công viên; chính diện ở đồ họa",
+            "elevation": "Tầm mắt người ngồi",
+            "detail": "Cùng khung cảnh ghế lúc đầu; mở dần từ khi hai người bước đi."
+          },
+          "lighting": "Ánh chiều ấm mềm từ trái; đồ họa trên nền kem sáng.",
+          "contacts": [
+            "Chân bench đứng trên lối dạo park.",
+            "Hông an và binh tựa bench khi ngồi; các bàn chân chống trên park.",
+            "phone do tay phải an giữ rồi cất vào túi phải của an."
+          ]
+        }
+      }
+    },
+    "103b6cca096247d9a170bfeb3190d8f5": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "An đọc điện thoại rồi hỏi",
+      "description": "Chuyển động ngồi liên tục của An trong 16,87 giây: đọc báo, quay đầu và thân sang phải về phía Bình, sau đó giữ tư thế hỏi với nét mặt tò mò.",
+      "view": "side_right",
+      "fps": 6.25,
+      "loop": false,
+      "frameCount": 3,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 1,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 1,
+        "sourceIndices": [
+          0,
+          1,
+          2
+        ],
+        "adjusted": false,
+        "horizontalOffsets": [
+          0,
+          0,
+          0
+        ],
+        "lockFeet": true
+      },
+      "sprite": "previews/animations/103b6cca096247d9a170bfeb3190d8f5/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 160,
+          "view": "side_right",
+          "presetId": "custom_9435eeae450a53268b7a3711e5bfec98",
+          "name": "reading",
+          "image": "previews/custom_9435eeae450a53268b7a3711e5bfec98.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.5,
+          "durationMs": 160,
+          "view": "side_right",
+          "presetId": "custom_d8cb216351e852b39c024d537744a571",
+          "name": "turning",
+          "image": "previews/custom_d8cb216351e852b39c024d537744a571.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 1.0,
+          "durationMs": 160,
+          "view": "side_right",
+          "presetId": "custom_859cf066e95a570285dcf906666e5ce8",
+          "name": "asking",
+          "image": "previews/custom_859cf066e95a570285dcf906666e5ce8.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/103b6cca096247d9a170bfeb3190d8f5/animation.json",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 1.0
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.45
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.45,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, cầm điện thoại bằng tay phải lúc đầu rồi cất vào túi; Bình ngồi trên cùng ghế, hai chân chạm đất. Ghế là support của scene suốt cue."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng ban ngày ấm, bóng cây mềm.",
+          "contacts": []
+        }
+      },
+      "screenplayMotionPlan": {
+        "loop": false,
+        "pose_set": [
+          "reading",
+          "turning",
+          "asking"
+        ]
+      }
+    },
+    "404c69b04dd141ff992459bce4062119": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "An cất điện thoại và hỏi",
+      "description": "Chuyển động ngồi ngắn: An hạ điện thoại vào vùng túi, để điện thoại chuyển sang hidden, rồi quay mặt về Bình và giữ nét mặt thắc mắc khi hỏi.",
+      "view": "side_right",
+      "fps": 7.14,
+      "loop": false,
+      "frameCount": 2,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 2,
+      "rows": 1,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 2,
+        "rows": 1,
+        "sourceIndices": [
+          0,
+          1
+        ],
+        "adjusted": false,
+        "horizontalOffsets": [
+          0,
+          0
+        ],
+        "lockFeet": true
+      },
+      "sprite": "previews/animations/404c69b04dd141ff992459bce4062119/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 140,
+          "view": "side_right",
+          "presetId": "custom_7e09190f91c85e3eac5e122937f6da79",
+          "name": "putting_phone_away",
+          "image": "previews/custom_7e09190f91c85e3eac5e122937f6da79.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 1.0,
+          "durationMs": 140,
+          "view": "side_right",
+          "presetId": "custom_40e855403ecb5ab4800313dc55f32dc0",
+          "name": "questioning",
+          "image": "previews/custom_40e855403ecb5ab4800313dc55f32dc0.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/404c69b04dd141ff992459bce4062119/animation.json",
+      "composition": {
+        "included_assets": [
+          {
+            "id": "phone",
+            "name": "Điện thoại của An",
+            "category": "prop",
+            "description": "Điện thoại nhỏ; thuộc về An khi cầm, trở thành hidden khi được cất vào túi."
+          }
+        ],
+        "interactions": [
+          {
+            "assetId": "bench",
+            "relation": "support",
+            "owner": "scene",
+            "start": 0.0,
+            "end": 0.35
+          },
+          {
+            "assetId": "phone",
+            "relation": "held",
+            "owner": "actor",
+            "start": 0.0,
+            "end": 0.2
+          },
+          {
+            "assetId": "phone",
+            "relation": "stored",
+            "owner": "hidden",
+            "start": 0.2,
+            "end": 1.0
+          }
+        ],
+        "external_assets": [
+          {
+            "id": "bench",
+            "name": "Ghế dài công viên",
+            "category": "prop",
+            "description": "Ghế dài gỗ, vật hỗ trợ scene cho An và Bình trong các cảnh công viên."
+          }
+        ],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "sitting",
+          "instruction": "An ngồi trên ghế, chuyển điện thoại từ tay phải vào túi ở đầu cue rồi giữ hai tay rảnh; ghế hỗ trợ scene suốt phần ngồi."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng công viên dịu, chuyển sang nền xanh đậm cho đồ họa pháp lý.",
+          "contacts": []
+        }
+      },
+      "screenplayMotionPlan": {
+        "loop": false,
+        "pose_set": [
+          "putting_phone_away",
+          "questioning"
+        ]
+      }
+    },
+    "42c111b5c6d4443ab021177792b7d20e": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "Bình đứng dậy và đi bộ",
+      "description": "Hai nhịp rõ ràng: đứng dậy với trọng lượng chuyển qua bàn chân, sau đó bước đi thư thái với tay đung đưa nhẹ.",
+      "view": "side_right",
+      "fps": 7.14,
+      "loop": false,
+      "frameCount": 2,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 2,
+      "rows": 1,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 2,
+        "rows": 1,
+        "sourceIndices": [
+          0,
+          1
+        ],
+        "adjusted": false,
+        "verticalOffsets": [
+          -3,
+          0
+        ]
+      },
+      "sprite": "previews/animations/42c111b5c6d4443ab021177792b7d20e/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 140,
+          "view": "side_right",
+          "presetId": "custom_91e7f3e81b2755339b10d73dac590f0a",
+          "name": "standing_up",
+          "image": "previews/custom_91e7f3e81b2755339b10d73dac590f0a.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 1.0,
+          "durationMs": 140,
+          "view": "side_right",
+          "presetId": "custom_1c4b021d14e45ccab4ee6a9279b681bc",
+          "name": "walking",
+          "image": "previews/custom_1c4b021d14e45ccab4ee6a9279b681bc.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/42c111b5c6d4443ab021177792b7d20e/animation.json",
+      "composition": {
+        "included_assets": [],
+        "interactions": [],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "sitting",
+          "end": "standing",
+          "instruction": "An bắt đầu ngồi cạnh Bình, gật đầu rồi đứng dậy và chuyển sang bước đi; tay rảnh, không mang điện thoại. Lá cây là hiệu ứng scene độc lập."
+        },
+        "shot": {
+          "camera": {
+            "framing": "wide",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh chiều ấm, lá cây lay nhẹ trong gió.",
+          "contacts": []
+        }
+      },
+      "screenplayMotionPlan": {
+        "loop": false,
+        "pose_set": [
+          "nodding",
+          "standing_up",
+          "walking"
+        ]
+      }
+    }
+  }
+}
