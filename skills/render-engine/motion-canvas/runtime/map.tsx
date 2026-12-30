@@ -1,5 +1,5 @@
 import {Layout, Line, Node, Path, Rect, Txt, type NodeProps} from '@motion-canvas/2d';
-import {type SignalValue} from '@motion-canvas/core';
+import {type SignalValue, useTime} from '@motion-canvas/core';
 import {mapData} from './map-data';
 
 export {mapData};
@@ -11,7 +11,10 @@ type MapData = {views: Record<string, readonly [number, number, number, number]>
   layout?: string; header?: string; card?: Record<string, string>; stage?: number;
   retained?: readonly string[]; revealed?: readonly string[]; route_labels?: readonly string[]; stages?: readonly number[];
   route_notes?: readonly string[];
-  previous_view?: readonly [number, number, number, number]};
+  previous_view?: readonly [number, number, number, number];
+  global_start?: number;
+  camera_timeline?: readonly {start: number; end: number; from: readonly [number, number, number, number];
+    to: readonly [number, number, number, number]; hold?: boolean}[]};
 
 export function projector([west, south, east, north]: readonly [number, number, number, number], width = 1920, height = 1080) {
   const latitudeScale = Math.cos(((south + north) / 2) * Math.PI / 180);
@@ -65,16 +68,67 @@ function viewData(data: MapData, width = 1920, height = 1080) {
 
 export function mapPoint(data: MapData, point: Point, cameraProgress = 1): Point {
   const current = data.views[data.view], from = data.previous_view ?? current;
-  const amount = Math.min(1, Math.max(0, cameraProgress * 3));
+  const amount = ease(Math.min(1, Math.max(0, cameraProgress)));
   const bbox = current.map((value, i) => from[i] + (value - from[i]) * amount) as [number, number, number, number];
   return projector(bbox, data.layout === 'editorial' ? 1130 : 1920, data.layout === 'editorial' ? 920 : 1080)(point);
+}
+
+function ease(value: number) {
+  const t = Math.min(1, Math.max(0, value));
+  return 0.5 - 0.5 * Math.cos(Math.PI * t);
+}
+
+function cameraAt(data: MapData, absoluteTime: number) {
+  const timeline = data.camera_timeline;
+  if (!timeline?.length) return data.views[data.view] ?? data.previous_view;
+  const last = timeline[timeline.length - 1];
+  const segment = timeline.find(row => absoluteTime <= row.end) ?? last;
+  const duration = Math.max(0.0001, segment.end - segment.start);
+  const amount = segment.hold ? 0 : ease((absoluteTime - segment.start) / duration);
+  const from = segment.from, to = segment.to;
+  const fromCenter = [(from[0] + from[2]) / 2, (from[1] + from[3]) / 2];
+  const toCenter = [(to[0] + to[2]) / 2, (to[1] + to[3]) / 2];
+  const fromWidth = Math.max(1e-9, from[2] - from[0]);
+  const fromHeight = Math.max(1e-9, from[3] - from[1]);
+  const toWidth = Math.max(1e-9, to[2] - to[0]);
+  const toHeight = Math.max(1e-9, to[3] - to[1]);
+  const width = fromWidth * Math.pow(toWidth / fromWidth, amount);
+  const height = fromHeight * Math.pow(toHeight / fromHeight, amount);
+  const centerX = fromCenter[0] + (toCenter[0] - fromCenter[0]) * amount;
+  const centerY = fromCenter[1] + (toCenter[1] - fromCenter[1]) * amount;
+  return [centerX - width / 2, centerY - height / 2,
+    centerX + width / 2, centerY + height / 2] as [number, number, number, number];
+}
+
+function timelineProject(data: MapData, point: Point, absoluteTime: number): Point {
+  const bbox = cameraAt(data, absoluteTime);
+  return projector(bbox, data.layout === 'editorial' ? 1130 : 1920,
+    data.layout === 'editorial' ? 920 : 1080)(point);
+}
+
+function routePointAt(data: MapData, featureId: string, progress: number, absoluteTime: number): Point {
+  const feature = data.features.find(row => row.properties?.feature_id === featureId);
+  if (!feature || feature.geometry.type !== 'LineString') throw Error(`Unknown linear route ${featureId}`);
+  const path: Point[] = feature.geometry.coordinates.map((point: Point) => timelineProject(data, point, absoluteTime));
+  const lengths = path.slice(1).map(([x, y]: Point, i: number) => Math.hypot(x - path[i][0], y - path[i][1]));
+  let distance = Math.min(1, Math.max(0, progress)) * lengths.reduce((a, b) => a + b, 0);
+  for (const [i, length] of lengths.entries()) {
+    if (length > 0 && distance <= length) {
+      return [path[i][0] + (path[i + 1][0] - path[i][0]) * distance / length,
+              path[i][1] + (path[i + 1][1] - path[i][1]) * distance / length];
+    }
+    distance -= length;
+  }
+  return path[path.length - 1];
 }
 
 /** Use inside MapStory children so a vehicle and its route share every transform. */
 export function routePoint(data: MapData, featureId: string, progress: number, cameraProgress = 1): Point {
   const feature = data.features.find(row => row.properties?.feature_id === featureId);
   if (!feature || feature.geometry.type !== 'LineString') throw Error(`Unknown linear route ${featureId}`);
-  const path: Point[] = feature.geometry.coordinates.map((point: Point) => mapPoint(data, point, cameraProgress));
+  const path: Point[] = feature.geometry.coordinates.map((point: Point) => data.camera_timeline?.length
+    ? timelineProject(data, point, (data.global_start ?? 0) + useTime())
+    : mapPoint(data, point, cameraProgress));
   const lengths = path.slice(1).map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1]));
   let distance = Math.min(1, Math.max(0, progress)) * lengths.reduce((a, b) => a + b, 0);
   for (const [i, length] of lengths.entries()) {
@@ -134,10 +188,8 @@ export function MapStory({data, progress = 1, zoom = 1, pan = [0, 0], children, 
   const width = 1230, height = 1080;
   const finalView = data.views[data.view];
   const finalProject = projector(finalView, width - 100, height - 160);
-  const project = (point: Point): Point => {
-    const amount = typeof progress === 'function' ? progress() : progress;
-    return mapPoint(data, point, amount);
-  };
+  const project = (point: Point): Point => timelineProject(data, point,
+    (data.global_start ?? 0) + useTime());
   const card = data.card ?? {};
   const routeNotes = data.route_notes ?? [];
   const partialNote = routeNotes.length === 1 ? routeNotes[0]
@@ -198,8 +250,8 @@ export function MapStory({data, progress = 1, zoom = 1, pan = [0, 0], children, 
         {visible.map(feature => geometryPath(feature, project, feature.properties ?? {},
           newly.has(feature.properties?.feature_id) ? progress : 1))}
         {badges.map(({feature, ratio}) => <Rect key={`map:route-id:${feature.properties!.route_id}`}
-          position={() => routePoint(data, feature.properties!.feature_id, ratio,
-            typeof progress === 'function' ? progress() : progress)}
+          position={() => routePointAt(data, feature.properties!.feature_id, ratio,
+            (data.global_start ?? 0) + useTime())}
           opacity={() => newly.has(feature.properties!.feature_id)
             ? Math.min(1, Math.max(0, (typeof progress === 'function' ? progress() : progress) * 3 - .4)) : 1}
           width={Math.max(36, String(feature.properties!.route_id).length * 14 + 12)} height={30} radius={6}

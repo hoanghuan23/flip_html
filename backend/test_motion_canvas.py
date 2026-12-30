@@ -390,6 +390,17 @@ class PipelineTests(unittest.TestCase):
 
 
 class CompilerTests(unittest.TestCase):
+    def test_svg_none_only_converts_literal_paint_attributes(self):
+        code = """import {makeScene2D, Path, Txt} from '@motion-canvas/2d';
+export default makeScene2D(function* (view) {
+  view.add(<Path data="M0 0 L10 10" fill={'none'} stroke="#123456" />);
+  view.add(<Txt text="none" stroke="none" />);
+});"""
+        with tempfile.TemporaryDirectory() as directory:
+            compiled = mc.compile_scene(code, 1, Path(directory), code_only=True)
+            expected = code.replace("fill={'none'}", "fill={null}").replace('stroke="none"', 'stroke={null}')
+            self.assertEqual(compiled['normalizedCode'], expected)
+
     def test_duplicate_explicit_and_automatic_subject_keys_have_actionable_diagnostics(self):
         prefix = """import {Node, makeScene2D} from '@motion-canvas/2d';
 import {KitMedia as Actor, characterMedia as definition} from '@flip/media';

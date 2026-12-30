@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import re
 import threading
 import time
 from urllib.parse import quote
@@ -16,11 +17,14 @@ from map_routes import (EDITORIAL_RULES, RouteError, add_route_warnings, editori
 ROOT = Path(__file__).resolve().parent
 MAP_ROOT = ROOT / "maps"
 MAP_PRESENTATION = "map_v1"
-BASE_MAP_VERSION = "compact-v1"
+BASE_MAP_VERSION = "compact-v2"
 MAX_BASE_ROADS = 1500
 MAX_BASE_WATER = 250
-MAX_LINE_POINTS = 32
-MAX_RING_POINTS = 256
+# Keep enough geometry for close camera views.  The previous limits were tuned
+# for a single overview frame and made roads and boundaries visibly angular
+# when a map story zoomed in.
+MAX_LINE_POINTS = 128
+MAX_RING_POINTS = 1024
 _OSM_LOCK = threading.Lock()
 _LAST_OSM_REQUEST = 0.0
 
@@ -274,6 +278,8 @@ def map_payload(script, phase, root=None):
     plan = script.get("map")
     if not isinstance(plan, dict):
         return None
+    phase_index = next((index for index, row in enumerate(script.get('phases', []))
+                        if row is phase or row.get('id') == phase.get('id')), 0)
     data, features = _script_dataset(script, root)
     view = phase.get("view", "city")
     selected = [item["feature_id"] for item in phase.get("show", []) if isinstance(item, dict)]
@@ -301,6 +307,31 @@ def map_payload(script, phase, root=None):
         previous_name = previous_phase.get('view', 'city') if previous_phase else view
         previous_view = ((route_view(routed, previous_stage) or views['city']) if previous_name == 'center'
                          else views.get(previous_name)) if previous_phase else views.get(view)
+
+    camera_timeline = []
+    elapsed = 0.0
+    previous_camera = None
+    for current in script.get('phases', []):
+        current_view = current.get('view', 'city')
+        current_bbox = views.get(current_view)
+        if routed:
+            stage = current.get('map_stage', 0)
+            if current_view == 'city':
+                current_bbox = route_view(routed) or current_bbox
+            elif current_view == 'center':
+                current_bbox = route_view(routed, stage) or current_bbox
+        if not current_bbox:
+            continue
+        duration = max(0.0, float(current.get('duration', 0) or 0))
+        camera_timeline.append({
+            'start': elapsed,
+            'end': elapsed + duration,
+            'from': previous_camera or current_bbox,
+            'to': current_bbox,
+            'hold': not bool(previous_camera),
+        })
+        previous_camera = current_bbox
+        elapsed += duration
     selected_props = [features[fid]['properties'] for fid in selected if fid in features]
     payload = {
         "dataset": plan["dataset"],
@@ -317,7 +348,7 @@ def map_payload(script, phase, root=None):
     if routed or plan.get('layout') == 'editorial':
         if not routed:
             previous = []
-            if plan.get('cumulative') is True:
+            if plan.get('cumulative', True) is not False:
                 for row in script['phases']:
                     if row.get('id') == phase.get('id'):
                         break
@@ -332,7 +363,10 @@ def map_payload(script, phase, root=None):
                        retained=retained, revealed=revealed,
                        stages=sorted({row['properties']['year'] for row in routed}),
                        previous_view=previous_view,
-                       route_labels=phase.get('map_labels', []))
+                       route_labels=phase.get('map_labels', []),
+                       global_start=sum(float(row.get('duration', 0) or 0)
+                                        for row in script['phases'][:phase_index]),
+                       camera_timeline=camera_timeline)
     return payload
 
 
@@ -351,6 +385,39 @@ def _json_request(url):
                 return json.load(response)
     with urlopen(request, timeout=60) as response:
         return json.load(response)
+
+
+def _select_region_result(results, region):
+    """Prefer an administrative place over a similarly named road or tunnel."""
+    if not isinstance(results, list):
+        return None
+    words = {word.casefold() for word in re.findall(r"[\wÀ-ỹ]+", region) if len(word) > 2}
+    candidates = []
+    for item in results:
+        if not isinstance(item, dict) or not isinstance(item.get("boundingbox"), list):
+            continue
+        try:
+            south, north, west, east = (float(value) for value in item["boundingbox"])
+        except (TypeError, ValueError):
+            continue
+        area = max(0.0, north - south) * max(0.0, east - west)
+        if area <= 0:
+            continue
+        cls = str(item.get("class", "")).casefold()
+        kind = str(item.get("type", "")).casefold()
+        display = str(item.get("display_name", "")).casefold()
+        area_like = cls in {"boundary", "place", "landuse"} or kind in {
+            "administrative", "suburb", "quarter", "neighbourhood", "city",
+            "town", "village", "municipality", "district",
+        }
+        road_like = cls in {"highway", "railway", "amenity", "waterway"} or kind in {
+            "road", "tunnel", "motorway", "trunk", "primary", "secondary",
+        }
+        score = (100 if area_like else 0) + 10 * sum(word in display for word in words)
+        if road_like:
+            score -= 100
+        candidates.append((score, area, item))
+    return max(candidates, key=lambda value: (value[0], value[1]))[2] if candidates else None
 
 
 def acquire_dataset(plan, root):
@@ -383,10 +450,11 @@ def acquire_dataset(plan, root):
     if not isinstance(region, str) or not region.strip():
         raise MapDataError(f"Chưa có GeoJSON {dataset!r} và screenplay thiếu region để tìm bản đồ.")
     query = quote(region.strip())
-    search = _json_request(f"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&polygon_geojson=1&q={query}")
-    if not search or not isinstance(search[0].get("boundingbox"), list):
+    search = _json_request(f"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&polygon_geojson=1&q={query}")
+    place = _select_region_result(search, region)
+    if place is None:
         raise MapDataError(f"Không tìm được bbox bản đồ cho khu vực {region!r}.")
-    south, north, west, east = (float(value) for value in search[0]["boundingbox"])
+    south, north, west, east = (float(value) for value in place["boundingbox"])
     views = plan.get("views")
     if not isinstance(views, dict) or not views or any(
             not isinstance(bbox, list) or len(bbox) != 4 or not all(_finite(v) for v in bbox)
@@ -402,7 +470,7 @@ def acquire_dataset(plan, root):
         ");out geom;"
     )
     result = _json_request("https://overpass-api.de/api/interpreter?data=" + quote(overpass))
-    outline = search[0].get('geojson')
+    outline = place.get('geojson')
     if not isinstance(outline, dict) or outline.get('type') not in ('Polygon', 'MultiPolygon'):
         outline = {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
     features = [{

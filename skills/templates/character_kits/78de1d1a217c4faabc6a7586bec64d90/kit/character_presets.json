@@ -326,11 +326,11 @@
         }
       }
     },
-    "custom_9bd49d15ba3c53a9abd0f7d5a2e1b0e0": {
+    "custom_2239abf25f575a679c6275bc75455217": {
       "kind": "image",
       "view": "front",
       "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-      "image": "previews/custom_9bd49d15ba3c53a9abd0f7d5a2e1b0e0.png",
+      "image": "previews/custom_2239abf25f575a679c6275bc75455217.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -348,18 +348,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều, không bóng gắt.",
+          "lighting": "Ánh sáng trắng đều.",
           "contacts": [
-            "Thân tàu tiếp xúc với mặt nước tại đường mực nước."
+            "Đáy tàu tiếp xúc với mặt nước.",
+            "Khối thép đi vào nước."
           ]
         }
       }
     },
-    "custom_da701e996835584ebceb4ef65afb1307": {
+    "custom_c21dceb70ea951e482f4810b47c6b3ef": {
       "kind": "image",
       "view": "front",
       "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-      "image": "previews/custom_da701e996835584ebceb4ef65afb1307.png",
+      "image": "previews/custom_c21dceb70ea951e482f4810b47c6b3ef.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -377,18 +378,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều, không bóng gắt.",
+          "lighting": "Ánh sáng trắng đều.",
           "contacts": [
-            "Thân tàu tiếp xúc với mặt nước tại đường mực nước."
+            "Đáy tàu tiếp xúc với mặt nước.",
+            "Khối thép đi vào nước."
           ]
         }
       }
     },
-    "custom_37d9817a46505a069e3131fe2ba74b92": {
+    "custom_367a0b111d125279837efcc8b60c5938": {
       "kind": "image",
       "view": "front",
       "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-      "image": "previews/custom_37d9817a46505a069e3131fe2ba74b92.png",
+      "image": "previews/custom_367a0b111d125279837efcc8b60c5938.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -406,18 +408,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều, không bóng gắt.",
+          "lighting": "Ánh sáng trắng đều.",
           "contacts": [
-            "Thân tàu tiếp xúc với mặt nước tại đường mực nước."
+            "Đáy tàu tiếp xúc với mặt nước.",
+            "Khối thép đi vào nước."
           ]
         }
       }
     },
-    "custom_40a6c3a9e4a55057993cfec809ffbfe5": {
+    "custom_8d0a275399c553c29fc3d400eadd6f59": {
       "kind": "image",
       "view": "front",
       "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-      "image": "previews/custom_40a6c3a9e4a55057993cfec809ffbfe5.png",
+      "image": "previews/custom_8d0a275399c553c29fc3d400eadd6f59.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -435,18 +438,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Nền trắng, nước xanh nhạt, mũi tên cam.",
           "contacts": [
-            "Thân tàu bao quanh thể tích nước bị chiếm chỗ; các mũi tên chỉ tác dụng của nước lên vỏ tàu."
+            "Vỏ tàu tiếp xúc với nước ở phần thân chìm.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
     },
-    "custom_111cd482dc125a60ad6d883571b5972b": {
+    "custom_5dbcf0af9e06519d8e66706821f054d6": {
       "kind": "image",
       "view": "front",
       "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-      "image": "previews/custom_111cd482dc125a60ad6d883571b5972b.png",
+      "image": "previews/custom_5dbcf0af9e06519d8e66706821f054d6.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -464,18 +468,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Nền trắng, nước xanh nhạt, mũi tên cam.",
           "contacts": [
-            "Thân tàu bao quanh thể tích nước bị chiếm chỗ; các mũi tên chỉ tác dụng của nước lên vỏ tàu."
+            "Vỏ tàu tiếp xúc với nước ở phần thân chìm.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
     },
-    "custom_b24dc7c0805254158aa4658467bdcf15": {
+    "custom_cdf653c7aaf75d498a785b3ba5dd7ecc": {
       "kind": "image",
       "view": "front",
       "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-      "image": "previews/custom_b24dc7c0805254158aa4658467bdcf15.png",
+      "image": "previews/custom_cdf653c7aaf75d498a785b3ba5dd7ecc.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -493,18 +498,19 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Nền trắng, nước xanh nhạt, mũi tên cam.",
           "contacts": [
-            "Thân tàu bao quanh thể tích nước bị chiếm chỗ; các mũi tên chỉ tác dụng của nước lên vỏ tàu."
+            "Vỏ tàu tiếp xúc với nước ở phần thân chìm.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
     },
-    "custom_c4a1e75e257b541d98759ee3f0ea2623": {
+    "custom_67814a1a9afe521da64bcb65b453fa6c": {
       "kind": "image",
       "view": "front",
       "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-      "image": "previews/custom_c4a1e75e257b541d98759ee3f0ea2623.png",
+      "image": "previews/custom_67814a1a9afe521da64bcb65b453fa6c.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -522,19 +528,20 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Ánh sáng đều, mũi tên tương phản cao.",
           "contacts": [
-            "Khối thép đặc tiếp xúc và chìm trong nước.",
-            "Đáy vỏ thuyền tiếp xúc với nước, khoang khí nằm bên trong vỏ và không tiếp xúc trực tiếp với nước."
+            "Thân tàu tiếp xúc với mặt nước trong suốt chuyển động.",
+            "Ký hiệu hàng nằm trong khoang tàu.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
     },
-    "custom_b6cda750f00c5dc2ba6d350e997fe7bb": {
+    "custom_e1399589ac965b7e9b6ba5bac0a75138": {
       "kind": "image",
       "view": "front",
       "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-      "image": "previews/custom_b6cda750f00c5dc2ba6d350e997fe7bb.png",
+      "image": "previews/custom_e1399589ac965b7e9b6ba5bac0a75138.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -552,19 +559,20 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Ánh sáng đều, mũi tên tương phản cao.",
           "contacts": [
-            "Khối thép đặc tiếp xúc và chìm trong nước.",
-            "Đáy vỏ thuyền tiếp xúc với nước, khoang khí nằm bên trong vỏ và không tiếp xúc trực tiếp với nước."
+            "Thân tàu tiếp xúc với mặt nước trong suốt chuyển động.",
+            "Ký hiệu hàng nằm trong khoang tàu.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
     },
-    "custom_fbab2c090f4959d19e3186349c71a3ef": {
+    "custom_14e3c56a018f5bee9590d86b784d200b": {
       "kind": "image",
       "view": "front",
       "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-      "image": "previews/custom_fbab2c090f4959d19e3186349c71a3ef.png",
+      "image": "previews/custom_14e3c56a018f5bee9590d86b784d200b.png",
       "status": "review_passed",
       "composition": {
         "included_assets": [],
@@ -582,100 +590,11 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều.",
+          "lighting": "Ánh sáng đều, mũi tên tương phản cao.",
           "contacts": [
-            "Khối thép đặc tiếp xúc và chìm trong nước.",
-            "Đáy vỏ thuyền tiếp xúc với nước, khoang khí nằm bên trong vỏ và không tiếp xúc trực tiếp với nước."
-          ]
-        }
-      }
-    },
-    "custom_86736e6dc1f856a59941654d4e04c93b": {
-      "kind": "image",
-      "view": "front",
-      "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-      "image": "previews/custom_86736e6dc1f856a59941654d4e04c93b.png",
-      "status": "review_passed",
-      "composition": {
-        "included_assets": [],
-        "interactions": [],
-        "external_assets": [],
-        "support_references": [],
-        "continuity": {
-          "start": "standing",
-          "end": "standing",
-          "instruction": "Giữ cố định hai chân."
-        },
-        "shot": {
-          "camera": {
-            "framing": "medium",
-            "orientation": "front",
-            "elevation": "eye level"
-          },
-          "lighting": "Ánh sáng trắng đều; màu xanh trong khoang dùng làm dấu hiệu ngập nước.",
-          "contacts": [
-            "Tàu tiếp xúc với mặt nước; các hộp hàng đặt trên sàn khoang.",
-            "Nước tràn qua lỗ mở vào khoang và chiếm chỗ phần không khí."
-          ]
-        }
-      }
-    },
-    "custom_332561a9a2fa5e79bc94d60c393936c8": {
-      "kind": "image",
-      "view": "front",
-      "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-      "image": "previews/custom_332561a9a2fa5e79bc94d60c393936c8.png",
-      "status": "review_passed",
-      "composition": {
-        "included_assets": [],
-        "interactions": [],
-        "external_assets": [],
-        "support_references": [],
-        "continuity": {
-          "start": "standing",
-          "end": "standing",
-          "instruction": "Giữ cố định hai chân."
-        },
-        "shot": {
-          "camera": {
-            "framing": "medium",
-            "orientation": "front",
-            "elevation": "eye level"
-          },
-          "lighting": "Ánh sáng trắng đều; màu xanh trong khoang dùng làm dấu hiệu ngập nước.",
-          "contacts": [
-            "Tàu tiếp xúc với mặt nước; các hộp hàng đặt trên sàn khoang.",
-            "Nước tràn qua lỗ mở vào khoang và chiếm chỗ phần không khí."
-          ]
-        }
-      }
-    },
-    "custom_b19176764c405653a4938ff2d86993da": {
-      "kind": "image",
-      "view": "front",
-      "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-      "image": "previews/custom_b19176764c405653a4938ff2d86993da.png",
-      "status": "review_passed",
-      "composition": {
-        "included_assets": [],
-        "interactions": [],
-        "external_assets": [],
-        "support_references": [],
-        "continuity": {
-          "start": "standing",
-          "end": "standing",
-          "instruction": "Giữ cố định hai chân."
-        },
-        "shot": {
-          "camera": {
-            "framing": "medium",
-            "orientation": "front",
-            "elevation": "eye level"
-          },
-          "lighting": "Ánh sáng trắng đều; màu xanh trong khoang dùng làm dấu hiệu ngập nước.",
-          "contacts": [
-            "Tàu tiếp xúc với mặt nước; các hộp hàng đặt trên sàn khoang.",
-            "Nước tràn qua lỗ mở vào khoang và chiếm chỗ phần không khí."
+            "Thân tàu tiếp xúc với mặt nước trong suốt chuyển động.",
+            "Ký hiệu hàng nằm trong khoang tàu.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       }
@@ -945,11 +864,11 @@
         ]
       }
     },
-    "42c49ed2b7bf4176913184b0c325f1d5": {
+    "e729df3e61444530a257fecfc070ecec": {
       "kind": "character-motion-v1",
       "workflow": "sprite_sheet",
-      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối",
-      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
+      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh",
+      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
       "view": "front",
       "fps": 1.11,
       "loop": true,
@@ -977,16 +896,16 @@
         ],
         "lockFeet": true
       },
-      "sprite": "previews/animations/42c49ed2b7bf4176913184b0c325f1d5/sprites.png",
+      "sprite": "previews/animations/e729df3e61444530a257fecfc070ecec/sprites.png",
       "frames": [
         {
           "index": 0,
           "phase": 0.0,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_9bd49d15ba3c53a9abd0f7d5a2e1b0e0",
+          "presetId": "custom_2239abf25f575a679c6275bc75455217",
           "name": "Giới thiệu",
-          "image": "previews/custom_9bd49d15ba3c53a9abd0f7d5a2e1b0e0.png",
+          "image": "previews/custom_2239abf25f575a679c6275bc75455217.png",
           "rect": [
             0,
             0,
@@ -1000,9 +919,9 @@
           "phase": 0.3333333333333333,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_da701e996835584ebceb4ef65afb1307",
+          "presetId": "custom_c21dceb70ea951e482f4810b47c6b3ef",
           "name": "Chỉ bảng",
-          "image": "previews/custom_da701e996835584ebceb4ef65afb1307.png",
+          "image": "previews/custom_c21dceb70ea951e482f4810b47c6b3ef.png",
           "rect": [
             768,
             0,
@@ -1016,9 +935,9 @@
           "phase": 0.6666666666666666,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_37d9817a46505a069e3131fe2ba74b92",
+          "presetId": "custom_367a0b111d125279837efcc8b60c5938",
           "name": "Hạ tay",
-          "image": "previews/custom_37d9817a46505a069e3131fe2ba74b92.png",
+          "image": "previews/custom_367a0b111d125279837efcc8b60c5938.png",
           "rect": [
             1536,
             0,
@@ -1028,140 +947,7 @@
           "status": "review_passed"
         }
       ],
-      "manifest": "previews/animations/42c49ed2b7bf4176913184b0c325f1d5/animation.json",
-      "composition": {
-        "included_assets": [],
-        "interactions": [],
-        "external_assets": [],
-        "support_references": [],
-        "continuity": {
-          "start": "standing",
-          "end": "standing",
-          "instruction": "Giữ cố định hai chân."
-        },
-        "shot": {
-          "camera": {
-            "framing": "medium",
-            "orientation": "front",
-            "elevation": "eye level"
-          },
-          "lighting": "Ánh sáng trắng đều, không bóng gắt.",
-          "contacts": [
-            "Thân tàu tiếp xúc với mặt nước tại đường mực nước."
-          ]
-        }
-      },
-      "screenplayMotionPlan": {
-        "loop": true,
-        "align_ground": true,
-        "lock_feet": true,
-        "frame_duration_ms": 900,
-        "pose_set": [
-          {
-            "name": "Giới thiệu",
-            "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
-          },
-          {
-            "name": "Chỉ bảng",
-            "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
-          },
-          {
-            "name": "Hạ tay",
-            "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
-          }
-        ]
-      }
-    },
-    "46af69902fac4bc78f8d2b5c5811c0fa": {
-      "kind": "character-motion-v1",
-      "workflow": "sprite_sheet",
-      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối",
-      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
-      "view": "front",
-      "fps": 1.11,
-      "loop": true,
-      "frameCount": 3,
-      "canvas": [
-        768,
-        1024
-      ],
-      "columns": 3,
-      "rows": 1,
-      "status": "review_passed",
-      "sourceGrid": {
-        "columns": 3,
-        "rows": 1,
-        "sourceIndices": [
-          0,
-          1,
-          2
-        ],
-        "adjusted": false,
-        "horizontalOffsets": [
-          0,
-          0,
-          0
-        ],
-        "lockFeet": true
-      },
-      "sprite": "previews/animations/46af69902fac4bc78f8d2b5c5811c0fa/sprites.png",
-      "frames": [
-        {
-          "index": 0,
-          "phase": 0.0,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_40a6c3a9e4a55057993cfec809ffbfe5",
-          "name": "Giới thiệu",
-          "image": "previews/custom_40a6c3a9e4a55057993cfec809ffbfe5.png",
-          "rect": [
-            0,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        },
-        {
-          "index": 1,
-          "phase": 0.3333333333333333,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_111cd482dc125a60ad6d883571b5972b",
-          "name": "Chỉ bảng",
-          "image": "previews/custom_111cd482dc125a60ad6d883571b5972b.png",
-          "rect": [
-            768,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        },
-        {
-          "index": 2,
-          "phase": 0.6666666666666666,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_b24dc7c0805254158aa4658467bdcf15",
-          "name": "Hạ tay",
-          "image": "previews/custom_b24dc7c0805254158aa4658467bdcf15.png",
-          "rect": [
-            1536,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        }
-      ],
-      "manifest": "previews/animations/46af69902fac4bc78f8d2b5c5811c0fa/animation.json",
+      "manifest": "previews/animations/e729df3e61444530a257fecfc070ecec/animation.json",
       "composition": {
         "included_assets": [],
         "interactions": [],
@@ -1180,7 +966,8 @@
           },
           "lighting": "Ánh sáng trắng đều.",
           "contacts": [
-            "Thân tàu bao quanh thể tích nước bị chiếm chỗ; các mũi tên chỉ tác dụng của nước lên vỏ tàu."
+            "Đáy tàu tiếp xúc với mặt nước.",
+            "Khối thép đi vào nước."
           ]
         }
       },
@@ -1194,162 +981,28 @@
             "name": "Giới thiệu",
             "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
           },
           {
             "name": "Chỉ bảng",
             "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
           },
           {
             "name": "Hạ tay",
             "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
           }
         ]
       }
     },
-    "84d2a23d4787486b8deb249792efb572": {
+    "6b9f9cf5a83f44ba9a53e2db50812a25": {
       "kind": "character-motion-v1",
       "workflow": "sprite_sheet",
-      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối",
-      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
-      "view": "front",
-      "fps": 1.11,
-      "loop": true,
-      "frameCount": 3,
-      "canvas": [
-        768,
-        1024
-      ],
-      "columns": 3,
-      "rows": 1,
-      "status": "review_passed",
-      "sourceGrid": {
-        "columns": 3,
-        "rows": 1,
-        "sourceIndices": [
-          0,
-          1,
-          2
-        ],
-        "adjusted": false,
-        "horizontalOffsets": [
-          0,
-          -1,
-          -2
-        ],
-        "lockFeet": true
-      },
-      "sprite": "previews/animations/84d2a23d4787486b8deb249792efb572/sprites.png",
-      "frames": [
-        {
-          "index": 0,
-          "phase": 0.0,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_c4a1e75e257b541d98759ee3f0ea2623",
-          "name": "Giới thiệu",
-          "image": "previews/custom_c4a1e75e257b541d98759ee3f0ea2623.png",
-          "rect": [
-            0,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        },
-        {
-          "index": 1,
-          "phase": 0.3333333333333333,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_b6cda750f00c5dc2ba6d350e997fe7bb",
-          "name": "Chỉ bảng",
-          "image": "previews/custom_b6cda750f00c5dc2ba6d350e997fe7bb.png",
-          "rect": [
-            768,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        },
-        {
-          "index": 2,
-          "phase": 0.6666666666666666,
-          "durationMs": 900,
-          "view": "front",
-          "presetId": "custom_fbab2c090f4959d19e3186349c71a3ef",
-          "name": "Hạ tay",
-          "image": "previews/custom_fbab2c090f4959d19e3186349c71a3ef.png",
-          "rect": [
-            1536,
-            0,
-            768,
-            1024
-          ],
-          "status": "review_passed"
-        }
-      ],
-      "manifest": "previews/animations/84d2a23d4787486b8deb249792efb572/animation.json",
-      "composition": {
-        "included_assets": [],
-        "interactions": [],
-        "external_assets": [],
-        "support_references": [],
-        "continuity": {
-          "start": "standing",
-          "end": "standing",
-          "instruction": "Giữ cố định hai chân."
-        },
-        "shot": {
-          "camera": {
-            "framing": "medium",
-            "orientation": "front",
-            "elevation": "eye level"
-          },
-          "lighting": "Ánh sáng trắng đều.",
-          "contacts": [
-            "Khối thép đặc tiếp xúc và chìm trong nước.",
-            "Đáy vỏ thuyền tiếp xúc với nước, khoang khí nằm bên trong vỏ và không tiếp xúc trực tiếp với nước."
-          ]
-        }
-      },
-      "screenplayMotionPlan": {
-        "loop": true,
-        "align_ground": true,
-        "lock_feet": true,
-        "frame_duration_ms": 900,
-        "pose_set": [
-          {
-            "name": "Giới thiệu",
-            "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
-          },
-          {
-            "name": "Chỉ bảng",
-            "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
-          },
-          {
-            "name": "Hạ tay",
-            "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
-            "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
-          }
-        ]
-      }
-    },
-    "dee65ca1e125478f94a603cc0449c79c": {
-      "kind": "character-motion-v1",
-      "workflow": "sprite_sheet",
-      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối",
-      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
+      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh",
+      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
       "view": "front",
       "fps": 1.11,
       "loop": true,
@@ -1377,16 +1030,16 @@
         ],
         "lockFeet": true
       },
-      "sprite": "previews/animations/dee65ca1e125478f94a603cc0449c79c/sprites.png",
+      "sprite": "previews/animations/6b9f9cf5a83f44ba9a53e2db50812a25/sprites.png",
       "frames": [
         {
           "index": 0,
           "phase": 0.0,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_86736e6dc1f856a59941654d4e04c93b",
+          "presetId": "custom_8d0a275399c553c29fc3d400eadd6f59",
           "name": "Giới thiệu",
-          "image": "previews/custom_86736e6dc1f856a59941654d4e04c93b.png",
+          "image": "previews/custom_8d0a275399c553c29fc3d400eadd6f59.png",
           "rect": [
             0,
             0,
@@ -1400,9 +1053,9 @@
           "phase": 0.3333333333333333,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_332561a9a2fa5e79bc94d60c393936c8",
+          "presetId": "custom_5dbcf0af9e06519d8e66706821f054d6",
           "name": "Chỉ bảng",
-          "image": "previews/custom_332561a9a2fa5e79bc94d60c393936c8.png",
+          "image": "previews/custom_5dbcf0af9e06519d8e66706821f054d6.png",
           "rect": [
             768,
             0,
@@ -1416,9 +1069,9 @@
           "phase": 0.6666666666666666,
           "durationMs": 900,
           "view": "front",
-          "presetId": "custom_b19176764c405653a4938ff2d86993da",
+          "presetId": "custom_cdf653c7aaf75d498a785b3ba5dd7ecc",
           "name": "Hạ tay",
-          "image": "previews/custom_b19176764c405653a4938ff2d86993da.png",
+          "image": "previews/custom_cdf653c7aaf75d498a785b3ba5dd7ecc.png",
           "rect": [
             1536,
             0,
@@ -1428,7 +1081,7 @@
           "status": "review_passed"
         }
       ],
-      "manifest": "previews/animations/dee65ca1e125478f94a603cc0449c79c/animation.json",
+      "manifest": "previews/animations/6b9f9cf5a83f44ba9a53e2db50812a25/animation.json",
       "composition": {
         "included_assets": [],
         "interactions": [],
@@ -1445,10 +1098,10 @@
             "orientation": "front",
             "elevation": "eye level"
           },
-          "lighting": "Ánh sáng trắng đều; màu xanh trong khoang dùng làm dấu hiệu ngập nước.",
+          "lighting": "Nền trắng, nước xanh nhạt, mũi tên cam.",
           "contacts": [
-            "Tàu tiếp xúc với mặt nước; các hộp hàng đặt trên sàn khoang.",
-            "Nước tràn qua lỗ mở vào khoang và chiếm chỗ phần không khí."
+            "Vỏ tàu tiếp xúc với nước ở phần thân chìm.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
           ]
         }
       },
@@ -1462,19 +1115,154 @@
             "name": "Giới thiệu",
             "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
           },
           {
             "name": "Chỉ bảng",
             "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
           },
           {
             "name": "Hạ tay",
             "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
             "grounded": true,
-            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh dương, quần dài tối màu và giày trắng.. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
+          }
+        ]
+      }
+    },
+    "7ab62561634a42ec95484ea0c1ae507e": {
+      "kind": "character-motion-v1",
+      "workflow": "sprite_sheet",
+      "name": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh",
+      "description": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời.\nGiữ nhận diện và trang phục chung theo mô tả nhân vật sau, giữ động tác, biểu cảm và hướng nhìn của đoạn hiện tại: Xeko giữ nguyên gương mặt, mái tóc và tỷ lệ từ ảnh gốc. Mặc đúng bộ đồ trong cue.\nTrong mọi khung hình, giữ môi khép tự nhiên và nhìn rõ để gắn khẩu hình riêng theo lời thoại.",
+      "view": "front",
+      "fps": 1.11,
+      "loop": true,
+      "frameCount": 3,
+      "canvas": [
+        768,
+        1024
+      ],
+      "columns": 3,
+      "rows": 1,
+      "status": "review_passed",
+      "sourceGrid": {
+        "columns": 3,
+        "rows": 1,
+        "sourceIndices": [
+          0,
+          1,
+          2
+        ],
+        "adjusted": false,
+        "horizontalOffsets": [
+          0,
+          0,
+          0
+        ],
+        "lockFeet": true
+      },
+      "sprite": "previews/animations/7ab62561634a42ec95484ea0c1ae507e/sprites.png",
+      "frames": [
+        {
+          "index": 0,
+          "phase": 0.0,
+          "durationMs": 900,
+          "view": "front",
+          "presetId": "custom_67814a1a9afe521da64bcb65b453fa6c",
+          "name": "Giới thiệu",
+          "image": "previews/custom_67814a1a9afe521da64bcb65b453fa6c.png",
+          "rect": [
+            0,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 1,
+          "phase": 0.3333333333333333,
+          "durationMs": 900,
+          "view": "front",
+          "presetId": "custom_e1399589ac965b7e9b6ba5bac0a75138",
+          "name": "Chỉ bảng",
+          "image": "previews/custom_e1399589ac965b7e9b6ba5bac0a75138.png",
+          "rect": [
+            768,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        },
+        {
+          "index": 2,
+          "phase": 0.6666666666666666,
+          "durationMs": 900,
+          "view": "front",
+          "presetId": "custom_14e3c56a018f5bee9590d86b784d200b",
+          "name": "Hạ tay",
+          "image": "previews/custom_14e3c56a018f5bee9590d86b784d200b.png",
+          "rect": [
+            1536,
+            0,
+            768,
+            1024
+          ],
+          "status": "review_passed"
+        }
+      ],
+      "manifest": "previews/animations/7ab62561634a42ec95484ea0c1ae507e/animation.json",
+      "composition": {
+        "included_assets": [],
+        "interactions": [],
+        "external_assets": [],
+        "support_references": [],
+        "continuity": {
+          "start": "standing",
+          "end": "standing",
+          "instruction": "Giữ cố định hai chân."
+        },
+        "shot": {
+          "camera": {
+            "framing": "medium",
+            "orientation": "front",
+            "elevation": "eye level"
+          },
+          "lighting": "Ánh sáng đều, mũi tên tương phản cao.",
+          "contacts": [
+            "Thân tàu tiếp xúc với mặt nước trong suốt chuyển động.",
+            "Ký hiệu hàng nằm trong khoang tàu.",
+            "Mũi tên là ký hiệu lực, không phải vật đỡ."
+          ]
+        }
+      },
+      "screenplayMotionPlan": {
+        "loop": true,
+        "align_ground": true,
+        "lock_feet": true,
+        "frame_duration_ms": 900,
+        "pose_set": [
+          {
+            "name": "Giới thiệu",
+            "description": "Khuỷu tay sát thân, bàn tay mở hướng sang phải.",
+            "grounded": true,
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Khuỷu tay sát thân, bàn tay mở hướng sang phải."
+          },
+          {
+            "name": "Chỉ bảng",
+            "description": "Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai.",
+            "grounded": true,
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Giơ cẳng tay, ngón trỏ chỉ sang phải ngang vai."
+          },
+          {
+            "name": "Hạ tay",
+            "description": "Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo.",
+            "grounded": true,
+            "pose_instruction": "Xeko giữ đúng tóc, khuôn mặt và tỷ lệ trong ảnh kit. Mặc Xeko mặc áo sơ mi xanh nhạt, quần dài xanh đậm và giày trắng. Thay trang phục gốc theo mô tả này. Toàn thân, nhìn thẳng, miệng khép và luôn nhìn rõ. Hai chân đứng yên, đầu, mắt, thân và tay bên trái ảnh giữ nguyên. Chỉ cẳng tay bên phải ảnh đưa nhẹ về phía bảng bên phải khung hình. Không vẽ bảng, chữ, nền hoặc đạo cụ rời. Hạ cẳng tay, ngón trỏ chỉ sang phải ngang eo."
           }
         ]
       }

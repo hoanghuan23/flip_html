@@ -22,6 +22,30 @@ def script():
 
 
 class MapSceneTests(unittest.TestCase):
+    def test_editorial_payload_carries_one_global_camera_timeline(self):
+        plan = script()
+        plan['map']['layout'] = 'editorial'
+        plan['phases'] = [
+            {'id': 1, 'duration': 2, 'view': 'city', 'show': []},
+            {'id': 2, 'duration': 3, 'view': 'city', 'show': []},
+        ]
+        first = map_payload(plan, plan['phases'][0])
+        second = map_payload(plan, plan['phases'][1])
+        self.assertEqual(first['global_start'], 0)
+        self.assertEqual(second['global_start'], 2)
+        self.assertEqual([(row['start'], row['end']) for row in first['camera_timeline']], [(0, 2), (2, 5)])
+        self.assertEqual(first['camera_timeline'], second['camera_timeline'])
+
+    def test_editorial_layers_persist_by_default(self):
+        plan = script()
+        plan['map']['layout'] = 'editorial'
+        plan['phases'] = [
+            {'id': 1, 'duration': 2, 'view': 'city', 'show': [{'feature_id': 'zone_stage_1'}]},
+            {'id': 2, 'duration': 2, 'view': 'city', 'show': []},
+        ]
+        second = map_payload(plan, plan['phases'][1])
+        self.assertIn('zone_stage_1', second['selected'])
+
     def test_hanoi_policy_uses_sourced_zones_and_rejects_sample_polygons(self):
         context = load_render_style('animated-map-infographics-2d')
         plan = script()

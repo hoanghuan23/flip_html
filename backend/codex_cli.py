@@ -195,8 +195,9 @@ For text tasks, write the requested answer only to tasks/<id>/result.txt, retain
 or source format specified in prompt.txt. For a review, view the actual PNGs and give actionable feedback.
 For image tasks, use the built-in image generation tool with the actual references. View the generated
 image at a useful size and compare it with the prompt, neighboring assets and the supplied references.
-If you find a concrete defect, correct or regenerate it once and inspect again. Transparent outputs
-must have real alpha. Copy the selected PNG from the tool's output to tasks/<id>/result.png.
+If you find a concrete defect, regenerate at most once, and only when the first result is technically
+unusable or clearly violates an explicit hard requirement. Do not regenerate for optional polish or
+subjective improvements. Transparent outputs must have real alpha. Copy the selected PNG from the tool's output to tasks/<id>/result.png.
 If the built-in tool is unavailable, report that with the fail command. Use generated originals for
 raster illustration tasks. Choose code for appropriate geometry, labels and motion in the scene plan.
 

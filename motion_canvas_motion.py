@@ -208,6 +208,9 @@ def scene_prompt(script, index, context, previous, assets=(), media=None, map_ro
                           'Do not redraw the panel, roads or route geometry, or add MapBase/MapFeature again. '
                           'Pass key="subject:ASSET_ID" for the main code map asset when required by motion checks. '
                           'Optional zoom and pan props transform the shared geographic world only. '
+                          'The runtime owns one global camera timeline across all phases. Do not animate camera '
+                          'from content progress, do not reset camera at a phase boundary, and keep route, vehicle, '
+                          'label and boundary animation independent from camera motion. '
                           'For a moving vehicle import routePoint. Put its keyed Node inside MapStory children '
                           'and set position={() => routePoint(mapData,"EXACT_FEATURE_ID",ride(),progress())}. '
                           'Animate ride 0 to 1 after/during the intended route reveal. Do not place the vehicle '
@@ -891,7 +894,7 @@ def build_preview(script, output, request, *, style_context=None, on_progress=No
                 compiled = compile_phase(code, phase['duration'], output, overlays=overlays, **resources)
             else:
                 compiled = compile_phase(code, phase['duration'], output, code_only=resources['code_only'])
-            return code, compiled, make_page(phase, compiled['bundle'], fingerprint)
+            return compiled.get('normalizedCode', code), compiled, make_page(phase, compiled['bundle'], fingerprint)
 
         def verify_candidate(candidate, checks, plan, label):
             on_stage('checking')

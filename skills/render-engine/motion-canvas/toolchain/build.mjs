@@ -24,6 +24,7 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
   let exports = 0;
   const assetNames = new Set();
   const usedAssets = new Set();
+  const emptyPaint = [];
   const mediaNames = new Set(), usedMedia = new Set();
   const subjectComponents = new Set(), nodeKeys = new Set();
   const mapStories = new Set(), mapDataNames = new Set();
@@ -149,6 +150,9 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
     }
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText(source);
+      if ((name === 'fill' || name === 'stroke') && literalText(node.initializer) === 'none') {
+        emptyPaint.push(node.initializer);
+      }
       if (name === 'src') {
         const value = node.initializer;
         const expr = value && ts.isJsxExpression(value) && value.expression;
@@ -162,6 +166,16 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
   visit(source);
   if (editorial && storyCount !== 1) throw Error('Editorial map scenes require exactly one <MapStory data={mapData}/> from @flip/map');
   usedAssets.media = usedMedia;
+  // SVG uses "none" for absent paint. Motion Canvas expects null.
+  if (emptyPaint.length) {
+    const parts = [];
+    let start = 0;
+    for (const value of emptyPaint) {
+      parts.push(code.slice(start, value.getStart(source)), '{null}');
+      start = value.end;
+    }
+    usedAssets.normalizedCode = parts.join('') + code.slice(start);
+  }
   return usedAssets;
 }
 function formatDiagnostics(errors) {
@@ -236,7 +250,7 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     await fs.writeFile(mediaDataPath, 'export {images, decoded} from "./assets";\n'
       + 'export const definitions: Record<string,any> = '+safeJSON(selectedMedia)+';\n'
       + 'function freeze(value:any):any {if(value && typeof value === "object") {Object.values(value).forEach(freeze);Object.freeze(value);}return value;}\nfreeze(definitions);\n');
-    await fs.writeFile(scenePath, code);
+    await fs.writeFile(scenePath, used.normalizedCode ?? code);
     const program = ts.createProgram([scenePath], {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: '@motion-canvas/2d/lib',
       strict: true, skipLibCheck: true, noEmit: true, allowSyntheticDefaultImports: true,
@@ -269,7 +283,8 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const filename = 'motion-canvas-' + createHash('sha256').update(chunk.code).digest('hex').slice(0, 24) + '.js';
     await fs.mkdir(output, {recursive: true});
     await fs.writeFile(path.join(output, filename), chunk.code);
-    return {bundle: 'assets/' + filename, sha256: createHash('sha256').update(chunk.code).digest('hex')};
+    return {bundle: 'assets/' + filename, sha256: createHash('sha256').update(chunk.code).digest('hex'),
+      normalizedCode: used.normalizedCode};
   } finally {await fs.rm(work, {recursive: true, force: true});}
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

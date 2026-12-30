@@ -164,8 +164,10 @@ class TaskVideoSession(cli.VideoAgentSession):
 Read tasks/{task.name}/request.json, prompt.txt and its referenced PNGs.
 All necessary creative data is in this task. Do not read brief.json or other tasks.
 Use the built-in image generation tool with the actual supplied references.
-Inspect the generated PNG against this prompt and references. Correct a concrete defect
-once and inspect again. Transparent outputs must have real alpha. If the built-in
+Inspect the generated PNG against this prompt and references. Regenerate at most once,
+and only when the first result is technically unusable or clearly violates an explicit
+hard requirement. Do not regenerate for optional polish or subjective improvements.
+Transparent outputs must have real alpha. If the built-in
 tool is unavailable, report that failure; raster illustrations require generated originals.
 Copy the accepted PNG to tasks/{task.name}/result.png.
 Mark it ready via your shell: & "{cli.sys.executable}" "{helper}" complete {task.name}
