@@ -9,7 +9,6 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
@@ -20,7 +19,6 @@ from backend.app import create_app
 from backend.style_studio import StyleStudioManager, DraftRequest, MessageRequest, SaveRequest, StudioConflict, GREETING, write_json
 from backend.style_worker import make_context
 from backend.style_preview import design_fingerprint, validate_preview
-from backend.test_scripts import screenplay
 import render_style
 
 REPO = Path(__file__).resolve().parents[1]
@@ -176,18 +174,13 @@ class StudioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create(sourceStyleId='character-cartoon')
 
-    def test_existing_animation_draft_can_still_be_saved_as_a_style(self):
+    def test_old_animation_draft_must_regenerate_its_sample_before_saving(self):
         draft = self.complete(self.create())
         output = self.manager.root / draft['id'] / 'versions' / str(draft['revision'])
         (output / 'preview.check.json').unlink()
-        write_json(output / 'render_config.json', make_context(DESIGN))
-        write_json(output / 'kich_ban.json', screenplay())
-        write_json(output / 'assets.meta.json', {'fingerprint': 'legacy'})
-        with patch('motion_canvas_motion.validate_published') as validate:
-            saved = self.save(draft)
-        validate.assert_called_once()
-        self.assertEqual(saved['style']['asset_mode'], 'mixed')
-        self.assertNotIn('url', self.manager.preview_info(draft['id'], draft['revision']))
+        with self.assertRaisesRegex(ValueError, 'Tạo lại ảnh mẫu'):
+            self.save(draft)
+        self.assertEqual(list(self.styles.iterdir()), [])
 
     def test_save_rejects_modified_sample_artwork(self):
         draft = self.complete(self.create())
@@ -220,37 +213,6 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(failed['design'], draft['design'])
         self.assertEqual(failed['revision'], updated['revision'])
 
-    def test_saved_legacy_context_does_not_override_ai_asset_choices(self):
-        original = self.save(self.complete(self.create()))['style']
-        context = render_style.load_render_context(original['id'], 'all_styles')
-        context['asset_mode'] = 'code'  # A snapshot from before per-asset planning.
-        editor = self.complete(self.create(projectId='editor', sourceStyleId=original['id']))
-        changed = copy.deepcopy(editor['design'])
-        changed['asset_mode'] = 'mixed'
-        editor = self.manager.update(editor['id'], design=changed)
-        output = self.manager.root / editor['id'] / 'versions' / str(editor['revision'])
-        report = json.loads((output / 'preview.check.json').read_text())
-        report['design'] = design_fingerprint(changed)
-        write_json(output / 'preview.check.json', report)
-        self.save(editor, 'Hybrid mới')
-        from png_assets import normalize_assets, image_specs
-        self.assertEqual(len(image_specs(normalize_assets(screenplay(), context))), 1)
-        from backend import script_worker
-        directory = self.repo / 'frozen-script'
-        directory.mkdir()
-        (directory / 'input.txt').write_text('Một đám mây chuyển động')
-        write_json(directory / 'job.json', {'styleId': original['id']})
-        write_json(directory / 'render_config.json', context)
-        chosen = screenplay()
-        chosen['assets'][0].update(render_mode='png', render_reason='Detailed cloud illustration.')
-        with patch.object(script_worker.planner, 'generate_script', return_value=chosen) as generate, \
-                patch.object(script_worker, 'emit'):
-            script_worker.run_script(directory)
-        planned = json.loads((directory / 'kich_ban.json').read_text())
-        self.assertEqual(planned['assets'][0]['render_mode'], 'png')
-        self.assertIn('Choose independently for other assets within the style capabilities',
-                      generate.call_args.kwargs['prompt_suffix'])
-
     def test_confirmed_capabilities_and_stage_rules_reach_published_style(self):
         from style_capabilities import StyleCapabilities, capabilities
         draft = self.complete(self.create())
@@ -265,7 +227,7 @@ class StudioTests(unittest.TestCase):
         style = self.manager.save(draft['id'], request)['style']
         context = render_style.load_render_style(style['id'])
         self.assertEqual(capabilities(context), confirmed)
-        self.assertIn(design['planning_rules'], render_style.script_planning_rules(context))
+        self.assertIn(design['planning_rules'], context['planning_rules'])
         self.assertEqual(self.manager.save(draft['id'], request)['style'], style)
 
     def test_duplicate_names_get_distinct_ids(self):
@@ -341,7 +303,7 @@ class SamplePlanningTests(unittest.TestCase):
                 write_json(directory / 'job.json', {'id': 'c' * 32, 'revision': 1, 'design': DESIGN,
                     'displayName': name, 'messages': [], 'preview': None})
                 response = {key: value for key, value in DESIGN.items() if key != 'name'}
-                with patch('backend.style_worker.planner.request_text', return_value=json.dumps(response)) as request, \
+                with patch('backend.style_worker.text_request.request_text', return_value=json.dumps(response)) as request, \
                         patch('backend.style_worker.generate_preview', side_effect=RuntimeError('stop before rendering')) as sample:
                     with self.assertRaisesRegex(RuntimeError, 'stop before rendering'):
                         generate(directory, lambda **event: None)
@@ -353,41 +315,20 @@ class SamplePlanningTests(unittest.TestCase):
 
 
 class StaticStyleWorkerTests(unittest.TestCase):
-    """Exercise the text/image HTTP clients without Motion Canvas or a paid service."""
+    """Exercise the Codex text/image requests without a renderer or a paid service."""
     def test_code_and_mixed_use_one_image_and_no_video_renderer(self):
         from backend.style_worker import generate
         calls = []
         design = {key: value for key, value in DESIGN.items() if key != 'name'}
         image_data = png(size=(512, 512))
 
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
+        def fake_codex(prompt, *, references=(), image=False, transparent=False, size=None):
+            calls.append({'kind': 'image' if image else 'text', 'prompt': prompt, 'references': list(references),
+                          'size': size, 'transparent': transparent})
+            return image_data if image else json.dumps(design)
 
-            def do_POST(self):
-                request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                calls.append((self.path, request))
-                if self.path == '/generate-image':
-                    result = {'success': True, 'data': [{'b64_json': base64.b64encode(image_data).decode()}]}
-                else:
-                    result = {'success': True, 'result': json.dumps(design)}
-                payload = json.dumps(result).encode()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.send_header('Content-Length', str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        endpoint = f'http://127.0.0.1:{server.server_port}'
-        import plant_kurzge as planner
-        with tempfile.TemporaryDirectory() as temp, patch.object(planner, 'API_URL', endpoint + '/generate'), \
-                patch.object(planner, 'API_KEY', 'fixture'), patch.object(planner, 'MODEL', 'fixture'), \
-                patch.dict(os.environ, {'IMAGE_API_BASE_URL': endpoint + '/generate-image', 'IMAGE_API_KEY': 'fixture', 'IMAGE_MODEL': 'fixture'}), \
-                patch('motion_canvas_motion.build_preview', side_effect=AssertionError('Studio must not render video')):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'VIDEO_AI_BACKEND': 'codex-cli'}), \
+                patch('backend.codex_cli.request', side_effect=fake_codex):
             for mode, reference in [('code', False), ('mixed', True)]:
                 with self.subTest(mode=mode):
                     design['asset_mode'] = mode
@@ -406,15 +347,15 @@ class StaticStyleWorkerTests(unittest.TestCase):
                     self.assertEqual(generated['asset_mode'], mode)
                     self.assertFalse((output / 'phase_1.html').exists())
                     self.assertFalse((output / 'kich_ban.json').exists())
-                    self.assertEqual([path for path, _ in calls], ['/generate', '/generate-image'])
-                    text_request, image_request = [request for _, request in calls]
-                    self.assertEqual(bool(text_request.get('reference_images')), reference)
-                    self.assertEqual(bool(image_request.get('reference_images')), reference)
+                    self.assertEqual([call['kind'] for call in calls], ['text', 'image'])
+                    text_request, image_request = calls
+                    self.assertEqual(bool(text_request['references']), reference)
+                    self.assertEqual(bool(image_request['references']), reference)
                     if reference:
-                        self.assertEqual(text_request['reference_images'], image_request['reference_images'])
+                        self.assertEqual(text_request['references'], image_request['references'])
                         self.assertIn('graphic STYLE references', image_request['prompt'])
                         self.assertNotIn('preserve the original face', image_request['prompt'])
-                    self.assertEqual(image_request['size'], [1920, 1080])
+                    self.assertEqual(list(image_request['size']), [1920, 1080])
                     self.assertFalse(image_request['transparent'])
                     self.assertIn(DESIGN['sample_scene'], image_request['prompt'])
                     self.assertEqual([event['stage'] for event in events], ['analyzing', 'images', 'checking'])
@@ -433,7 +374,7 @@ class StaticStyleWorkerTests(unittest.TestCase):
             write_json(directory / 'job.json', {'id': 'c' * 32, 'revision': 1,
                 'design': None, 'messages': [], 'preview': None})
             response = {key: value for key, value in DESIGN.items() if key != 'name'}
-            with patch('backend.style_worker.planner.request_text', return_value=json.dumps(response)), \
+            with patch('backend.style_worker.text_request.request_text', return_value=json.dumps(response)), \
                     patch('backend.style_preview.ImageAssetGenerator.generate', side_effect=ValueError('image service failed')):
                 with self.assertRaisesRegex(ValueError, 'image service failed'):
                     generate(directory, lambda **event: None)

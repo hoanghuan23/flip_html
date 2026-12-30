@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator, model_valida
 from . import models
 from .image_store import decode_image
 from .jobs import ROOT, JobManager, now
-from .scripts import ACTIVE, ScriptJobManager
+from .job_store import ACTIVE, JobStore
 from .users import worker_env
 from image_asset_generator import atomic_write
 from style_capabilities import StyleCapabilities
@@ -157,7 +157,7 @@ def style_directory(entry):
     return path
 
 
-class StyleStudioManager(ScriptJobManager):
+class StyleStudioManager(JobStore):
     def __init__(self, storage):
         super().__init__(storage, kind='style_drafts', label='phong cách')
         self.storage = storage
@@ -395,14 +395,7 @@ class StyleStudioManager(ScriptJobManager):
                 from .style_preview import validate_preview
                 validate_preview(output, draft['design'])
             else:
-                # Keep previously completed animation drafts saveable.
-                from motion_canvas_motion import validate_published
-                original_context = json.loads((output / 'render_config.json').read_text(encoding='utf-8'))
-                script = json.loads((output / 'kich_ban.json').read_text(encoding='utf-8'))
-                fingerprint = json.loads((output / 'assets.meta.json').read_text())['fingerprint']
-                validate_published(output, script, fingerprint, original_context)
-                if not (output / 'preview_style.png').is_file():
-                    raise ValueError('Thiếu ảnh mẫu phong cách.')
+                raise ValueError('Bản nháp này dùng ảnh mẫu kiểu cũ. Hãy bấm Tạo lại ảnh mẫu rồi lưu.')
             staged.mkdir(parents=True)
             try:
                 (staged / 'SKILL.md').write_text(context['skill'], encoding='utf-8')

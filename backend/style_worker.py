@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-import plant_kurzge as planner
+from .agent import text_request
 from .state import read_worker_input
 from .style_studio import StyleDesign, StyleDesignSpec, write_json
 from render_style import ENGINES_ROOT
@@ -22,7 +22,7 @@ only schema options. Pipeline motion support follows the selected methods and re
 Use the input_rules field for interpreting the style's visuals and attachments.
 Describe reusable visual characteristics in reason and assistant_message.
 Provide concise input_rules, planning_rules, assets_rules and review_rules. Text/numbers/charts use code.
-Optional references are reusable Markdown; optional examples are focused static Motion Canvas TSX
+Optional references are reusable Markdown; optional examples are focused HTML/CSS/JS/SVG/Canvas
 snippets for the scene author. Map specialized document and example filenames to relevant subject
 keywords in phase_topics so only relevant scenes receive them. Never put remote resources or commands in documents.
 Use references for visual characteristics, never embed an uploaded image as the preview itself.
@@ -55,14 +55,16 @@ def make_context(design, style_id='style-draft', revision=1):
     skill = ('---\nname: ' + style_id + '\ndescription: ' + json.dumps(design['description'], ensure_ascii=False)
              + '\n---\n\n# ' + design['name'] + '\n\n' + design['description']
              + '\n\n## Visual rules\n' + json.dumps(design['visual'], ensure_ascii=False, indent=2)
-             + '\n\n## Motion Canvas animation adaptation\n' + json.dumps(design['animation'], ensure_ascii=False, indent=2)
+             + '\n\n## Animation adaptation\n' + json.dumps(design['animation'], ensure_ascii=False, indent=2)
              + '\n\nApply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.\n')
-    from motion_canvas_motion import runtime_fingerprint
+    runtime_revision = __import__('hashlib').sha256(
+        json.dumps({'visual': design['visual'], 'animation': design['animation'],
+                    'composition': design['composition']}, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
     return {'id': style_id, 'asset_mode': 'mixed', 'style_revision': revision,
-            'render_engine': 'motion-canvas', 'runtime_revision': runtime_fingerprint(),
+            'render_engine': 'codex', 'runtime_revision': runtime_revision,
             'skill': skill, 'preset': preset,
-            'engine_skill': (ENGINES_ROOT / 'motion-canvas/SKILL.md').read_text(encoding='utf-8'),
-            'references': {'contract.md': (ENGINES_ROOT / 'motion-canvas/references/contract.md').read_text(encoding='utf-8')}}
+            'engine_skill': '', 'references': {}}
 
 
 def generate(directory, emit):
@@ -77,7 +79,7 @@ def generate(directory, emit):
     attachments = ['data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode('ascii') for p in refs]
 
     def request(prompt):
-        return planner.request_text(prompt, **({'reference_images': attachments} if attachments else {}))
+        return text_request.request_text(prompt, **({'reference_images': attachments} if attachments else {}))
 
     emit(stage='analyzing')
     previous_design = {key: value for key, value in (draft['design'] or {}).items() if key != 'name'}
@@ -87,7 +89,7 @@ def generate(directory, emit):
     feedback = ''
     for attempt in range(3):
         try:
-            response = planner.extract_json(request(prompt + feedback))
+            response = text_request.extract_json(request(prompt + feedback))
             design = StyleDesign.model_validate({**response,
                 'name': (draft.get('displayName') or '').strip() or 'Phong cách chưa đặt tên'}).model_dump()
             break
@@ -98,6 +100,9 @@ def generate(directory, emit):
     write_json(output / 'design.candidate.json', design)
     generate_preview(output, design, refs, emit)
     write_json(output / 'design.json', design)
+    context = make_context(design, draft.get('id', 'style-draft'), revision)
+    write_json(output / 'style.json', context['preset'])
+    (output / 'SKILL.md').write_text(context['skill'], encoding='utf-8')
 
 
 def run(directory):
