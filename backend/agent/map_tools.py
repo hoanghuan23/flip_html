@@ -2,7 +2,8 @@
 
 The Agent's sandbox has no network, so these run in the backend against public
 OpenStreetMap services, cache every answer on disk and write results into the
-Agent workspace. Requests carry a generic application name only.
+Agent workspace. Requests carry a generic application name only. The satellite
+basemap uses Esri World Imagery and must be credited as the result's attribution says.
 """
 import hashlib
 import json
@@ -51,11 +52,12 @@ TOOL_SPECS = [
          'required': ['names', 'bbox'], 'additionalProperties': False}},
     {'type': 'function', 'name': 'bake_basemap',
      'description': 'Render a label-free vector basemap PNG (3840x2160, twice the 1920x1080 frame, for camera '
-                    'pan/zoom) of bbox [west,south,east,north] into maps/. theme dark (default) or light. Returns '
+                    'pan/zoom) of bbox [west,south,east,north] into maps/. theme dark (default), light, or satellite '
+                    '(Esri World Imagery) only when the brief asks for it. Returns '
                     'the image path and its Web Mercator projection for placing routes, nodes and labels.',
      'inputSchema': {'type': 'object', 'properties': {
          'bbox': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4},
-         'theme': {'enum': ['dark', 'light']}, 'name': {'type': 'string'}},
+         'theme': {'enum': ['dark', 'light', 'satellite']}, 'name': {'type': 'string'}},
          'required': ['bbox'], 'additionalProperties': False}},
 ]
 TOOL_NAMES = {spec['name'] for spec in TOOL_SPECS}
@@ -319,8 +321,8 @@ class MapTools:
     def bake(self, args):
         bbox = valid_bbox(args.get('bbox'))
         theme = args.get('theme') or 'dark'
-        if theme not in ('dark', 'light'):
-            raise ValueError('theme phải là dark hoặc light.')
+        if theme not in ('dark', 'light', 'satellite'):
+            raise ValueError('theme phải là dark, light hoặc satellite.')
         name = re.sub(r'[^a-z0-9-]+', '-', str(args.get('name') or 'basemap').lower()).strip('-')[:40] or 'basemap'
         target = self.workspace / 'maps' / f'{name}-{theme}.png'
         script = REPO / 'scripts' / 'bake_basemap.mjs'

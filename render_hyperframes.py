@@ -293,25 +293,6 @@ def scene_html(scene: Scene, scene_id: str, src: str, fps: int) -> str:
         const win = iframe.contentWindow;
         const frameResult = win.renderAt(time);
         if (frameResult && typeof frameResult.then === "function") await frameResult;
-        // MapLibre paints asynchronously and fetches tiles after camera changes.
-        // Serialize seeks until idle so the next seek cannot cancel those loads.
-        const map = win.mapInstance;
-        if (map) await new Promise((resolve, reject) => {{
-          const setTimer = window.__HF_VIRTUAL_TIME__?.originalSetTimeout || setTimeout;
-          const clearTimer = window.__HF_VIRTUAL_TIME__?.originalClearTimeout || clearTimeout;
-          const timer = setTimer(() => finish(new Error("Bản đồ chưa tải xong sau 60 giây")), 60000);
-          function finish(error) {{
-            clearTimer(timer);
-            map.off("idle", onIdle);
-            map.off("error", onError);
-            error ? reject(error) : resolve();
-          }}
-          function onIdle() {{ finish(); }}
-          function onError(event) {{ finish(event.error || new Error("Không tải được bản đồ")); }}
-          map.once("idle", onIdle);
-          map.on("error", onError);
-          map.triggerRepaint();
-        }});
         for (const img of win.document.images) {{
           // Timeline overlays may start with an empty image placeholder.
           const source = img.currentSrc || img.getAttribute("src") || img.getAttribute("srcset");
@@ -380,31 +361,6 @@ body > {keep},body :has({stage}) > {keep}{{display:none!important}}
 {stage}{{position:absolute!important;inset:0!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important}}
 """
     style = '<style id="hyperframes-export">\n' + css + '</style>'
-    if metadata.data("map-data") is not None:
-        # MapLibre needs real scheduling to load tiles, even while HyperFrames
-        # freezes the composition clock. Camera/route state still uses renderAt.
-        style += '''<script id="hyperframes-map-scheduling">
-(() => {
-  const clock = window.__HF_VIRTUAL_TIME__;
-  if (!clock) return;
-  // MapLibre binds performance.now while loading. Its style transitions must
-  // settle during setup, before HyperFrames advances the composition clock.
-  delete window.performance.now;
-  for (const name of ["RequestAnimationFrame", "CancelAnimationFrame",
-      "SetTimeout", "ClearTimeout", "SetInterval", "ClearInterval"]) {
-    const original = clock["original" + name];
-    if (original) window[name[0].toLowerCase() + name.slice(1)] = original;
-  }
-})();
-</script>'''
-        # Tile/label fades require advancing wall time and delay idle. Disable
-        # them in the export copy so a seek lands on the fully drawn map.
-        source = re.sub(r"new\s+maplibregl\.Map\s*\(\s*\{",
-                        "new maplibregl.Map({fadeDuration:0,", source)
-        head = re.search(r"<head\b[^>]*>", source, re.IGNORECASE)
-        if head:
-            return source[:head.end()] + style + source[head.end():]
-        return style + source
     if re.search(r"</head\s*>", source, re.IGNORECASE):
         return re.sub(r"</head\s*>", lambda match: style + match[0], source,
                       count=1, flags=re.IGNORECASE)

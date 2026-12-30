@@ -185,37 +185,6 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertIn('#stage{position:absolute!important', css)
         self.assertIn('<script src="assets/motion-canvas-abc.js"></script>', exported)
 
-    @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise map scheduling")
-    def test_map_export_loads_with_a_frozen_hyperframes_clock(self):
-        original = ('<html><head><script src="maplibre.js"></script></head><body>'
-                    '<script type="application/json" id="map-data">{}</script>'
-                    '<script>const map=new maplibregl.Map({container:"map"});</script>'
-                    '</body></html>')
-        exported = render.export_source(original)
-        self.assertLess(exported.index('id="hyperframes-map-scheduling"'),
-                        exported.index('src="maplibre.js"'))
-        self.assertIn('new maplibregl.Map({fadeDuration:0,', exported)
-        script = exported.split('<script id="hyperframes-map-scheduling">', 1)[1].split('</script>', 1)[0]
-        harness = r'''
-const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const window = {__HF_VIRTUAL_TIME__:{}};
-window.performance = Object.create({now:() => 1});
-window.performance.now = () => 0;
-let frames = 0;
-window.requestAnimationFrame = () => {}; // HyperFrames queues until first seek.
-window.__HF_VIRTUAL_TIME__.originalRequestAnimationFrame = callback => { frames++; callback(0); };
-vm.runInNewContext(script, {window});
-window.requestAnimationFrame(() => {});
-assert.equal(frames, 1); // MapLibre can initialize before the first capture.
-assert.equal(window.performance.now(), 1); // Style transitions use the native clock.
-vm.runInNewContext(script, {window:{}}); // Normal browser needs no adapter.
-'''
-        result = subprocess.run(["node", "-e", harness], input=json.dumps(script),
-                                capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_invalid_duration_and_empty_input(self):
         for value in (0, -1, float("nan"), float("inf"), True, None):
             with self.subTest(value=value), self.assertRaises(render.PreviewError):
@@ -233,24 +202,20 @@ vm.runInNewContext(script, {window:{}}); // Normal browser needs no adapter.
         self.assertFalse((self.root / "out.mp4").exists())
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise the frame bridge")
-    def test_frame_bridge_waits_for_map_and_checks_images_after_each_seek(self):
+    def test_frame_bridge_checks_images_after_each_seek(self):
         scene = render.collect_scenes([self.html_preview()])[0]
         html = render.scene_html(scene, "scene-001", "phase_1.html", 30)
         script = html.split("<script>", 1)[1].split("</script>", 1)[0]
         harness = r'''
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const {EventEmitter} = require('node:events');
 const script = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
-  const map = new EventEmitter();
-  let source = '', decoded = 0, repaints = 0, load, bridge;
-  map.triggerRepaint = () => { repaints++; };
+  let source = '', decoded = 0, load, bridge;
   const img = {complete:true, naturalWidth:0, currentSrc:'',
     getAttribute:name => name === 'src' ? source : null,
     decode:async () => { decoded++; img.complete=true; img.naturalWidth=100; }};
-  const win = {mapInstance:map, previewReady:Promise.resolve(true),
+  const win = {previewReady:Promise.resolve(true),
     document:{fonts:{ready:Promise.resolve()}, images:[img]},
     renderAt:time => {
       if (time === 1) { source='ok.jpg'; img.complete=false; img.naturalWidth=0; }
@@ -260,34 +225,11 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const window = {__timelines:{}, __hyperframes:{registerFrameSource:value => { bridge=value; }}};
   vm.runInNewContext(script, {window, setTimeout, clearTimeout,
     document:{getElementById:() => iframe}, gsap:{timeline:() => ({to:() => {}})}});
-  let ready = false;
-  bridge.ready.then(() => { ready=true; });
-  const loaded = load();
-  await tick();
-  assert.equal(ready, false);
-  assert.equal(repaints, 1);
-  map.emit('idle');
-  await loaded;
-  await bridge.ready;
-  assert.equal(ready, true); // Empty initial image is a valid placeholder.
-  let finished = false;
-  const rendered = bridge.render(1).then(() => { finished=true; });
-  await tick();
-  assert.equal(finished, false); // Capture must wait for the new map tiles.
-  assert.equal(decoded, 0);
-  map.emit('idle');
-  await rendered;
+  await load();
+  await bridge.ready; // Empty initial image is a valid placeholder.
+  await bridge.render(1);
   assert.equal(decoded, 1); // Decode the image that appeared during the seek.
-  const broken = bridge.render(2);
-  const rejected = assert.rejects(broken, /Ảnh bị thiếu: missing.jpg/);
-  map.emit('idle');
-  await rejected;
-  const mapError = bridge.render(3);
-  const failedMap = assert.rejects(mapError, /tile failed/);
-  map.emit('error', {error:new Error('tile failed')});
-  await failedMap;
-  assert.equal(map.listenerCount('idle'), 0);
-  assert.equal(map.listenerCount('error'), 0);
+  await assert.rejects(bridge.render(2), /Ảnh bị thiếu: missing.jpg/);
 })().catch(error => { console.error(error); process.exitCode=1; });
 '''
         result = subprocess.run(["node", "-e", harness], input=json.dumps(script),

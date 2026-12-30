@@ -8,7 +8,7 @@ import {build} from 'vite';
 import motionCanvasModule from '@motion-canvas/vite-plugin';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const motionCanvas = motionCanvasModule.default ?? motionCanvasModule;
-const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/media', '@flip/map']);
+const allowed = new Set(['@motion-canvas/core', '@motion-canvas/2d', '@flip/assets', '@flip/media']);
 const cartoonExports = new Set(['CartoonText', 'CartoonCard', 'CartoonArrow', 'CartoonIcon']);
 const banned = new Set(['window','document','globalThis','global','self','parent','top','frames','location',
   'navigator','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','WebSocket','EventSource',
@@ -17,7 +17,7 @@ const banned = new Set(['window','document','globalThis','global','self','parent
   'setTimeout','setInterval','requestAnimationFrame','queueMicrotask','setImmediate','Audio','Image',
   'SVG','Video','ShaderNode','Code','CodeBlock','Latex','useScene','usePlayback','useLogger',
   'console','Promise','URL','Blob','File','FileReader']);
-export function validateSource(code, assets = {}, codeOnly = false, media = {}, cartoon = false, editorial = false) {
+export function validateSource(code, assets = {}, codeOnly = false, media = {}, cartoon = false) {
   if (typeof code !== 'string' || !code.trim() || code.length > 200000) throw Error('Scene code must contain 1–200000 characters');
   const source = ts.createSourceFile('scene.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   if (source.parseDiagnostics.length) throw Error(formatDiagnostics(source.parseDiagnostics));
@@ -27,8 +27,6 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
   const emptyPaint = [];
   const mediaNames = new Set(), usedMedia = new Set();
   const subjectComponents = new Set(), nodeKeys = new Set();
-  const mapStories = new Set(), mapDataNames = new Set();
-  let storyCount = 0;
   const gatedObjects = new Set(Object.values(media).flatMap(definition =>
     Object.values(definition.cues ?? {}).flatMap(cue =>
       (cue.composition?.interactions ?? []).filter(row => row.owner !== 'scene').map(row => row.assetId))));
@@ -40,10 +38,6 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
         throw Error('Only named imports from @motion-canvas/core and @motion-canvas/2d are supported');
       }
       for (const spec of statement.importClause.namedBindings.elements) {
-        if (module === '@flip/map') {
-          if ((spec.propertyName ?? spec.name).text === 'MapStory') mapStories.add(spec.name.text);
-          if ((spec.propertyName ?? spec.name).text === 'mapData') mapDataNames.add(spec.name.text);
-        }
         if (module === '@flip/cartoon' && !cartoonExports.has((spec.propertyName ?? spec.name).text)) {
           throw Error('Unknown Cartoon component: ' + spec.getText(source));
         }
@@ -83,14 +77,6 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
   function visit(node) {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const attributes = node.attributes.properties.filter(ts.isJsxAttribute);
-      if (editorial && mapStories.has(node.tagName.getText(source))) {
-        const input = attributes.find(attr => attr.name.getText(source) === 'data')?.initializer;
-        const expression = input && ts.isJsxExpression(input) && input.expression;
-        if (!expression || !ts.isIdentifier(expression) || !mapDataNames.has(expression.text)) {
-          throw Error('MapStory must receive the trusted mapData directly');
-        }
-        storyCount++;
-      }
       const explicitKey = attributes.find(attr => attr.name.getText(source) === 'key');
       let key = literalText(explicitKey?.initializer);
       if (!explicitKey && subjectComponents.has(node.tagName.getText(source))) {
@@ -164,7 +150,6 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
     ts.forEachChild(node, visit);
   }
   visit(source);
-  if (editorial && storyCount !== 1) throw Error('Editorial map scenes require exactly one <MapStory data={mapData}/> from @flip/map');
   usedAssets.media = usedMedia;
   // SVG uses "none" for absent paint. Motion Canvas expects null.
   if (emptyPaint.length) {
@@ -181,9 +166,9 @@ export function validateSource(code, assets = {}, codeOnly = false, media = {}, 
 function formatDiagnostics(errors) {
   return ts.formatDiagnostics(errors, {getCanonicalFileName: f => f, getCurrentDirectory: () => here, getNewLine: () => '\n'});
 }
-export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false, presentation = null, mapData = null}) {
+export async function compileScene({code, duration, output, assets = {}, overlays = [], codeOnly = false, media = {}, cartoon = false, presentation = null}) {
   if (codeOnly && (Object.keys(assets).length || overlays.length || Object.keys(media).length)) throw Error('Images and overlays are not allowed for this style');
-  const used = validateSource(code, assets, codeOnly, media, cartoon, mapData?.layout === 'editorial');
+  const used = validateSource(code, assets, codeOnly, media, cartoon);
   if (presentation) {
     const {background, actor, cue} = presentation;
     if (used.has(background) || used.media.has(actor)) throw Error('Only draw the lesson inside the whiteboard');
@@ -229,16 +214,9 @@ export async function compileScene({code, duration, output, assets = {}, overlay
     const assetPath = path.join(work, 'assets.ts');
     const mediaPath = path.join(work, 'media.tsx');
     const mediaDataPath = path.join(work, 'media-data.ts');
-    const mapPath = path.join(work, 'map.tsx');
-    const mapDataPath = path.join(work, 'map-data.ts');
     const cartoonPath = path.join(work, 'cartoon.tsx');
     const aliases = {'@flip/assets': assetPath, '@flip/media': mediaPath, '@flip/media-data': mediaDataPath};
     const safeJSON = value => JSON.stringify(value).replaceAll('<', '\\u003c');
-    if (mapData) {
-      await fs.copyFile(path.join(here, '../runtime/map.tsx'), mapPath);
-      await fs.writeFile(mapDataPath, 'export const mapData = ' + safeJSON(mapData) + ' as const;\n');
-      aliases['@flip/map'] = mapPath;
-    }
     if (cartoon) {
       await fs.copyFile(path.join(here, '../runtime/cartoon.tsx'), cartoonPath);
       aliases['@flip/cartoon'] = cartoonPath;

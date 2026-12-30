@@ -1,6 +1,6 @@
 // Bake a label-free OpenFreeMap vector basemap for a bounding box into one PNG.
 // node scripts/bake_basemap.mjs <request.json>
-// request: {bbox:[west,south,east,north], theme:'dark'|'light', width, height, output, cache, chrome}
+// request: {bbox:[west,south,east,north], theme:'dark'|'light'|'satellite', width, height, output, cache, chrome}
 // Writes <output> (PNG) and <output>.json with the Web Mercator projection of the image.
 import {createRequire} from 'node:module';
 import {readFile, writeFile, mkdir, rename} from 'node:fs/promises';
@@ -17,16 +17,19 @@ const {bbox, theme = 'dark', width = 3840, height = 2160, output, cache, chrome}
 const scale = 2;  // CSS pixels × 2 keeps road widths proportional on the 2× image
 const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 const userAgent = 'FlipHTML-Studio/1.0 (basemap)';
-const attribution = '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap';
+const satelliteUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const attribution = theme === 'satellite' ? 'Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics'
+  : '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap';
 
 const PALETTES = {
   dark: {background: '#0d1821', land: '#111f2a', residential: '#13212d', park: '#132a24', water: '#0a2f45',
          building: '#182836', major: '#34485a', minor: '#223445', casing: '#0d1821', rail: '#2a3a48'},
   light: {background: '#f3f0e8', land: '#efede6', residential: '#ecece5', park: '#bdd8c5', water: '#81c6e4',
           building: '#dce0dc', major: '#fffbea', minor: '#ffffff', casing: '#b8c2c5', rail: '#c8cccb'},
+  satellite: {background: '#0b141b'},
 };
 const colors = PALETTES[theme];
-if (!colors) throw new Error('theme must be dark or light');
+if (!colors) throw new Error('theme must be dark, light or satellite');
 const [west, south, east, north] = bbox;
 if (!(west < east && south < north && Math.abs(north) < 85 && Math.abs(south) < 85)) throw new Error('invalid bbox');
 
@@ -54,27 +57,38 @@ async function resource(url) {
 }
 
 await mkdir(cache, {recursive: true});
-const style = JSON.parse(await resource(styleUrl));
-const tileJSON = JSON.parse(await resource(style.sources.openmaptiles.url));
-// Labels, icons and 3D are drawn by the scene itself, never baked into the basemap.
-style.layers = style.layers.filter(layer => !['symbol', 'fill-extrusion'].includes(layer.type)
-  && layer.id !== 'natural_earth');
-style.sources = {openmaptiles: {type: 'vector', tiles: ['http://127.0.0.1:PORT/tiles/{z}/{x}/{y}.pbf'],
-  minzoom: 0, maxzoom: 14}};
-delete style.sprite; delete style.glyphs;
-for (const layer of style.layers) {
-  const paint = layer.paint ??= {};
-  const id = layer.id;
-  if (layer.type === 'background') paint['background-color'] = colors.background;
-  else if (layer.type === 'fill') {
-    paint['fill-color'] = /water/.test(id) ? colors.water : /park|wood|grass|wetland|forest/.test(id) ? colors.park
-      : /building/.test(id) ? colors.building : /residential/.test(id) ? colors.residential : colors.land;
-    delete paint['fill-pattern']; paint['fill-opacity'] = 1; delete paint['fill-outline-color'];
-  } else if (layer.type === 'line') {
-    paint['line-color'] = /water/.test(id) ? colors.water : /rail|transit/.test(id) ? colors.rail
-      : /casing/.test(id) ? colors.casing
-      : /motorway|trunk|primary|secondary/.test(id) ? colors.major : colors.minor;
-    delete paint['line-pattern']; delete paint['line-dasharray'];
+let style, tileJSON;
+if (theme === 'satellite') {
+  // Esri World Imagery, dimmed and slightly desaturated so routes and white text stay legible.
+  style = {version: 8, sources: {imagery: {type: 'raster', tileSize: 256, maxzoom: 19,
+      tiles: ['http://127.0.0.1:PORT/sat/{z}/{y}/{x}']}},
+    layers: [{id: 'background', type: 'background', paint: {'background-color': colors.background}},
+             {id: 'imagery', type: 'raster', source: 'imagery',
+              paint: {'raster-brightness-max': .72, 'raster-saturation': -.25, 'raster-contrast': .05,
+                      'raster-fade-duration': 0}}]};
+} else {
+  style = JSON.parse(await resource(styleUrl));
+  tileJSON = JSON.parse(await resource(style.sources.openmaptiles.url));
+  // Labels, icons and 3D are drawn by the scene itself, never baked into the basemap.
+  style.layers = style.layers.filter(layer => !['symbol', 'fill-extrusion'].includes(layer.type)
+    && layer.id !== 'natural_earth');
+  style.sources = {openmaptiles: {type: 'vector', tiles: ['http://127.0.0.1:PORT/tiles/{z}/{x}/{y}.pbf'],
+    minzoom: 0, maxzoom: 14}};
+  delete style.sprite; delete style.glyphs;
+  for (const layer of style.layers) {
+    const paint = layer.paint ??= {};
+    const id = layer.id;
+    if (layer.type === 'background') paint['background-color'] = colors.background;
+    else if (layer.type === 'fill') {
+      paint['fill-color'] = /water/.test(id) ? colors.water : /park|wood|grass|wetland|forest/.test(id) ? colors.park
+        : /building/.test(id) ? colors.building : /residential/.test(id) ? colors.residential : colors.land;
+      delete paint['fill-pattern']; paint['fill-opacity'] = 1; delete paint['fill-outline-color'];
+    } else if (layer.type === 'line') {
+      paint['line-color'] = /water/.test(id) ? colors.water : /rail|transit/.test(id) ? colors.rail
+        : /casing/.test(id) ? colors.casing
+        : /motorway|trunk|primary|secondary/.test(id) ? colors.major : colors.minor;
+      delete paint['line-pattern']; delete paint['line-dasharray'];
+    }
   }
 }
 
@@ -88,7 +102,11 @@ window.map=map;window.mapErrors=[];map.on('error',e=>mapErrors.push(String(e.err
 </script>`;
 const server = createServer(async (req, res) => {
   try {
-    if (req.url.startsWith('/tiles/')) {
+    if (req.url.startsWith('/sat/')) {
+      const [z, y, x] = req.url.slice(5).split('/');
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.end(await resource(satelliteUrl.replace('{z}', z).replace('{y}', y).replace('{x}', x)));
+    } else if (req.url.startsWith('/tiles/')) {
       const [z, x, y] = req.url.slice(7).replace('.pbf', '').split('/');
       res.setHeader('Content-Type', 'application/x-protobuf');
       res.end(await resource(tileJSON.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y)));

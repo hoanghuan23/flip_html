@@ -144,6 +144,24 @@ class MapToolsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tools.bake({'bbox': BBOX, 'theme': 'sepia'})
 
+    def test_satellite_theme_is_accepted_and_offered(self):
+        spec = next(tool for tool in TOOLS if tool['name'] == 'bake_basemap')
+        self.assertIn('satellite', spec['inputSchema']['properties']['theme']['enum'])
+
+        def fake_node(command, **kwargs):
+            request = json.loads(Path(command[2]).read_text(encoding='utf-8'))
+            self.assertEqual(request['theme'], 'satellite')
+            Path(request['output']).write_bytes(b'png')
+            Path(request['output'] + '.json').write_text(json.dumps(
+                {**basemap_meta(), 'theme': 'satellite',
+                 'attribution': 'Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics'}), encoding='utf-8')
+        with patch.object(map_tools, 'chrome_path', return_value='chrome'), \
+                patch.object(map_tools.shutil, 'which', return_value='node'), \
+                patch.object(map_tools.subprocess, 'run', side_effect=fake_node):
+            result = self.tools.bake({'bbox': BBOX, 'theme': 'satellite', 'name': 'tt'})
+        self.assertEqual(result['path'], 'maps/tt-satellite.png')
+        self.assertIn('Esri', result['attribution'])
+
     def test_paths_stay_inside_the_workspace(self):
         with self.assertRaisesRegex(ValueError, 'workspace'):
             self.tools.geocode({'names': ['x'], 'basemap': '../../secret.png'})

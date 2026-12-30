@@ -4,13 +4,13 @@
 
 Không đạt nếu:
 
-- có panel đặc che một phần bản đồ, hoặc dùng ảnh vệ tinh, hoặc khung dọc;
-- nền không phải ảnh từ `bake_basemap`, hoặc dùng nền sáng khi brief không yêu cầu;
+- có panel đặc che một phần bản đồ, hoặc khung dọc;
+- nền không phải ảnh từ `bake_basemap`; dùng nền sáng khi yêu cầu không nhắc "nền sáng", hoặc nền vệ tinh khi yêu cầu không nhắc "vệ tinh";
 - tuyến lệch khỏi mặt đường trên nền, hoặc nối thẳng giữa các mốc khi đã có dữ liệu `fetch_roads`;
 - vẽ cả hai làn của một đường đôi thành hai nét song song;
 - một tuyến đổi màu giữa các cảnh, hoặc dòng 2 tiêu đề không cùng màu tuyến đang kể;
 - nhãn chồng nhau, đè lên nút, bị cắt ở mép khung hoặc nhỏ hơn 22 px;
-- thiếu dòng "© OpenStreetMap contributors";
+- thiếu dòng nguồn của bản đồ nền (`attribution` từ `bake_basemap`; nền vệ tinh là "Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics"), hoặc thiếu "© OpenStreetMap contributors" khi có tuyến từ `fetch_roads`;
 - toạ độ, khoảng cách hay mốc thời gian không có trong nội dung, nguồn hoặc dữ liệu công cụ;
 - tổng thời lượng từ 90 giây trở lên.
 

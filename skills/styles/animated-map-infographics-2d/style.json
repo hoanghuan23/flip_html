@@ -4,7 +4,7 @@
   "background": "#0D1821",
   "visual": {
     "style": "bản đồ biên tập toàn khung, nền vector tối không chữ, tuyến màu nổi bật bám đúng mặt đường",
-    "map_base": "Ảnh nền dựng bằng bake_basemap từ dữ liệu OpenStreetMap: theme dark mặc định (navy #0D1821, sông #0A2F45, mảng xanh #132A24, đường xám xanh); theme light khi brief yêu cầu nền sáng. Nền phủ toàn khung, không panel che bản đồ",
+    "map_base": "Ảnh nền dựng bằng bake_basemap: theme dark mặc định (bản đồ vector OpenStreetMap, navy #0D1821, sông #0A2F45, mảng xanh #132A24, đường xám xanh); theme light khi yêu cầu nhắc nền sáng; theme satellite (ảnh vệ tinh Esri làm tối nhẹ) khi yêu cầu nhắc vệ tinh. Nền phủ toàn khung, không panel che bản đồ",
     "routes": "Tuyến lấy hình học thật bằng fetch_roads, nét dày 12–16 px ở khung 1080p, đầu tròn, mũi tên nhỏ dọc tuyến chỉ hướng đi, nút tròn trắng viền tối ở điểm đầu, điểm rẽ và điểm cuối",
     "labels": "Nhãn tên đường chữ trắng đậm có viền tối mảnh, đặt dọc theo hướng đường; tên khu vực chữ hoa nhỏ; không chồng nhãn",
     "callouts": "Chú thích khoảng cách hoặc mốc (vd ≈ 1 km) dạng đường gióng mảnh cùng màu tuyến kèm số đậm",
@@ -54,7 +54,8 @@
     ],
     "negative": [
       "panel đặc che một phần bản đồ",
-      "ảnh vệ tinh hoặc khung dọc 9:16",
+      "khung dọc 9:16",
+      "ảnh vệ tinh khi yêu cầu không nhắc tới vệ tinh",
       "tuyến vẽ thẳng nối điểm khi có dữ liệu đường thật",
       "toạ độ hoặc mốc năm tự bịa",
       "nhãn chữ dày đặc hoặc chồng nhau",
@@ -69,7 +70,7 @@
     "illustrations": true,
     "reference_images": true
   },
-  "input_rules": "Xác định khu vực, các tuyến/đường, điểm mốc, mốc thời gian và thông điệp từ nội dung. Brief có \"nền sáng\" thì dùng theme light, mặc định theme dark. Ảnh người dùng tải lên chỉ dùng làm thẻ minh họa nhỏ, không thay nền bản đồ. Văn bản tiếng Việt ngắn, đúng dấu.",
+  "input_rules": "Xác định khu vực, các tuyến/đường, điểm mốc, mốc thời gian và thông điệp từ nội dung. Yêu cầu nhắc \"nền sáng\" thì dùng theme light, nhắc \"vệ tinh\" hoặc \"ảnh vệ tinh\" thì dùng theme satellite, còn lại theme dark. Ảnh người dùng tải lên chỉ dùng làm thẻ minh họa nhỏ, không thay nền bản đồ. Văn bản tiếng Việt ngắn, đúng dấu.",
   "planning_rules": "Mỗi cảnh một thông tin chính về địa lý: một tuyến, một đoạn rẽ hay một mốc. Lập danh sách địa danh và tên đường trước, tra toạ độ bằng geocode_places, chọn bbox bao trọn mọi cảnh rồi gọi bake_basemap một lần, lấy hình học đường bằng fetch_roads với basemap đó. Mỗi tuyến có một màu cố định suốt video; dòng 2 tiêu đề, vạch địa danh và thanh tiến độ của cảnh dùng màu tuyến đang kể. Tuyến chưa có dữ liệu thì ghi rõ là sơ đồ minh họa.",
   "assets_rules": "Bản đồ nền là ảnh PNG từ bake_basemap, publish_asset kind=background. Tuyến, mũi tên, nút, nhãn, tiêu đề và thanh tiến độ vẽ bằng code Motion Canvas. Không tải tile hay dữ liệu bản đồ trong code cảnh.",
   "references": ["review.md"]

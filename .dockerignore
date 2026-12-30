@@ -1,8 +1,8 @@
 **
 !requirements.txt
 !*.py
-!maps/
-!maps/*.geojson
+!scripts/
+!scripts/bake_basemap.mjs
 !backend/
 !backend/**
 !config/

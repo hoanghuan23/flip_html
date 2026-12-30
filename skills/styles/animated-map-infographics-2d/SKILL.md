@@ -6,15 +6,16 @@ description: "Bản đồ thông tin chuyển động toàn khung 16:9 trên n�
 # Animated Map Infographics - 2D
 
 Video giải thích địa lý, giao thông, quy hoạch bằng bản đồ thật. Bản đồ phủ toàn
-khung 1920×1080; chữ nằm trên bản đồ, không có panel che.
+khung 1920×1080; chữ nằm trên bản đồ, không có panel che. Nền tối mặc định; nền
+sáng hoặc ảnh vệ tinh chỉ khi yêu cầu nhắc tới.
 
 ## Golden references
 
 Mở và xem kỹ các khung trong `references/golden/` trước khi lập kịch bản và trước
 mỗi lần tự kiểm tra. Các khung mẫu là video dọc 9:16 trên ảnh vệ tinh: **chỉ học
 cách trình bày** (dòng địa danh, tiêu đề hai dòng, tuyến dày có mũi tên và nút,
-nhãn đường, chú thích, nguồn, thanh tiến độ). Không dùng khung dọc, không dùng ảnh
-vệ tinh, không sao chép chữ, địa danh hay đề tài của mẫu.
+nhãn đường, chú thích, nguồn, thanh tiến độ). Không dùng khung dọc; nền chọn theo
+mục Dữ liệu bản đồ; không sao chép chữ, địa danh hay đề tài của mẫu.
 
 - `01-overview-routes.jpg`: toàn cảnh nhiều tuyến mỗi tuyến một màu, nhãn đường dọc theo đường.
 - `02-detour-arrows-nodes.jpg`: tuyến vòng dày có mũi tên chỉ hướng, nút tròn ở điểm rẽ.
@@ -34,8 +35,13 @@ Workspace không có mạng; dùng ba công cụ của ứng dụng, chúng lưu
    tự bịa toạ độ: bỏ mốc đó hoặc ghi rõ là minh họa.
 2. `bake_basemap(bbox, theme)`: chọn một bbox `[west, south, east, north]` bao
    trọn mọi cảnh (lấy từ các toạ độ vừa tra, nới thêm khoảng 15%), gọi một lần cho
-   cả video. `theme` là `dark`, trừ khi brief yêu cầu nền sáng thì `light`. Kết
-   quả là ảnh 3840×2160 không chữ trong `maps/` kèm phép chiếu Web Mercator.
+   cả video. Chọn `theme` theo nội dung và brief:
+   - `dark` (mặc định): bản đồ vector tối;
+   - `light`: chỉ khi yêu cầu nhắc "nền sáng";
+   - `satellite`: chỉ khi yêu cầu nhắc "vệ tinh" hoặc "ảnh vệ tinh" (ảnh Esri World
+     Imagery đã làm tối nhẹ).
+   Kết quả là ảnh 3840×2160 không chữ trong `maps/` kèm phép chiếu Web Mercator và
+   dòng `attribution` phải ghi lên khung.
    `publish_asset` ảnh đó với `kind=background`.
 3. `fetch_roads(names, bbox, basemap)`: hình học thật của các con đường theo tên.
    Truyền `basemap` để mỗi đoạn có sẵn `pixels` trên ảnh nền. Kết quả xếp đoạn dài
@@ -65,9 +71,11 @@ tuyến luôn khớp đường.
 - **Chú thích khoảng cách/mốc**: đường gióng mảnh cùng màu tuyến kèm số đậm (vd "≈ 1 km"),
   chỉ dùng số có nguồn hoặc tính từ `length_km`.
 - **Câu chú thích**: dưới giữa, 1–2 dòng trắng đậm 36–44 px, tóm ý lời đọc của cảnh.
-- **Nguồn và tiến độ**: dòng nguồn nhỏ 22–26 px màu `#94A3B8` ở cuối khung luôn có
-  "© OpenStreetMap contributors · OpenFreeMap" cùng nguồn tin nếu có; dưới cùng là thanh
-  tiến độ mảnh màu tuyến chạy theo thời lượng video.
+- **Nguồn và tiến độ**: dòng nguồn nhỏ 22–26 px màu `#94A3B8` ở cuối khung ghi
+  `attribution` của bản đồ nền (nền vệ tinh: "Ảnh vệ tinh © Esri, Maxar, Earthstar
+  Geographics"), "Đường © OpenStreetMap contributors" khi có tuyến từ `fetch_roads`,
+  cùng nguồn tin nếu có; dưới cùng là thanh tiến độ mảnh màu tuyến chạy theo thời
+  lượng video.
 - Lớp tối mờ ở mép trên và mép dưới khung (gradient từ nền) để chữ đọc rõ trên bản đồ.
 
 ## Chuyển động

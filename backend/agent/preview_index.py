@@ -100,7 +100,7 @@ def write_index(script, output, fingerprint=None, *, phase_files=None):
             entries.append({"src": filename, "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
                             **next(({'renderer': kind, 'waitForReady': True} for kind in
-                                    ('motion-canvas-v1', 'three-js-v1', 'map-motion-v1')
+                                    ('motion-canvas-v1', 'three-js-v1')
                                     if f'data-renderer="{kind}"' in page_source), {}),
                             **({'audio': phase['audio']} if phase.get('audio') else {})})
     if not entries:

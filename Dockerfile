@@ -40,7 +40,6 @@ RUN npm ci --prefix frontend \
     && npm cache clean --force
 
 COPY *.py ./
-COPY maps/ ./maps/
 COPY backend/ ./backend/
 COPY frontend/public/ ./frontend/public/
 COPY frontend/scripts/ ./frontend/scripts/

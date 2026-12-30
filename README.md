@@ -69,9 +69,12 @@ OpenStreetMap công khai và lưu đệm trong `storage/map_cache/`:
 - `geocode_places`: tra toạ độ địa danh qua Nominatim (tối đa 1 yêu cầu/giây).
 - `fetch_roads`: lấy hình học thật của đường theo tên qua Overpass (thử lần lượt
   vài máy chủ).
-- `bake_basemap`: chụp bản đồ nền vector không chữ (tối hoặc sáng, 3840×2160) từ
-  OpenFreeMap bằng `scripts/bake_basemap.mjs`, cần Node, Chrome và `maplibre-gl`
-  trong `frontend/node_modules`. Đặt `CHROME_PATH` nếu không tự tìm thấy Chrome.
+- `bake_basemap`: chụp bản đồ nền 3840×2160 không chữ bằng `scripts/bake_basemap.mjs`:
+  vector tối (mặc định) hoặc sáng từ OpenFreeMap, hay ảnh vệ tinh Esri World Imagery
+  khi yêu cầu nhắc "vệ tinh" (phải ghi "Ảnh vệ tinh © Esri, Maxar, Earthstar
+  Geographics"; dùng thương mại cần xem điều khoản Esri). Cần Node, Chrome và
+  `maplibre-gl` trong `frontend/node_modules`. Đặt `CHROME_PATH` nếu không tự tìm
+  thấy Chrome.
 
 Chỉ tên địa danh, tên đường và vùng toạ độ được gửi đi, kèm tên ứng dụng chung.
 
