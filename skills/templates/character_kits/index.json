@@ -3,11 +3,32 @@
   "styleId": "shared",
   "characters": [
     {
+      "id": "3ccc82dcb0a44d99841c71022f7b6d12",
+      "name": "xeko",
+      "description": "Nhân vật humanoid hoạt hình có dáng trẻ em, thân hình thấp, tròn và hơi chắc nịch, không mảnh mai. Đầu rất lớn so với cơ thể, chiếm khoảng một phần ba chiều cao tổng thể; mặt tròn, da màu đào nhạt, má ửng hồng, mắt trắng hình bầu dục lớn với đồng tử đen, mũi nhỏ và nụ cười cong đơn giản. Tóc màu nâu xám đậm gần đen, dựng nhọn và vuốt chếch sang phải với các mảng nhọn lớn. Thân ngắn, đầy vừa phải; eo và hông không nhấn mạnh, phần giữa bị quần áo che. Tay và chân ngắn, khá dày; bàn tay nhỏ. Hai bàn chân mang giày lớn, bè và tròn so với cẳng chân. Bảng màu chính gồm đỏ tươi, trắng, tím than, nâu xám và màu da đào. Nhân vật đứng thẳng, hai chân tách nhẹ, hai tay buông xuống. Mặc áo hoodie dài tay màu đỏ tươi, có mũ trùm và viền/mảng gấp ở cổ. Giữa ngực là một mảng trắng lớn hình chữ nhật bo góc chứa biểu tượng tam giác phát nút màu đỏ. Tay áo đỏ hơi phồng, bo ở cổ tay. Mặc quần short màu tím than, ống rộng đến gần đầu gối. Cẳng chân lộ ra, đi tất trắng cao vừa phải. Giày thể thao đế dày màu trắng, có mảng đỏ ở phần gót và thân giày, viền đen. Một dây đeo màu tím than chạy chéo từ vai phải của nhân vật ở phía phải ảnh xuống hông trái ở phía trái ảnh, nối với túi tròn màu tím than nằm trước hông trái.",
+      "status": "uploaded",
+      "config": "3ccc82dcb0a44d99841c71022f7b6d12/kit/character_presets.json"
+    },
+    {
       "id": "78de1d1a217c4faabc6a7586bec64d90",
       "name": "xeko",
       "description": "Nhân vật nam hoạt hình nhỏ tuổi, thân hình trẻ em với đầu lớn và thân người thấp. Khuôn mặt tròn, da màu đào, hai má hồng, tai tròn, mắt trắng rất lớn với con ngươi đen, mũi nhỏ và miệng cười. Tóc nâu đậm gần như đen, dựng nhọn sang hai bên. Nhân vật đứng thẳng, hướng mặt và cơ thể về phía trước. Có hai tay với bàn tay tròn ở hai bên thân, hai chân ngắn, tất trắng và giày thể thao trắng pha đỏ. Toàn bộ nhân vật có đường viền đen dày. Mặc áo hoodie màu đỏ có biểu tượng hình chữ nhật trắng với nút phát màu đỏ ở giữa. Quần short màu tím than, tất trắng và giày thể thao trắng có các mảng màu đỏ. Đeo một túi đeo chéo nhỏ màu tím than qua ngực, túi nằm ở vùng hông trái của nhân vật.",
       "status": "review_passed",
       "config": "78de1d1a217c4faabc6a7586bec64d90/kit/character_presets.json"
+    },
+    {
+      "id": "31d4794e112e495d88af154cd0965fbe",
+      "name": "An",
+      "description": "Nam chibi đứng gần chính diện, hơi xoay về bên phải ảnh và giơ bàn tay mở ở bên phải ảnh để chào. Đầu lớn tròn, má đầy, cằm thu nhẹ, chiếm khoảng một phần ba chiều cao. Mặt da đào, má hồng, mũi nhỏ một nét cong, mắt bầu dục dọc màu nâu đậm và miệng cười mở. Thân hơi thu ở eo, tay vừa phải với ngón tay vẽ rõ, hai chân dáng thẳng và bàn chân bo tròn. Viền nâu sẫm dày, mượt và nét chi tiết bên trong mảnh hơn. Đổ bóng mềm bằng các mảng màu ấm. Sơ mi xanh lam tay ngắn có cổ, mặc mở ngoài áo thun cổ tròn trắng kem. Quần dài ống thẳng xanh xám đậm. Giày thể thao thấp cổ màu nâu, dây, mũi và đế trắng kem. Kính gọng nâu đậm.",
+      "status": "review_passed",
+      "config": "an/kit/character_presets.json"
+    },
+    {
+      "id": "842a364200a54a0586af6c26e64f5c67",
+      "name": "Bình",
+      "description": "Bình là nhân vật nữ chibi đứng gần chính diện, hơi hướng về bên trái ảnh, với bàn tay mở bên trái ảnh đang chào. Đầu tròn rất lớn chiếm khoảng một phần ba chiều cao, má đầy, cằm tròn, da đào và má hồng. Mắt nâu hình bầu dục dọc nằm trong hai tròng kính lớn, mũi một nét cong nhỏ và miệng cười khép. Thân gọn dưới áo nỉ rộng, tay áo phồng nhẹ, bắp chân thẳng nhỏ dần, ngón tay vẽ riêng và giày mũi tròn. Viền nâu đậm trơn, mảng bóng dịu. Áo hoodie vàng mật ong có mũ, hai dây rút trắng và túi trước lớn. Quần xanh than dài, xắn gấu xanh xám. Giày thể thao buộc dây màu trắng kem. Kính gọng nâu và hai kẹp tóc xanh xám, vàng.",
+      "status": "review_passed",
+      "config": "binh/kit/character_presets.json"
     }
   ]
 }

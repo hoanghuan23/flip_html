@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 import unicodedata
 
 from image_asset_generator import atomic_write
@@ -225,3 +226,48 @@ def character_catalog(root):
         return []
     data = json.loads(index.read_text(encoding='utf-8'))
     return [row for row in data.get('characters', []) if KIT_ID.fullmatch(row.get('id', ''))]
+
+
+@contextmanager
+def kit_lock(storage, style_id, kit_id):
+    """Serialize library writes across preview, edit and kit workers."""
+    if not isinstance(kit_id, str) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
+        raise ValueError('ID nhân vật không hợp lệ.')
+    path = Path(storage) / 'character_kit_locks' / (kit_id + '.lock')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+b') as handle:
+        if os.name == 'nt':
+            import msvcrt
+            if not path.stat().st_size:
+                handle.write(b'0')
+                handle.flush()
+            deadline = time.monotonic() + 300
+            while True:
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('Kit đang được xử lý quá lâu. Hãy thử lại.')
+                    time.sleep(.2)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def plain(value):
+    value = unicodedata.normalize('NFKD', str(value).casefold()).replace('đ', 'd')
+    return ' '.join(re.findall(r'[a-z0-9]+', ''.join(c for c in value if not unicodedata.combining(c))))
+
+
+def default_character_kits(style):
+    return style.get('preset', {}).get('default_character_kits', {}) if isinstance(style, dict) else {}

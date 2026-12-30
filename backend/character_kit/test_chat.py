@@ -273,7 +273,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(image.getpixel((384, 180)), (204, 0, 238, 255))
 
     def test_static_composite_is_one_landscape_png_with_original_identity_review(self):
-        from character_composition import STATIC_CANVAS
+        from backend.character_kit.composition import STATIC_CANVAS
         composition = {'version': 2, 'included_assets': [{'id': 'HAMMOCK'}, {'id': 'TABLE'}],
             'external_assets': [{'id': 'BEACH'}], 'interactions': [],
             'static_composite': {'description': 'Nằm võng cạnh bàn.', 'canvas': list(STATIC_CANVAS)}}

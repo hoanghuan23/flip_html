@@ -355,7 +355,7 @@ class CharacterKitStudio:
 
     def visible_config(self, kit_id, config, metadata):
         """Keep private results for chat history, but exclude deleted outputs from publication."""
-        from character_media import _actor_contract
+        from .character_kit.composition import actor_contract
 
         visible = copy.deepcopy(config)
         hidden = {key for key, value in metadata.items() if value.get('hidden')}
@@ -368,7 +368,7 @@ class CharacterKitStudio:
                               if key not in removed_frames and preset_output_id(kit_id, key) not in hidden}
         for item in (*visible['presets'].values(), *visible.get('animations', {}).values()):
             if 'composition' in item:
-                contract = _actor_contract(item['composition'])
+                contract = actor_contract(item['composition'])
                 if contract is None:
                     item.pop('composition')
                 else:
@@ -749,7 +749,7 @@ class CharacterKitStudio:
 
     def work(self, style_id, kit_id):
         style_id = self.library_style(style_id, kit_id)
-        from character_media import kit_lock
+        from character_library import kit_lock
         with kit_lock(self.work_root.parent, style_id, kit_id):
             return self._work_unlocked(style_id, kit_id)
 
@@ -778,7 +778,7 @@ class CharacterKitStudio:
                   if database else nullcontext()):
                 search = parse_search(request['text'])
                 if search is not None:
-                    from plant_kurzge import request_text
+                    from .agent.text_request import request_text
                     from token_usage import collect_usage, operation_usage, usage_stage
 
                     emit('Đang tìm trong thư viện nhân vật…')

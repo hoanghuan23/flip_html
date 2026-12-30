@@ -52,7 +52,7 @@ def rank_entries(text, entries):
 
 
 def choose_candidate(rules, wanted, choices, request):
-    from plant_kurzge import extract_json
+    from ..agent.text_request import extract_json
 
     prompt = (rules + '\nREQUEST: ' + json.dumps(wanted, ensure_ascii=False)
               + '\nCANDIDATES: ' + json.dumps(choices, ensure_ascii=False))

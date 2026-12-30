@@ -664,34 +664,6 @@ class CharacterKitStudioTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
-    def test_original_only_character_can_be_mentioned_and_generate_first_pose(self):
-        from character_media import bind_script, prepare_media, script_prompt
-
-        kit = self.reference()
-        renamed = self.client.post(self.url + '/' + kit['id'] + '/name', json={'name': 'xeko'})
-        self.assertEqual(renamed.status_code, 200, renamed.text)
-        config_path = self.path(kit) / 'kit/character_presets.json'
-        self.assertEqual(json.loads(config_path.read_text())['character']['name'], 'xeko')
-        shutil.rmtree(self.path(kit).parent)
-        restored = CharacterKitStudio(self.templates, storage=self.root / 'storage')
-        self.addCleanup(restored.close)
-        self.assertEqual(self.client.get(f'/api/styles/{self.style}/characters').json()['characters'],
-                         [{'id': kit['id'], 'name': 'xeko'}])
-        self.assertIn(kit['id'], script_prompt('@xeko đứng thẳng', self.style, self.templates))
-        script = {'assets': [{'id': 'xeko', 'name': 'xeko', 'category': 'character'}],
-                  'phases': [{'id': 1, 'duration': 2, 'actions': [], 'character_media': [
-                      {'assetId': 'xeko', 'kind': 'pose', 'view': 'front',
-                       'description': DESCRIPTION, 'start': 0, 'end': 2}]}]}
-        bind_script(script, '@xeko đứng thẳng', self.style, self.templates)
-        output = self.root / 'storage/previews' / ('b' * 32)
-        with patch('backend.character_kit_studio.run_direct_chat', offline_pose):
-            rows, definitions = prepare_media(script, {'id': self.style}, output,
-                                             templates=self.templates,
-                                             request=lambda _: self.fail('No existing pose needs AI lookup'))
-        self.assertTrue(rows)
-        self.assertEqual(definitions['xeko']['kitId'], kit['id'])
-        self.assertTrue(json.loads(config_path.read_text())['presets'])
-
     def test_reference_is_saved_to_library_immediately_and_survives_generated_outputs(self):
         kit = self.reference()
         self.assertEqual(kit['origin'], 'reference')
@@ -820,7 +792,7 @@ class CharacterKitStudioTests(unittest.TestCase):
             self.assertEqual([row['id'] for row in json.loads(candidates)], [preset])
             return json.dumps({'id': preset})
 
-        with patch('plant_kurzge.request_text', side_effect=select) as lookup:
+        with patch('backend.agent.text_request.request_text', side_effect=select) as lookup:
             found = self.chat(kit, 'Tìm preset cười mỉm')
         lookup.assert_called_once()
         self.assertEqual(found['chat'][-1]['status'], 'succeeded')

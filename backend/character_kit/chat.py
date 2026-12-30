@@ -456,7 +456,7 @@ def static_review_reference(raw, path):
 def create_pose(root, request, turn, plan, identity, references, service, emit):
     """Generate and review one complete pose from whole image references."""
     from image_asset_generator import validate_png
-    from character_composition import STATIC_CANVAS
+    from .composition import STATIC_CANVAS
     static_composite = bool((request.get('composition') or {}).get('static_composite'))
     canvas = STATIC_CANVAS if static_composite else CANVAS
     view = plan.get('view') or identity.get('view', 'front')
