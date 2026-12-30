@@ -1,5 +1,16 @@
 # Báo cáo triển khai và kiểm thử PostgreSQL
 
+## Bổ sung kiểm thử Agent-first (2026-12-30)
+
+| Hạng mục | Kết quả fixture/unit test |
+|---|---|
+| Agent-first video contract | 10/10 pass trong `backend.test_agent_video`. Bao phủ một thread duy nhất, dynamic tools, không gọi script/graphics pipeline cũ, không ép JSON chứa TSX, renderer tự chọn, preview từng phase, callback cập nhật tiến độ, timeout, token budget, manifest resume, artifact preview/export và kiểm tra `window.renderAt(time)`. |
+| VieNeu-TTS, cache và duration | 10/10 Agent-first pass. TTS được mock ở ranh giới `synthesize`, WAV fixture được đo duration. Hồi quy `backend.test_narration` đạt 23/23 pass, gồm cache hit/miss, voice cache và timeline theo duration thực tế. |
+| Preview, edit, export compatibility | Artifact HTML có `renderAt` được nhận, snapshot được hoàn tất và `render_hyperframes.collect_scenes` đọc được. Các kiểm thử renderer/export hiện có đạt 13/13 pass trong `backend.test_render_hyperframes`. Không chạy Chrome, HyperFrames render hoặc MP4 thật. |
+| SSE, cancellation và frontend | `backend.test_cancellation` đạt 2/2 pass. Vitest đạt 91/91 pass. Hai module `backend.test_project_events` và `backend.test_videos` không có kết quả hoàn tất trong môi trường này vì tiến trình test bị treo khi dùng `TestClient`, đã dừng trước khi có kết luận pass/fail. |
+
+Tổng các nhóm đã có kết quả là 139 test pass và 0 test fail (10 Agent-first + 23 narration + 13 renderer/export + 2 cancellation + 91 frontend). Đây là unit/fixture test, không phải nghiệm thu tạo video thực tế. Chưa kiểm chứng Codex CLI thật, VieNeu model thật, lựa chọn renderer trong một job thật, SSE qua browser thật, chỉnh sửa artifact Agent qua API đầy đủ, export MP4 thật, chất lượng hình/lip-sync và chi phí token thực tế. HTTP fallback vẫn được giữ nguyên và không được thay thế trong đợt này.
+
 ## Môi trường và kết quả
 
 | Kiểm tra | Kết quả |

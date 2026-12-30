@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import uuid
+from contextlib import contextmanager
 
 from .jobs import now
 from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest, VideoRequest
@@ -35,6 +36,34 @@ class VideoJobManager(ScriptJobManager):
         self.graphics = graphics
         self.exports = exports
         self.stop_event = threading.Event()
+
+    def agent_workspace(self, job_id):
+        return self.directory(job_id) / 'agent_workspace'
+
+    def write_agent_manifest(self, job_id, **changes):
+        """Keep a small resume record beside the job without defining an AI output schema."""
+        path = self.directory(job_id) / 'agent_manifest.json'
+        try:
+            current = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+        except (OSError, ValueError):
+            current = {}
+        current.update(changes)
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(current, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        temporary.replace(path)
+
+    @staticmethod
+    @contextmanager
+    def open_agent_session(brief, metrics, workspace):
+        """Keep compatibility with integrations that provide the older session factory."""
+        try:
+            with video_session(brief, metrics=metrics, workspace_root=workspace) as root:
+                yield root
+        except TypeError as error:
+            if 'workspace_root' not in str(error):
+                raise
+            with video_session(brief, metrics=metrics) as root:
+                yield root
 
     def submit_job(self, job_id):
         # Chỉ điều phối các tác vụ con; mỗi loại tác vụ con đã có giới hạn chạy riêng.
@@ -97,6 +126,9 @@ class VideoJobManager(ScriptJobManager):
             if request.scriptId:
                 job['scriptJobId'] = request.scriptId
             self.write(job_id, job)
+            self.write_agent_manifest(job_id, version=1, projectId=request.projectId,
+                                      styleId=request.styleId, categoryId=request.categoryId,
+                                      status='queued', artifacts={}, previews=[])
             self.submit_job(job_id)
             return job
 
@@ -134,6 +166,14 @@ class VideoJobManager(ScriptJobManager):
         while not self.stop_event.is_set():
             self.ensure_active(job_id)
             job = manager.read(child_id)
+            if manager is self.graphics and job.get('result'):
+                snapshot = job['result']
+                self.write_agent_manifest(
+                    job_id,
+                    stage=job.get('stage'),
+                    artifacts={'preview': snapshot.get('id')},
+                    previews=[phase.get('id') for phase in snapshot.get('phases', [])],
+                )
             if job['status'] not in ACTIVE:
                 return job
             self.stop_event.wait(.25)
@@ -149,10 +189,10 @@ class VideoJobManager(ScriptJobManager):
             context = json.loads(context_path.read_text(encoding='utf-8')) if context_path.exists() else None
             prior = self.existing(job_id, 'graphicsJobId', self.graphics)
             if codex_enabled() and not (prior and prior['status'] == 'succeeded' and prior.get('result')):
-                brief = {'operation': 'Create and review a video', 'content': request.content,
-                         'style': request.styleId, 'category': request.categoryId}
-                with video_session(brief, metrics=self.directory(job_id) / 'codex_usage.json') as workspace:
-                    script, graphics = self.build_video(job_id, request, context, workspace)
+                script, graphics = self.run_agent_first(job_id, request, context)
+                self.write_agent_manifest(job_id, status='running', stage='export',
+                                          artifacts={'script': script.get('id'), 'preview': graphics.get('id')},
+                                          previews=[phase.get('id') for phase in (graphics.get('result') or {}).get('phases', [])])
             else:
                 script, graphics = self.build_video(job_id, request, context)
 
@@ -169,8 +209,91 @@ class VideoJobManager(ScriptJobManager):
             if export['status'] != 'succeeded' or not export.get('result'):
                 raise RuntimeError(export.get('error') or 'Không thể xuất video MP4.')
             self.update(job_id, status='succeeded', stage='completed', error=None)
+            self.write_agent_manifest(job_id, status='succeeded', stage='completed')
         except Exception as error:
             self.update(job_id, status='failed', error=str(error) or 'Không thể hoàn tất video. Bấm Tạo lại để tiếp tục.')
+            try:
+                self.write_agent_manifest(job_id, status='failed', error=str(error))
+            except OSError:
+                pass
+
+    def run_agent_first(self, job_id, request, context):
+        from .agent_video_session import AgentVideoSession
+        from .scripts import project_script
+        script_id, graphics_id = uuid.uuid4().hex, uuid.uuid4().hex
+        script_dir = self.scripts.root / script_id
+        graphics_dir = self.graphics.root / graphics_id
+        script_dir.mkdir(parents=True, exist_ok=True)
+        graphics_dir.mkdir(parents=True, exist_ok=True)
+        output = self.graphics.storage / 'previews' / graphics_id
+        output.mkdir(parents=True, exist_ok=True)
+        workspace = self.agent_workspace(job_id)
+        brief = {'operation': 'Agent-first video production', 'content': request.content,
+                 'style': request.styleId, 'category': request.categoryId,
+                 'skill': context.get('skill'), 'preset': context.get('preset'),
+                 'delivery': {'width': 1920, 'height': 1080, 'fps': 30,
+                              'duration_min': 45, 'duration_default_max': 60, 'duration_max': 90},
+                 'output_root': str(output), 'workspace': str(workspace)}
+        self.write_agent_manifest(job_id, status='running', stage='agent', thread='single')
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
+        (workspace / 'input.txt').write_text(request.content, encoding='utf-8')
+
+        provisional_graphics = {'id': graphics_id, 'projectId': request.projectId,
+                               'config': {'projectId': request.projectId, 'scriptId': script_id,
+                                          'categoryId': request.categoryId, 'styleId': request.styleId},
+                               'status': 'running', 'stage': 'agent', 'createdAt': now(), 'updatedAt': now(),
+                               'error': None, 'result': None, 'completed': 0, 'total': 0}
+        self.graphics.state.write(graphics_id, provisional_graphics)
+        self.update(job_id, graphicsJobId=graphics_id, stage='agent')
+
+        def progress(stage, message, phase_id=None):
+            preview_path = output / 'preview.json'
+            if preview_path.is_file():
+                snapshot = json.loads(preview_path.read_text(encoding='utf-8'))
+                current = {**provisional_graphics, 'status': 'running', 'stage': stage,
+                           'updatedAt': now(), 'result': snapshot,
+                           'completed': len(snapshot.get('phases', [])),
+                           'total': snapshot.get('totalPhases', len(snapshot.get('phases', [])))}
+                self.graphics.state.write(graphics_id, current)
+            self.update(job_id, stage=stage, agentProgress={'stage': stage, 'message': message,
+                                                            'phaseId': phase_id})
+
+        session = AgentVideoSession(
+            brief, metrics=self.directory(job_id) / 'codex_usage.json', workspace_root=workspace,
+            output_root=output, snapshot_id=graphics_id,
+            job_config={'projectId': request.projectId, 'categoryId': request.categoryId,
+                        'styleId': request.styleId, 'scriptId': script_id}, progress=progress)
+        try:
+            session.start()
+            self.write_agent_manifest(job_id, thread=session.thread_id)
+            script_path, snapshot = session.run(
+                'Start the complete video now. Read brief.json and all supplied skill/reference files. '
+                'Research when needed, write the screenplay to kich_ban.json, choose an installed renderer, '
+                'create assets and source files in the workspace, call request_tts for every narration, '
+                'compile and inspect each phase, call publish_phase for each valid phase, repair failures '
+                'in the same workspace, then call finish_video with the screenplay path.')
+        finally:
+            session.close()
+        script = json.loads(script_path.read_text(encoding='utf-8'))
+        result = project_script(script)
+        script_dir.joinpath('input.txt').write_text(request.content, encoding='utf-8')
+        script_dir.joinpath('kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
+        output.joinpath('kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
+        script_job = {'id': script_id, 'projectId': request.projectId, 'styleId': request.styleId,
+                      'sourceContent': request.content, 'status': 'succeeded', 'stage': 'completed',
+                      'createdAt': now(), 'updatedAt': now(), 'error': None, 'result': result}
+        self.scripts.state.write(script_id, script_job)
+        graphics_job = {'id': graphics_id, 'projectId': request.projectId,
+                        'config': {'projectId': request.projectId, 'scriptId': script_id,
+                                   'categoryId': request.categoryId, 'styleId': request.styleId},
+                        'status': 'succeeded', 'stage': 'completed', 'createdAt': now(), 'updatedAt': now(),
+                        'error': None, 'result': snapshot, 'completed': len(snapshot.get('phases', [])),
+                        'total': len(snapshot.get('phases', [])), 'renderer': snapshot.get('renderer')}
+        self.graphics.state.write(graphics_id, graphics_job)
+        self.update(job_id, scriptJobId=script_id, graphicsJobId=graphics_id,
+                    status='running', stage='graphics')
+        return script_job, graphics_job
 
     def build_video(self, job_id, request, context, workspace=None):
         options = {'style_context': context} if context else {}

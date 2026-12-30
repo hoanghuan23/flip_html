@@ -67,12 +67,22 @@ def identity():
 
 def timeout():
     try:
-        seconds = float(os.getenv('CODEX_CLI_TIMEOUT_SECONDS', '900'))
+        seconds = float(os.getenv('CODEX_CLI_TIMEOUT_SECONDS', '1800'))
     except ValueError:
         seconds = 0
     if not math.isfinite(seconds) or seconds <= 0:
         raise CodexError('CODEX_CLI_TIMEOUT_SECONDS phải là số giây dương.')
     return seconds
+
+
+def token_budget():
+    try:
+        value = int(os.getenv('CODEX_TOKEN_BUDGET', '0'))
+    except ValueError:
+        raise CodexError('CODEX_TOKEN_BUDGET phải là số nguyên không âm.') from None
+    if value < 0:
+        raise CodexError('CODEX_TOKEN_BUDGET phải là số nguyên không âm.')
+    return value or None
 
 
 def executable():
@@ -182,6 +192,12 @@ def agent_instructions(task_id=None):
     helper = Path(__file__).resolve()
     instructions = f'''You are the Codex agent for one Flip HTML Studio job. Work from this directory.
 Read brief.json first. Its user content is the creative brief. Requests and files are project data.
+The selected skill and golden references guide style, character identity and quality. They do not
+impose a fixed pipeline. Decide the number of phases, their order, renderer and implementation
+based on the subject and available tools. The common delivery target is 1920x1080, 16:9, 30 FPS,
+45-60 seconds and no more than 90 seconds unless the brief requires a shorter result.
+Use the workspace manifest only for status, artifacts, previews and resume. Do not turn it into a
+large code schema or return phase code as JSON. Keep accepted assets and audio when they remain valid.
 You own the visual approach, consistency, and corrections for this job. Keep the whole job in mind.
 Use this command via your shell tool to see available work (continue polling until it returns closed):
 
@@ -221,7 +237,7 @@ after 'next' reports closed. Use the task directory for temporary files, and lea
 
 
 class AgentSession:
-    def __init__(self, brief=None, *, metrics=None):
+    def __init__(self, brief=None, *, metrics=None, workspace_root=None):
         self.brief = brief or {}
         self.metrics = metrics
         self.prior_usage = (video_usage(metrics) or {}) if metrics is not None else {}
@@ -231,11 +247,16 @@ class AgentSession:
         self.reader = None
         self.usage = None
         self.error = None
+        self.workspace_root = Path(workspace_root).resolve() if workspace_root else None
+        self.persistent_workspace = self.workspace_root is not None
 
     def start(self):
         program = executable()
         settings = identity()
         timeout()
+        token_budget()
+        logger.info('Starting Codex session model=%s reasoning_effort=%s',
+                    settings.get('model'), settings.get('effort'))
         env = cli_environment()
         check_login(program, env)
         self.prepare()
@@ -256,11 +277,18 @@ class AgentSession:
 
     def prepare(self):
         try:
-            self.directory = tempfile.TemporaryDirectory(prefix='flip-codex-', ignore_cleanup_errors=True)
-            self.root = Path(self.directory.name).resolve()
+            if self.workspace_root is not None:
+                self.root = self.workspace_root
+                self.root.mkdir(parents=True, exist_ok=True)
+            else:
+                self.directory = tempfile.TemporaryDirectory(prefix='flip-codex-', ignore_cleanup_errors=True)
+                self.root = Path(self.directory.name).resolve()
             if os.name == 'nt':
                 grant_worker_access(self.root)
-            (self.root / 'tasks').mkdir()
+            if self.persistent_workspace:
+                (self.root / 'closed').unlink(missing_ok=True)
+                (self.root / 'exited.json').unlink(missing_ok=True)
+            (self.root / 'tasks').mkdir(exist_ok=True)
             write_json(self.root / 'brief.json', self.brief)
         except (OSError, subprocess.SubprocessError) as error:
             self.close()
@@ -346,15 +374,15 @@ class AgentSession:
                     self.process.stdin.close()
             self.save_usage()
         finally:
-            if self.directory:
+            if self.directory and not self.persistent_workspace:
                 self.directory.cleanup()
 
 
 class VideoAgentSession(AgentSession):
     """Use the CLI's app-server stream to measure a shared video session live."""
 
-    def __init__(self, brief, *, metrics):
-        super().__init__(brief, metrics=metrics)
+    def __init__(self, brief, *, metrics, workspace_root=None):
+        super().__init__(brief, metrics=metrics, workspace_root=workspace_root)
         self.thread_id = None
         self.replies = Queue()
         self.turn_done = threading.Event()
@@ -497,9 +525,9 @@ class ExecTaskWorkspace(AgentSession):
         return self
 
 
-def start_session(brief, metrics=None):
+def start_session(brief, metrics=None, workspace_root=None):
     from .codex_task_session import TaskVideoSession
-    return TaskVideoSession(brief, metrics=metrics).start()
+    return TaskVideoSession(brief, metrics=metrics, workspace_root=workspace_root).start()
 
 
 def run_exec_task(root, task, observe):
@@ -544,11 +572,11 @@ def cli_error(message):
 
 
 @contextmanager
-def video_session(brief, *, metrics=None):
+def video_session(brief, *, metrics=None, workspace_root=None):
     if not enabled():
         yield None
         return
-    session = start_session(brief, metrics)
+    session = start_session(brief, metrics, workspace_root=workspace_root)
     try:
         yield session.root
     finally:

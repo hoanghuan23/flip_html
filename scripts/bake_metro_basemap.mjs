@@ -25,7 +25,7 @@ async function resource(url) {
   const path = join(cache, key);
   try { return await readFile(path); } catch {}
   if (active >= 4) await new Promise(r => queue.push(r));
-  active++;
+  active++; 
   try {
     const {stdout:data} = await exec('curl',['--fail','--silent','--show-error','--max-time','30','--retry','2','--user-agent',userAgent,url],{encoding:'buffer',maxBuffer:10*1024*1024});
     bytes += data.length; fetched++;
