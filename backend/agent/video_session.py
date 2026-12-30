@@ -17,6 +17,8 @@ from .tools import TOOLS, publish_asset
 
 
 AUDIO_TYPES = {'.wav', '.mp3', '.ogg'}
+TTS_FAILURE_RULE = ('Chỉ request_tts (VieNeu) được tạo thuyết minh. Không dùng nguồn giọng đọc khác '
+                    '(plugin Sound, SAPI, edge-tts, gTTS, file tải về). Dừng job, không gọi finish_video và báo lỗi này.')
 ASSET_TYPES = AUDIO_TYPES | {'.js', '.mjs', '.css', '.woff', '.woff2', '.ttf', '.otf',
                              '.png', '.jpeg', '.jpg', '.webp', '.gif'}
 
@@ -295,6 +297,24 @@ class AgentVideoSession(cli.VideoAgentSession):
         except (OSError, ValueError):
             pass
 
+    def audio_cache(self):
+        """VieNeu WAV cache shared by every job; outside the agent's writable workspace."""
+        return self.output_root.parent.parent / 'audio_cache'
+
+    def _require_tts_audio(self, audio, phase_id):
+        """Accept only narration produced by request_tts, identified by its cached sha256."""
+        digest = hashlib.sha256(audio.read_bytes()).hexdigest()
+        if ((self.phases.get(phase_id) or {}).get('audio') or {}).get('sha256') == digest:
+            return  # Republishing the narration that is already live for this phase.
+        cache = self.audio_cache()
+        for meta in [cache / f'{audio.stem}.json', *sorted(cache.glob('*.json'))]:
+            try:
+                if json.loads(meta.read_text(encoding='utf-8')).get('sha256') == digest:
+                    return
+            except (OSError, ValueError, AttributeError):
+                continue
+        raise ValueError(f'audio_path không phải file do request_tts (VieNeu) tạo ra. {TTS_FAILURE_RULE}')
+
     def safe_path(self, value):
         path = (self.root / value).resolve() if not Path(value).is_absolute() else Path(value).resolve()
         if not path.is_relative_to(self.root):
@@ -316,8 +336,11 @@ class AgentVideoSession(cli.VideoAgentSession):
             text = str(args.get('text', '')).strip()
             if not text:
                 raise ValueError('Thiếu lời thoại.')
-            audio, metadata = synthesize(text, self.output_root.parent.parent / 'audio_cache',
-                                         voice=args.get('voice') or None)
+            try:
+                audio, metadata = synthesize(text, self.audio_cache(), voice=args.get('voice') or None)
+            except ValueError as error:
+                # Without this the agent substitutes another speech source and the job looks healthy.
+                raise ValueError(f'{error} {TTS_FAILURE_RULE}') from error
             target = self.root / 'audio' / audio.name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(audio, target)
@@ -439,12 +462,17 @@ class AgentVideoSession(cli.VideoAgentSession):
         if self.script_phase_ids and phase_id not in self.script_phase_ids:
             raise ValueError(f'Phase ID {phase_id!r} không có trong screenplay đã publish.')
         files = self._phase_bundle(html, source_html)
+        if not args.get('audio_path') and not (self.phases.get(phase_id) or {}).get('audio'):
+            # VideoStudio shows every published phase as finished; never show a silent draft.
+            raise ValueError('Chỉ publish phase đã dựng xong: cần audio_path từ request_tts, nhân vật nói '
+                             'phải mấp máy miệng theo mouth_states, và đồ họa/ảnh đã hoàn chỉnh.')
         audio_row = None
         if args.get('audio_path'):
             from ..narration import probe_audio
             audio = self.safe_path(args['audio_path'])
             if not audio.is_file() or audio.suffix.lower() not in AUDIO_TYPES:
                 raise ValueError('Thiếu audio phase hoặc định dạng chưa hỗ trợ.')
+            self._require_tts_audio(audio, phase_id)
             actual = probe_audio(audio)
             if actual > duration + .01:
                 raise ValueError(f'Audio dài {actual:.3f}s vượt thời lượng phase {duration}s.')

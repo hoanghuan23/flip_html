@@ -21,6 +21,20 @@ function Workspace() {
   return <StudioProvider><App /></StudioProvider>;
 }
 
+/** Shows a render error instead of leaving the whole page blank. */
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: React.ErrorInfo) { console.error(error, info.componentStack); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <main style={{ padding: 32 }}>
+      <p role="alert">Giao diện gặp lỗi: {this.state.error.message}</p>
+      <button onClick={() => location.reload()}>Tải lại trang</button>
+    </main>;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><Workspace /></React.StrictMode>,
+  <React.StrictMode><AppErrorBoundary><Workspace /></AppErrorBoundary></React.StrictMode>,
 );

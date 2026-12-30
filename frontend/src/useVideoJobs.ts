@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, cancelVideoJob, createVideoJob, getVideoJob, scriptStages, uploadImage } from "./services";
 import { useStudio } from "./store";
 import { restoreCategory } from "./styleConfig";
-import { usesRevisedScript, type ProjectDraft, type VideoJob } from "./types";
+import { isPreviewSnapshot, usesRevisedScript, type ProjectDraft, type VideoJob } from "./types";
 import { videoUsage } from "./videoUsage";
 import { characterStatus } from "./CharacterProgress";
 
@@ -68,7 +68,8 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
           const usage = videoUsage(project, job);
           if (usage) patch.tokenUsage = usage;
           if (job.graphics) patch.graphicsPreviewId = job.graphics.id;
-          if (job.graphics?.result && !project.phaseEditSessionId) patch.snapshot = job.graphics.result;
+          // assets-v1 jobs can carry an image-only result ({assets}) that is not a playable snapshot.
+          if (isPreviewSnapshot(job.graphics?.result) && !project.phaseEditSessionId) patch.snapshot = job.graphics.result;
           // A manual export remains the latest result when this pipeline is polled again.
           if (job.export && (!project.jobId || project.jobId === job.export.id ||
               project.jobId === previousJob?.export?.id)) patch.jobId = job.export.id;

@@ -8,7 +8,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { newProject, parseDraft, scriptSourceSignature, type ProjectDraft } from "./types";
+import { isPreviewSnapshot, newProject, parseDraft, scriptSourceSignature, type ProjectDraft } from "./types";
 import { api } from "./services";
 
 const KEY = "ai-video-studio:v1";
@@ -32,7 +32,7 @@ export function restoreProject(p: ProjectDraft): ProjectDraft {
     videoJobId: validId(p.videoJobId), scriptJobId: validId(p.scriptJobId),
     graphicsJobId: validId(p.graphicsJobId), graphicsPreviewId: validId(p.graphicsPreviewId),
     jobId: validId(p.jobId),
-    snapshot: p.snapshot && validId(p.snapshot.id) && Array.isArray(p.snapshot.phases) ? {
+    snapshot: isPreviewSnapshot(p.snapshot) ? {
       ...p.snapshot,
       phases: p.snapshot.phases.map((phase, i) => ({
         ...phase,

@@ -26,6 +26,22 @@ from .state import preview_record, published_artifact
 from .users import UserMiddleware, Workspaces, check_settings, service_token
 
 
+PHASE_LISTENS = re.compile(r'''addEventListener\(\s*['"]message['"]|onmessage\s*=''')
+PHASE_BRIDGE = ('<script>addEventListener("message",function(e){var t=e.data&&e.data.t;'
+                'if(typeof t==="number"&&typeof window.renderAt==="function")window.renderAt(t)});</script>')
+
+
+def warn_missing_tts():
+    """Report a server started by the wrong Python now, not when narration silently fails mid-job."""
+    import importlib.util
+    import sys
+    if importlib.util.find_spec('vieneu') is None:
+        logging.getLogger('uvicorn.error').warning(
+            'Python đang chạy server (%s) chưa cài VieNeu: video sẽ không có thuyết minh. '
+            'Hãy chạy server bằng Python của venv dự án (trên Windows: python, không phải python3).',
+            sys.executable)
+
+
 def chrome_available():
     configured = os.environ.get('CHROME_PATH') or os.environ.get('PUPPETEER_EXECUTABLE_PATH')
     if configured:
@@ -112,6 +128,7 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     @asynccontextmanager
     async def lifespan(app):
         check_settings()
+        warn_missing_tts()
         with database.SingleServer() if database.enabled() else nullcontext():
             try:
                 if database.enabled():
@@ -376,7 +393,13 @@ window.addEventListener('message',event=>{{
         if (not re.fullmatch(r'phase_[1-9][0-9]*\.html', filename) or not (path / filename).is_file()
                 or f'/api/previews/{snapshot_id}/{filename}' not in published):
             raise HTTPException(404, 'Không tìm thấy phase.')
-        return FileResponse(path / filename, media_type='text/html', headers={'Cache-Control': 'no-store'})
+        page = (path / filename).read_text(encoding='utf-8')
+        if not PHASE_LISTENS.search(page):
+            # Agent phases only expose renderAt; the players drive time with postMessage({t}).
+            # Injected at serve time so the stored file (and MP4 export) stays untouched.
+            page = (page.replace('</body>', PHASE_BRIDGE + '</body>', 1) if '</body>' in page
+                    else page + PHASE_BRIDGE)
+        return HTMLResponse(page, headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/previews/{snapshot_id}/assets/{asset_path:path}', tags=[PREVIEWS],
              summary='Lấy tệp tài nguyên của bản xem trước',

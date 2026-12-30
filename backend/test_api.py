@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from backend.app import create_app
+from backend.app import PHASE_BRIDGE, create_app
 from backend.jobs import JobManager
 from backend.models import ExportConfig, ExportRequest
 from render_hyperframes import PreviewError, verify_video
@@ -91,8 +91,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('width:1920px;height:1080px', response.text)
         self.assertIn('/api/previews/' + snapshot['id'] + '/phase_1.html', response.text)
-        self.assertEqual(self.client.get(snapshot['phases'][0]['url']).text,
-                         (self.root / 'previews' / snapshot['id'] / 'phase_1.html').read_text())
+        stored = self.root / 'previews' / snapshot['id'] / 'phase_1.html'
+        source = stored.read_text()
+        served = self.client.get(snapshot['phases'][0]['url']).text
+        # A renderAt-only phase gets the {t} -> renderAt bridge; the exported file stays untouched.
+        self.assertIn('window.renderAt(t)', served)
+        self.assertEqual(served.replace(PHASE_BRIDGE, ''), source)
+        self.assertNotIn('window.renderAt(t)', stored.read_text())
+        listening = source.replace('</body>', '<script>addEventListener("message",e=>0)</script></body>')
+        stored.write_text(listening)
+        self.assertEqual(self.client.get(snapshot['phases'][0]['url']).text, listening)
 
     def export(self, snapshot, **config):
         return self.client.post('/api/exports', json={'snapshotId': snapshot['id'], 'config': config})

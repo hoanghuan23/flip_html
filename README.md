@@ -40,6 +40,11 @@ python3 -m uvicorn backend.app:app --host 127.0.0.1 --port 8001
 
 Mở <http://127.0.0.1:8001>.
 
+Trên Windows, sau khi kích hoạt `.venv`, dùng `python` thay cho `python3` trong mọi
+lệnh. Venv không có `python3.exe`, nên `python3` sẽ chạy Python của hệ thống. Python đó
+không có VieNeu, nên video sẽ thiếu thuyết minh. Khi khởi động, server ghi cảnh báo nếu
+Python đang chạy chưa cài VieNeu.
+
 Khi phát triển backend và muốn tự reload, chỉ theo dõi thư mục `backend`:
 
 ```bash

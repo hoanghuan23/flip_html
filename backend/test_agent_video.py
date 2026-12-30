@@ -3,6 +3,7 @@
 These tests deliberately stop at files and state transitions.  They never start
 Codex, VieNeu, Chrome, HyperFrames, or an HTTP AI provider.
 """
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -46,6 +47,9 @@ class AgentVideoFixtures(unittest.TestCase):
             progress=progress,
         )
         session.prepare()
+        # Every published phase needs request_tts narration; give each session a valid one.
+        self.wav(session.root / 'voice.wav')
+        self.register_tts(session, session.root / 'voice.wav')
         return session
 
     def wav(self, path, seconds=1.25):
@@ -70,6 +74,47 @@ class AgentVideoFixtures(unittest.TestCase):
         self.assertIn('Golden Reference', params['developerInstructions'])
         self.assertIn('before each publish_phase', params['developerInstructions'])
         self.assertIn('character_assets', params['baseInstructions'])
+
+    def voiced(self, session, args, name='voice.wav'):
+        """Publish arguments with narration made the way request_tts makes it."""
+        self.wav(session.root / name)
+        self.register_tts(session, session.root / name)
+        return dict(args, audio_path=name)
+
+    def test_publish_phase_rejects_silent_draft(self):
+        session = self.session()
+        (session.root / 'one.html').write_text('<script>window.renderAt=t=>t;</script>')
+        with self.assertRaisesRegex(ValueError, 'đã dựng xong'):
+            session.publish_phase(dict(phase_id='one', name='Một', duration=2, html_path='one.html'))
+        self.assertFalse((session.output_root / 'preview.json').exists())
+
+    def register_tts(self, session, audio):
+        """Record audio in the VieNeu cache the way request_tts does."""
+        cache = self.root / 'audio_cache'
+        cache.mkdir(exist_ok=True)
+        session.audio_cache = lambda: cache
+        digest = hashlib.sha256(audio.read_bytes()).hexdigest()
+        (cache / f'{digest}.json').write_text(json.dumps({'sha256': digest}), encoding='utf-8')
+
+    def test_publish_phase_rejects_narration_not_made_by_request_tts(self):
+        session = self.session()
+        session.audio_cache = lambda: self.root / 'audio_cache'
+        (session.root / 'one.html').write_text('<script>window.renderAt=t=>t;</script>')
+        self.wav(session.root / 'foreign.wav', 1.5)
+        with self.assertRaisesRegex(ValueError, 'request_tts'):
+            session.publish_phase(dict(phase_id='one', name='Một', duration=2,
+                                       html_path='one.html', audio_path='foreign.wav'))
+        self.assertFalse((session.output_root / 'phase_1.html').exists())
+        # A renamed copy of genuine VieNeu output is still accepted.
+        self.register_tts(session, session.root / 'foreign.wav')
+        session.publish_phase(dict(phase_id='one', name='Một', duration=2,
+                                   html_path='one.html', audio_path='foreign.wav'))
+
+    def test_request_tts_failure_tells_agent_not_to_substitute_another_voice(self):
+        session = self.session()
+        with patch('backend.narration.synthesize', side_effect=ValueError('Chưa cài VieNeu trên máy chủ.')):
+            with self.assertRaisesRegex(ValueError, 'Chưa cài VieNeu.*Không dùng nguồn giọng đọc khác'):
+                session.tool({'_name': 'request_tts', 'text': 'Xin chào'})
 
     def test_request_tts_uses_vieneu_fixture_cache_and_measured_duration(self):
         audio = self.root / 'cache' / 'fixture.wav'
@@ -102,9 +147,9 @@ class AgentVideoFixtures(unittest.TestCase):
         html = session.root / 'scene.html'
         html.parent.mkdir(parents=True, exist_ok=True)
         html.write_text('<script>window.renderAt=function(time){ return time; };</script>', encoding='utf-8')
-        first = session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+        first = session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                               'html_path': 'scene.html', 'duration': 2})
-        second = session.tool({'_name': 'publish_phase', 'phase_id': 'two', 'name': 'Hai',
+        second = session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'two', 'name': 'Hai',
                                'html_path': 'scene.html', 'duration': 3})
         snapshot = json.loads((session.output_root / 'preview.json').read_text())
         self.assertEqual([p['id'] for p in snapshot['phases']], ['one', 'two'])
@@ -117,11 +162,11 @@ class AgentVideoFixtures(unittest.TestCase):
         session = self.session()
         html = session.root / 'scene.html'
         html.write_text('<script>window.renderAt=function(time){};</script>', encoding='utf-8')
-        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Cũ',
+        session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Cũ',
                       'html_path': 'scene.html', 'duration': 2})
-        session.tool({'_name': 'publish_phase', 'phase_id': 'two', 'name': 'Hai',
+        session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'two', 'name': 'Hai',
                       'html_path': 'scene.html', 'duration': 3})
-        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Mới',
+        session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Mới',
                       'html_path': 'scene.html', 'duration': 4})
         snapshot = json.loads((session.output_root / 'preview.json').read_text())
         self.assertEqual([(row['id'], row['name'], row['duration']) for row in snapshot['phases']],
@@ -165,7 +210,7 @@ class AgentVideoFixtures(unittest.TestCase):
                         '<body><div class="art"></div><script>window.renderAt=function(t){};</script></body></html>',
                         encoding='utf-8')
         (html.parent / 'common.css').write_text('.art { color: red; }', encoding='utf-8')
-        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+        session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                       'html_path': 'phase/index.html', 'duration': 2})
         published = (session.output_root / 'phase_1.html').read_text(encoding='utf-8')
         self.assertIn('assets/agent/phase_1/', published)
@@ -198,7 +243,7 @@ class AgentVideoFixtures(unittest.TestCase):
         html = session.root / 'scene.html'
         html.parent.mkdir(parents=True, exist_ok=True)
         html.write_text('<html><script>var D=2;window.renderAt=function(time){};</script></html>', encoding='utf-8')
-        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+        session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                       'html_path': 'scene.html', 'duration': 2})
         script = screenplay()
         script['phases'][0]['duration'] = 2
@@ -219,7 +264,7 @@ class AgentVideoFixtures(unittest.TestCase):
         html = session.root / 'invalid.html'
         html.write_text('<html><body>fixture</body></html>', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'renderAt'):
-            session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+            session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                           'html_path': 'invalid.html', 'duration': 2})
 
     def test_wrong_native_size_is_rejected_before_publication(self):
@@ -236,7 +281,7 @@ class AgentVideoFixtures(unittest.TestCase):
         html = session.root / 'invalid-asset.html'
         html.write_text('<img src="missing.png"><script>window.renderAt=function(t){};</script>', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'Không tìm thấy asset'):
-            session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+            session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                           'html_path': 'invalid-asset.html', 'duration': 2})
 
     def test_script_checkpoint_is_used_only_when_telemetry_has_a_later_remainder(self):
@@ -264,7 +309,7 @@ class AgentVideoFixtures(unittest.TestCase):
                         '<script>window.renderAt=t=>t;</script>', encoding='utf-8')
         css = html.with_name('scene.css')
         css.write_text('body{background:url("../assets/sky%20blue.png?rev=1")}')
-        args = dict(phase_id='a', name='Một', duration=2, html_path='phases/content.html')
+        args = dict(phase_id='a', name='Một', duration=2, html_path='phases/content.html', audio_path='voice.wav')
         with self.assertRaisesRegex(ValueError, 'asset'):
             session.publish_phase(args)
         (session.root / 'assets/sky blue.png').write_bytes(b'asset')
@@ -280,10 +325,12 @@ class AgentVideoFixtures(unittest.TestCase):
         html.write_text('<script>window.renderAt=t=>t;</script>')
         args = dict(phase_id='one', name='Một', duration=2, html_path=html.name, audio_path='voice.wav')
         self.wav(session.root / 'voice.wav')
+        self.register_tts(session, session.root / 'voice.wav')
         session.publish_phase(args)
         saved = session.output_root / 'assets/audio/phase_1.wav'
         prior = saved.read_bytes()
         self.wav(session.root / 'voice.wav', 3)
+        self.register_tts(session, session.root / 'voice.wav')
         with self.assertRaisesRegex(ValueError, 'Audio'):
             session.publish_phase(args)
         self.assertEqual(saved.read_bytes(), prior)
@@ -305,7 +352,7 @@ class AgentVideoFixtures(unittest.TestCase):
         script = {'_name': 'publish_script', 'script_path': path.name}
         session.tool(script)
         (session.root / 'one.html').write_text('<script>window.renderAt=t=>t;</script>')
-        args = dict(phase_id='one', name='Một', duration=2, html_path='one.html')
+        args = self.voiced(session, dict(phase_id='one', name='Một', duration=2, html_path='one.html'))
         session.update_usage(counts(160))
         session.publish_phase(args)
         session.update_usage(counts(180))
@@ -372,7 +419,7 @@ class AgentVideoFixtures(unittest.TestCase):
             session = self.session()
             session.job_config['styleId'] = style['id']
             html.write_text('<script>window.renderAt=t=>t</script>')
-            session.publish_phase(dict(phase_id='one', name='Cảnh', duration=2, html_path=html.name))
+            session.publish_phase(self.voiced(session, dict(phase_id='one', name='Cảnh', duration=2, html_path=html.name)))
             self.assertIn('one', session.phases)
 
     def test_resume_keeps_agent_workspace_and_manifest(self):

@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { newProject, parseDraft, sceneValid, signature } from "./types";
+import { isPreviewSnapshot, newProject, parseDraft, sceneValid, signature } from "./types";
 import { api, createVideoJob, getVideoJob } from "./services";
 import { afterEach, vi } from "vitest";
 import { defaultCategoryId, defaultStyleId, restoreStyle, styleForCategory } from "./styleConfig";
 
 describe("draft and snapshot contracts", () => {
+  it("does not treat an image-only graphics result as a playable snapshot", () => {
+    expect(isPreviewSnapshot({ assets: [{ path: "a.png", url: "/a.png" }] })).toBe(false);
+    expect(isPreviewSnapshot(null)).toBe(false);
+    expect(isPreviewSnapshot({ id: "a".repeat(32) })).toBe(false);
+    expect(isPreviewSnapshot({ id: "a".repeat(32), phases: [] })).toBe(true);
+  });
+
   it("preserves saved IDs and keeps local images out of snapshot signatures", () => {
     const p = {...newProject(), categoryId: "3D", styleId: "3D-Motion-InFographic"};
     expect(parseDraft(p).styleId).toBe(p.styleId);

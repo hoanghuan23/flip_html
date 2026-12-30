@@ -131,6 +131,12 @@ export interface PreviewSnapshot {
   styleId?: StyleId;
   renderer?: string;
 }
+/** A graphics result is only a playable snapshot once it has an ID and a phase list. */
+export function isPreviewSnapshot(value: unknown): value is PreviewSnapshot {
+  const snapshot = value as Partial<PreviewSnapshot> | null | undefined;
+  return !!snapshot && typeof snapshot === "object" && typeof snapshot.id === "string" &&
+    /^[a-f0-9]{32}$/.test(snapshot.id) && Array.isArray(snapshot.phases);
+}
 export interface CharacterTask {
   assetId: string;
   name: string;

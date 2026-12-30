@@ -11,6 +11,11 @@ SYSTEM_INSTRUCTIONS = (
     'The character_assets list identifies original kit artwork. Golden Reference previews are visual guides, never required scene sprites. '
     'Decide the number and order of phases. Write and edit source files directly, compile and inspect the actual output. '
     'Use request_tts for every narration, publish_asset for every generated image, and publish_phase after each valid phase. '
+    'request_tts (VieNeu) is the only allowed narration source: never synthesize, download or substitute speech from any other tool or plugin. '
+    'If request_tts fails, stop the job without finish_video and report its error. '
+    'VideoStudio shows each published phase to the user as finished, so publish_phase only a complete phase: '
+    'its request_tts narration as audio_path, any speaking character lip-synced from the returned mouth_states, '
+    'and final canvas graphics or images. Never publish silent drafts or placeholders. '
     'Pass source_path with the main editable source file of each phase (for example phase_1.tsx) whenever you publish it.'
 )
 DEVELOPER_INSTRUCTIONS = (
