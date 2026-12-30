@@ -38,7 +38,21 @@ cd ..
 python3 -m uvicorn backend.app:app --host 127.0.0.1 --port 8001
 ```
 
-Mở <http://127.0.0.1:8001>. Khi phát triển frontend, chạy thêm:
+Mở <http://127.0.0.1:8001>.
+
+Khi phát triển backend và muốn tự reload, chỉ theo dõi thư mục `backend`:
+
+```bash
+python3 -m uvicorn backend.app:app --host 127.0.0.1 --port 8001 --reload --reload-dir backend
+```
+
+Không dùng `--reload` theo dõi cả thư mục dự án: Agent ghi file `.py` vào
+`storage/videos/<id>/agent_workspace/`, server sẽ tự khởi động lại giữa chừng và
+đánh dấu mọi video đang tạo là thất bại. `--reload-exclude` không có tác dụng khi
+chưa cài `watchfiles`. Sửa các module ở thư mục gốc (`render_style.py`,
+`image_asset_generator.py`, …) thì khởi động lại server bằng tay.
+
+Khi phát triển frontend, chạy thêm:
 
 ```bash
 cd frontend

@@ -24,7 +24,7 @@
   "composition": {
     "width": 1920, "height": 1080, "fps": 30, "safe_margin_px": 96,
     "primary_focus": "one narrated quantitative message per scene",
-    "layout": "title upper left, large chart centre, compact units and supplied source below; donut left and legend right",
+    "layout": "title upper left with a small grey subtitle and a short teal bar, large chart centre, KPI cards with colored borders when several metrics, small source line at the bottom when a source exists; donut left and legend right",
     "readability": "high", "avoid_clutter": true, "avoid_unwanted_cropping": true
   },
   "data_rules": {
@@ -41,6 +41,7 @@
     "donut": "cumulative proportional arcs and matching legend reveals",
     "headline": "count to the exact value, subtle emphasis, readable final hold",
     "camera": "restrained zoom or layout transition only when it supports the narrated point",
+    "scene_transition": "mandatory: dim or fade out the previous content, then build the new content from empty on the narration cue; never hard-cut the whole frame or overlap old and new content",
     "seekable": true
   },
   "prompt": {

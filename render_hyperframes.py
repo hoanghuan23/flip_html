@@ -370,10 +370,13 @@ def export_source(source: str) -> str:
     if stage:
         # Giữ stage và toàn bộ lớp con (caption, artwork), ẩn các nhánh UI
         # ở mọi cấp wrapper. Không phụ thuộc loại renderer hay cấu trúc main.
+        # Agent bundles of Motion Canvas carry no scene-data, but still measure
+        # layout in #motion-canvas-2d-frame outside the stage: never hide it.
+        keep = f':not({stage}):not(:has({stage})):not(#motion-canvas-2d-frame)'
         css += f"""
 html,body{{margin:0!important;padding:0!important;width:100%;height:100%;overflow:hidden!important;background:#000!important}}
 body :has({stage}){{position:static!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-height:0!important;max-width:none!important;border:0!important;box-shadow:none!important;transform:none!important}}
-body > :not({stage}):not(:has({stage})),body :has({stage}) > :not({stage}):not(:has({stage})){{display:none!important}}
+body > {keep},body :has({stage}) > {keep}{{display:none!important}}
 {stage}{{position:absolute!important;inset:0!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important}}
 """
     style = '<style id="hyperframes-export">\n' + css + '</style>'

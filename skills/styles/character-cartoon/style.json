@@ -56,7 +56,7 @@
     }
   },
   "composition": {
-    "primary_focus": "Animated text, diagrams and illustrations inside the whiteboard (78% of screen width)",
+    "primary_focus": "Animated text, diagrams and illustrations inside the whiteboard, the main area of the frame; Xeko stays visible at the left",
     "readability": "high",
     "thumbnail_friendly": true,
     "negative_space": "balanced",
@@ -132,5 +132,27 @@
     "planning.md",
     "assets.md",
     "review.md"
+  ],
+  "board_palette": [
+    {
+      "name": "title",
+      "hex": "#1E2A3A"
+    },
+    {
+      "name": "accent_main_value",
+      "hex": "#D61F3C"
+    },
+    {
+      "name": "comparison",
+      "hex": "#5B6B80"
+    },
+    {
+      "name": "track",
+      "hex": "#E6EAF0"
+    },
+    {
+      "name": "board",
+      "hex": "#FFFFFF"
+    }
   ]
 }

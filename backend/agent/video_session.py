@@ -321,8 +321,10 @@ class AgentVideoSession(cli.VideoAgentSession):
             target = self.root / 'audio' / audio.name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(audio, target)
+            from ..mouth import MOUTH_FPS, audio_mouth_states
             return {'audio_path': str(target.relative_to(self.root)), 'duration': metadata['duration'],
-                    'sha256': metadata['sha256'], 'voice': metadata['voice']}
+                    'sha256': metadata['sha256'], 'voice': metadata['voice'],
+                    'mouth_fps': MOUTH_FPS, 'mouth_states': audio_mouth_states(target)}
         if name == 'publish_asset':
             return publish_asset(self, args)
         if name == 'report_progress':

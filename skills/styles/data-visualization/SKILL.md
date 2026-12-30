@@ -28,6 +28,54 @@ Không sao chép giao diện chat, viền thẻ trắng, nút tải xuống, tha
 - Khung mặc định 1920×1080, 16:9, 30 FPS. Kích thước hoặc FPS do người dùng chỉ
   định được ưu tiên; ứng dụng quản lý cấu hình render.
 
+## Golden references
+
+Mở và xem kỹ các khung trong `references/golden/` trước khi lập kịch bản và trước
+mỗi lần tự kiểm tra. Đây là chuẩn về bố cục, màu, thứ bậc chữ và loại biểu đồ;
+không sao chép chữ, số liệu hay đề tài của khung mẫu.
+
+- `01-concept-diagram.jpg`: sơ đồ khái niệm có thẻ nút viền màu và mũi tên.
+- `02-bars-with-kpi.jpg`: cột so sánh bên trái, hai thẻ KPI bên phải, dải kết luận dưới.
+- `03-donut-share.jpg`: donut cơ cấu, legend kèm phần trăm, thẻ phụ viền màu.
+- `04-kpi-cards.jpg`: ba thẻ KPI viền xanh dương/teal/tím, số lớn cùng màu viền.
+- `05-columns-milestone.jpg`: cột có nhãn trong cột và thẻ mốc bên phải.
+- `06-diverging-bars.jpg`: thanh ngang hai chiều quanh trục 0, thẻ kết luận dưới.
+
+## Mẫu trình bày
+
+- **Tiêu đề**: tiêu đề trắng đậm trên trái, ngay dưới là một dòng phụ nhỏ màu xám
+  `#94A3B8` mô tả thước đo/kỳ, kèm một vạch ngắn màu teal `#2ACDB5` dưới tiêu đề.
+- **Thẻ KPI**: mỗi chỉ số một thẻ nền tối bo góc, viền mảnh cùng màu với số chính
+  (xanh dương, teal hoặc tím theo vai trò); số chính lớn, dưới là dòng thay đổi so
+  với kỳ trước và chú thích nhỏ.
+- **Nguồn**: khi lời đọc hoặc dữ liệu có nguồn, ghi một dòng nguồn nhỏ màu xám ở
+  cuối khung (vd "Nguồn: Cục Thống kê"). Không bịa nguồn.
+- **Thanh ngang hai chiều**: giá trị âm/dương dùng thanh ngang quanh trục 0 ở giữa,
+  nhãn hạng mục bên trái, giá trị có dấu ở đầu thanh.
+- **Lấp đầy khung**: vùng nội dung là toàn bộ khung trừ safe margin 96 px. Biểu đồ
+  chính chiếm ít nhất khoảng 60% chiều rộng vùng nội dung; phần còn lại đặt thẻ KPI,
+  thẻ mốc hoặc thẻ kết luận như `02-bars-with-kpi.jpg` và `06-diverging-bars.jpg`.
+  Một hàng thẻ KPI dàn đều cả chiều ngang vùng nội dung, mỗi thẻ cao ít nhất
+  khoảng 260 px. Không để biểu đồ dồn một góc và bỏ trống nửa khung.
+- **Cỡ chữ tối thiểu ở 1080p**: dòng phụ dưới tiêu đề và chú thích trong thẻ KPI
+  từ 28 px, dòng nguồn từ 26 px; không chữ nào nhỏ hơn 26 px.
+- **Nhãn giá trị**: nhãn số của cột, thanh hay cung chỉ hiện khi mark đó bắt đầu
+  mọc và đếm lên cùng hình. Trước đó ẩn hẳn; không hiện "0" hay "0%" cho mark chưa
+  dựng, vì người xem sẽ đọc thành số liệu thật.
+- **Cảnh kết (bắt buộc)**: cảnh cuối là một con số kết luận lớn 180–240 px hoặc một
+  câu kết luận ngắn, kèm dòng nguồn; không kết thúc video ngay ở một biểu đồ.
+
+## Chuyển cảnh (bắt buộc)
+
+Khi sang ý hoặc cảnh mới: làm mờ toàn bộ nội dung cũ (giảm opacity hoặc fade out),
+rồi dựng nội dung mới từ trống theo cue lời đọc. Không thay cả khung bằng một hard
+cut và không để nội dung cũ chồng lên nội dung mới.
+
+## Video ngắn
+
+Tổng lời đọc 45–60 giây, luôn dưới 90 giây. Dữ liệu nhiều thì chọn 3–5 chỉ số hoặc
+ý quan trọng nhất; không nhồi mọi số liệu nguồn vào video.
+
 ## Kể chuyện bằng dữ liệu
 
 Đọc [planning.md](references/planning.md) khi lập kịch bản; đọc

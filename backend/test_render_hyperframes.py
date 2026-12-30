@@ -167,6 +167,24 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertNotIn('position:absolute', exported)
         self.assertIn('<g class="artwork"></g>', exported)
 
+    def test_agent_motion_canvas_bundle_keeps_its_layout_frame_visible(self):
+        # Agent-first phases have no scene-data; the bundle appends
+        # #motion-canvas-2d-frame to <body> to measure layout outside #stage.
+        original = ('<!doctype html><html><head><base href="assets/agent/phase_1/"></head><body>'
+                    '<div id="stage"></div><script>window.renderAt=(s)=>window.__renderAt(s);</script>'
+                    '<script src="assets/motion-canvas-abc.js"></script></body></html>')
+        exported = render.export_source(original)
+        css = exported.split('<style id="hyperframes-export">', 1)[1].split('</style>', 1)[0]
+        hide = next(line for line in css.splitlines()
+                    if line.startswith('body > ') and line.endswith('{display:none!important}'))
+        selectors = hide[:-len('{display:none!important}')].split(',')
+        self.assertEqual(len(selectors), 2)
+        for selector in selectors:
+            self.assertIn(':not(#motion-canvas-2d-frame)', selector)
+            self.assertIn(':not(#stage)', selector)
+        self.assertIn('#stage{position:absolute!important', css)
+        self.assertIn('<script src="assets/motion-canvas-abc.js"></script>', exported)
+
     @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise map scheduling")
     def test_map_export_loads_with_a_frozen_hyperframes_clock(self):
         original = ('<html><head><script src="maplibre.js"></script></head><body>'

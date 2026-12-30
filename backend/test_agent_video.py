@@ -84,6 +84,9 @@ class AgentVideoFixtures(unittest.TestCase):
         self.assertEqual(result['duration'], 1.25)
         self.assertEqual(result['voice'], 'Hải Đăng')
         self.assertTrue((session.root / result['audio_path']).is_file())
+        self.assertEqual(result['mouth_fps'], 30)
+        self.assertEqual(len(result['mouth_states']), 38)
+        self.assertEqual(set(result['mouth_states']), {'0'})
 
     def test_agent_selects_only_installed_renderer(self):
         session = self.session()

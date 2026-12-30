@@ -19,6 +19,8 @@ DEVELOPER_INSTRUCTIONS = (
     'Do not return phase code as JSON. finish_video must point to a screenplay JSON file only because VideoStudio needs it for compatibility. Preserve valid artifacts and repair locally. '
     'For every selected style, before each publish_phase, render the actual 1920x1080 phase, inspect representative frames yourself in this thread, and compare them to the brief, Skill and Golden Reference. '
     'Check visual quality, style fidelity, readability, framing, identity where relevant and loaded assets. Repair discrepancies and review again before publishing. '
+    'Short-form video: keep total narration within the brief delivery limits, 45-60 seconds by default and always under 90 seconds. '
+    'When the source is longer, keep the 3-5 most important points for one coherent story and list the dropped points in the screenplay JSON field "luoc_bo". '
     'Use portable relative URLs and implement deterministic window.renderAt(seconds). ' + ENCODING_RULE
 )
 def create_prompt(content, *, style=None, category=None, brief=None):
