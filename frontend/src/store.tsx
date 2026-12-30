@@ -43,8 +43,8 @@ export function restoreProject(p: ProjectDraft): ProjectDraft {
       ...p.snapshot,
       phases: p.snapshot.phases.map((phase, i) => ({
         ...phase,
-        url: `/api/previews/${p.snapshot!.id}/phase_${i + 1}.html`,
-        audio: phase.audio && /\/assets\/audio\/[a-f0-9]{64}\.(?:mp3|wav)$/.test(phase.audio.url)
+        url: `/api/previews/${p.snapshot!.id}/${phase.url?.match(/\/(phase_[1-9]\d*\.html)$/)?.[1] ?? `phase_${i + 1}.html`}`,
+        audio: phase.audio && /\/assets\/audio\/(?:[a-f0-9]{64}|phase_[1-9][0-9]*)\.(?:mp3|wav|ogg)$/.test(phase.audio.url)
           ? { ...phase.audio, url: `/api/previews/${p.snapshot!.id}/assets/audio/${phase.audio.url.split("/").pop()}` }
           : undefined,
       })),

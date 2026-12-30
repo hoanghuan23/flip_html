@@ -299,6 +299,7 @@ PARAMETER_DESCRIPTIONS = {
     'script_id': 'Dùng `id` trả về từ `POST /api/scripts` hoặc `POST /api/script-revisions`.',
     'graphics_id': 'Dùng `id` trả về từ `POST /api/graphics`.',
     'snapshot_id': COMMON_FIELDS['snapshotId'],
+    'phase_number': 'Số thứ tự phase đã công bố, bắt đầu từ 1.',
     'asset_path': 'Phần đường dẫn sau `/assets/` trong URL tài nguyên do HTML của preview sử dụng.',
     'job_id': 'Dùng `id` trả về từ `POST /api/exports`.',
     'download': 'Dùng `true` để tải tệp hoặc `false` để phát trong trình duyệt.',

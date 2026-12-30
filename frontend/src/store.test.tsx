@@ -31,6 +31,25 @@ describe("saved narration", () => {
     expect(html).toContain(`/api/previews/${snapshotId}/assets/audio/${filename}`);
     expect(html).not.toContain("old.example");
   });
+
+  it("restores Agent phase audio using the published phase filename", () => {
+    const snapshotId = "a".repeat(32);
+    const project = {
+      ...newProject(),
+      snapshot: {
+        id: snapshotId,
+        phases: [{
+          id: "1", duration: 2, url: "https://old.example/phase_1.html",
+          audio: { url: "https://old.example/assets/audio/phase_1.wav", duration: 2 },
+        }],
+      },
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify({ version: 1, projects: [project], activeId: project.id }),
+    });
+    const html = renderToStaticMarkup(<StudioProvider><RestoredAudio /></StudioProvider>);
+    expect(html).toContain(`/api/previews/${snapshotId}/assets/audio/phase_1.wav`);
+  });
 });
 
 describe("server project recovery", () => {

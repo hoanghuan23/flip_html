@@ -176,6 +176,8 @@ class JobManager:
                                    if line.startswith('Lỗi:')), 'Không thể hoàn tất render. Xem render.log trên máy chủ.')
                     # Do not expose local directory names in user-facing messages.
                     detail = detail.replace(str(ROOT), '[dự án]').replace(str(self.storage), '[lưu trữ]')
+                    if '[lưu trữ]' in detail or '/previews/' in detail or '\\previews\\' in detail:
+                        detail = 'Không thể xuất MP4 từ preview đã lưu. Kiểm tra tài nguyên phase và thử lại.'
                     raise RuntimeError(detail)
             size = output.stat().st_size
             if size == 0:

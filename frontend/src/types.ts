@@ -36,6 +36,7 @@ export interface Scene {
   illustrationNumbers?: number[];
 }
 export interface TokenCounts {
+  checkpoint?: boolean;
   input_tokens: number;
   output_tokens: number;
   cached_input_tokens: number;
@@ -56,13 +57,14 @@ export interface TokenUsage extends TokenCounts {
   shared?: TokenCounts;
 }
 export const pipelineStages = ["script", "graphics", "images", "character_plan", "character_images",
-  "character_review", "animation", "visual_review", "phase_edits", "narration"] as const;
+  "character_review", "animation", "visual_review", "phase_edits", "narration", "agent_first"] as const;
 export type PipelineUsage = Partial<Record<typeof pipelineStages[number], TokenUsage>>;
 
 function validTokenCounts(value: unknown): value is TokenCounts {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const row = value as TokenCounts;
-  return (["input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "requests", "unknown_requests"] as const)
+  return (row.checkpoint === undefined || typeof row.checkpoint === "boolean") &&
+    (["input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "requests", "unknown_requests"] as const)
     .every((field) => Number.isSafeInteger(row[field]) && row[field] >= 0) &&
     row.cached_input_tokens <= row.input_tokens && row.unknown_requests <= row.requests &&
     row.total_tokens === row.input_tokens + row.output_tokens &&
@@ -103,6 +105,7 @@ export interface ChatMessage {
   text: string;
 }
 export interface PreviewSnapshot {
+  agentFirst?: boolean;
   animationEditId?: string;
   baseSnapshotId?: string;
   scriptTitleChanged?: boolean;
@@ -122,7 +125,7 @@ export interface PreviewSnapshot {
   height: number;
   phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number};
     fallback?: "limited_motion" | "storyboard"; visualReview?: "needs_review" }[];
-  sourceSignature: string;
+  sourceSignature?: string;
   scriptId?: string;
   categoryId?: CategoryId;
   styleId?: StyleId;

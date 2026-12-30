@@ -4,6 +4,12 @@ import {restoreCategory, styleRevision} from "./styleConfig";
 /** Signatures describe inputs; JSON formatting/key order does not change them. */
 export function previewMatchesSource(project: ProjectDraft, snapshot = project.snapshot): boolean {
   if (!snapshot) return false;
+  // Agent-first snapshots created before sourceSignature was added still carry
+  // the canonical identity fields directly on the snapshot.
+  if (typeof snapshot.sourceSignature !== "string") {
+    return snapshot.projectId === project.id && snapshot.scriptId === project.scriptId &&
+      restoreCategory(snapshot.categoryId) === project.categoryId && snapshot.styleId === project.styleId;
+  }
   try {
     const source = JSON.parse(snapshot.sourceSignature);
     return !!source && typeof source === "object" && !Array.isArray(source) &&

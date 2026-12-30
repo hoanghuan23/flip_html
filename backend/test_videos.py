@@ -1,5 +1,4 @@
 """Exercise persistent orchestration without AI requests or costly renders."""
-from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
@@ -103,40 +102,51 @@ class VideoPipelineTests(unittest.TestCase):
         return response.json()
 
     def test_codex_video_shares_one_session_between_script_and_graphics(self):
-        script_create = ScriptJobManager.create
-        graphics_create = GraphicsJobManager.create
-        workspace = self.root / 'codex-test-workspace'
-        workspaces = []
-        starts = []
+        self.release_script.clear()
+        from backend.agent_video_session import AgentVideoSession
         self.release_graphics.clear()
 
-        @contextmanager
-        def session(brief, *, metrics):
-            starts.append((brief, metrics))
-            workspace.mkdir()
-            metrics.write_text(json.dumps({'provider': 'codex-cli',
-                                           'usage': {'input_tokens': 125, 'cached_input_tokens': 80, 'output_tokens': 25}}))
-            yield workspace
+        def run(session, prompt):
+            session.prepare()
+            session.update_usage({'inputTokens': 125, 'cachedInputTokens': 80, 'outputTokens': 25})
+            path = session.root / 'kich_ban.json'
+            path.write_text(json.dumps(screenplay()), encoding='utf-8')
+            session.tool({'_name': 'publish_script', 'script_path': path.name})
+            self.script_started.set()
+            self.release_script.wait(5)
+            session.update_usage({'inputTokens': 150, 'cachedInputTokens': 80, 'outputTokens': 30})
+            (session.root / 'scene.html').write_text('<script>window.renderAt=t=>t</script>')
+            session.publish_phase({'phase_id': '1', 'name': 'Cảnh một', 'duration': 7.25, 'html_path': 'scene.html'})
+            self.graphics_started.set()
+            self.release_graphics.wait(5)
+            session.tool({'_name': 'finish_video', 'script_path': path.name})
+            return path, session.snapshot()
 
-        def script(manager, request, **options):
-            workspaces.append(options.get('agent_workspace'))
-            return script_create(manager, request, **options)
-
-        def graphics(manager, request, **options):
-            workspaces.append(options.get('agent_workspace'))
-            return graphics_create(manager, request, **options)
-
-        with (patch('backend.videos.codex_enabled', return_value=True), patch('backend.videos.video_session', session),
-              patch.object(ScriptJobManager, 'create', script), patch.object(GraphicsJobManager, 'create', graphics)):
+        with (patch('backend.videos.codex_enabled', return_value=True),
+              patch.object(AgentVideoSession, 'start', return_value=None) as start,
+              patch.object(AgentVideoSession, 'run', run)):
             job_id = self.start()['id']
+            self.assertTrue(self.script_started.wait(5))
+            early = self.client.get('/api/videos/' + job_id).json()
+            self.assertTrue(early['script']['result']['scenes'])
+            self.assertEqual(early['script']['tokenUsage']['script']['total_tokens'], 150)
+            self.assertIsNone(early['graphics']['result'])
+            self.release_script.set()
             self.assertTrue(self.graphics_started.wait(5))
             running = self.client.get('/api/videos/' + job_id).json()
             self.assertEqual(running['stage'], 'graphics')
-            self.assertNotIn('codexUsage', running)
+            self.assertEqual(running['script']['tokenUsage']['script']['total_tokens'], 150)
+            self.assertFalse(running['graphics']['result']['complete'])
+            self.assertEqual(running['graphics']['result']['phases'][0]['id'], '1')
             self.release_graphics.set()
-            self.assertNotIn('codexUsage', self.finish(job_id))
-        self.assertEqual(len(starts), 1)
-        self.assertEqual(workspaces, [workspace, workspace])
+            final = self.finish(job_id)
+            self.assertEqual(final['graphics']['tokenUsage']['animation']['total_tokens'], 30)
+            self.assertEqual(final['script']['id'], early['script']['id'])
+            from render_hyperframes import collect_scenes
+            output = resolve_output(self.root / 'previews', final['graphics']['id'])
+            self.assertTrue((output / 'index.html').exists())
+            self.assertEqual(collect_scenes([output])[0].duration, 7.25)
+            start.assert_called_once()
 
     def finish(self, job_id, status='succeeded'):
         deadline = time.monotonic() + 8

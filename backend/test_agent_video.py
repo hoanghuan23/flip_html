@@ -16,7 +16,7 @@ from backend.models import VideoRequest
 from backend.scripts import ScriptJobManager, project_script
 from backend.graphics import GraphicsJobManager
 from backend.jobs import JobManager
-from backend.videos import VideoJobManager
+from backend.videos import VideoJobManager, normalize_agent_audio
 from backend.test_scripts import screenplay
 
 
@@ -59,6 +59,9 @@ class AgentVideoFixtures(unittest.TestCase):
             'backend.agent_video_session', fromlist=['TOOLS']).TOOLS)
         self.assertIn('one coherent context', params['developerInstructions'])
         self.assertIn('Do not return phase code as JSON', params['developerInstructions'])
+        self.assertIn('Golden Reference', params['developerInstructions'])
+        self.assertIn('before each publish_phase', params['developerInstructions'])
+        self.assertIn('character_assets', params['baseInstructions'])
 
     def test_request_tts_uses_vieneu_fixture_cache_and_measured_duration(self):
         audio = self.root / 'cache' / 'fixture.wav'
@@ -99,6 +102,69 @@ class AgentVideoFixtures(unittest.TestCase):
         self.assertEqual(second['preview_url'], '/api/previews/' + 'a' * 32 + '/phase_2.html')
         self.assertEqual([event[0] for event in events], ['phases', 'phases'])
 
+    def test_republishing_phase_id_replaces_preview_in_place(self):
+        session = self.session()
+        html = session.root / 'scene.html'
+        html.write_text('<script>window.renderAt=function(time){};</script>', encoding='utf-8')
+        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Cũ',
+                      'html_path': 'scene.html', 'duration': 2})
+        session.tool({'_name': 'publish_phase', 'phase_id': 'two', 'name': 'Hai',
+                      'html_path': 'scene.html', 'duration': 3})
+        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Mới',
+                      'html_path': 'scene.html', 'duration': 4})
+        snapshot = json.loads((session.output_root / 'preview.json').read_text())
+        self.assertEqual([(row['id'], row['name'], row['duration']) for row in snapshot['phases']],
+                         [('one', 'Mới', 4), ('two', 'Hai', 3)])
+
+    def test_publish_script_returns_ui_compatible_result_before_finish(self):
+        published = []
+        session = self.session()
+        session.script_publish = lambda script, path: published.append(script) or {
+            'title': script['title'], 'phases': len(script['phases'])}
+        script = {'title': 'Bầu trời', 'phases': [{'id': 'phase1', 'duration': 2,
+                                                   'narration': 'Ánh sáng đi qua khí quyển.'}]}
+        path = session.root / 'kich_ban.json'
+        path.write_text(json.dumps(script), encoding='utf-8')
+        result = session.tool({'_name': 'publish_script', 'script_path': 'kich_ban.json'})
+        self.assertEqual(result, {'accepted': True, 'title': 'Bầu trời', 'phases': 1})
+        self.assertEqual(published[0]['phases'][0]['id'], 'phase1')
+
+    def test_publish_phase_bundles_relative_css_and_rewrites_preview_base(self):
+        session = self.session()
+        html = session.root / 'phase' / 'index.html'
+        html.parent.mkdir(parents=True, exist_ok=True)
+        html.write_text('<html><head><link rel="stylesheet" href="common.css"></head>'
+                        '<body><div class="art"></div><script>window.renderAt=function(t){};</script></body></html>',
+                        encoding='utf-8')
+        (html.parent / 'common.css').write_text('.art { color: red; }', encoding='utf-8')
+        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+                      'html_path': 'phase/index.html', 'duration': 2})
+        published = (session.output_root / 'phase_1.html').read_text(encoding='utf-8')
+        self.assertIn('assets/agent/phase_1/', published)
+        self.assertEqual((session.output_root / 'assets/agent/phase_1/common.css').read_text(),
+                         '.art { color: red; }')
+
+    def test_snapshot_exports_frontend_source_signature_and_agent_token_usage(self):
+        session = self.session()
+        session.metrics.write_text(json.dumps({'provider': 'codex-cli', 'usage': {
+            'input_tokens': 100, 'cached_input_tokens': 40, 'output_tokens': 20}}), encoding='utf-8')
+        session.write_snapshot(complete=False)
+        snapshot = json.loads((session.output_root / 'preview.json').read_text(encoding='utf-8'))
+        self.assertEqual(json.loads(snapshot['sourceSignature']), {
+            'projectId': 'p', 'scriptId': None, 'categoryId': 'all_styles', 'styleId': 'character-cartoon'})
+        self.assertEqual(snapshot['tokenUsage']['agent_first']['fresh_input_tokens'], 60)
+
+    def test_agent_audio_is_normalized_to_published_phase_asset(self):
+        output = self.root / 'published'
+        audio = output / 'assets' / 'audio' / 'phase_1.wav'
+        audio.parent.mkdir(parents=True)
+        self.wav(audio, 1.25)
+        script = {'phases': [{'id': 'one', 'duration': 1.25,
+                              'audio': 'audio/original-agent-path.wav'}]}
+        normalize_agent_audio(script, output)
+        self.assertEqual(script['phases'][0]['audio']['src'], 'assets/audio/phase_1.wav')
+        self.assertAlmostEqual(script['phases'][0]['audio']['duration'], 1.25)
+
     def test_agent_artifact_is_accepted_by_preview_edit_and_export_file_contracts(self):
         session = self.session()
         html = session.root / 'scene.html'
@@ -128,6 +194,108 @@ class AgentVideoFixtures(unittest.TestCase):
             session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
                           'html_path': 'invalid.html', 'duration': 2})
 
+    def test_wrong_native_size_is_rejected_before_publication(self):
+        session = self.session()
+        html = session.root / 'scene.html'
+        html.write_text('<canvas id="scene" width="640" height="360"></canvas>'
+                        '<script>window.renderAt=t=>t</script>')
+        with self.assertRaisesRegex(ValueError, '1920'):
+            session.publish_phase(dict(phase_id='one', name='Cảnh', duration=2, html_path=html.name))
+        self.assertFalse((session.output_root / 'preview.json').exists())
+
+    def test_publish_rejects_missing_local_asset_path_for_every_style(self):
+        session = self.session()
+        html = session.root / 'invalid-asset.html'
+        html.write_text('<img src="missing.png"><script>window.renderAt=function(t){};</script>', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Không tìm thấy asset'):
+            session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một',
+                          'html_path': 'invalid-asset.html', 'duration': 2})
+
+    def test_script_checkpoint_is_used_only_when_telemetry_has_a_later_remainder(self):
+        session = self.session()
+        session.script_publish = lambda script, path: {'title': script['title'], 'phases': 1}
+        script = {'title': 'Bầu trời', 'phases': [{'id': 'one', 'duration': 2}]}
+        path = session.root / 'kich_ban.json'
+        path.write_text(json.dumps(script), encoding='utf-8')
+        session.metrics.write_text(json.dumps({'provider': 'codex-cli', 'usage': {
+            'input_tokens': 100, 'cached_input_tokens': 40, 'output_tokens': 20}}), encoding='utf-8')
+        session.tool({'_name': 'publish_script', 'script_path': 'kich_ban.json'})
+        session.metrics.write_text(json.dumps({'provider': 'codex-cli', 'usage': {
+            'input_tokens': 150, 'cached_input_tokens': 60, 'output_tokens': 30}}), encoding='utf-8')
+        session.write_snapshot(complete=False)
+        usage = json.loads((session.output_root / 'preview.json').read_text())['tokenUsage']
+        self.assertEqual(usage['script']['total_tokens'], 120)
+        self.assertEqual(usage['agent_first']['total_tokens'], 60)
+
+    def test_shared_workspace_assets_and_nested_css_survive_export(self):
+        session = self.session()
+        (session.root / 'phases').mkdir()
+        (session.root / 'assets').mkdir()
+        html = session.root / 'phases' / 'content.html'
+        html.write_text('<head><link rel="stylesheet" href="scene.css"></head>'
+                        '<script>window.renderAt=t=>t;</script>', encoding='utf-8')
+        css = html.with_name('scene.css')
+        css.write_text('body{background:url("../assets/sky%20blue.png?rev=1")}')
+        args = dict(phase_id='a', name='Một', duration=2, html_path='phases/content.html')
+        with self.assertRaisesRegex(ValueError, 'asset'):
+            session.publish_phase(args)
+        (session.root / 'assets/sky blue.png').write_bytes(b'asset')
+        session.publish_phase(args)
+        page = (session.output_root / 'phase_1.html').read_text()
+        self.assertIn('assets/agent/phase_1/phases/', page)
+        self.assertNotIn('scale(', page)
+        self.assertEqual((session.output_root / 'assets/agent/phase_1/assets/sky blue.png').read_bytes(), b'asset')
+
+    def test_invalid_audio_does_not_replace_published_phase(self):
+        session = self.session()
+        html = session.root / 'one.html'
+        html.write_text('<script>window.renderAt=t=>t;</script>')
+        args = dict(phase_id='one', name='Một', duration=2, html_path=html.name, audio_path='voice.wav')
+        self.wav(session.root / 'voice.wav')
+        session.publish_phase(args)
+        saved = session.output_root / 'assets/audio/phase_1.wav'
+        prior = saved.read_bytes()
+        self.wav(session.root / 'voice.wav', 3)
+        with self.assertRaisesRegex(ValueError, 'Audio'):
+            session.publish_phase(args)
+        self.assertEqual(saved.read_bytes(), prior)
+        script = {'phases': [{'id': 'one'}]}
+        snapshot = json.loads((session.output_root / 'preview.json').read_text())
+        normalize_agent_audio(script, session.output_root, snapshot)
+        self.assertEqual(script['phases'][0]['audio']['duration'], 1.25)
+        snapshot['phases'][0]['audio']['sha256'] = 'stale'
+        with self.assertRaisesRegex(ValueError, 'Audio'):
+            normalize_agent_audio(script, session.output_root, snapshot)
+
+    def test_checkpoint_partitions_are_absolute_and_invalid_deltas_stay_unallocated(self):
+        session = self.session()
+        def counts(n):
+            return {'input_tokens': n, 'cached_input_tokens': n // 2, 'output_tokens': 10}
+        session.update_usage(counts(100))
+        path = session.root / 'script.json'
+        path.write_text(json.dumps({'phases': [{'id': 'one'}, {'id': 'two'}]}))
+        script = {'_name': 'publish_script', 'script_path': path.name}
+        session.tool(script)
+        (session.root / 'one.html').write_text('<script>window.renderAt=t=>t;</script>')
+        args = dict(phase_id='one', name='Một', duration=2, html_path='one.html')
+        session.update_usage(counts(160))
+        session.publish_phase(args)
+        session.update_usage(counts(180))
+        session.tool(script)
+        session.publish_phase(args)
+        session.update_usage(counts(220))
+        session.publish_phase(dict(args, phase_id='two'))
+        session.update_usage(counts(250))
+        rows = session.pipeline_usage()
+        self.assertEqual(rows['script']['total_tokens'], 110)
+        self.assertEqual(rows['animation']['phases']['one']['total_tokens'], 60)
+        self.assertEqual(rows['animation']['phases']['two']['total_tokens'], 60)
+        self.assertEqual(rows['agent_first']['total_tokens'], 30)
+        self.assertEqual(sum(row['total_tokens'] for row in rows.values()), 260)
+        self.assertEqual(sum(row['requests'] for row in rows.values()), 1)
+        session.usage['cached_input_tokens'] = 49
+        self.assertEqual(set(session.pipeline_usage()), {'agent_first'})
+
     def test_render_at_contract_matches_both_installed_renderer_runtimes(self):
         motion = Path('skills/render-engine/motion-canvas/runtime/adapter.js').read_text(encoding='utf-8')
         three = Path('skills/render-engine/three-js/runtime.js').read_text(encoding='utf-8')
@@ -152,6 +320,32 @@ class AgentVideoFixtures(unittest.TestCase):
         with patch('backend.agent_video_session.cli.timeout', return_value=1):
             with self.assertRaisesRegex(ValueError, 'vượt ngân sách'):
                 session.run('fixture')
+
+    def test_four_styles_keep_agent_review_separate_from_original_character_artwork(self):
+        from render_style import load_render_style
+        from backend.models import load_style_config
+        from backend.videos import character_references
+        templates = self.root / 'templates'
+        library = templates / 'character_kits'
+        folder = library / ('a' * 32) / 'kit'
+        folder.mkdir(parents=True)
+        (folder / 'source.png').write_bytes(b'original')
+        (library / 'index.json').write_text(json.dumps({'characters': [{'id': 'a' * 32, 'name': 'xeko'}]}))
+        styles = load_style_config()['styles']
+        self.assertGreaterEqual(len(styles), 4)
+        for style in styles:
+            context = load_render_style(style['id'])
+            workspace = self.root / style['id']
+            references = character_references(templates, context, 'Bầu trời', workspace)
+            if style['id'] == 'character-cartoon':
+                self.assertEqual((workspace / references[0]['file']).read_bytes(), b'original')
+                self.assertNotEqual(references[0]['file'], context['style_reference']['file'])
+            html = self.root / 'workspace' / 'plain.html'
+            session = self.session()
+            session.job_config['styleId'] = style['id']
+            html.write_text('<script>window.renderAt=t=>t</script>')
+            session.publish_phase(dict(phase_id='one', name='Cảnh', duration=2, html_path=html.name))
+            self.assertIn('one', session.phases)
 
     def test_resume_keeps_agent_workspace_and_manifest(self):
         scripts = ScriptJobManager(self.root / 'scripts')
@@ -179,7 +373,8 @@ class AgentVideoFixtures(unittest.TestCase):
         request = VideoRequest(projectId='p', content='Chủ đề', categoryId='all_styles', styleId='character-cartoon')
         script_path = self.root / 'agent-script.json'
         script_path.write_text(json.dumps(screenplay()), encoding='utf-8')
-        snapshot = {'id': 'c' * 32, 'complete': True, 'phases': [], 'totalPhases': 0}
+        snapshot = {'id': 'c' * 32, 'complete': True, 'phases': [
+            {'id': phase['id'], 'duration': phase['duration'], 'url': '/phase_1.html'} for phase in screenplay()['phases']]}
         fake = Mock()
         fake.thread_id = 'thread-fixture'
         fake.return_value.thread_id = 'thread-fixture'
@@ -189,7 +384,13 @@ class AgentVideoFixtures(unittest.TestCase):
              patch.object(fake.return_value, 'run', return_value=(script_path, snapshot)), \
              patch.object(scripts, 'create', side_effect=AssertionError('legacy script pipeline called')), \
              patch.object(graphics, 'create', side_effect=AssertionError('legacy graphics pipeline called')):
+            def completed(prompt):
+                output = session_cls.call_args.kwargs['output_root']
+                (output / 'phase_1.html').write_text('<script>window.renderAt=t=>t</script>')
+                return script_path, snapshot
+            fake.return_value.run.side_effect = completed
             result = manager.run_agent_first('d' * 32, request, {'skill': 'fixture'})
+            self.assertTrue((session_cls.call_args.kwargs['output_root'] / 'index.html').is_file())
         self.assertEqual(result[0]['status'], 'succeeded')
         session_cls.assert_called_once()
 

@@ -36,11 +36,17 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [audioReady, setAudioReady] = useState(false);
   const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
+  const legacyAgent = !!snapshot && !snapshot.agentFirst &&
+    (snapshot.renderer === "motion-canvas" || snapshot.renderer === "three-js" || !!snapshot.tokenUsage?.agent_first);
+  const agentPreview = snapshot?.agentFirst || legacyAgent;
+  const motionPreview = !agentPreview && isCompiledPreview(snapshot?.renderer);
+  const phasePreviewUrl = phase && agentPreview
+    ? phase.url.replace(/\/phase_([1-9]\d*)\.html$/, "/preview_phase_$1.html")
+    : phase?.url;
   const audioDuration = phase?.audio?.duration ?? 0;
   const inNarration = time < audioDuration;
-  const motionPreview = isCompiledPreview(snapshot?.renderer);
   const codeOnly = snapshot?.assetMode === "code";
-  const aiPreview = motionPreview;
+  const aiPreview = motionPreview || !!snapshot?.agentFirst;
   const supportsImprovement = styles.some(style => style.id === (snapshot?.styleId ?? project.styleId)) &&
     (!snapshot || motionPreview);
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
@@ -71,7 +77,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     };
     window.addEventListener("message", receive);
     return () => { window.clearTimeout(timer); window.removeEventListener("message", receive); };
-  }, [phase?.url, motionPreview, motionPreview && previewOpen]);
+  }, [phasePreviewUrl, motionPreview, motionPreview && previewOpen]);
   useEffect(() => {
     // Audio can finish preloading while the animation details are folded.
     // Opening the iframe must not discard that already-fired canplay event.
@@ -132,6 +138,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <AlertCircle size={17} />
         <span>Kịch bản hoặc phong cách đã thay đổi. Bản preview này thuộc phiên bản trước. Bấm “Tạo” ở mục 2 để cập nhật.</span>
       </div>}
+      {legacyAgent && <p className={s.warning}>
+        <AlertCircle size={17} />Bản xem trước cũ có thể thiếu ảnh trong gói đã lưu. Khi mở lại, trình phát chỉ điều chỉnh kích thước hiển thị.
+      </p>}
       {snapshot?.phases.some(item => item.fallback) && <div className={s.warning}>
         <AlertCircle size={17} />
         <span>Các cảnh {snapshot.phases.flatMap((item, index) => item.fallback ? [index + 1] : []).join(", ")} dùng
@@ -163,7 +172,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           </div>
           <div className={s.playerColumn}>
             <div className={s.playerStage}>
-              {phase && (!motionPreview || previewOpen) && <iframe key={phase.url} ref={frameRef} src={phase.url} sandbox="allow-scripts"
+              {phase && phasePreviewUrl && (!motionPreview || previewOpen) && <iframe key={phasePreviewUrl} ref={frameRef} src={phasePreviewUrl} sandbox="allow-scripts"
                 title={`Xem trước ${phase.name}`} onLoad={() => {
                   if (motionPreview) frameRef.current?.contentWindow?.postMessage({type:"preview-probe"}, "*");
                   else setFrameLoaded(true);

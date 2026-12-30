@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager, nullcontext
 import asyncio
+from html import escape
 import json
 import logging
 import os
@@ -8,7 +9,7 @@ import re
 import shutil
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import State
 
@@ -75,7 +76,8 @@ class Managers:
         self.skill_improvements = SkillImprovementManager(
             storage, animation_edits=self.animation_edits, shared=shared)
         self.graphics = GraphicsJobManager(storage, event_sink=events.publish)
-        self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs, event_sink=events.publish)
+        self.videos = VideoJobManager(storage, self.scripts, self.graphics, self.jobs,
+                                      event_sink=events.publish, templates=templates)
 
     def close(self):
         for manager in (self.character_kits, self.videos, self.animation_edits, self.skill_improvements,
@@ -412,6 +414,38 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
             raise HTTPException(404, 'Không tìm thấy trình phát preview.')
         return FileResponse(path, media_type='text/html', headers={'Cache-Control': 'no-store'})
 
+    @app.get('/api/previews/{snapshot_id}/preview_phase_{phase_number}.html', tags=[PREVIEWS],
+             summary='Mở phase đã scale cho preview trên giao diện',
+             description='Hiển thị trọn khung 1920 × 1080 trong trình phát theo kích thước cửa sổ.')
+    def preview_phase(snapshot_id: str, phase_number: str):
+        directory, snapshot = snapshot_record(snapshot_id)
+        if not re.fullmatch(r'[1-9][0-9]*', phase_number):
+            raise HTTPException(404, 'Không tìm thấy phase.')
+        filename = f'phase_{phase_number}.html'
+        published = {phase['url'] for phase in snapshot['phases']}
+        phase_url = f'/api/previews/{snapshot_id}/{filename}'
+        if (not (directory / filename).is_file() or phase_url not in published):
+            raise HTTPException(404, 'Không tìm thấy phase.')
+        child = escape(phase_url, quote=True)
+        wrapper = f'''<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#eeeaf5}}
+#viewport{{position:relative;width:100%;height:100%;overflow:hidden}}
+#canvas{{position:absolute;left:50%;top:50%;width:1920px;height:1080px;border:0;transform-origin:50% 50%}}
+</style></head><body><div id="viewport"><iframe id="canvas" src="{child}" sandbox="allow-scripts"></iframe></div>
+<script>(()=>{{
+const viewport=document.getElementById('viewport'), frame=document.getElementById('canvas');
+function resize(){{const scale=Math.min(viewport.clientWidth/1920,viewport.clientHeight/1080);
+frame.style.transform=`translate(-50%,-50%) scale(${{scale}})`;}}
+window.addEventListener('resize',resize); resize();
+window.addEventListener('message',event=>{{
+  if(event.source===frame.contentWindow){{window.parent.postMessage(event.data,'*');return;}}
+  if(event.source!==window.parent) return;
+  frame.contentWindow?.postMessage(event.data,'*');
+}});
+}})();</script></body></html>'''
+        return HTMLResponse(wrapper, headers={'Cache-Control': 'no-store'})
+
     @app.get('/api/previews/{snapshot_id}/{filename}', tags=[PREVIEWS],
              summary='Mở bản HTML của một đoạn animation',
              description='Dùng URL từ `phases[].url` trong thông tin bản xem trước.')
@@ -427,13 +461,15 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
              summary='Lấy tệp tài nguyên của bản xem trước',
              description='Trình phát HTML dùng endpoint này để tải các tệp như ảnh, âm thanh, CSS hoặc JavaScript.')
     def preview_asset(snapshot_id: str, asset_path: str):
+        from .agent_video_session import ASSET_TYPES
         directory, _ = snapshot_record(snapshot_id)
         root = directory / 'assets'
         path = (root / asset_path).resolve()
         if (not path.is_relative_to(root.resolve()) or not path.is_file()
-                or path.suffix.lower() not in {'.js', '.css', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.wav', '.png', '.jpeg', '.jpg', '.webp'}):
+                or path.suffix.lower() not in ASSET_TYPES):
             raise HTTPException(404, 'Không tìm thấy tài nguyên preview.')
-        return FileResponse(path, headers={'Cache-Control': 'public, max-age=31536000, immutable'})
+        cache = 'no-store' if asset_path.startswith(('agent/', 'audio/phase_')) else 'public, max-age=31536000, immutable'
+        return FileResponse(path, headers={'Cache-Control': cache})
 
     @app.post('/api/exports', status_code=202, tags=[EXPORTS], summary='Bắt đầu xuất MP4 từ bản xem trước',
               description='Gửi `snapshotId` của bản xem trước hoàn chỉnh và `config`. '

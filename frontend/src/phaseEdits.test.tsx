@@ -5,7 +5,7 @@ import ExportControls from "./ExportControls";
 import { newProject, parseDraft, signature, type RenderJob } from "./types";
 import { exportBlockReason } from "./useExportJobs";
 import { TokenSummary } from "./TokenUsage";
-import { previewNeedsUpdate } from "./previewState";
+import { previewMatchesSource, previewNeedsUpdate } from "./previewState";
 import { styleRevision } from "./styleConfig";
 
 const project = newProject();
@@ -14,6 +14,14 @@ project.snapshot = { id: "a".repeat(32), revision: "c".repeat(64), projectId: pr
   sourceSignature: signature(project), duration: 2, width: 1920, height: 1080,
   phases: [{ id: "1", name: "Cảnh một", duration: 2, url: "/phase.html" }] };
 const sessionId = "d".repeat(32);
+
+it("loads the UI wrapper for Agent scenes and keeps the raw phase URL for export", () => {
+  const url = `/api/previews/${project.snapshot!.id}/phase_2.html`;
+  const snapshot = { ...project.snapshot!, renderer: "motion-canvas", phases: [{ ...project.snapshot!.phases[0], url }] };
+  const html = renderToStaticMarkup(<PreviewPanel project={{ ...project, snapshot }} previewBusy={false} exporting={{busy: false}}/>);
+  expect(html).toContain(url.replace("/phase_2", "/preview_phase_2"));
+  expect(snapshot.phases[0].url).toBe(url);
+});
 
 it("keeps phase playback available without phase-local editing controls", () => {
   const html = renderToStaticMarkup(<PreviewPanel project={project} previewBusy={false} exporting={{busy: false}}/>);
@@ -84,4 +92,13 @@ it("compares source fields independently of JSON formatting and still detects ne
   }, null, 2)};
   expect(exportBlockReason({...project, snapshot})).toBeUndefined();
   expect(exportBlockReason({...project, snapshot, scriptId: "f".repeat(32)})).toContain("cập nhật preview");
+});
+
+it("accepts legacy Agent-first snapshots that predate sourceSignature", () => {
+  const legacy = { ...project.snapshot!, categoryId: project.categoryId, styleId: project.styleId,
+    scriptId: project.scriptId,
+    sourceSignature: undefined };
+  const restored = { ...project, snapshot: legacy };
+  expect(previewMatchesSource(restored)).toBe(true);
+  expect(previewNeedsUpdate(restored)).toBe(false);
 });

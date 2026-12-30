@@ -16,6 +16,20 @@ const job: VideoJob = { id: project.videoJobId!, projectId: project.id,
     error: null, result: null, tokenUsage: { images: counts, animation: counts } },
 };
 
+it("replaces a provisional thread total with its checkpoint allocation", () => {
+  const summary = { script: { ...counts, checkpoint: true }, animation: { ...counts, checkpoint: true, requests: 0 } };
+  const next = videoUsage({ ...project, tokenUsage: { agent_first: counts } },
+    { ...job, graphics: { ...job.graphics!, tokenUsage: summary } });
+  expect(next).toEqual(summary);
+  const html = renderToStaticMarkup(<TokenSummary usage={next}/>);
+  expect(html).toContain(">300<");
+  expect(html).toContain("mốc công bố");
+  expect(html).not.toContain("chưa phân bổ");
+  const fallback = renderToStaticMarkup(<TokenSummary usage={{ agent_first: counts }}/>);
+  expect(fallback).toContain("Thiếu mốc đo");
+  expect(fallback).not.toContain("Tạo kịch bản");
+});
+
 it("handles a new draft before any video job exists", () => {
   expect(videoUsage(newProject())).toBeUndefined();
 });

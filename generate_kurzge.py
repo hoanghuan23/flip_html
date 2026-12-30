@@ -103,15 +103,16 @@ requestAnimationFrame(tick);
 """
 
 
-def write_index(script, output, fingerprint=None):
+def write_index(script, output, fingerprint=None, *, phase_files=None):
     entries = []
     for index, phase in enumerate(script["phases"], 1):
-        page_path = output / f"phase_{index}.html"
+        filename = phase_files[str(phase['id'])] if phase_files else f"phase_{index}.html"
+        page_path = output / filename
         if page_path.is_file():
             page_source = page_path.read_text(encoding="utf-8")
             if fingerprint and f'data-fingerprint="{fingerprint}"' not in page_source:
                 continue
-            entries.append({"src": f"phase_{index}.html", "title": phase.get("name", f"Phase {index}"),
+            entries.append({"src": filename, "title": phase.get("name", f"Phase {index}"),
                             "duration": phase["duration"],
                             **next(({'renderer': kind, 'waitForReady': True} for kind in
                                     ('motion-canvas-v1', 'three-js-v1', 'map-motion-v1')

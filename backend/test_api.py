@@ -87,6 +87,15 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(hasattr(self.client.app.state, 'scripts'))
         self.assertEqual(self.client.post('/api/scripts', json={}).status_code, 422)
 
+    def test_preview_phase_wrapper_scales_ui_without_replacing_export_phase(self):
+        snapshot = self.preview()
+        response = self.client.get('/api/previews/' + snapshot['id'] + '/preview_phase_1.html')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('width:1920px;height:1080px', response.text)
+        self.assertIn('/api/previews/' + snapshot['id'] + '/phase_1.html', response.text)
+        self.assertEqual(self.client.get(snapshot['phases'][0]['url']).text,
+                         (self.root / 'previews' / snapshot['id'] / 'phase_1.html').read_text())
+
     def export(self, snapshot, **config):
         return self.client.post('/api/exports', json={'snapshotId': snapshot['id'], 'config': config})
 

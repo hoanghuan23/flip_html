@@ -2,14 +2,93 @@
 import hashlib
 import json
 import re
+import shutil
 import threading
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 
 from .jobs import now
 from .models import ExportConfig, ExportRequest, GraphicsRequest, ScriptRequest, VideoRequest
 from .scripts import ACTIVE, ScriptJobManager
 from .codex_cli import enabled as codex_enabled, video_session
+
+
+def character_references(templates, context, content, workspace):
+    """Expose only applicable original kit images, separately from the style preview."""
+    from style_capabilities import capabilities
+    rules = capabilities(context)
+    if rules and rules.character_kit == 'none':
+        return []
+    from character_library import character_catalog, kit_path, library_root
+    from character_media import default_character_kits, plain
+    library = library_root(templates)
+    defaults = set(default_character_kits(context).values())
+    skill = plain(context.get('skill') or '')
+    mentioned = {plain(key) for key in re.findall(r'@([\w-]+)', content)}
+    assets = []
+    for row in character_catalog(library):
+        name = plain(row['name'])
+        in_skill = name and re.search(rf'\b{re.escape(name)}\b', skill)
+        if row['id'] not in defaults and name not in mentioned and not in_skill:
+            continue
+        source = kit_path(library, row['id']) / 'kit' / 'source.png'
+        if source.is_file() and not source.is_symlink():
+            relative = Path('character_assets') / row['id'] / 'source.png'
+            (workspace / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, workspace / relative)
+            assets.append({'name': row['name'], 'id': row['id'], 'file': relative.as_posix()})
+    return assets
+
+
+def normalize_agent_script(script):
+    """Fill only the display fields required by the existing Studio schema."""
+    for index, phase in enumerate(script.get('phases', []), 1):
+        if not isinstance(phase.get('name'), str) or not phase['name'].strip():
+            phase['name'] = f'Phase {phase.get("id", index)}'
+        if not isinstance(phase.get('description'), str) or not phase['description'].strip():
+            phase['description'] = phase.get('narration') or phase.get('voiceover') or phase['name']
+    return script
+
+
+def normalize_agent_audio(script, output, snapshot=None):
+    """Point Agent screenplay audio at the published, measured phase assets."""
+    from .narration import probe_audio
+    audio_root = output / 'assets' / 'audio'
+    published = {str(row['id']): row for row in snapshot['phases']} if snapshot else {}
+    for index, phase in enumerate(script.get('phases', []), 1):
+        if snapshot:
+            row = published.get(str(phase['id']))
+            if not row:
+                raise ValueError(f"Thiếu phase đã publish: {phase['id']}")
+            phase['duration'] = row['duration']
+            audio = row.get('audio')
+            if not audio:
+                if phase.get('audio'):
+                    raise ValueError(f"Phase {phase['id']} khai báo audio nhưng chưa publish tệp.")
+                continue
+            target = (output / audio['src']).resolve()
+            if (not target.is_relative_to(audio_root.resolve()) or not target.is_file()
+                    or hashlib.sha256(target.read_bytes()).hexdigest() != audio['sha256']
+                    or abs(probe_audio(target) - audio['duration']) > .01
+                    or audio['duration'] > row['duration'] + .01):
+                raise ValueError(f"Audio không khớp phase {phase['id']}.")
+            phase['audio'] = {key: audio[key] for key in ('src', 'duration', 'sha256')}
+            continue
+        target = next((path for path in (
+            audio_root / f'phase_{index}.wav',
+            audio_root / f'phase_{index}.mp3',
+            audio_root / f'phase_{index}.ogg',
+        ) if path.is_file()), None)
+        if target is None:
+            continue
+        duration = probe_audio(target)
+        phase['audio'] = {
+            'src': target.relative_to(output).as_posix(),
+            'duration': duration,
+            'sha256': hashlib.sha256(target.read_bytes()).hexdigest(),
+        }
+    return script
 
 
 def retry_after_runtime_fix(directory, job, payload, context):
@@ -30,11 +109,12 @@ def retry_after_runtime_fix(directory, job, payload, context):
 
 
 class VideoJobManager(ScriptJobManager):
-    def __init__(self, storage, scripts, graphics, exports, *, event_sink=None):
+    def __init__(self, storage, scripts, graphics, exports, *, event_sink=None, templates=None):
         super().__init__(storage, kind='videos', label='video', event_sink=event_sink)
         self.scripts = scripts
         self.graphics = graphics
         self.exports = exports
+        self.templates = templates or Path(__file__).resolve().parents[1] / 'skills' / 'templates'
         self.stop_event = threading.Event()
 
     def agent_workspace(self, job_id):
@@ -228,15 +308,48 @@ class VideoJobManager(ScriptJobManager):
         output = self.graphics.storage / 'previews' / graphics_id
         output.mkdir(parents=True, exist_ok=True)
         workspace = self.agent_workspace(job_id)
+        repo_root = Path(__file__).resolve().parent.parent
+        reference_root = workspace / 'style_reference'
+        reference_root.mkdir(parents=True, exist_ok=True)
+        if not context:
+            from render_style import load_render_style
+            context = load_render_style(request.styleId)
+        styles_root = (repo_root / 'skills' / 'styles').resolve()
+        style_folder = (styles_root / request.styleId).resolve()
+        if style_folder.parent != styles_root:
+            raise ValueError('Đường dẫn phong cách không hợp lệ.')
+        if style_folder.is_dir():
+            for source in style_folder.rglob('*'):
+                if source.is_file() and not source.is_symlink():
+                    destination = reference_root / source.relative_to(style_folder)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, destination)
+        golden = context.get('style_reference') or {}
+        if golden.get('file'):
+            source = (repo_root / golden['file']).resolve()
+            if source.is_file() and source.is_relative_to(style_folder):
+                golden = {**golden, 'file': (reference_root / source.relative_to(style_folder)).relative_to(workspace).as_posix()}
         brief = {'operation': 'Agent-first video production', 'content': request.content,
                  'style': request.styleId, 'category': request.categoryId,
                  'skill': context.get('skill'), 'preset': context.get('preset'),
+                 'style_reference': 'style_reference',
+                 'character_assets': character_references(self.templates, context, request.content, workspace),
+                 'quality_requirements': {
+                     'mandatory': True,
+                     'golden_reference': golden,
+                     'reviewer': 'same-thread-agent',
+                     'inspect_rendered_screenshots': True,
+                 },
                  'delivery': {'width': 1920, 'height': 1080, 'fps': 30,
                               'duration_min': 45, 'duration_default_max': 60, 'duration_max': 90},
                  'output_root': str(output), 'workspace': str(workspace)}
-        self.write_agent_manifest(job_id, status='running', stage='agent', thread='single')
+        self.write_agent_manifest(job_id, status='running', stage='agent', thread='single',
+                                  qualityGate={'mandatory': True, 'styleReference': 'style_reference',
+                                               'reviewer': 'same-thread-agent',
+                                               'screenshotReviewRequired': True})
         workspace.mkdir(parents=True, exist_ok=True)
-        (workspace / 'render_config.json').write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding='utf-8')
+        config = {**context, 'style_reference': golden}
+        (workspace / 'render_config.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
         (workspace / 'input.txt').write_text(request.content, encoding='utf-8')
 
         provisional_graphics = {'id': graphics_id, 'projectId': request.projectId,
@@ -245,7 +358,7 @@ class VideoJobManager(ScriptJobManager):
                                'status': 'running', 'stage': 'agent', 'createdAt': now(), 'updatedAt': now(),
                                'error': None, 'result': None, 'completed': 0, 'total': 0}
         self.graphics.state.write(graphics_id, provisional_graphics)
-        self.update(job_id, graphicsJobId=graphics_id, stage='agent')
+        self.update(job_id, graphicsJobId=graphics_id, stage='script')
 
         def progress(stage, message, phase_id=None):
             preview_path = output / 'preview.json'
@@ -253,29 +366,55 @@ class VideoJobManager(ScriptJobManager):
                 snapshot = json.loads(preview_path.read_text(encoding='utf-8'))
                 current = {**provisional_graphics, 'status': 'running', 'stage': stage,
                            'updatedAt': now(), 'result': snapshot,
+                           'tokenUsage': snapshot.get('tokenUsage', {}),
                            'completed': len(snapshot.get('phases', [])),
                            'total': snapshot.get('totalPhases', len(snapshot.get('phases', [])))}
                 self.graphics.state.write(graphics_id, current)
-            self.update(job_id, stage=stage, agentProgress={'stage': stage, 'message': message,
-                                                            'phaseId': phase_id})
+            self.update(job_id, stage='graphics' if session.script_phase_ids else 'script',
+                        agentProgress={'stage': stage, 'message': message, 'phaseId': phase_id})
+
+        def publish_script(script, path):
+            script = normalize_agent_script(script)
+            result = project_script(script)
+            script_dir.joinpath('input.txt').write_text(request.content, encoding='utf-8')
+            script_dir.joinpath('kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
+            output.joinpath('kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
+            script_job = {'id': script_id, 'projectId': request.projectId, 'styleId': request.styleId,
+                          'sourceContent': request.content, 'status': 'succeeded', 'stage': 'completed',
+                          'createdAt': now(), 'updatedAt': now(), 'error': None, 'result': result}
+            if session.script_usage:
+                script_job['tokenUsage'] = {'script': dict(session.script_usage, requests=1, unknown_requests=0, checkpoint=True)}
+            self.scripts.state.write(script_id, script_job)
+            self.update(job_id, scriptJobId=script_id, stage='graphics')
+            return {'title': result['title'], 'phases': len(result['scenes'])}
 
         session = AgentVideoSession(
             brief, metrics=self.directory(job_id) / 'codex_usage.json', workspace_root=workspace,
             output_root=output, snapshot_id=graphics_id,
             job_config={'projectId': request.projectId, 'categoryId': request.categoryId,
-                        'styleId': request.styleId, 'scriptId': script_id}, progress=progress)
+                        'styleId': request.styleId, 'scriptId': script_id,
+                        'styleRevision': context.get('style_revision', 1),
+                        'assetMode': context.get('asset_mode', 'mixed')}, progress=progress,
+            script_publish=publish_script)
         try:
             session.start()
             self.write_agent_manifest(job_id, thread=session.thread_id)
             script_path, snapshot = session.run(
                 'Start the complete video now. Read brief.json and all supplied skill/reference files. '
-                'Research when needed, write the screenplay to kich_ban.json, choose an installed renderer, '
+                'Research when needed, write the screenplay to kich_ban.json and immediately publish_script. '
+                'Choose an installed renderer, '
                 'create assets and source files in the workspace, call request_tts for every narration, '
-                'compile and inspect each phase, call publish_phase for each valid phase, repair failures '
+                'review rendered frames against the Skill and Golden Reference before publish_phase, repair failures '
                 'in the same workspace, then call finish_video with the screenplay path.')
         finally:
             session.close()
         script = json.loads(script_path.read_text(encoding='utf-8'))
+        from generate_kurzge import write_index
+        script = normalize_agent_script(script)
+        script = normalize_agent_audio(script, output, snapshot)
+        phase_files = {str(row['id']): Path(row['url']).name for row in snapshot['phases']}
+        if not write_index(script, output, phase_files=phase_files):
+            raise ValueError('Thiếu HTML phase để xuất video.')
         result = project_script(script)
         script_dir.joinpath('input.txt').write_text(request.content, encoding='utf-8')
         script_dir.joinpath('kich_ban.json').write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -283,13 +422,16 @@ class VideoJobManager(ScriptJobManager):
         script_job = {'id': script_id, 'projectId': request.projectId, 'styleId': request.styleId,
                       'sourceContent': request.content, 'status': 'succeeded', 'stage': 'completed',
                       'createdAt': now(), 'updatedAt': now(), 'error': None, 'result': result}
+        if 'script' in snapshot.get('tokenUsage', {}):
+            script_job['tokenUsage'] = {'script': snapshot['tokenUsage']['script']}
         self.scripts.state.write(script_id, script_job)
         graphics_job = {'id': graphics_id, 'projectId': request.projectId,
                         'config': {'projectId': request.projectId, 'scriptId': script_id,
                                    'categoryId': request.categoryId, 'styleId': request.styleId},
                         'status': 'succeeded', 'stage': 'completed', 'createdAt': now(), 'updatedAt': now(),
                         'error': None, 'result': snapshot, 'completed': len(snapshot.get('phases', [])),
-                        'total': len(snapshot.get('phases', [])), 'renderer': snapshot.get('renderer')}
+                        'total': len(snapshot.get('phases', [])), 'renderer': snapshot.get('renderer'),
+                        **({'tokenUsage': snapshot['tokenUsage']} if snapshot.get('tokenUsage') else {})}
         self.graphics.state.write(graphics_id, graphics_job)
         self.update(job_id, scriptJobId=script_id, graphicsJobId=graphics_id,
                     status='running', stage='graphics')
