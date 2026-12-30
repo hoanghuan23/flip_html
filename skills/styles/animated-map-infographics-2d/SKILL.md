@@ -85,6 +85,12 @@ khi nét tới; nhãn fade sau khi tuyến vẽ xong. Đổi cảnh: tiêu đề
 vùng nhìn pan/zoom mượt sang khu vực mới, tuyến cũ mờ dần chứ không biến mất đột
 ngột. Không rung, không lắc, không bay tự do.
 
+Không để khung đứng yên quá 3 giây (chỉ thanh tiến độ chạy là vẫn tính là đứng yên).
+Khi tuyến hoặc điểm của cảnh nhỏ (một cây cầu, một toà nhà), zoom vùng nhìn sát vào
+để nó chiếm phần lớn khung thay vì chỉ là một chấm nhỏ. Rải các cue theo lời đọc trong
+suốt cảnh: nút, nhãn đường, chú thích khoảng cách và mốc xuất hiện lần lượt. Giữa các
+cue, camera đẩy chậm (zoom 3–8%) để khung luôn có chuyển động nhẹ.
+
 ## Độ chính xác
 
 Tuyến lấy từ OpenStreetMap là hình học đường thật; tuyến dự kiến hoặc tự phác phải

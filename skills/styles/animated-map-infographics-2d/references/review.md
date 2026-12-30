@@ -12,6 +12,7 @@ Không đạt nếu:
 - nhãn chồng nhau, đè lên nút, bị cắt ở mép khung hoặc nhỏ hơn 22 px;
 - thiếu dòng nguồn của bản đồ nền (`attribution` từ `bake_basemap`; nền vệ tinh là "Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics"), hoặc thiếu "© OpenStreetMap contributors" khi có tuyến từ `fetch_roads`;
 - toạ độ, khoảng cách hay mốc thời gian không có trong nội dung, nguồn hoặc dữ liệu công cụ;
-- tổng thời lượng từ 90 giây trở lên.
+- tổng thời lượng từ 90 giây trở lên;
+- có đoạn từ 3 giây trở lên khung gần như không đổi, hoặc tuyến/điểm chính của cảnh chỉ là một chấm nhỏ ở mép khung.
 
 Kiểm tra frame lúc tuyến đang vẽ và lúc hoàn chỉnh: tuyến vẽ theo đúng hướng đi, mũi tên cùng chiều, vùng nhìn chứa trọn tuyến đang kể.
