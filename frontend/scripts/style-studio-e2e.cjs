@@ -7,6 +7,7 @@ const net = require('node:net');
 const {spawn} = require('node:child_process');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
+const {testPython, stopBackend} = require('./python-fixture.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 (async () => {
   const probe = net.createServer();
@@ -14,8 +15,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
   const root = path.resolve(__dirname, '../..');
-  const child = spawn('python3', ['-u', path.join(__dirname, 'style-studio-fixture.py'), String(port)], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(testPython(process.env.STYLE_TEST_PYTHON), ['-X', 'utf8', '-u', path.join(__dirname, 'style-studio-fixture.py'), String(port)], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
   let logs = '';
+  child.on('error', error => { logs += error.message; });
   child.stdout.on('data', data => logs += data);
   child.stderr.on('data', data => logs += data);
   let browser, page;
@@ -23,11 +25,13 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   fs.mkdirSync(screenshots, {recursive: true});
   const url = `http://127.0.0.1:${port}`;
   try {
+    let ready = false;
     for (let count = 0; count < 100; count++) {
-      if (child.exitCode !== null) throw new Error(logs);
-      try { if ((await fetch(url + '/api/style-config')).ok) break; } catch {}
+      if (child.exitCode !== null || child.signalCode !== null || (!child.pid && logs)) throw new Error(logs);
+      try { if ((await fetch(url + '/api/style-config')).ok) { ready = true; break; } } catch {}
       await delay(100);
     }
+    assert.ok(ready, 'Temporary API starts');
     browser = await puppeteer.launch({executablePath: chromePath(), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage']});
     page = await browser.newPage();
     page.setDefaultTimeout(60000);
@@ -60,7 +64,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await clickText('Tạo phong cách mới');
     await waitSave();
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), 'Nét tím');
-    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('AI chọn ảnh hoặc code cho từng vật thể'));
+    assert.ok((await page.$eval('[role="log"]', node => node.innerText)).includes('Đã tạo phong cách Canvas Only.'));
+    assert.equal(await page.$eval('dialog option[value="both"]', option => option.selected), true);
     await waitPreview();
     assert.equal(await page.$('dialog iframe'), null);
     assert.equal(await page.$('[aria-label="Tua cảnh mẫu"]'), null);
@@ -114,7 +119,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.$eval('button', () => [...document.querySelectorAll('button')].find(button => button.textContent.includes('Lưu phong cách')).disabled), true);
     await page.type('dialog input[maxlength="80"]', 'Màu nước của tôi');
     await waitSave();
-    assert.ok((await page.$eval('dialog', node => node.innerText)).includes('AI chọn ảnh hoặc code cho từng vật thể'));
+    assert.ok((await page.$eval('[role="log"]', node => node.innerText)).includes('Đã tạo phong cách Hybrid.'));
+    assert.equal(await page.$eval('dialog option[value="both"]', option => option.selected), true);
     assert.equal(await page.$$eval('[role="log"] img[alt="reference.png"]', nodes => nodes.length), 1);
     assert.equal(await page.$$eval('[role="log"] img[alt="image.png"]', nodes => nodes.length), 1);
     assert.equal(await page.$eval('[role="log"] img[alt="image.png"]', node => node.complete && node.naturalWidth > 0), true);
@@ -128,7 +134,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.$$eval('[role="log"] > div', nodes => nodes.length), 1);
     assert.equal(await page.$eval('dialog input[maxlength="80"]', node => node.value), '');
     assert.deepEqual(errors, []);
-    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, upload and Ctrl+V reference images, attachment limit, text paste, per-asset rendering, regenerate and fresh draft. Screenshots: ' + screenshots);
+    console.log('Style Studio E2E passed: greeting, resume while generating, static sample without playback, save/select/reload/edit, upload and Ctrl+V reference images, attachment limit, text paste, image/code capability, regenerate and fresh draft. Screenshots: ' + screenshots);
   } catch (error) { if (page) await page.screenshot({path: path.join(screenshots, 'failure.png')}).catch(() => {}); throw new Error(error.stack + '\nBackend: ' + logs); }
-  finally { if (browser) await browser.close(); child.kill('SIGTERM'); await new Promise(resolve => child.once('exit', resolve)); }
+  finally {
+    if (browser) await browser.close();
+    await stopBackend(child);
+  }
 })().catch(error => {console.error(error); process.exitCode = 1;});

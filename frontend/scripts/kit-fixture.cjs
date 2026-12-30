@@ -7,6 +7,7 @@ const net = require('node:net');
 const {spawn} = require('node:child_process');
 const puppeteer = require('puppeteer-core');
 const {chromePath} = require('./chrome-path.cjs');
+const {testPython, stopBackend} = require('./python-fixture.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function runKitTest(test) {
@@ -19,7 +20,9 @@ async function runKitTest(test) {
   const fixture = `
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 from PIL import Image
+from backend import codex_cli
 from backend.app import create_app
 from backend.test_character_kit_studio import offline_pose, offline_motion
 from backend.character_kit.test_pipeline import fixture_image
@@ -33,6 +36,7 @@ class OfflineStudio(studio.CharacterKitStudio):
     def __init__(self, templates, *, storage=None, **kwargs):
         super().__init__(templates, storage=storage, chat_runner=chat)
 
+codex_cli.request = Mock(side_effect=AssertionError('Unexpected Codex request in offline kit test'))
 studio.CharacterKitStudio = OfflineStudio
 import uvicorn
 root = Path(sys.argv[1])
@@ -43,9 +47,9 @@ for name, fmt in [('Bình cứu hỏa.png', 'PNG'), ('equipment.jpg', 'JPEG'), (
 (root / 'broken.png').write_text('invalid image')
 uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates'), host='127.0.0.1', port=int(sys.argv[2]), log_level='warning')
 `;
-  const python = process.env.KIT_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const python = testPython(process.env.KIT_TEST_PYTHON);
   const child = spawn(python, ['-X', 'utf8', '-u', '-c', fixture, temporary, String(port)], {
-    cwd: root, env: {...process.env, VIDEO_AI_BACKEND: 'http', AGENT_DATABASE_URL: ''},
+    cwd: root, env: {...process.env, VIDEO_AI_BACKEND: 'codex-cli', AGENT_DATABASE_URL: ''},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '', browser, page;
@@ -56,7 +60,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
   try {
     let ready = false;
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (child.exitCode !== null || (!child.pid && logs)) throw Error(logs);
+      if (child.exitCode !== null || child.signalCode !== null || (!child.pid && logs)) throw Error(logs);
       try { if ((await fetch(url + '/api/style-config')).ok) { ready = true; break; } } catch {}
       await delay(100);
     }
@@ -74,10 +78,7 @@ uvicorn.run(create_app(root / 'storage', templates_root=root / 'skills/templates
     throw Error(error.stack + '\nBackend: ' + logs + '\nArtifacts: ' + temporary);
   } finally {
     if (browser) await browser.close();
-    if (child.pid && child.exitCode === null) {
-      child.kill('SIGTERM');
-      await new Promise(resolve => child.once('exit', resolve));
-    }
+    await stopBackend(child);
   }
 }
 
