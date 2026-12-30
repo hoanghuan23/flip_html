@@ -61,6 +61,20 @@ npm run dev
 
 Vite chuyển tiếp `/api` tới backend ở cổng `8001`.
 
+### Bản đồ (phong cách animated map)
+
+Sandbox của Agent không có mạng, nên backend cung cấp ba công cụ, gọi tới dịch vụ
+OpenStreetMap công khai và lưu đệm trong `storage/map_cache/`:
+
+- `geocode_places`: tra toạ độ địa danh qua Nominatim (tối đa 1 yêu cầu/giây).
+- `fetch_roads`: lấy hình học thật của đường theo tên qua Overpass (thử lần lượt
+  vài máy chủ).
+- `bake_basemap`: chụp bản đồ nền vector không chữ (tối hoặc sáng, 3840×2160) từ
+  OpenFreeMap bằng `scripts/bake_basemap.mjs`, cần Node, Chrome và `maplibre-gl`
+  trong `frontend/node_modules`. Đặt `CHROME_PATH` nếu không tự tìm thấy Chrome.
+
+Chỉ tên địa danh, tên đường và vùng toạ độ được gửi đi, kèm tên ứng dụng chung.
+
 ## Cấu hình tối thiểu
 
 Đặt trong `.env` hoặc biến môi trường. Có thể bỏ `AGENT_DATABASE_URL` để dùng

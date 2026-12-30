@@ -15,6 +15,8 @@ TOOLS = [
 ]
 from ..research_tools import tool_specs
 TOOLS.extend(tool_specs())
+from .map_tools import TOOL_SPECS as MAP_TOOL_SPECS
+TOOLS.extend(MAP_TOOL_SPECS)
 
 def publish_asset(session, args):
     """Copy a safe workspace image into the current preview assets directory."""

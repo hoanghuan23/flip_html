@@ -1,110 +1,65 @@
 {
   "name": "Animated Map Infographics - 2D",
-  "description": "Đồ họa bản đồ thông tin phẳng, hiện đại, lấy dữ liệu địa lý làm trung tâm và kết hợp ảnh minh họa người dùng tải lên để tạo nhịp kể trực quan.",
-  "background": "#F4F7F5",
+  "description": "Bản đồ thông tin chuyển động toàn khung 16:9 trên nền bản đồ vector tối từ OpenStreetMap, tuyến đường thật bám mặt đường, tiêu đề hai dòng và chú thích theo lời đọc.",
+  "background": "#0D1821",
   "visual": {
-    "style": "infographic bản đồ đô thị phẳng, tối giản, biên tập và giàu thông tin",
-    "map_base": "Nền trắng ngà hoặc xanh xám rất nhạt; đường phố là các nét mảnh; sông, hồ và vùng cây xanh dùng mảng xanh xám dịu",
-    "zones": "Vùng địa lý dùng mảng màu bán trong suốt, đường viền 2–4 px, hình dạng bám theo bản đồ và không che mất cấu trúc nền",
-    "routes": "Tuyến đường là nét liền nổi bật, có thể dùng mũi tên nhỏ hoặc điểm nút; tránh hiệu ứng phát sáng",
-    "labels": "Nhãn đặt theo hướng đường hoặc theo tâm khu vực, có khoảng thở và thứ bậc kích thước rõ",
-    "icons": "Biểu tượng giao thông, phương tiện và địa điểm dùng hình khối đơn sắc hoặc nét viền gọn",
-    "uploaded_images": "Ảnh người dùng tải lên được xử lý như sticker hoặc cutout phẳng, viền mảnh, không phá vỡ hệ màu",
-    "texture": "Có thể thêm nhiễu giấy cực nhẹ hoặc lớp hạt mờ, nhưng không dùng texture nặng"
+    "style": "bản đồ biên tập toàn khung, nền vector tối không chữ, tuyến màu nổi bật bám đúng mặt đường",
+    "map_base": "Ảnh nền dựng bằng bake_basemap từ dữ liệu OpenStreetMap: theme dark mặc định (navy #0D1821, sông #0A2F45, mảng xanh #132A24, đường xám xanh); theme light khi brief yêu cầu nền sáng. Nền phủ toàn khung, không panel che bản đồ",
+    "routes": "Tuyến lấy hình học thật bằng fetch_roads, nét dày 12–16 px ở khung 1080p, đầu tròn, mũi tên nhỏ dọc tuyến chỉ hướng đi, nút tròn trắng viền tối ở điểm đầu, điểm rẽ và điểm cuối",
+    "labels": "Nhãn tên đường chữ trắng đậm có viền tối mảnh, đặt dọc theo hướng đường; tên khu vực chữ hoa nhỏ; không chồng nhãn",
+    "callouts": "Chú thích khoảng cách hoặc mốc (vd ≈ 1 km) dạng đường gióng mảnh cùng màu tuyến kèm số đậm",
+    "texture": "Không texture, không phát sáng, không 3D"
   },
   "palette": [
-    {
-      "name": "Nền giấy xanh nhạt",
-      "hex": "#F4F7F5"
-    },
-    {
-      "name": "Bản đồ xám xanh",
-      "hex": "#D9E7E3"
-    },
-    {
-      "name": "Đường phố nhạt",
-      "hex": "#B8CEC8"
-    },
-    {
-      "name": "Xanh teal nhấn",
-      "hex": "#159B89"
-    },
-    {
-      "name": "Xanh lam vùng phủ",
-      "hex": "#79AFC6"
-    },
-    {
-      "name": "Tím dữ liệu",
-      "hex": "#7650A8"
-    },
-    {
-      "name": "Đỏ cảnh báo",
-      "hex": "#E63B26"
-    },
-    {
-      "name": "Than chữ",
-      "hex": "#29343A"
-    }
+    {"name": "Nền bản đồ tối", "hex": "#0D1821"},
+    {"name": "Sông hồ", "hex": "#0A2F45"},
+    {"name": "Chữ chính", "hex": "#F8FAFC"},
+    {"name": "Chữ phụ", "hex": "#94A3B8"},
+    {"name": "Tuyến xanh ngọc", "hex": "#7EF0E0"},
+    {"name": "Tuyến cam đỏ", "hex": "#FF6B4A"},
+    {"name": "Tuyến vàng", "hex": "#FFE14A"},
+    {"name": "Tuyến xanh lá", "hex": "#7CE35A"},
+    {"name": "Nút trắng", "hex": "#FFFFFF"}
   ],
   "composition": {
-    "format": "khung ngang 16:9, bố cục editorial",
-    "hierarchy": "mặc định bảng tin navy #092843 chiếm 36% bên trái, bản đồ nền sáng chiếm 64% bên phải; tiêu đề trắng, số liệu lớn và mốc thời gian nổi bật; bố cục lấy bản Hà Nội làm chuẩn và thay toàn bộ nội dung theo chủ đề mới",
-    "framing": "dùng crop bản đồ có chủ đích, giữ đủ mốc địa lý để người xem định hướng",
-    "layer_order": [
-      "nền giấy",
-      "bản đồ nền",
-      "mặt nước và cây xanh",
-      "vùng phủ dữ liệu",
-      "đường biên và tuyến",
-      "nhãn",
-      "biểu tượng",
-      "ảnh minh họa"
-    ],
-    "spacing": "giữ lề rộng, tránh chồng nhãn; ưu tiên khoảng trống quanh vùng phủ và tiêu đề",
-    "safe_area": "nội dung quan trọng nằm trong 8% lề khung"
+    "format": "khung ngang 16:9, 1920×1080, 30 FPS; bản đồ phủ toàn khung",
+    "hierarchy": "trên trái: dòng địa danh nhỏ chữ hoa kèm vạch ngắn màu tuyến; ngay dưới: tiêu đề hai dòng, dòng 1 trắng, dòng 2 cùng màu tuyến của cảnh; dưới giữa: câu chú thích 1–2 dòng chữ trắng đậm; cuối khung: dòng nguồn nhỏ và thanh tiến độ mảnh màu tuyến",
+    "framing": "mỗi cảnh một vùng nhìn chứa trọn tuyến đang nói và đủ mốc để định hướng; lớp tối mờ ở mép trên và mép dưới để chữ dễ đọc",
+    "layer_order": ["bản đồ nền", "lớp tối mờ mép trên và dưới", "tuyến phụ mờ", "tuyến chính", "mũi tên và nút", "nhãn đường", "chú thích khoảng cách", "tiêu đề và chú thích", "nguồn và thanh tiến độ"],
+    "safe_area": "chữ và nút quan trọng nằm trong lề 96 px"
   },
   "animation": {
-    "principles": "Chuyển động có mục đích, mô phỏng cách dữ liệu được đọc trên bản đồ",
-    "map_reveal": "cho nền bản đồ xuất hiện bằng wipe hoặc fade nhẹ",
-    "zones": "vùng phủ hiện bằng opacity và scale nhỏ; đường biên vẽ theo path",
-    "routes": "tuyến đường được reveal bằng trim path hoặc stroke animation; điểm nút xuất hiện sau tuyến",
-    "labels": "nhãn fade hoặc slide rất ngắn theo hướng của khu vực, không rung và không bay tự do",
-    "icons": "biểu tượng pop-in nhẹ với overshoot tiết chế",
-    "uploaded_images": "ảnh minh họa xuất hiện sau lớp dữ liệu liên quan, dùng scale/fade hoặc parallax rất nhỏ",
-    "transitions": "chuyển cảnh bằng pan, zoom bản đồ hoặc match-cut theo tuyến; giữ cảm giác biên tập",
-    "timing": "ưu tiên nhịp đều, các lớp thông tin chính cách nhau đủ để đọc; tránh chuyển động đồng thời quá nhiều",
-    "renderer": "thiết kế tương thích với Motion Canvas, ưu tiên vector, path, opacity, clipping và transform"
+    "principles": "Chuyển động dẫn mắt theo đúng thứ tự lời đọc",
+    "map_reveal": "nền bản đồ fade vào; chuyển vùng nhìn giữa các cảnh bằng pan/zoom mượt trên ảnh nền 3840×2160",
+    "routes": "tuyến vẽ dần theo hướng đi bằng trim path (end 0→1); mũi tên và nút xuất hiện khi nét tuyến đi tới",
+    "labels": "nhãn đường fade sau khi tuyến của nó vẽ xong; không bay tự do",
+    "text": "tiêu đề, chú thích đổi theo cảnh bằng fade ngắn; thanh tiến độ chạy liên tục theo thời lượng video",
+    "transitions": "tuyến cũ giảm opacity còn khoảng 35% khi tuyến mới được kể; không xoá trắng toàn khung",
+    "timing": "mỗi tuyến vẽ trong 1–2 giây đúng cue lời đọc; giữ trạng thái hoàn chỉnh đủ lâu để đọc"
   },
   "id": "animated-map-infographics-2d",
-  "version": "2",
-  "presentation": "map_v1",
+  "version": "3",
+  "render_engine": "motion-canvas",
   "character_policy": {
     "preserve_identity": true
   },
   "prompt": {
     "positive": [
-      "bản đồ đô thị phẳng, sạch và có tính biên tập",
-      "nền xanh xám nhạt với đường phố mảnh",
-      "vùng phủ bán trong suốt có đường viền rõ",
-      "tuyến đường teal hoặc đỏ có trọng lượng nổi bật",
-      "nhãn tiếng Việt ngắn, sans-serif, dễ đọc",
-      "hồ, sông và mảng xanh dùng màu dịu",
-      "ảnh minh họa người dùng được hòa màu với hệ thống",
-      "chuyển động reveal theo lớp dữ liệu",
-      "zoom và pan tiết chế",
-      "biểu tượng phương tiện đơn giản, dễ nhận diện"
+      "bản đồ vector tối toàn khung 16:9",
+      "tuyến dày màu nổi bật bám đúng mặt đường thật",
+      "mũi tên chỉ hướng và nút tròn trắng",
+      "nhãn tên đường đặt dọc theo đường",
+      "tiêu đề hai dòng, dòng 2 cùng màu tuyến",
+      "câu chú thích ngắn phía dưới, dòng nguồn và thanh tiến độ"
     ],
     "negative": [
-      "nền bản đồ quá chi tiết gây nhiễu",
-      "màu neon hoặc gradient bóng bẩy",
-      "đổ bóng 3D nặng",
-      "quá nhiều màu nhấn trong một cảnh",
-      "nhãn chữ dày đặc hoặc chồng lên nhau",
-      "đường tuyến phát sáng mạnh",
-      "ảnh minh họa có phong cách lệch hẳn khỏi bản đồ",
-      "chuyển động rung, lắc hoặc bay tự do",
-      "khẳng định dữ liệu địa lý chính xác khi chưa có nguồn",
-      "dùng ảnh tham khảo nguyên bản làm preview"
+      "panel đặc che một phần bản đồ",
+      "ảnh vệ tinh hoặc khung dọc 9:16",
+      "tuyến vẽ thẳng nối điểm khi có dữ liệu đường thật",
+      "toạ độ hoặc mốc năm tự bịa",
+      "nhãn chữ dày đặc hoặc chồng nhau",
+      "tuyến phát sáng, neon, đổ bóng 3D",
+      "chuyển động rung, lắc hoặc bay tự do"
     ]
   },
   "capabilities": {
@@ -114,8 +69,8 @@
     "illustrations": true,
     "reference_images": true
   },
-  "input_rules": "Đọc ảnh tham khảo như chỉ dẫn về bản đồ, màu sắc, thứ bậc thông tin và cách phân vùng; không sao chép nguyên trạng bố cục nếu chủ đề mới khác. Xác định trước khu vực, tuyến, điểm mốc, loại phương tiện hoặc thông điệp cảnh báo. Nếu người dùng tải ảnh minh họa, giữ hình dáng nhận diện chính nhưng điều chỉnh crop, viền và màu để hòa vào bản đồ. Văn bản tiếng Việt phải ngắn, đúng dấu và ưu tiên từ khóa có thể đọc nhanh. Khi thiếu dữ liệu địa lý chính xác, dùng bản đồ minh họa có cấu trúc hợp lý và không khẳng định độ chính xác địa chính.",
-  "planning_rules": "Tách mỗi cảnh thành các lớp: nền bản đồ, vùng dữ liệu, tuyến, nhãn, biểu tượng và ảnh minh họa. Mặc định dùng map.layout=editorial, map.header và map_card từng cảnh để dựng bảng tin navy bên trái, bản đồ sáng bên phải theo bố cục bản Hà Nội. Chọn một điểm nhìn bản đồ chủ đạo cho mỗi cảnh; chỉ pan hoặc zoom khi phục vụ việc dẫn mắt. Mỗi cảnh cần có một thông tin chính và tối đa hai thông tin phụ. Với mạng lưới tuyến theo thời gian, lập map.routes có trích dẫn hướng tuyến và mốc năm, map_stage từng cảnh; giữ tuyến cũ và reveal đoạn mới, giữ mã và màu tuyến qua các giai đoạn. Không yêu cầu dữ liệu nhà ga khi chỉ cần sơ đồ các tuyến. Lập thứ tự xuất hiện theo logic đọc bản đồ, để người xem nhận diện khu vực trước khi đọc chú thích. Giữ bảng màu nhất quán; màu đỏ có thể dùng cho mã tuyến nếu không gây nhầm với cảnh báo trong cùng video.",
-  "assets_rules": "Ưu tiên asset vector hoặc ảnh PNG có nền trong suốt cho biểu tượng và ảnh minh họa. Ảnh tải lên cần được crop theo chủ thể, loại nền thừa và áp dụng viền hoặc lớp màu nhẹ nếu cần. Không dùng ảnh tham khảo làm preview trực tiếp; chỉ tái sử dụng đặc tính thị giác. Bản đồ nền nên được dựng từ các mảng và đường có thể chỉnh sửa, không phụ thuộc vào tài nguyên bên ngoài. Tên asset cần mô tả chức năng, ví dụ map_base, zone_alert, route_main, vehicle_icon.",
-  "review_rules": "Kiểm tra trước hết khả năng đọc bản đồ ở kích thước nhỏ, độ tương phản giữa vùng phủ và nền, tính nhất quán của đường viền và vị trí nhãn. Đảm bảo các lớp không che mốc địa lý quan trọng, chữ không bị xoay khó đọc và ảnh minh họa không lấn át dữ liệu. Kiểm tra chuyển động có dẫn mắt theo đúng thứ tự, không giật, không tạo quá nhiều điểm nhấn cùng lúc. Xác nhận mọi màu cảnh báo, biểu tượng và nhãn đều có ý nghĩa nhất quán trong toàn bộ video."
+  "input_rules": "Xác định khu vực, các tuyến/đường, điểm mốc, mốc thời gian và thông điệp từ nội dung. Brief có \"nền sáng\" thì dùng theme light, mặc định theme dark. Ảnh người dùng tải lên chỉ dùng làm thẻ minh họa nhỏ, không thay nền bản đồ. Văn bản tiếng Việt ngắn, đúng dấu.",
+  "planning_rules": "Mỗi cảnh một thông tin chính về địa lý: một tuyến, một đoạn rẽ hay một mốc. Lập danh sách địa danh và tên đường trước, tra toạ độ bằng geocode_places, chọn bbox bao trọn mọi cảnh rồi gọi bake_basemap một lần, lấy hình học đường bằng fetch_roads với basemap đó. Mỗi tuyến có một màu cố định suốt video; dòng 2 tiêu đề, vạch địa danh và thanh tiến độ của cảnh dùng màu tuyến đang kể. Tuyến chưa có dữ liệu thì ghi rõ là sơ đồ minh họa.",
+  "assets_rules": "Bản đồ nền là ảnh PNG từ bake_basemap, publish_asset kind=background. Tuyến, mũi tên, nút, nhãn, tiêu đề và thanh tiến độ vẽ bằng code Motion Canvas. Không tải tile hay dữ liệu bản đồ trong code cảnh.",
+  "references": ["review.md"]
 }

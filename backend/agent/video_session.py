@@ -327,6 +327,11 @@ class AgentVideoSession(cli.VideoAgentSession):
                     'mouth_fps': MOUTH_FPS, 'mouth_states': audio_mouth_states(target)}
         if name == 'publish_asset':
             return publish_asset(self, args)
+        from .map_tools import TOOL_NAMES as MAP_TOOLS
+        if name in MAP_TOOLS:
+            from .map_tools import MapTools
+            return MapTools(self.root, self.output_root.parent.parent / 'map_cache').call(
+                name, {k: v for k, v in args.items() if k != '_name'})
         if name == 'report_progress':
             self._notify_progress(args.get('stage', 'agent'), args.get('message', ''), args.get('phase_id'))
             return {'accepted': True}

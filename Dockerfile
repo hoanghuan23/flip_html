@@ -44,6 +44,7 @@ COPY maps/ ./maps/
 COPY backend/ ./backend/
 COPY frontend/public/ ./frontend/public/
 COPY frontend/scripts/ ./frontend/scripts/
+COPY scripts/bake_basemap.mjs ./scripts/
 COPY skills/styles/ ./skills/styles/
 COPY skills/styles/ /opt/flip-bundled/styles/
 COPY config/style_config.json /opt/flip-bundled/style_config.json

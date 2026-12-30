@@ -1,58 +1,93 @@
 ---
 name: animated-map-infographics-2d
-description: "Đồ họa bản đồ thông tin phẳng, hiện đại, lấy dữ liệu địa lý làm trung tâm và kết hợp ảnh minh họa người dùng tải lên để tạo nhịp kể trực quan."
+description: "Bản đồ thông tin chuyển động toàn khung 16:9 trên nền bản đồ vector tối từ OpenStreetMap, tuyến đường thật bám mặt đường, tiêu đề hai dòng và chú thích theo lời đọc."
 ---
 
 # Animated Map Infographics - 2D
 
-Đồ họa bản đồ thông tin phẳng, hiện đại, lấy dữ liệu địa lý làm trung tâm và kết hợp ảnh minh họa người dùng tải lên để tạo nhịp kể trực quan.
+Video giải thích địa lý, giao thông, quy hoạch bằng bản đồ thật. Bản đồ phủ toàn
+khung 1920×1080; chữ nằm trên bản đồ, không có panel che.
 
-## Visual rules
-{
-  "style": "infographic bản đồ đô thị phẳng, tối giản, biên tập và giàu thông tin",
-  "map_base": "Nền trắng ngà hoặc xanh xám rất nhạt; đường phố là các nét mảnh; sông, hồ và vùng cây xanh dùng mảng xanh xám dịu",
-  "zones": "Vùng địa lý dùng mảng màu bán trong suốt, đường viền 2–4 px, hình dạng bám theo bản đồ và không che mất cấu trúc nền",
-  "routes": "Tuyến đường là nét liền nổi bật, có thể dùng mũi tên nhỏ hoặc điểm nút; tránh hiệu ứng phát sáng",
-  "labels": "Nhãn đặt theo hướng đường hoặc theo tâm khu vực, có khoảng thở và thứ bậc kích thước rõ",
-  "icons": "Biểu tượng giao thông, phương tiện và địa điểm dùng hình khối đơn sắc hoặc nét viền gọn",
-  "uploaded_images": "Ảnh người dùng tải lên được xử lý như sticker hoặc cutout phẳng, viền mảnh, không phá vỡ hệ màu",
-  "texture": "Có thể thêm nhiễu giấy cực nhẹ hoặc lớp hạt mờ, nhưng không dùng texture nặng"
-}
+## Golden references
 
-## Motion Canvas animation adaptation
-{
-  "principles": "Chuyển động có mục đích, mô phỏng cách dữ liệu được đọc trên bản đồ",
-  "map_reveal": "cho nền bản đồ xuất hiện bằng wipe hoặc fade nhẹ",
-  "zones": "vùng phủ hiện bằng opacity và scale nhỏ; đường biên vẽ theo path",
-  "routes": "tuyến đường được reveal bằng trim path hoặc stroke animation; điểm nút xuất hiện sau tuyến",
-  "labels": "nhãn fade hoặc slide rất ngắn theo hướng của khu vực, không rung và không bay tự do",
-  "icons": "biểu tượng pop-in nhẹ với overshoot tiết chế",
-  "uploaded_images": "ảnh minh họa xuất hiện sau lớp dữ liệu liên quan, dùng scale/fade hoặc parallax rất nhỏ",
-  "transitions": "chuyển cảnh bằng pan, zoom bản đồ hoặc match-cut theo tuyến; giữ cảm giác biên tập",
-  "timing": "ưu tiên nhịp đều, các lớp thông tin chính cách nhau đủ để đọc; tránh chuyển động đồng thời quá nhiều",
-  "renderer": "thiết kế tương thích với Motion Canvas, ưu tiên vector, path, opacity, clipping và transform"
-}
+Mở và xem kỹ các khung trong `references/golden/` trước khi lập kịch bản và trước
+mỗi lần tự kiểm tra. Các khung mẫu là video dọc 9:16 trên ảnh vệ tinh: **chỉ học
+cách trình bày** (dòng địa danh, tiêu đề hai dòng, tuyến dày có mũi tên và nút,
+nhãn đường, chú thích, nguồn, thanh tiến độ). Không dùng khung dọc, không dùng ảnh
+vệ tinh, không sao chép chữ, địa danh hay đề tài của mẫu.
 
-## Editorial map stories
+- `01-overview-routes.jpg`: toàn cảnh nhiều tuyến mỗi tuyến một màu, nhãn đường dọc theo đường.
+- `02-detour-arrows-nodes.jpg`: tuyến vòng dày có mũi tên chỉ hướng, nút tròn ở điểm rẽ.
+- `03-distance-callout.jpg`: tuyến nổi bật với chú thích khoảng cách "≈ 1 km".
 
-Use the Hanoi reference composition as the default: a navy `#092843` information
-panel on the left (36%) and a light geographic map on the right (64%). Replace all
-copy, values and geography with the current topic. Set `map.layout="editorial"`,
-`map.header` and each phase's `map_card`. The trusted `MapStory` component in
-`@flip/map` owns the layout and projection; animate its progress and shared camera.
+## Video ngắn
 
-For routes changing over time, plan source-backed route segments and phase
-`map_stage` years. Python geocodes the named areas, prepares a cached GeoJSON
-schematic, and selects all segments visible by that stage. Keep existing segments
-visible while revealing new ones; preserve each route's ID and color. Operating
-routes use solid strokes and planned routes use dashed strokes. A route-only brief
-does not require station locations, station counts or TOD illustrations. Preserve
-the distinction between a planning milestone and a confirmed construction date.
+Tổng lời đọc 45–60 giây, luôn dưới 90 giây. Nội dung dài thì chọn 3–5 ý địa lý
+quan trọng nhất.
 
-Use source quotations for the ordered places and the stage year. A schematic
-joining geocoded places must be labelled as illustrative; it does not claim exact
-rail alignment. Missing details are researched or explicitly omitted, never filled
-with invented coordinates or arbitrary years. All resources are prepared before
-rendering; generated animation code never fetches data.
+## Dữ liệu bản đồ (bắt buộc)
 
-Apply these visual rules to the screenplay subjects. Do not repeat the Studio sample scene.
+Workspace không có mạng; dùng ba công cụ của ứng dụng, chúng lưu đệm kết quả:
+
+1. `geocode_places(names, near)`: toạ độ các địa danh, nút giao, cây cầu. Thêm
+   `near` (quận, thành phố) để tránh nhầm nơi trùng tên. Không tìm thấy thì không
+   tự bịa toạ độ: bỏ mốc đó hoặc ghi rõ là minh họa.
+2. `bake_basemap(bbox, theme)`: chọn một bbox `[west, south, east, north]` bao
+   trọn mọi cảnh (lấy từ các toạ độ vừa tra, nới thêm khoảng 15%), gọi một lần cho
+   cả video. `theme` là `dark`, trừ khi brief yêu cầu nền sáng thì `light`. Kết
+   quả là ảnh 3840×2160 không chữ trong `maps/` kèm phép chiếu Web Mercator.
+   `publish_asset` ảnh đó với `kind=background`.
+3. `fetch_roads(names, bbox, basemap)`: hình học thật của các con đường theo tên.
+   Truyền `basemap` để mỗi đoạn có sẵn `pixels` trên ảnh nền. Kết quả xếp đoạn dài
+   nhất trước; đường đôi có hai làn, chỉ vẽ một làn. Cắt đúng khúc kịch bản nói
+   tới, dựa vào `start`/`end` và toạ độ các mốc. `status: construction` là đường
+   chưa thông xe.
+
+Vẽ tuyến bằng `Line`/`Path` từ các điểm `pixels`, không nối thẳng giữa các mốc khi
+đã có dữ liệu đường thật. Mọi dữ liệu có trước khi dựng; code cảnh không tải gì.
+
+## Bố cục và trình bày
+
+Ảnh nền 3840×2160 gấp đôi khung: scale 0.5 thấy toàn vùng; mỗi cảnh chọn vùng nhìn
+bằng cách dịch và phóng ảnh nền cùng toàn bộ lớp tuyến trong một node chung, để
+tuyến luôn khớp đường.
+
+- **Dòng địa danh**: trên trái, chữ hoa nhỏ trắng (vd "TP HCM / THỦ THIÊM"), trước
+  có vạch ngắn màu tuyến của cảnh.
+- **Tiêu đề hai dòng**: ngay dưới, 64–76 px đậm; dòng 1 trắng, dòng 2 cùng màu tuyến
+  đang kể.
+- **Tuyến**: nét 12–16 px ở khung 1080p, đầu tròn, mỗi tuyến một màu cố định suốt
+  video (xanh ngọc `#7EF0E0`, cam đỏ `#FF6B4A`, vàng `#FFE14A`, xanh lá `#7CE35A`).
+  Mũi tên nhỏ dọc tuyến chỉ hướng đi; nút tròn trắng viền tối ở điểm đầu, điểm rẽ,
+  điểm cuối. Tuyến phụ hoặc đã kể giảm opacity còn khoảng 35%.
+- **Nhãn đường**: chữ trắng đậm 26–32 px có viền tối mảnh, đặt dọc theo hướng đường,
+  không chồng nhau và không đè lên nút.
+- **Chú thích khoảng cách/mốc**: đường gióng mảnh cùng màu tuyến kèm số đậm (vd "≈ 1 km"),
+  chỉ dùng số có nguồn hoặc tính từ `length_km`.
+- **Câu chú thích**: dưới giữa, 1–2 dòng trắng đậm 36–44 px, tóm ý lời đọc của cảnh.
+- **Nguồn và tiến độ**: dòng nguồn nhỏ 22–26 px màu `#94A3B8` ở cuối khung luôn có
+  "© OpenStreetMap contributors · OpenFreeMap" cùng nguồn tin nếu có; dưới cùng là thanh
+  tiến độ mảnh màu tuyến chạy theo thời lượng video.
+- Lớp tối mờ ở mép trên và mép dưới khung (gradient từ nền) để chữ đọc rõ trên bản đồ.
+
+## Chuyển động
+
+Tuyến vẽ dần theo hướng đi (`end` 0→1) đúng cue lời đọc; mũi tên và nút xuất hiện
+khi nét tới; nhãn fade sau khi tuyến vẽ xong. Đổi cảnh: tiêu đề và chú thích fade,
+vùng nhìn pan/zoom mượt sang khu vực mới, tuyến cũ mờ dần chứ không biến mất đột
+ngột. Không rung, không lắc, không bay tự do.
+
+## Độ chính xác
+
+Tuyến lấy từ OpenStreetMap là hình học đường thật; tuyến dự kiến hoặc tự phác phải
+ghi "sơ đồ minh họa". Mốc thời gian, khoảng cách, tình trạng thông xe phải có trong
+nội dung hoặc nguồn; không tự bịa.
+
+Tự kiểm tra theo [review.md](references/review.md) trước mỗi lần publish.
+
+## Motion Canvas
+
+Dùng [engine Motion Canvas](../../render-engine/motion-canvas/SKILL.md) và
+[scene contract](../../render-engine/motion-canvas/references/contract.md). Ảnh nền
+dùng `Img` từ asset đã publish; tuyến, mũi tên, nút, nhãn, chữ và thanh tiến độ là
+node Motion Canvas. Không dùng `MapStory`, `@flip/map`, SVG hay tile trực tuyến.
