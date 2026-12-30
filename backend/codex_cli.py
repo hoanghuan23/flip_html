@@ -37,17 +37,11 @@ class AppServerUnavailable(CodexError):
 
 
 def enabled():
-    value = os.getenv('VIDEO_AI_BACKEND', '').strip().lower() or 'http'
-    if value not in ('http', LOCAL_PROVIDER):
-        raise CodexError('VIDEO_AI_BACKEND phải là http hoặc codex-cli.')
-    return value == LOCAL_PROVIDER
-
-
-def script_agent_enabled():
-    value = os.getenv('CODEX_SCRIPT_AGENT', '1').strip()
-    if value not in ('0', '1'):
-        raise CodexError('CODEX_SCRIPT_AGENT phải là 0 hoặc 1.')
-    return value == '1'
+    """Codex CLI is the only AI backend; the old HTTP gateway mode was removed."""
+    value = os.getenv('VIDEO_AI_BACKEND', '').strip().lower() or LOCAL_PROVIDER
+    if value != LOCAL_PROVIDER:
+        raise CodexError('VIDEO_AI_BACKEND chỉ hỗ trợ codex-cli (đã bỏ chế độ http).')
+    return True
 
 
 def model():
@@ -176,6 +170,16 @@ def video_usage(metrics):
     return None
 
 
+def thread_usage(metrics):
+    """Last lifetime total seen for each Codex thread recorded in a metrics file."""
+    try:
+        data = read_json(metrics)
+    except (OSError, ValueError):
+        return {}
+    threads = data.get('threads') if isinstance(data, dict) else None
+    return {str(key): value for key, value in threads.items() if isinstance(value, dict)} if isinstance(threads, dict) else {}
+
+
 def normalize_codex_usage(value):
     from token_usage import measured_usage
 
@@ -241,6 +245,8 @@ class AgentSession:
         self.brief = brief or {}
         self.metrics = metrics
         self.prior_usage = (video_usage(metrics) or {}) if metrics is not None else {}
+        self.prior_threads = thread_usage(metrics) if metrics is not None else {}
+        self.thread_total = None
         self.directory = None
         self.root = None
         self.process = None
@@ -345,16 +351,23 @@ class AgentSession:
         usage = normalize_codex_usage(value)
         if usage is None:
             return False
-        counts = {key: self.prior_usage.get(key, 0) + usage[key] for key in FIELDS}
+        # After thread/resume Codex reports the thread's lifetime total, which already
+        # contains what this metrics file recorded for the same thread earlier.
+        seen = self.prior_threads.get(getattr(self, 'thread_id', None) or '') or {}
+        counts = {key: max(0, self.prior_usage.get(key, 0) - seen.get(key, 0)) + usage[key] for key in FIELDS}
         if self.usage == counts or (self.usage is not None and any(counts[key] < self.usage[key] for key in FIELDS)):
             return False
         self.usage = counts
+        self.thread_total = {key: usage[key] for key in FIELDS}
         return True
 
     def save_usage(self):
         if self.metrics and self.usage is not None:
             try:
-                write_json(self.metrics, {'provider': LOCAL_PROVIDER, 'usage': self.usage})
+                threads = dict(self.prior_threads)
+                if getattr(self, 'thread_id', None) and self.thread_total:
+                    threads[self.thread_id] = self.thread_total
+                write_json(self.metrics, {'provider': LOCAL_PROVIDER, 'usage': self.usage, 'threads': threads})
             except OSError:
                 logger.warning('Could not save the Codex session token totals.')
 
@@ -560,8 +573,7 @@ def run_exec_task(root, task, observe):
 def cli_error(message):
     text = str(message or '').lower()
     if any(word in text for word in ('isolated', 'isolation', 'dynamic tool', 'thread/start')):
-        return ('Codex CLI không hỗ trợ hoặc từ chối phiên script agent cô lập. '
-                'Hãy cập nhật Codex CLI hoặc đặt CODEX_SCRIPT_AGENT=0 để dùng luồng cũ.')
+        return 'Codex CLI không hỗ trợ hoặc từ chối phiên agent cô lập. Hãy cập nhật Codex CLI.'
     if any(word in text for word in ('unauthorized', 'not logged in', 'authentication', '401', 'token_revoked', 'token revoked')):
         return 'Codex CLI chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Chạy codex login.'
     if any(word in text for word in ('model', 'effort', 'reasoning')):
@@ -573,9 +585,7 @@ def cli_error(message):
 
 @contextmanager
 def video_session(brief, *, metrics=None, workspace_root=None):
-    if not enabled():
-        yield None
-        return
+    """Open a task workspace that serves codex_cli.request() calls (style, kit, images)."""
     session = start_session(brief, metrics, workspace_root=workspace_root)
     try:
         yield session.root

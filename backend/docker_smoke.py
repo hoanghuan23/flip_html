@@ -58,8 +58,7 @@ def smoke(client, storage):
     require(isinstance(expect(client.get('/api/projects'), 200).json().get('projects'), list),
             'GET /api/projects did not return a project list')
 
-    for path in ('/api/scripts', '/api/videos'):
-        expect(client.post(path, json={}), 422)
+    expect(client.post('/api/videos', json={}), 422)
     missing_project = f'docker-smoke-missing-{uuid.uuid4().hex}'
     expect(client.get(f'/api/projects/{missing_project}/state'), 404)
     expect(client.get(f'/api/projects/{missing_project}/events'), 404)

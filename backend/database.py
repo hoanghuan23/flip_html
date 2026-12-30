@@ -35,7 +35,8 @@ _lock = threading.Lock()
 
 
 def database_url():
-    import plant_kurzge  # noqa: F401 - load the project's .env
+    from .env import load_env
+    load_env()
     return os.environ.get('AGENT_DATABASE_URL', '').strip()
 
 

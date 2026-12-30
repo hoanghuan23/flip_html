@@ -1,63 +1,12 @@
-"""Style and render-engine inputs shared by CLI and generation prompts."""
+"""Load a registered style (skill, preset, references) for the Codex video agent."""
 import json
 import os
 from pathlib import Path
 import hashlib
-from style_capabilities import capabilities, contract
+from style_capabilities import capabilities
 
 STYLES_ROOT = Path(__file__).resolve().parent / 'skills' / 'styles'
 ENGINES_ROOT = Path(__file__).resolve().parent / 'skills' / 'render-engine'
-
-
-def code_only_script(script, phase=None):
-    """Image support follows the screenplay's assets, never the visual style."""
-    from scene_design import phase_layers
-    phases = [phase] if phase is not None else script['phases']
-    methods = [layer['render_mode'] for phase in phases for layer in phase_layers(script, phase)]
-    return (all(mode == 'code' for mode in methods)
-            and not any(phase.get('illustration_events') or phase.get('background_image')
-                        for phase in phases))
-
-
-def render_engine_for_style(style_id):
-    if not style_id:
-        return style_id
-    from backend.models import load_style_config
-    entry = next((row for row in load_style_config()['styles'] if row['id'] == style_id), {})
-    return entry.get('render_engine', 'motion-canvas') if entry else style_id
-
-
-def script_planning_rules(style_id):
-    if not style_id:
-        return ''
-    if not isinstance(style_id, dict) and render_engine_for_style(style_id) == style_id:
-        return ''
-    from render_engines import engine_for_context
-    from motion_policy import MOTION_RULES
-    from scene_design import COMPOSITION_RULES
-    context = style_id if isinstance(style_id, dict) else load_render_style(style_id)
-    rules = engine_for_context(context).SCRIPT_RULES
-    preset = context.get('preset', {})
-    defaults = {key: preset[key] for key in ('background', 'visual', 'palette', 'composition', 'animation')
-                if key in preset}
-    heading = '2D STYLE' if context.get('render_engine', 'motion-canvas') == 'motion-canvas' else '3D STYLE'
-    style_defaults = ('\nSELECTED ' + heading + ' DEFAULTS (appearance, composition and motion only):\n'
-                      + json.dumps(defaults, ensure_ascii=False)
-                      + '\nApply these defaults when the user has not given an explicit requirement. '
-                        'Keep source data, speech and character-kit identity. Rendering methods and '
-                        'schema follow the authoritative rules below, regardless of legacy style defaults.\n')
-    cartoon_design = (COMPOSITION_RULES if context.get('visual_design_rules') else '')
-    voices = preset.get('character_voices', {})
-    speech_rules = ('\nCHARACTER VOICES (VieNeu):\n' + json.dumps(voices, ensure_ascii=False)
-                    + '\nFor a phase spoken by one character, set phase.speaker to the exact character name '
-                      'or asset ID. Do not infer the speaker from the cast or who appears first. '
-                      'For multiple speakers in one phase, put each turn on its own voiceover line '
-                      'with a canonical speaker prefix, e.g. An: ... then Bình: ... . '
-                      'Keep authored scene boundaries and source speech. Speaker prefixes select voices '
-                      'and are not spoken. Unattributed narration uses the default narrator voice.\n') if voices else ''
-    return (context.get('planning_rules', '') + style_defaults + rules + MOTION_RULES
-            + cartoon_design + context.get('visual_planning_rules', '') + context.get('character_motion_rules', '')
-            + contract(context, include_summary=True) + speech_rules)
 
 
 def load_render_style(style_id):
@@ -94,13 +43,15 @@ def _load_render_style(style_id):
         if preview.is_file():
             context['style_reference'] = {'file': preview.relative_to(root).as_posix(),
                                           'sha256': hashlib.sha256(preview.read_bytes()).hexdigest()}
-    from render_engines import engine_for_context
     engine_id = context['render_engine'] = entry.get('render_engine', 'motion-canvas')
     capabilities(context)
+    # Renderer notes are reference material only; Codex chooses the renderer itself.
     engine_dir = ENGINES_ROOT / engine_id
-    context['runtime_revision'] = engine_for_context(context).runtime_fingerprint()
-    context['engine_skill'] = (engine_dir / 'SKILL.md').read_text(encoding='utf-8')
-    context['references'] = {'contract.md': (engine_dir / 'references/contract.md').read_text(encoding='utf-8')}
+    context['references'] = {}
+    if (engine_dir / 'SKILL.md').is_file():
+        context['engine_skill'] = (engine_dir / 'SKILL.md').read_text(encoding='utf-8')
+    if (engine_dir / 'references/contract.md').is_file():
+        context['references']['contract.md'] = (engine_dir / 'references/contract.md').read_text(encoding='utf-8')
     folder = (root / entry['skill_path']).resolve().parent
     def read_local(directory, name, suffix):
         if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != suffix:
@@ -147,16 +98,6 @@ def _load_render_style(style_id):
     return context
 
 
-def scene_documents(context, phase, subjects):
-    haystack = json.dumps([phase, subjects], ensure_ascii=False).casefold()
-    topics = context.get('phase_topics', {})
-    def relevant(name):
-        return name not in topics or any(token.casefold() in haystack for token in topics[name])
-    references = [value for name, value in context.get('references', {}).items() if relevant(name)]
-    examples = [value for name, value in context.get('examples', {}).items() if relevant(name)]
-    return '\n'.join(references), '\n'.join(examples)
-
-
 def load_render_context(style_id, category_id=None):
     from backend.models import load_style_config, normalize_style_category
     config = load_style_config()
@@ -166,38 +107,3 @@ def load_render_context(style_id, category_id=None):
         raise ValueError('Phong cách không được phép trong nhóm chủ đề đã chọn.')
     context = load_render_style(style_id)
     return context
-
-
-def style_prompt(context):
-    return ('SELECTED ILLUSTRATION STYLE: ' + context['id'] + '\n'
-            + context['skill'] + '\nSTYLE PRESET:\n'
-            + json.dumps(context['preset'], ensure_ascii=False)
-            + '\nPRIORITY: Follow the selected style and actual character reference images. '
-              'Preserve the supplied identity, proportions, costume and facial expression; '
-              'change only what the script explicitly requests. The script controls subjects, '
-              'camera, actions and timing. Never introduce the template character into a scene '
-              'that does not request him. Do not copy unrelated examples from the skill.\n')
-
-
-def image_style_prompt(context=None, *, scenery=False):
-    """Only visual instructions; animation workflows and skill prose cost no image tokens."""
-    context = context if context is not None else load_render_style('character-cartoon')
-    preset = context.get('preset', {})
-    fields = ('visual', 'palette', 'character_policy', 'prompt')
-    visual = {key: preset[key] for key in fields if key in preset}
-    if scenery and visual:
-        # Character-specific examples, expressions and wardrobe can leak into empty scenery.
-        appearance = preset.get('visual', {})
-        visual = {'palette': preset.get('palette', []),
-                  'visual': {k: v for k, v in appearance.items() if k in (
-                      'linework', 'lighting', 'background_detail', 'shading', 'texture', 'color',
-                      'dimension', 'rendering', 'outline', 'coloring', 'materials', 'palette', 'background')}
-                  if isinstance(appearance, dict) else appearance}
-    # Custom styles without a structured preset retain their supplied instructions.
-    rules = capabilities(context)
-    return ('ILLUSTRATION SKILL: ' + context.get('id', 'custom') + '\n'
-            + (json.dumps(visual, ensure_ascii=False, separators=(',', ':'))
-               if visual else context.get('skill', ''))
-            + ('\n' + context['assets_rules'] if context.get('assets_rules') else '')
-            + ('\nDepict no characters in this illustration.' if rules and rules.other_characters == 'none'
-               and rules.character_kit == 'none' else ''))

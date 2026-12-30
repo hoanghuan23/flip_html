@@ -11,13 +11,21 @@ from unittest.mock import Mock, patch
 import wave
 import os
 
-from backend.agent_video_session import AgentVideoSession
+from backend.agent.video_session import AgentVideoSession
 from backend.models import VideoRequest
-from backend.scripts import ScriptJobManager, project_script
-from backend.graphics import GraphicsJobManager
+from backend.scripts import project_script
+from backend.job_store import JobStore
 from backend.jobs import JobManager
-from backend.videos import VideoJobManager, normalize_agent_audio
-from backend.test_scripts import screenplay
+from backend.video_project import VideoProjectManager, normalize_agent_audio
+
+
+def screenplay():
+    return {
+        'title': 'Vì sao có mưa?',
+        'phases': [{'id': 1, 'name': 'Mây chuyển động', 'duration': 7.25,
+                    'narration': 'Không khí ẩm tạo thành mây.',
+                    'description': 'Mây xuất hiện và trôi qua bầu trời.'}],
+    }
 
 
 class AgentVideoFixtures(unittest.TestCase):
@@ -51,12 +59,12 @@ class AgentVideoFixtures(unittest.TestCase):
         session.call = Mock(side_effect=lambda method, params: (
             {'thread': {'id': 'thread-1'}} if method == 'thread/start' else {}))
         session.send = Mock()
-        with patch('backend.agent_video_session.cli.effort', return_value='medium'):
+        with patch('backend.agent.video_session.cli.effort', return_value='medium'):
             session.start_turn({'model': 'fixture-model'})
         self.assertEqual(session.thread_id, 'thread-1')
         params = session.call.call_args.args[1]
         self.assertEqual(params['dynamicTools'], session.__class__.__module__ and __import__(
-            'backend.agent_video_session', fromlist=['TOOLS']).TOOLS)
+            'backend.agent.video_session', fromlist=['TOOLS']).TOOLS)
         self.assertIn('one coherent context', params['developerInstructions'])
         self.assertIn('Do not return phase code as JSON', params['developerInstructions'])
         self.assertIn('Golden Reference', params['developerInstructions'])
@@ -115,6 +123,23 @@ class AgentVideoFixtures(unittest.TestCase):
         snapshot = json.loads((session.output_root / 'preview.json').read_text())
         self.assertEqual([(row['id'], row['name'], row['duration']) for row in snapshot['phases']],
                          [('one', 'Mới', 4), ('two', 'Hai', 3)])
+
+    def test_publish_keeps_phase_source_and_html_edit_keeps_audio(self):
+        session = self.session()
+        (session.root / 'scene.html').write_text('<script>window.renderAt=function(t){};</script>', encoding='utf-8')
+        (session.root / 'phase_1.tsx').write_text('const accent = "#ff9a3c";', encoding='utf-8')
+        audio = {'src': 'assets/audio/phase_1.wav', 'url': '/x.wav', 'duration': 1.0, 'sha256': 'f' * 64}
+        session.phases['one'] = {'id': 'one', 'name': 'Một', 'duration': 2, 'url': '/old', 'audio': audio}
+        session.phase_order = ['one']; session.edit_mode = 'html'
+        session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một', 'html_path': 'scene.html',
+                      'source_path': 'phase_1.tsx', 'duration': 2})
+        row = session.phases['one']
+        self.assertEqual(row['audio'], audio)
+        self.assertEqual(row['source'], 'sources/phase_1.tsx')
+        self.assertIn('#ff9a3c', (session.output_root / row['source']).read_text(encoding='utf-8'))
+        with self.assertRaisesRegex(ValueError, 'source_path'):
+            session.tool({'_name': 'publish_phase', 'phase_id': 'one', 'name': 'Một', 'html_path': 'scene.html',
+                          'source_path': 'scene.wav', 'duration': 2})
 
     def test_publish_script_returns_ui_compatible_result_before_finish(self):
         published = []
@@ -308,7 +333,7 @@ class AgentVideoFixtures(unittest.TestCase):
         session.thread_id = 'thread-1'
         session.call = Mock(return_value={'turn': {'id': 'turn-1'}})
         session.send = Mock()
-        with patch('backend.agent_video_session.cli.timeout', return_value=.001):
+        with patch('backend.agent.video_session.cli.timeout', return_value=.001):
             with self.assertRaisesRegex(ValueError, 'quá thời gian'):
                 session.run('fixture')
         self.assertTrue(any(call.args[0].get('method') == 'turn/interrupt' for call in session.send.call_args_list))
@@ -317,14 +342,14 @@ class AgentVideoFixtures(unittest.TestCase):
         session.thread_id = 'thread-1'
         session.call = Mock(return_value={'turn': {'id': 'turn-1'}})
         session.budget_exceeded.set()
-        with patch('backend.agent_video_session.cli.timeout', return_value=1):
+        with patch('backend.agent.video_session.cli.timeout', return_value=1):
             with self.assertRaisesRegex(ValueError, 'vượt ngân sách'):
                 session.run('fixture')
 
     def test_four_styles_keep_agent_review_separate_from_original_character_artwork(self):
         from render_style import load_render_style
         from backend.models import load_style_config
-        from backend.videos import character_references
+        from backend.video_project import character_references
         templates = self.root / 'templates'
         library = templates / 'character_kits'
         folder = library / ('a' * 32) / 'kit'
@@ -348,10 +373,10 @@ class AgentVideoFixtures(unittest.TestCase):
             self.assertIn('one', session.phases)
 
     def test_resume_keeps_agent_workspace_and_manifest(self):
-        scripts = ScriptJobManager(self.root / 'scripts')
-        graphics = GraphicsJobManager(self.root / 'graphics')
+        scripts = JobStore(self.root, kind='scripts')
+        graphics = JobStore(self.root, kind='graphics')
         exports = JobManager(self.root / 'exports')
-        manager = VideoJobManager(self.root / 'videos', scripts, graphics, exports)
+        manager = VideoProjectManager(self.root, scripts, graphics, exports)
         for obj in (manager, scripts, graphics, exports):
             self.addCleanup(obj.close)
         manager.directory('b' * 32).mkdir(parents=True, exist_ok=True)
@@ -360,11 +385,11 @@ class AgentVideoFixtures(unittest.TestCase):
         self.assertEqual(manifest['thread'], 'thread-1')
         self.assertEqual(manifest['previews'], ['p1'])
 
-    def test_agent_first_does_not_call_legacy_script_or_graphics_creators(self):
-        scripts = ScriptJobManager(self.root / 'scripts')
-        graphics = GraphicsJobManager(self.root / 'graphics')
+    def test_agent_first_publishes_script_snapshot_and_playlist(self):
+        scripts = JobStore(self.root, kind='scripts')
+        graphics = JobStore(self.root, kind='graphics')
         exports = JobManager(self.root / 'exports')
-        manager = VideoJobManager(self.root / 'videos', scripts, graphics, exports)
+        manager = VideoProjectManager(self.root, scripts, graphics, exports)
         for obj in (manager, scripts, graphics, exports):
             self.addCleanup(obj.close)
         manager.directory('d' * 32).mkdir(parents=True, exist_ok=True)
@@ -379,11 +404,9 @@ class AgentVideoFixtures(unittest.TestCase):
         fake.thread_id = 'thread-fixture'
         fake.return_value.thread_id = 'thread-fixture'
         fake.return_value.__enter__ = Mock(return_value=fake.return_value)
-        with patch('backend.agent_video_session.AgentVideoSession', return_value=fake.return_value) as session_cls, \
+        with patch('backend.agent.session.ProjectAgentSession', return_value=fake.return_value) as session_cls, \
              patch.object(fake.return_value, 'start'), patch.object(fake.return_value, 'close'), \
-             patch.object(fake.return_value, 'run', return_value=(script_path, snapshot)), \
-             patch.object(scripts, 'create', side_effect=AssertionError('legacy script pipeline called')), \
-             patch.object(graphics, 'create', side_effect=AssertionError('legacy graphics pipeline called')):
+             patch.object(fake.return_value, 'run', return_value=(script_path, snapshot)):
             def completed(prompt):
                 output = session_cls.call_args.kwargs['output_root']
                 (output / 'phase_1.html').write_text('<script>window.renderAt=t=>t</script>')

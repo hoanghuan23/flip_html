@@ -5,14 +5,11 @@ STYLE_DRAFTS = 'Tạo và chỉnh sửa phong cách'
 CHARACTER_KITS = 'Thư viện nhân vật'
 PROJECTS = 'Dự án'
 VIDEOS = 'Tạo video tự động'
-SCRIPTS = 'Tạo và sửa kịch bản'
-GRAPHICS = 'Đồ họa và animation'
 PREVIEWS = 'Xem trước animation'
 EXPORTS = 'Xuất và tải MP4'
 SKILL_IMPROVEMENTS = 'Cải tiến Skill phong cách'
 PROVIDERS = 'Cấu hình nhà cung cấp AI'
 SYSTEM = 'Kiểm tra hệ thống'
-LEGACY = 'API tương thích'
 
 API_DESCRIPTION = """
 **Bắt đầu theo việc bạn muốn làm**
@@ -20,9 +17,9 @@ API_DESCRIPTION = """
 - **Tạo video từ nội dung.** Chọn `categoryId` và `styleId` từ `GET /api/style-config`,
   gọi `POST /api/videos`, rồi dùng `GET /api/videos/{video_id}` để theo dõi.
   Khi hoàn tất, mở `export.result.videoUrl` hoặc `export.result.downloadUrl`.
-- **Duyệt từng bước trước khi xuất.** Tạo kịch bản bằng `POST /api/scripts`, đợi kịch bản hoàn tất,
-  rồi dùng nhóm **Đồ họa và animation** để tạo ảnh, duyệt ảnh và dựng animation.
-  Dùng nhóm **Xuất và tải MP4** khi đã có bản xem trước hoàn chỉnh.
+- **Sửa video đã tạo.** Gửi yêu cầu bằng lời qua `POST /api/projects/{project_id}/script-edits`
+  hoặc `POST /api/projects/{project_id}/phase-edits`, rồi gọi `POST /api/projects/{project_id}/exports`
+  để xuất MP4 mới.
 - **Tạo phong cách hoặc nhân vật.** Mở nhóm **Tạo và chỉnh sửa phong cách** hoặc **Thư viện nhân vật**
   để xem các bước và endpoint tương ứng.
 
@@ -46,14 +43,8 @@ OPENAPI_TAGS = [
     {'name': PROJECTS, 'description': (
         'Mở lại dự án đã lưu, tải ảnh đầu vào và theo dõi trạng thái hiện tại của dự án.')},
     {'name': VIDEOS, 'description': (
-        'Tạo một tác vụ để Studio tự điều phối kịch bản, đồ họa, animation và xuất MP4. '
+        'Tạo một tác vụ để Codex dựng kịch bản, đồ họa, animation rồi tự xuất MP4. '
         'Theo dõi bằng ID tác vụ video hoặc bằng trạng thái dự án.')},
-    {'name': SCRIPTS, 'description': (
-        'Tạo kịch bản hoặc sửa bản đã lưu, sau đó đọc tác vụ bằng `GET /api/scripts/{script_id}`. '
-        'Dùng ID của kịch bản đã hoàn tất để tạo đồ họa hoặc dựng video.')},
-    {'name': GRAPHICS, 'description': (
-        'Tạo đồ họa từ kịch bản đã hoàn tất → theo dõi tiến độ và xem ảnh PNG '
-        '→ xác nhận khi tác vụ ở trạng thái `awaiting_confirmation` → đọc kết quả animation.')},
     {'name': PREVIEWS, 'description': (
         'Dùng ID bản xem trước để đọc danh sách các đoạn (phase), mở trình phát HTML hoặc xem từng đoạn.')},
     {'name': EXPORTS, 'description': (
@@ -65,7 +56,6 @@ OPENAPI_TAGS = [
     {'name': PROVIDERS, 'description': (
         'Xem, thêm hoặc xóa cấu hình model và API key. Nhóm này cần cấu hình PostgreSQL.')},
     {'name': SYSTEM, 'description': 'Kiểm tra các công cụ cần thiết để dựng và xuất video.'},
-    {'name': LEGACY, 'description': 'Các đường dẫn cũ và API đọc lại phiên chỉnh sửa từng đoạn đã lưu.'},
 ]
 
 
@@ -99,6 +89,12 @@ def request_example(summary, value):
 
 
 BODY_EXAMPLES = {
+    'ProjectEditRequest': {
+        'script': request_example('Sửa kịch bản bằng lời', {'message': 'Rút ngắn cảnh 3 và giọng vui hơn.'}),
+        'html': request_example('Sửa HTML phase đang xem', {
+            'message': 'Chữ tiêu đề to hơn, nhân vật vẫy tay khi chào.', 'currentPhaseId': '1'}),
+    },
+    'ImprovementApply': {'apply': request_example('Áp dụng mục đã chọn', {'itemIds': ['item-1']})},
     'ScriptRequest': {
         'text': request_example('Tạo kịch bản từ văn bản', SAMPLE_SOURCE),
         'image': request_example('Tạo kịch bản có ảnh minh họa', SAMPLE_SOURCE_WITH_IMAGE),
@@ -107,9 +103,6 @@ BODY_EXAMPLES = {
         'text': request_example('Tạo video từ văn bản', {**SAMPLE_SOURCE, 'categoryId': SAMPLE_CATEGORY}),
         'image': request_example('Tạo video có ảnh minh họa', {
             **SAMPLE_SOURCE_WITH_IMAGE, 'categoryId': SAMPLE_CATEGORY,
-        }),
-        'script': request_example('Dùng kịch bản đã hoàn tất', {
-            **SAMPLE_SOURCE, 'categoryId': SAMPLE_CATEGORY, 'scriptId': SAMPLE_SCRIPT,
         }),
     },
     'GraphicsRequest': {
@@ -206,6 +199,14 @@ COMMON_FIELDS = {
 
 IMAGE_BINDINGS = 'Danh sách ảnh đã tải qua `POST /api/images`. Bỏ qua hoặc dùng `[]` khi không có ảnh.'
 FIELD_DESCRIPTIONS = {
+    'ProjectEditRequest': {
+        'message': 'Yêu cầu sửa bằng tiếng Việt tự nhiên; AI tự hiểu ý và chọn phần cần sửa.',
+        'currentPhaseId': 'ID phase đang xem trên preview, chỉ dùng làm ngữ cảnh gợi ý.',
+    },
+    'ImprovementApply': {
+        'itemIds': 'ID các mục trong `analysis.items` của phiên cần áp dụng.',
+        'requestId': 'Mã 32 ký tự hex cho yêu cầu; bỏ trống để máy chủ tự tạo.',
+    },
     'AnimationEditRequest': {
         'baseSnapshotId': 'Lấy `preview.id` của bản animation hoàn chỉnh hiện tại trong trạng thái dự án.',
         'requestId': 'Tự đặt mã cho mỗi yêu cầu mới. Dùng chữ cái, chữ số, dấu gạch ngang hoặc gạch dưới. '
@@ -302,6 +303,7 @@ PARAMETER_DESCRIPTIONS = {
     'phase_number': 'Số thứ tự phase đã công bố, bắt đầu từ 1.',
     'asset_path': 'Phần đường dẫn sau `/assets/` trong URL tài nguyên do HTML của preview sử dụng.',
     'job_id': 'Dùng `id` trả về từ `POST /api/exports`.',
+    'op_id': 'Dùng `id` trả về từ `script-edits` hoặc `phase-edits` của dự án.',
     'download': 'Dùng `true` để tải tệp hoặc `false` để phát trong trình duyệt.',
 }
 
@@ -310,14 +312,9 @@ PATH_PARAMETER_DESCRIPTIONS = {
     '/api/style-drafts/{draft_id}/versions/{revision}/{filename}': {
         'filename': 'Tên ảnh mẫu từ `preview.imageUrl`, hiện dùng `preview_style.png`.',
     },
-    '/api/graphics/{graphics_id}/previews/{filename}': {
-        'filename': 'Phần cuối của URL ảnh trong `previews[].assets[].url`, gồm cả đuôi `.png`.',
-    },
     '/api/previews/{snapshot_id}/{filename}': {
         'filename': 'Tên tệp từ `phases[].url` của preview, ví dụ `phase_1.html`.',
     },
-    '/api/phase-edits/{session_id}': {'session_id': 'ID của phiên sửa từng đoạn đã lưu.'},
-    '/api/phase-edits/{session_id}/phases/{phase_id}/messages': {'session_id': 'ID của phiên sửa từng đoạn đã lưu.'},
 }
 
 

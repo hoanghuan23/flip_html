@@ -11,7 +11,7 @@ from . import database
 from .output_paths import output_id, resolve_output
 
 KINDS = {kind: 'video' for kind in ('scripts', 'graphics', 'videos', 'exports', 'phase_edits',
-                                   'animation_edits', 'skill_improvements')}
+                                   'animation_edits', 'skill_improvements', 'project_ops')}
 KINDS.update(style_drafts='style', character_kits='character')
 STATUS = {'queued': 'queued', 'running': 'running', 'awaiting_confirmation': 'waiting_for_user',
           'idle': 'idle', 'uploaded': 'idle', 'succeeded': 'completed', 'rejected': 'rejected',
@@ -396,8 +396,7 @@ class PgState:
         if data.get('workflow') == 'assets-v1' and (data['status'] == 'awaiting_confirmation' or
                                                     (data['status'] == 'queued' and data.get('confirmed'))):
             path = resolve_output(self.storage / 'previews', job_id)
-            from asset_review import MANIFEST
-            manifest = load(path / MANIFEST)
+            manifest = load(path / 'asset_previews.json')
             if manifest and manifest.get('assets'):
                 script_id = data.get('config', {}).get('scriptId')
                 current = self.script_is_selected(db, project, script_id)

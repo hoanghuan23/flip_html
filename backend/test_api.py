@@ -68,24 +68,22 @@ class ApiTests(unittest.TestCase):
         video_body = schema['paths']['/api/videos']['post']['requestBody']['content']['application/json']
         self.assertNotIn('scriptId', video_body['examples']['text']['value'])
         self.assertIn('@image_1', video_body['examples']['image']['value']['content'])
-        self.assertIn('scriptId', video_body['examples']['script']['value'])
-        revision_body = schema['paths']['/api/script-revisions']['post']['requestBody']['content']['application/json']
-        self.assertEqual(set(revision_body['examples']['edit']['value']),
-                         {'projectId', 'baseScriptId', 'requestId', 'instruction'})
+        for removed in ('/api/scripts', '/api/graphics', '/api/script-revisions', '/api/animation-edits'):
+            self.assertNotIn(removed, schema['paths'])
 
-    def test_graphics_validation_keeps_existing_preview_and_export_routes(self):
+    def test_legacy_pipeline_routes_are_gone_but_preview_and_export_routes_remain(self):
         snapshot = self.preview()
         self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
         self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
-        for path in ['/api/previews', '/api/graphics']:
-            response = self.client.post(path, json={})
-            self.assertEqual(response.status_code, 422)
+        for path in ('/api/previews', '/api/graphics', '/api/scripts', '/api/script-revisions', '/api/animation-edits'):
+            self.assertEqual(self.client.post(path, json={}).status_code, 404, path)
         self.assertEqual(self.client.post('/api/graphics/' + 'b' * 32 + '/confirm').status_code, 404)
+        self.assertEqual(self.client.get('/api/scripts/' + 'b' * 32).status_code, 404)
         self.assertEqual(self.client.get('/api/styles/flat/preview').status_code, 404)
         self.assertEqual(self.client.get('/api/styles/3d-technical-animation/preview').status_code, 404)
         self.assertTrue(hasattr(self.client.app.state, 'graphics'))
         self.assertTrue(hasattr(self.client.app.state, 'scripts'))
-        self.assertEqual(self.client.post('/api/scripts', json={}).status_code, 422)
+        self.assertEqual(self.client.post('/api/videos', json={}).status_code, 422)
 
     def test_preview_phase_wrapper_scales_ui_without_replacing_export_phase(self):
         snapshot = self.preview()
@@ -112,7 +110,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(job['config']['filename'], 'video-cua-toi.mp4')
         self.assertEqual(job['config']['fps'], 30)
         self.assertEqual(job['config']['quality'], 'delivery')
-        self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 409)
+        self.assertEqual(self.client.get('/api/exports/'+job['id']+'/file').status_code, 409)
 
     def test_named_preview_serves_assets_and_exports_using_original_id(self):
         snapshot = self.preview()
@@ -124,7 +122,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.export(snapshot).status_code, 202)
 
     def test_preview_serves_character_png_with_its_original_bytes_and_mime_type(self):
-        from backend.test_character_media import png
+        from io import BytesIO
+        from PIL import Image
+
+        def png(color):
+            image = BytesIO()
+            Image.new('RGBA', (8, 8), color).save(image, format='PNG')
+            return image.getvalue()
         snapshot = self.preview()
         path = self.root / 'previews' / snapshot['id'] / 'assets/characters/media/run.png'
         path.parent.mkdir(parents=True)
@@ -183,18 +187,18 @@ class ApiTests(unittest.TestCase):
         output = self.root / 'exports' / job['id'] / 'video.mp4'
         output.write_bytes(b'0123456789'*100)
         self.client.app.state.jobs.update(job['id'], status='succeeded')
-        response = self.client.get('/api/exports/'+job['id']+'/video', headers={'Range': 'bytes=5-14'})
+        response = self.client.get('/api/exports/'+job['id']+'/file', headers={'Range': 'bytes=5-14'})
         self.assertEqual(response.status_code, 206)
         self.assertEqual(response.content, b'5678901234')
         self.assertEqual(response.headers['content-type'], 'video/mp4')
         self.assertTrue(response.headers['content-disposition'].startswith('inline'))
-        download = self.client.get('/api/exports/'+job['id']+'/download')
+        download = self.client.get('/api/exports/'+job['id']+'/file?download=true')
         self.assertTrue(download.headers['content-disposition'].startswith('attachment'))
         self.assertEqual(len(download.content), 1000)
         output.unlink()
-        self.assertEqual(self.client.get('/api/exports/'+job['id']+'/video').status_code, 404)
+        self.assertEqual(self.client.get('/api/exports/'+job['id']+'/file').status_code, 404)
 
-    def test_unified_export_file_supports_playback_download_and_legacy_routes(self):
+    def test_unified_export_file_supports_playback_and_download(self):
         snapshot = self.preview()
         path = self.root / 'previews' / snapshot['id'] / 'snapshot.json'
         snapshot['projectId'] = 'file-project'
@@ -207,14 +211,14 @@ class ApiTests(unittest.TestCase):
         output = self.root / 'exports' / job['id'] / 'video.mp4'
         output.write_bytes(b'0123456789' * 100)
         self.client.app.state.jobs.update(job['id'], status='succeeded')
-        for suffix in ('/file', '/file?download=false', '/video'):
+        for suffix in ('/file', '/file?download=false'):
             response = self.client.get(f"/api/exports/{job['id']}" + suffix,
                                        headers={'Range': 'bytes=5-14'})
             self.assertEqual(response.status_code, 206)
             self.assertEqual(response.content, b'5678901234')
             self.assertEqual(response.headers['content-type'], 'video/mp4')
             self.assertTrue(response.headers['content-disposition'].startswith('inline'))
-        for suffix in ('/file?download=true', '/download'):
+        for suffix in ('/file?download=true',):
             response = self.client.get(f"/api/exports/{job['id']}" + suffix)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.content, output.read_bytes())

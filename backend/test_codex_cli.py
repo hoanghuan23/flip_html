@@ -15,10 +15,8 @@ from fastapi.testclient import TestClient
 
 from backend import codex_cli
 from backend.app import create_app
-from cartoon_review import ArtworkReviewMismatch, review_scene
-from generate_kurzge import build_preview
+from backend.agent.text_request import request_text
 from image_asset_generator import ImageAssetGenerator
-from plant_kurzge import request_text
 
 
 FAKE_CLI = '''
@@ -47,13 +45,10 @@ while True:
         params = req['params']
         assert params['ephemeral'] and params['approvalPolicy'] == 'never'
         assert params['model'] == 'model-test'
-        isolated = params.get('isolatedDynamicTools', False)
-        if isolated:
-            assert params['environments'] == []
-            assert [x['name'] for x in params['dynamicTools']] == ['task_complete']
-            assert params['sandbox'] == 'read-only'
+        # Text tasks submit through the task_complete tool; image tasks write files.
+        text_task = 'task_complete' in [x['name'] for x in params.get('dynamicTools', [])]
         tid = 'thread-' + str(len(threads))
-        threads[tid] = {'count': 0, 'isolated': isolated}
+        threads[tid] = {'count': 0, 'text': text_task}
         send(id=req['id'], result={'thread': {'id': tid}})
     elif method == 'turn/start':
         tid = req['params']['threadId']
@@ -62,7 +57,7 @@ while True:
         send(id=req['id'], result={'turn': {'id': turn}})
         inputs = req['params']['input']
         text = inputs[0]['text']
-        if thread['isolated']:
+        if thread['text']:
             prompt = text.removesuffix('\\nSubmit the complete result with task_complete.')
             refs = [x['path'] for x in inputs if x['type'] == 'localImage']
             for ref in refs:
@@ -135,9 +130,7 @@ class CodexSessionTests(unittest.TestCase):
                                        'usage': {'input_tokens': 50, 'cached_input_tokens': 20, 'output_tokens': 10}})
         with (patch.object(codex_cli, 'executable', return_value='codex.exe'),
               patch.object(codex_cli, 'check_login'),
-              patch.object(codex_cli.subprocess, 'Popen', side_effect=start),
-              patch('plant_kurzge.urlopen', side_effect=AssertionError('Legacy text gateway called')),
-              patch('image_asset_generator.urlopen', side_effect=AssertionError('Legacy image gateway called'))):
+              patch.object(codex_cli.subprocess, 'Popen', side_effect=start)):
             with codex_cli.video_session({'content': 'Tạo một cảnh'}, metrics=metrics) as workspace:
                 with patch.dict(os.environ, {codex_cli.WORKSPACE_ENV: str(workspace)}):
                     from token_usage import collect_usage
@@ -328,8 +321,7 @@ class CodexSessionTests(unittest.TestCase):
 
         with (patch.object(codex_cli, 'executable', return_value='codex.exe'),
               patch.object(codex_cli, 'check_login'),
-              patch.object(codex_cli.subprocess, 'Popen', side_effect=start),
-              patch('plant_kurzge.urlopen', side_effect=AssertionError('Network forbidden'))):
+              patch.object(codex_cli.subprocess, 'Popen', side_effect=start)):
             with codex_cli.video_session({'content': 'must not enter review context'}) as workspace:
                 with (patch.dict(os.environ, {codex_cli.WORKSPACE_ENV: str(workspace)}),
                       collect_usage(self.root, 'animation', lambda **event: None)):
@@ -441,23 +433,6 @@ with collect_usage(Path(sys.argv[1]), 'animation', lambda **event: None):
         with (patch.dict(os.environ, {codex_cli.WORKSPACE_ENV: str(self.root)}),
               self.assertRaisesRegex(codex_cli.CodexError, 'Phiên đã dừng')):
             request_text('Kịch bản')
-
-    def test_rendered_frame_feedback_targets_one_generated_png(self):
-        board = png(False)
-        verdict = {'passed': False, 'summary': 'Logo sai.', 'issues': [
-            {'target': 'asset:poster', 'severity': 'error', 'detail': 'Sửa logo trên tấm áp phích.'}]}
-        report = {}
-        visual = {'reasons': ['bố cục'], 'times': [0], 'instructions': 'Kiểm tra cảnh.',
-                  'repairable_artwork': ['poster']}
-        with (patch('contact_alignment.review_board', return_value=board),
-              self.assertRaises(ArtworkReviewMismatch) as rejected):
-            review_scene(self.root, self.root, report, visual, None, lambda *_args, **_kw: json.dumps(verdict))
-        self.assertEqual(rejected.exception.asset_id, 'poster')
-        with patch('motion_canvas_motion.build_preview', side_effect=[rejected.exception, 'checked']) as render:
-            self.assertEqual(build_preview({'phases': []}, self.root, request_text,
-                                           style_context={'render_engine': 'motion-canvas'}), 'checked')
-        self.assertEqual(render.call_count, 2)
-        self.assertEqual(render.call_args.kwargs['artwork_repair'], ('poster', 'Sửa logo trên tấm áp phích.'))
 
 
 if __name__ == '__main__':

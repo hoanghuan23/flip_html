@@ -9,6 +9,7 @@ from .image_store import ImageBinding
 STYLE_LOCK = threading.RLock()
 
 STYLE_CONFIG_PATH = Path(__file__).resolve().parent.parent / 'config/style_config.json'
+ENGINE_NAMES = ('motion-canvas', 'three-js')
 LEGACY_STYLE_CATEGORY = 'education_entertainment'
 
 
@@ -25,7 +26,6 @@ def load_style_config():
     styles = {row['id'] for row in config['styles']}
     if len(styles) != len(config['styles']) or not styles:
         raise ValueError('Danh sách phong cách rỗng hoặc có ID trùng nhau.')
-    from render_engines import ENGINE_NAMES
     if any(row.get('render_engine', 'motion-canvas') not in ENGINE_NAMES for row in config['styles']):
         raise ValueError('Danh mục chứa render_engine chưa được hỗ trợ.')
     config['categories'] = [row for row in config['categories'] if row['id'] != LEGACY_STYLE_CATEGORY]
@@ -129,13 +129,17 @@ class ScriptRequest(BaseModel):
 class VideoRequest(ScriptRequest):
     categoryId: str
     styleId: str
-    scriptId: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
 
     @model_validator(mode='after')
     def valid_style(self):
         GraphicsRequest(projectId=self.projectId, scriptId='0' * 32,
                         categoryId=self.categoryId, styleId=self.styleId)
         return self
+
+
+class ProjectEditRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    currentPhaseId: str | None = Field(default=None, max_length=100)
 
 
 class ScriptRevisionRequest(BaseModel):

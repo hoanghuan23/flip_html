@@ -12,13 +12,42 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 
 from token_usage import FIELDS, measured_usage
-from . import codex_cli as cli
+from .. import codex_cli as cli
+from .tools import TOOLS, publish_asset
 
 
 AUDIO_TYPES = {'.wav', '.mp3', '.ogg'}
 ASSET_TYPES = AUDIO_TYPES | {'.js', '.mjs', '.css', '.woff', '.woff2', '.ttf', '.otf',
                              '.png', '.jpeg', '.jpg', '.webp', '.gif'}
 
+
+
+def add_usage(left, right):
+    """Sum two per-stage token rows (either may be missing)."""
+    if not left:
+        return dict(right)
+    total = measured_usage({k: left.get(k, 0) + right.get(k, 0) for k in FIELDS}) or dict(right)
+    return dict(total, requests=left.get('requests', 0) + right.get('requests', 0),
+                unknown_requests=left.get('unknown_requests', 0) + right.get('unknown_requests', 0))
+
+
+SOURCE_TYPES = {'.tsx', '.ts', '.js', '.jsx', '.mjs', '.html', '.css'}
+SOURCE_LIMIT = 300_000  # bytes of one phase source file kept with the snapshot
+
+
+# "?" between letters or U+FFFD/Latin-1 sequences mean Vietnamese text was written with the wrong code page.
+MOJIBAKE = re.compile(r'[^\W\d_]\?[a-z]|\ufffd|Ã[\x80-\xbf]|á»|áº')
+
+
+def mojibake_text(value):
+    """Return the first corrupted string in a screenplay, or None."""
+    if isinstance(value, str):
+        return value[:80] if MOJIBAKE.search(value) else None
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    for item in items:
+        if found := mojibake_text(item):
+            return found
+    return None
 
 class PhaseAssets(HTMLParser):
     def __init__(self):
@@ -54,40 +83,6 @@ def asset_references(source, suffix):
     return parser.references
 
 
-TOOLS = [
-    {'type': 'function', 'name': 'request_tts',
-     'description': 'Generate or reuse Vietnamese VieNeu narration and return its measured duration.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'text': {'type': 'string'}, 'voice': {'type': 'string'}, 'phase_id': {'type': 'string'}},
-         'required': ['text'], 'additionalProperties': False}},
-    {'type': 'function', 'name': 'report_progress',
-     'description': 'Report autonomous Agent progress to VideoStudio.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'stage': {'type': 'string'}, 'message': {'type': 'string'}, 'phase_id': {'type': 'string'}},
-         'required': ['stage', 'message'], 'additionalProperties': False}},
-    {'type': 'function', 'name': 'select_renderer',
-     'description': 'Select one renderer already installed by VideoStudio.',
-     'inputSchema': {'type': 'object', 'properties': {'renderer': {'type': 'string'}},
-                     'required': ['renderer'], 'additionalProperties': False}},
-    {'type': 'function', 'name': 'publish_phase',
-     'description': 'Publish after reviewing actual rendered frames against the selected Skill and Golden Reference and fixing visual issues in this thread.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'phase_id': {'type': 'string'}, 'name': {'type': 'string'},
-         'html_path': {'type': 'string'}, 'audio_path': {'type': 'string'},
-         'duration': {'type': 'number'}},
-         'required': ['phase_id', 'name', 'html_path', 'duration'], 'additionalProperties': False}},
-    {'type': 'function', 'name': 'publish_script',
-     'description': 'Publish the current screenplay to VideoStudio before continuing with later phases.',
-     'inputSchema': {'type': 'object', 'properties': {'script_path': {'type': 'string'}},
-                     'required': ['script_path'], 'additionalProperties': False}},
-    {'type': 'function', 'name': 'finish_video',
-     'description': 'Submit the final screenplay and complete Agent artifact.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'script_path': {'type': 'string'}, 'title': {'type': 'string'}},
-         'required': ['script_path'], 'additionalProperties': False}},
-]
-
-
 class AgentVideoSession(cli.VideoAgentSession):
     """Keep one Codex thread alive while the Agent owns the production loop."""
 
@@ -112,18 +107,43 @@ class AgentVideoSession(cli.VideoAgentSession):
         self.budget_exceeded = threading.Event()
         self.script_usage = None
         self.phase_usage = {}
+        self.user_reply = None
+        self.last_agent_message = None
 
     def _usage_counts(self):
         if self.usage is not None:
             return measured_usage(self.usage)
         return cli.video_usage(self.metrics) if self.metrics else None
 
+    def _notify_progress(self, stage, message, phase_id=None, *, event='progress', data=None):
+        if not self.progress:
+            return
+        payload = {'event': event, **(data or {})}
+        self.progress(stage, message, phase_id, payload)
+
     @staticmethod
     def _subtract_usage(total, part):
         return measured_usage({field: total[field] - part[field] for field in FIELDS})
 
+    def edit_usage(self):
+        """Tokens of this resumed turn only: thread total now minus the total before the turn."""
+        total = self._usage_counts()
+        if not total:
+            return None
+        before = measured_usage(self.prior_usage) if self.prior_usage else None
+        delta = self._subtract_usage(total, before) if before else total
+        return dict(delta or total, requests=1, unknown_requests=0)
+
     def pipeline_usage(self):
         """Partition one cumulative thread at observed publication boundaries only."""
+        key = getattr(self, 'edit_usage_key', None)
+        if key:
+            # Edits keep the creation breakdown and add their own per-operation totals.
+            usage = {k: v for k, v in (getattr(self, 'base_usage', None) or {}).items()}
+            delta = self.edit_usage()
+            if delta:
+                usage[key] = add_usage(usage.get(key), delta)
+            return usage
         total = self._usage_counts()
         if not total:
             return {}
@@ -183,37 +203,18 @@ class AgentVideoSession(cli.VideoAgentSession):
         return files
 
     def start_turn(self, settings):
+        from .prompts import SYSTEM_INSTRUCTIONS, DEVELOPER_INSTRUCTIONS
         self.call('initialize', {'clientInfo': {'name': 'flip_html_agent_first', 'version': '1'},
                                  'capabilities': {'experimentalApi': True}})
         self.send({'method': 'initialized'})
         result = self.call('thread/start', {
             'cwd': str(self.root), 'model': settings['model'], 'sandbox': 'workspace-write',
-            'approvalPolicy': 'never', 'ephemeral': True, 'dynamicTools': TOOLS,
+            'approvalPolicy': 'never', 'ephemeral': False, 'dynamicTools': TOOLS,
             'config': {'memories': {'use_memories': False, 'generate_memories': False}},
-            'baseInstructions': (
-                'You are the sole autonomous Agent for this VideoStudio job. Use the workspace, shell, '
-                'compiler, browser and installed renderers. Read the selected Skill, relevant references '
-                'and render_config.json. Inspect the selected Golden Reference when available. It guides '
-                'style and composition independently of original character artwork. Follow the Skill for '
-                'identity and asset choices. The character_assets list identifies original kit artwork. '
-                'Golden Reference previews are visual guides, never required scene sprites. Decide the '
-                'number and order of phases. Write and edit source files directly, compile and inspect '
-                'the actual output. Use request_tts for narration and publish_phase after each valid phase.'),
-            'developerInstructions': (
-                'Do not create separate AI tasks or ask the backend to plan the production sequence. '
-                'Keep one coherent context for research, screenplay, assets, code, render, review and fixes. '
-                'Call publish_script as soon as the screenplay has valid names, descriptions, narration and '
-                'durations so VideoStudio can display it while you continue. Call it again after screenplay '
-                'edits. Do not return phase code as JSON. finish_video must point to a screenplay JSON file only '
-                'because VideoStudio needs it for compatibility. Preserve valid artifacts and repair locally. '
-                'For every selected style, before each publish_phase, render the actual 1920x1080 phase, '
-                'inspect representative frames yourself in this thread, and compare them to the brief, '
-                'Skill and Golden Reference. Check visual quality, style fidelity, readability, framing, '
-                'identity where relevant and loaded assets. Repair discrepancies and review again before '
-                'publishing. Use portable relative URLs and implement deterministic window.renderAt(seconds).')})
+            'baseInstructions': SYSTEM_INSTRUCTIONS, 'developerInstructions': DEVELOPER_INSTRUCTIONS})
         self.thread_id = (result.get('thread') or {}).get('id')
         if not self.thread_id:
-            raise cli.AppServerUnavailable('Codex không trả mã thread Agent-first.')
+            raise cli.AppServerUnavailable('Codex kh\u00f4ng tr\u1ea3 m\u00e3 thread Agent-first.')
 
     def run(self, prompt):
         self.turn_done.clear()
@@ -251,6 +252,12 @@ class AgentVideoSession(cli.VideoAgentSession):
                 pass
             return
         if not isinstance(params, dict) or params.get('threadId') != self.thread_id:
+            return
+        if method in ('item/agentMessage', 'item/agent_message'):
+            item = params.get('item') or params.get('message') or {}
+            text = item.get('text') if isinstance(item, dict) else None
+            if text:
+                self.last_agent_message = str(text)
             return
         if method == 'thread/tokenUsage/updated':
             total = (params.get('tokenUsage') or {}).get('total')
@@ -296,8 +303,16 @@ class AgentVideoSession(cli.VideoAgentSession):
 
     def tool(self, args):
         name = args.get('_name')
+        if name == 'reply_to_user':
+            text = str(args.get('text') or '').strip()
+            if not text:
+                raise ValueError('Nội dung phản hồi không được để trống.')
+            self.user_reply = {'text': text[:2000], 'phaseIds': [str(x) for x in (args.get('phase_ids') or [])]}
+            return {'accepted': True}
         if name == 'request_tts':
-            from .narration import synthesize
+            if getattr(self, 'edit_mode', None) == 'html':
+                raise ValueError('Chế độ sửa HTML không đổi lời thoại')
+            from ..narration import synthesize
             text = str(args.get('text', '')).strip()
             if not text:
                 raise ValueError('Thiếu lời thoại.')
@@ -308,12 +323,13 @@ class AgentVideoSession(cli.VideoAgentSession):
             shutil.copy2(audio, target)
             return {'audio_path': str(target.relative_to(self.root)), 'duration': metadata['duration'],
                     'sha256': metadata['sha256'], 'voice': metadata['voice']}
+        if name == 'publish_asset':
+            return publish_asset(self, args)
         if name == 'report_progress':
-            if self.progress:
-                self.progress(args.get('stage', 'agent'), args.get('message', ''), args.get('phase_id'))
+            self._notify_progress(args.get('stage', 'agent'), args.get('message', ''), args.get('phase_id'))
             return {'accepted': True}
         if name == 'select_renderer':
-            from render_engines import ENGINE_NAMES
+            from ..models import ENGINE_NAMES
             renderer = args.get('renderer')
             if renderer not in ENGINE_NAMES:
                 raise ValueError('Renderer không được hỗ trợ: ' + str(renderer))
@@ -328,6 +344,9 @@ class AgentVideoSession(cli.VideoAgentSession):
             script = json.loads(path.read_text(encoding='utf-8'))
             if not isinstance(script, dict) or not isinstance(script.get('phases'), list):
                 raise ValueError('Screenplay Agent phải có danh sách phases.')
+            if broken := mojibake_text(script):
+                raise ValueError(f'Screenplay bị hỏng mã hóa tiếng Việt ({broken!r}). Ghi lại file bằng UTF-8 '
+                                 '(apply_patch hoặc Python encoding="utf-8"), không dùng PowerShell, rồi publish_script lại.')
             ids = [str(phase.get('id', '')).strip() for phase in script['phases']]
             if not ids or any(not value for value in ids) or len(ids) != len(set(ids)):
                 raise ValueError('Screenplay phải có phase ID không rỗng và không trùng nhau.')
@@ -377,6 +396,20 @@ class AgentVideoSession(cli.VideoAgentSession):
             return {'accepted': True, 'snapshot_id': self.snapshot_id}
         raise ValueError('Tool Agent không hợp lệ.')
 
+    def _publish_source(self, value, index):
+        """Keep the readable phase source beside the snapshot; compiled bundles hide design edits."""
+        if not value:
+            return None
+        source = self.safe_path(value)
+        if not source.is_file() or source.suffix.lower() not in SOURCE_TYPES:
+            raise ValueError('source_path phải là file mã nguồn phase (.tsx, .ts, .js, .jsx, .html, .css) trong workspace.')
+        if source.stat().st_size > SOURCE_LIMIT:
+            raise ValueError('File mã nguồn phase quá lớn để lưu kèm snapshot.')
+        target = self.output_root / 'sources' / f'phase_{index}{source.suffix.lower()}'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        return target.relative_to(self.output_root).as_posix()
+
     def publish_phase(self, args):
         html = self.safe_path(args['html_path'])
         if not html.is_file() or html.suffix.lower() != '.html':
@@ -401,7 +434,7 @@ class AgentVideoSession(cli.VideoAgentSession):
         files = self._phase_bundle(html, source_html)
         audio_row = None
         if args.get('audio_path'):
-            from .narration import probe_audio
+            from ..narration import probe_audio
             audio = self.safe_path(args['audio_path'])
             if not audio.is_file() or audio.suffix.lower() not in AUDIO_TYPES:
                 raise ValueError('Thiếu audio phase hoặc định dạng chưa hỗ trợ.')
@@ -443,18 +476,26 @@ class AgentVideoSession(cli.VideoAgentSession):
             source = audio_target.relative_to(self.output_root).as_posix()
             audio_row = {'src': source, 'url': f'/api/previews/{self.snapshot_id}/{source}',
                          'duration': actual, 'sha256': hashlib.sha256(audio_target.read_bytes()).hexdigest()}
+        elif self.phases.get(phase_id, {}).get('audio') and getattr(self, 'edit_mode', None) == 'html':
+            # An HTML-only edit never changes narration; keep the published audio if the call omits it.
+            audio_row = self.phases[phase_id]['audio']
+        source_row = self._publish_source(args.get('source_path'), index)
         self.phases[phase_id] = {'id': phase_id, 'name': str(args['name']),
             'duration': duration, 'url': f'/api/previews/{self.snapshot_id}/phase_{index}.html',
-            **({'audio': audio_row} if audio_row else {})}
+            **({'audio': audio_row} if audio_row else {}), **({'source': source_row} if source_row else {})}
         if self.script_usage and phase_id not in self.phase_usage:
             self.phase_usage[phase_id] = self._usage_counts()
         self.write_snapshot(complete=False)
-        if self.progress:
-            self.progress('phases', f"Phase {index} đã publish preview", str(args['phase_id']))
+        self._notify_progress('phases', f"Phase {index} đã publish preview", str(args['phase_id']),
+                              event='phase_published', data={'phaseId': str(args['phase_id']), 'url': self.phases[phase_id]['url']})
         return {'accepted': True, 'phase_id': args['phase_id'], 'preview_url': self.phases[phase_id]['url']}
 
     def write_snapshot(self, *, complete):
         usage = self.pipeline_usage()
+        try:
+            previous = json.loads((self.output_root / 'preview.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            previous = {}
         snapshot = {'id': self.snapshot_id, 'agentFirst': True, 'revision': str(time.time_ns()), **self.job_config,
                     'renderer': self.renderer or self.job_config.get('renderer', 'motion-canvas'),
                     'sourceSignature': json.dumps({key: self.job_config.get(key) for key in
@@ -466,6 +507,7 @@ class AgentVideoSession(cli.VideoAgentSession):
                     'phases': [self.phases[key] for key in self.phase_order if key in self.phases],
                     'styleRevision': self.job_config.get('styleRevision', 1),
                     'assetMode': self.job_config.get('assetMode', 'mixed'),
+                    **({'assets': previous['assets']} if isinstance(previous.get('assets'), list) else {}),
                     **({'tokenUsage': usage} if usage else {})}
         self.output_root.mkdir(parents=True, exist_ok=True)
         cli.write_json(self.output_root / ('snapshot.json' if complete else 'preview.json'), snapshot)

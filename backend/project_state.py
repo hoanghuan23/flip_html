@@ -12,12 +12,12 @@ from .state import JOB_STATE_COLUMNS, artifact_path, job_state_from_row, owner, 
 from .projects import read_json, records
 
 ACTIVE_STATUSES = ('queued', 'running', 'awaiting_confirmation')
-PROJECT_JOB_KINDS = ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'animation_edits')
+PROJECT_JOB_KINDS = ('scripts', 'graphics', 'videos', 'exports', 'phase_edits', 'animation_edits', 'project_ops')
 
 
 class ProjectTask(BaseModel):
     id: str
-    type: Literal['video', 'script', 'graphics', 'export', 'phase_edit', 'animation_edit']
+    type: Literal['video', 'script', 'graphics', 'export', 'phase_edit', 'animation_edit', 'operation']
     status: str
     stage: str | None = None
     progress: float | None = None
@@ -37,6 +37,10 @@ class ProjectState(BaseModel):
     phaseEdit: dict[str, Any] | None = None
     animationEdit: dict[str, Any] | None = None
     error: str | None = None
+    operation: dict[str, Any] | None = None
+    latestSnapshot: dict[str, Any] | None = None
+    latestExport: dict[str, Any] | None = None
+    exportStale: bool = False
 
 
 def creation_order(job):
@@ -209,6 +213,7 @@ def state_view(storage, project_id, jobs, exports, preview, phase_edit):
     tasks += [('phase_edit', row) for row in jobs['phase_edits']]
     edits = jobs.get('animation_edits', [])
     tasks += [('animation_edit', row) for row in edits]
+    tasks += [('operation', row) for row in jobs.get('project_ops', [])]
     tasks.sort(key=lambda item: (item[1].get('updatedAt') or item[1].get('createdAt', ''), item[1]['id']), reverse=True)
 
     active = []
@@ -223,9 +228,14 @@ def state_view(storage, project_id, jobs, exports, preview, phase_edit):
     if phase_edit:
         edit_summary = {key: phase_edit.get(key) for key in
                         ('id', 'revision', 'status', 'stage', 'error', 'operation', 'tokenUsage')}
-    from .animation_edits import animation_edit_summary
-    edit = latest(edits)
+    edit = latest(edits)  # Records kept from the removed legacy animation editor.
+    ops = jobs.get('project_ops', [])
+    operation = latest([row for row in ops if row.get('status') in ACTIVE_STATUSES] or ops)
+    latest_export = latest([row for row in exports if row.get('status') == 'succeeded'])
+    stale = bool(preview and latest_export and preview.get('id') != latest_export.get('snapshotId'))
     return ProjectState(projectId=project_id, activeTask=active[0] if active else None, activeTasks=active,
                         video=video, script=script, graphics=graphics, preview=preview, export=export,
                         lastSuccessfulExport=last_successful, phaseEdit=edit_summary,
-                        animationEdit=animation_edit_summary(edit) if edit else None, error=error)
+                        animationEdit=({key: edit.get(key) for key in ('id', 'baseSnapshotId', 'status', 'stage', 'error',
+                                                       'resultSnapshotId', 'message')} if edit else None), error=error,
+                        operation=operation, latestSnapshot=preview, latestExport=export, exportStale=stale)

@@ -23,7 +23,6 @@ for line in sys.stdin:
     elif method=='initialized': pass
     elif method=='thread/start':
         p=req['params']
-        assert p['isolatedDynamicTools'] and p['environments']==[]
         assert {t['name'] for t in p['dynamicTools']}=={'task_complete','research_search','research_read'}
         send(id=req['id'],result={'thread':{'id':'research'}})
     elif method=='turn/start':
@@ -51,7 +50,7 @@ for line in sys.stdin:
 class ResearchToolsTests(unittest.TestCase):
     def test_isolated_research_turn_reads_a_source_and_returns_verified_evidence(self):
         from backend import codex_cli
-        from plant_kurzge import request_text
+        from backend.agent.text_request import request_text
         from token_usage import usage_task
         actual = subprocess.Popen
 
@@ -120,11 +119,9 @@ class ResearchToolsTests(unittest.TestCase):
             session.call = Mock(return_value={'thread': {'id': 'research-thread'}})
             session.open_thread(session.root, {'kind': 'text', 'metadata': {'work_kind': 'research'}})
             params = session.call.call_args.args[1]
-            self.assertTrue(params['isolatedDynamicTools'])
-            self.assertEqual(params['environments'], [])
             self.assertEqual({tool['name'] for tool in params['dynamicTools']},
                              {'task_complete', 'research_search', 'research_read'})
             session.open_thread(session.root, {'kind': 'text', 'metadata': {'work_kind': 'animation'}})
             params = session.call.call_args.args[1]
             self.assertEqual([tool['name'] for tool in params['dynamicTools']], ['task_complete'])
-            self.assertIn('No shell, network', params['developerInstructions'])
+            self.assertNotIn('research_search', params['developerInstructions'])

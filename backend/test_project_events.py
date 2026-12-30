@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.project_events import ProjectEventBroker, stream_project_states
-from backend.scripts import ScriptJobManager
+from backend.job_store import JobStore
 
 
 class ProjectEventTests(unittest.IsolatedAsyncioTestCase):
@@ -20,7 +20,7 @@ class ProjectEventTests(unittest.IsolatedAsyncioTestCase):
         self.project_id = 'video-project'
         self.job_id = 'a' * 32
         self.broker = ProjectEventBroker()
-        self.manager = ScriptJobManager(self.storage, event_sink=self.broker.publish)
+        self.manager = JobStore(self.storage, kind='scripts', event_sink=self.broker.publish)
         self.addCleanup(self.manager.close)
         (self.manager.root / self.job_id).mkdir()
         self.manager.write(self.job_id, {
