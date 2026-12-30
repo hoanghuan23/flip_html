@@ -10,7 +10,8 @@ const stages = [
   ["character_review", "Kiểm duyệt ảnh nhân vật"],
   ["animation", "Dựng HTML animation"],
   ["visual_review", "Kiểm duyệt animation"],
-  ["phase_edits", "Chỉnh sửa animation"],
+  ["script_edits", "Sửa kịch bản (chat)"],
+  ["phase_edits", "Sửa HTML animation (chat)"],
   ["agent_first", "Tổng Agent-first (chưa phân bổ)"],
 ] as const;
 const number = (value: number) => value.toLocaleString("vi-VN");

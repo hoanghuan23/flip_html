@@ -51,7 +51,7 @@ it("restores workspace IDs and absolute edit usage without allowing export durin
   expect(draft.lastSuccessfulExportId).toBe("e".repeat(32));
   expect(draft.tokenUsage?.phase_edits).toEqual(counts);
   expect(exportBlockReason({ ...project, phaseEditBusy: true })).toContain("Chờ sửa phase");
-  expect(renderToStaticMarkup(<TokenSummary usage={draft.tokenUsage}/>)).toContain("Chỉnh sửa animation");
+  expect(renderToStaticMarkup(<TokenSummary usage={draft.tokenUsage}/>)).toContain("Sửa HTML animation (chat)");
 });
 
 it("keeps a completed phase edit ready and exportable with its saved source and style", () => {

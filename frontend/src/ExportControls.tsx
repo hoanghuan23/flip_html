@@ -24,6 +24,7 @@ export default function ExportControls({ project, exporting, onExport, disabledR
   const displayed = job?.status === "succeeded" ? job : exporting.lastSuccessful;
   const result = displayed?.status === "succeeded" ? displayed.result : null;
   const successful = displayed;
+  const outdated = !!successful && (successful.snapshotId !== project.snapshot?.id || previewNeedsUpdate(project));
   return <>
     <div className={s.exportFooter}>
       <div><strong>Xuất video từ preview hiện tại</strong>
@@ -33,7 +34,7 @@ export default function ExportControls({ project, exporting, onExport, disabledR
         <button type="button" className={s.primary} onClick={onExport}
           disabled={busy || !!disabledReason || !onExport} aria-busy={busy} title={disabledReason}>
           {busy ? <LoaderCircle size={17} className={s.spin} /> : <Film size={17} />}
-          {busy ? "Đang xuất video…" : "Xuất video"}
+          {busy ? "Đang xuất video…" : outdated ? "Xuất MP4 mới" : "Xuất video"}
         </button>
       </div>
     </div>
@@ -55,7 +56,7 @@ export default function ExportControls({ project, exporting, onExport, disabledR
         <CheckCircle2 className={s.resultIcon} size={25} />
         <div><h3>Video đã sẵn sàng</h3><p>{successful.config.filename}</p></div>
       </div>
-      {(successful.snapshotId !== project.snapshot?.id || previewNeedsUpdate(project)) && <p className={s.resultNotice}>Có chỉnh sửa chưa xuất video. Video này được xuất từ bản preview trước của dự án.</p>}
+      {outdated && <p className={s.resultNotice}>Có chỉnh sửa chưa xuất video. Video này được xuất từ bản preview trước của dự án. Bấm “Xuất MP4 mới” để xuất lại từ HTML đã sửa.</p>}
       <video key={successful.id} controls preload="metadata" src={result.videoUrl} aria-label="Video MP4 đã xuất"
         onError={() => setVideoError(true)} onLoadedMetadata={() => setVideoError(false)} />
       {videoError && <p className={s.resultNotice} role="alert">Không tải được video. Hãy thử tải MP4 hoặc bấm Xuất video để xuất lại.</p>}

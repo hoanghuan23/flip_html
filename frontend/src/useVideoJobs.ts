@@ -48,7 +48,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
         try {
           const job = await getVideoJob(jobId);
           const project = stateRef.current.projects.find((p) => p.id === projectId);
-          if (cancelled || project?.videoJobId !== jobId || project.pendingScriptRevision) return;
+          if (cancelled || project?.videoJobId !== jobId) return;
           const previousJob = jobsRef.current[jobId];
           // Polling can overlap a stop or a new attempt for the same job ID.
           if (previousJob?.status === "cancelled") return "cancelled";
@@ -158,7 +158,7 @@ export function useVideoJobs(notify: (message: string, error?: boolean) => void)
 
   async function create() {
     const project = current;
-    if (busy || project.pendingScriptRevision || !project.sourceContent.trim() || starting.current.has(project.id)) return;
+    if (busy || !project.sourceContent.trim() || starting.current.has(project.id)) return;
     starting.current.add(project.id);
     setStartingIds((ids) => [...ids, project.id]);
     setErrors((values) => ({ ...values, [project.id]: "" }));

@@ -19,7 +19,7 @@ export interface State {
 }
 type Action =
   | { type: "patch"; id: string; patch: Partial<ProjectDraft>;
-      guard?: { videoJobId?: string; scriptId?: string; snapshotId?: string; requestId?: string; sourceSignature?: string } }
+      guard?: { videoJobId?: string; scriptId?: string; snapshotId?: string; sourceSignature?: string } }
   | { type: "add"; project: ProjectDraft }
   | { type: "recover"; projects: ProjectDraft[] }
   | { type: "open" | "delete"; id: string };
@@ -32,13 +32,6 @@ export function restoreProject(p: ProjectDraft): ProjectDraft {
     videoJobId: validId(p.videoJobId), scriptJobId: validId(p.scriptJobId),
     graphicsJobId: validId(p.graphicsJobId), graphicsPreviewId: validId(p.graphicsPreviewId),
     jobId: validId(p.jobId),
-    pendingScriptRevision: p.pendingScriptRevision &&
-      p.pendingScriptRevision.projectId === validated.id && validId(p.pendingScriptRevision.baseScriptId) &&
-      validId(p.pendingScriptRevision.requestId) && typeof p.pendingScriptRevision.instruction === "string" &&
-      typeof p.pendingScriptRevision.sourceSignature === "string" &&
-      ["all", "scene"].includes(p.pendingScriptRevision.scope) &&
-      p.pendingScriptRevision.operation === "edit"
-      ? { ...p.pendingScriptRevision, jobId: validId(p.pendingScriptRevision.jobId) } : undefined,
     snapshot: p.snapshot && validId(p.snapshot.id) && Array.isArray(p.snapshot.phases) ? {
       ...p.snapshot,
       phases: p.snapshot.phases.map((phase, i) => ({
@@ -111,7 +104,6 @@ export function reducer(state: State, action: Action): State {
           ((action.guard.videoJobId === undefined || p.videoJobId === action.guard.videoJobId) &&
            (action.guard.scriptId === undefined || p.scriptId === action.guard.scriptId) &&
            (action.guard.snapshotId === undefined || p.snapshot?.id === action.guard.snapshotId) &&
-           (action.guard.requestId === undefined || p.pendingScriptRevision?.requestId === action.guard.requestId) &&
            (action.guard.sourceSignature === undefined || scriptSourceSignature(p) === action.guard.sourceSignature)))
           ? { ...p, ...action.patch, updatedAt: new Date().toISOString() }
           : p,

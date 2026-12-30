@@ -57,7 +57,7 @@ export interface TokenUsage extends TokenCounts {
   shared?: TokenCounts;
 }
 export const pipelineStages = ["script", "graphics", "images", "character_plan", "character_images",
-  "character_review", "animation", "visual_review", "phase_edits", "narration", "agent_first"] as const;
+  "character_review", "animation", "visual_review", "script_edits", "phase_edits", "narration", "agent_first"] as const;
 export type PipelineUsage = Partial<Record<typeof pipelineStages[number], TokenUsage>>;
 
 function validTokenCounts(value: unknown): value is TokenCounts {
@@ -106,7 +106,6 @@ export interface ChatMessage {
 }
 export interface PreviewSnapshot {
   agentFirst?: boolean;
-  animationEditId?: string;
   baseSnapshotId?: string;
   scriptTitleChanged?: boolean;
   imagePreviews?: GraphicsJob["previews"];
@@ -125,6 +124,7 @@ export interface PreviewSnapshot {
   height: number;
   phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number};
     fallback?: "limited_motion" | "storyboard"; visualReview?: "needs_review" }[];
+  assets?: { path: string; url: string; kind?: string; label?: string; phaseId?: string }[];
   sourceSignature?: string;
   scriptId?: string;
   categoryId?: CategoryId;
@@ -224,15 +224,6 @@ export interface ProjectTask {
   progress: number | null;
   error: string | null;
 }
-export interface AnimationEditJob {
-  id: string;
-  baseSnapshotId: string;
-  status: "queued" | "running" | "succeeded" | "failed";
-  stage: string;
-  error: string | null;
-  message: string | null;
-  resultSnapshotId: string | null;
-}
 export interface ProjectState {
   projectId: string;
   activeTask: ProjectTask | null;
@@ -252,12 +243,14 @@ export interface ProjectState {
     operation: { id: string; phaseId: string; baseSnapshotId: string } | null;
     tokenUsage: PipelineUsage | null;
   } | null;
-  animationEdit?: AnimationEditJob | null;
+  operation?: { id: string; projectId: string; operationKind: "script" | "html"; status: string; stage?: string;
+    error?: string | null } | null;
+  latestSnapshot?: PreviewSnapshot | null;
+  exportStale?: boolean;
   error: string | null;
 }
 export interface ProjectDraft {
   scriptRevision?: { parentId: string; sourceSignature: string };
-  pendingScriptRevision?: ScriptRevisionRequest & { sourceSignature: string; jobId?: string };
   phaseEditSessionId?: string;
   phaseEditBusy?: boolean;
   lastSuccessfulExportId?: string;
@@ -281,15 +274,6 @@ export interface ProjectDraft {
   graphicsJobId?: string;
   graphicsPreviewId?: string;
   videoJobId?: string;
-}
-export interface ScriptRevisionRequest {
-  projectId: string;
-  baseScriptId: string;
-  requestId: string;
-  instruction: string;
-  scope: "all" | "scene";
-  sceneId?: string;
-  operation: "edit";
 }
 export const scriptSourceSignature = (p: Pick<ProjectDraft, "sourceContent" | "referenceImages">) => JSON.stringify({
   content: p.sourceContent,

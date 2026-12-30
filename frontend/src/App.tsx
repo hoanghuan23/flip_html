@@ -31,11 +31,7 @@ import PreviewPanel from "./PreviewPanel";
 import s from "./Studio.module.css";
 import { useVideoJobs } from "./useVideoJobs";
 import { useExportJobs } from "./useExportJobs";
-import { useSavedPhaseEdits } from "./usePhaseEdits";
-import { useScriptRevisions } from "./useScriptRevisions";
-import { useAnimationEdits } from "./useAnimationEdits";
-import AnimationEditControl from "./AnimationEditControl";
-import { isCompiledPreview, previewNeedsUpdate } from "./previewState";
+import { useProjectChat } from "./useProjectChat";
 
 export default function App() {
   useStyleCatalog();
@@ -59,13 +55,9 @@ export default function App() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [readingFiles, setReadingFiles] = useState<Record<string, boolean>>({});
   const video = useVideoJobs(notify);
-  const revisions = useScriptRevisions(notify);
-  const animationEdit = useAnimationEdits(project);
-  const editing = animationEdit.busy || !!project.phaseEditBusy;
-  const exporting = useExportJobs(video.busy || revisions.busy || editing, video.exporting.job);
-  const canEditAnimation = !!project.snapshot && isCompiledPreview(project.snapshot.renderer) &&
-    project.snapshot.complete !== false && !!project.snapshot.phases.length;
-  useSavedPhaseEdits(project);
+  const chat = useProjectChat(project, notify);
+  const editing = chat.busy;
+  const exporting = useExportJobs(video.busy || editing, video.exporting.job);
   const [selectedId, setSelectedId] = useState("");
   const [deleteId, setDeleteId] = useState<string>();
   const [renameId, setRenameId] = useState<string>();
@@ -212,7 +204,7 @@ export default function App() {
           project={project}
           patch={patch}
           notify={notify}
-          busy={video.busy || revisions.busy || editing}
+          busy={video.busy || editing}
           onReadingChange={(reading) => setReadingFiles((values) => ({ ...values, [project.id]: reading }))}
         >
           <StageUsage label="Tạo kịch bản" usage={video.tokenUsage?.script} />
@@ -223,11 +215,10 @@ export default function App() {
               selectedId={selectedId}
               onSelect={setSelectedId}
               locked={video.busy || editing || exporting.busy || !!readingFiles[project.id]}
-              revisionBusy={revisions.busy}
-              revisionError={revisions.error}
-              onRevise={revisions.send}
-              onRebuild={() => void video.create()}
-              onReloadLatest={() => void revisions.reloadLatest()}
+              onRevise={chat.available ? () => {
+                chat.setMode("script");
+                document.getElementById("chat-ai")?.scrollIntoView({ behavior: "smooth", block: "center" });
+              } : undefined}
             />
           )}
         </InputPanel>
@@ -247,8 +238,8 @@ export default function App() {
           busy={video.busy}
           stopping={video.stopping}
           canRetry={video.canRetry}
-          locked={revisions.busy || editing || (exporting.busy && !video.busy)}
-          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !revisions.busy && !editing && !exporting.busy}
+          locked={editing || (exporting.busy && !video.busy)}
+          canGenerate={!!project.sourceContent.trim() && !readingFiles[project.id] && !editing && !exporting.busy}
           hasScript={!!project.scriptId}
           status={video.status}
           statusError={video.error}
@@ -262,10 +253,9 @@ export default function App() {
         <PreviewPanel
           project={{ ...project, tokenUsage: video.tokenUsage }}
           exporting={exporting}
-          animationEditing={animationEdit.busy}
-          animationEditControl={canEditAnimation && <AnimationEditControl key={project.id} edit={animationEdit}
-            disabled={video.busy || revisions.busy || exporting.busy || !!project.phaseEditBusy ||
-              !!readingFiles[project.id] || previewNeedsUpdate(project)} />}
+          chat={chat}
+          chatDisabledReason={video.busy ? "Chờ quá trình tạo video hoàn tất." : exporting.busy ? "Chờ xuất video xong."
+            : readingFiles[project.id] ? "Chờ đọc xong tệp nội dung." : undefined}
           onExport={() => !editing && void exporting.create({
             ...defaultConfig,
             filename: project.title.replace(/[/\\\u0000\r\n]/g, "-").trim().slice(0, 116).replace(/^\.+$/, "") || defaultConfig.filename,

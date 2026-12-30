@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Play, Pause, Film, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Play, Pause, Film, CheckCircle2, AlertCircle, Sparkles, Images } from "lucide-react";
 import { SectionHeading, timeLabel } from "./components";
 import { type ProjectDraft } from "./types";
 import s from "./Studio.module.css";
@@ -10,17 +10,20 @@ import { isCompiledPreview, previewNeedsUpdate } from "./previewState";
 import { exportBlockReason } from "./useExportJobs";
 import SkillImprovementChat from "./SkillImprovementChat";
 import { getStyle } from "./styleCatalog";
+import ProjectChat from "./ProjectChat";
+import type { ProjectChatState } from "./useProjectChat";
+import pc from "./ProjectChat.module.css";
 
 export default function PreviewPanel({ project, previewBusy, status, exporting, onExport, queued = false,
-  animationEditControl, animationEditing = false }: {
+  chat, chatDisabledReason }: {
   project: ProjectDraft;
   previewBusy: boolean;
   status?: string;
   exporting: ExportState;
   onExport?: () => void;
   queued?: boolean;
-  animationEditControl?: ReactNode;
-  animationEditing?: boolean;
+  chat?: ProjectChatState;
+  chatDisabledReason?: string;
 }) {
   useStyleCatalog();
   const snapshot = project.snapshot;
@@ -47,12 +50,14 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const inNarration = time < audioDuration;
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview || !!snapshot?.agentFirst;
+  const editing = !!chat?.busy;
   const supportsImprovement = styles.some(style => style.id === (snapshot?.styleId ?? project.styleId)) &&
-    (!snapshot || motionPreview);
+    (!snapshot || motionPreview || !!snapshot.agentFirst);
+  const assets = (snapshot?.assets ?? []).filter(asset => /\.(png|jpe?g|webp|gif|svg)$/i.test(asset.url));
   const skillBlocked = !snapshot || snapshot.complete === false || !snapshot.phases.length
     ? "Cần có bản HTML animation hoàn chỉnh để cải tiến Skill."
     : previewBusy ? "Chờ quá trình tạo video hoàn tất."
-    : project.phaseEditBusy || animationEditing ? "Chờ chỉnh sửa animation hoàn tất." : undefined;
+    : editing ? "Chờ AI chỉnh sửa xong." : undefined;
 
   useEffect(() => {
     setPlaying(false); setTime(0); setPhaseIndex(0);
@@ -118,6 +123,12 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     audioRef.current?.pause();
     setPhaseIndex(index); setTime(0); setPlaying(false);
   }
+  function openPhase(id: string) {
+    const index = snapshot?.phases.findIndex(item => item.id === id) ?? -1;
+    if (index < 0) return;
+    choosePhase(index); setPreviewOpen(true);
+    document.getElementById("xem-truoc-html")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   function seek(value: number) {
     if (audioRef.current) audioRef.current.currentTime = Math.min(value, phase?.audio?.duration || value);
     setTime(value);
@@ -150,13 +161,13 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         <span>Cần xem lại hình ảnh ở cảnh {snapshot.phases.flatMap(
           (item, index) => item.visualReview === "needs_review" ? [index + 1] : []).join(", ")}.</span>
       </div>}
-      {animationEditControl && <div className={s.animationEditToolbar}>{animationEditControl}</div>}
       {!snapshot ? <div className={s.emptyPreview}>
         <div className={s.emptyIcon}><Play size={28} strokeWidth={1.3} /></div>
         <h3>Sân khấu đang chờ câu chuyện của bạn</h3>
         <p>Nhập nội dung, chọn phong cách rồi bấm “Tạo” ở mục 2.</p>
         <span className={s.outlineBadge}>HTML PREVIEW · 1920 × 1080</span>
-      </div> : <details className={s.animationDetails} onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
+      </div> : <details id="xem-truoc-html" className={s.animationDetails} open={previewOpen}
+        onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary>Xem HTML animation theo cảnh</summary>
         <div className={s.playerLayout}>
           <div className={s.phaseList} aria-label="Danh sách phase">
@@ -204,13 +215,26 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
           <>HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}</>
         </div>
       </details>}
+      {assets.length > 0 && <details className={s.animationDetails}>
+        <summary><Images size={15} /> Ảnh đồ họa AI đã tạo ({assets.length})</summary>
+        <div className={pc.assets}>
+          {assets.map(asset => <figure key={asset.url}>
+            <a href={asset.url} target="_blank" rel="noopener noreferrer"><img src={asset.url} alt={asset.label || asset.path} loading="lazy" /></a>
+            <figcaption>{asset.label || asset.path.split("/").pop()}{asset.phaseId &&
+              <button type="button" onClick={() => openPhase(asset.phaseId!)}>Phase {
+                (snapshot!.phases.findIndex(item => item.id === asset.phaseId) + 1) || asset.phaseId}</button>}</figcaption>
+          </figure>)}
+        </div>
+      </details>}
+      {chat && snapshot && <ProjectChat chat={chat} phases={snapshot.phases} currentPhaseId={phase?.id}
+        onOpenPhase={openPhase} disabledReason={chatDisabledReason} />}
       <ExportControls key={project.id} project={project} exporting={exporting} onExport={onExport}
         beforeExportAction={supportsImprovement && <button type="button" className={s.secondary} disabled={!!skillBlocked}
           title={skillBlocked} aria-haspopup="dialog" onClick={() => { setPlaying(false); setSkillChatOpen(true); }}>
-          <Sparkles size={16} />Cải tiến Skill
+          <Sparkles size={16} />Cải tiến phong cách
         </button>}
         disabledReason={previewBusy ? "Chờ quá trình tạo video hoàn tất trước khi xuất lại."
-          : animationEditing ? "Chờ chỉnh sửa animation hoàn tất trước khi xuất video." : exportBlockReason(project)} />
+          : editing ? "Chờ AI chỉnh sửa xong trước khi xuất video." : exportBlockReason(project)} />
       {skillChatOpen && supportsImprovement && snapshot && <SkillImprovementChat key={`${project.id}-${snapshot.rootSnapshotId ?? snapshot.id}`}
         projectId={project.id} snapshotId={snapshot.id}
         styleName={getStyle(snapshot.styleId ?? project.styleId).name} disabledReason={skillBlocked}
