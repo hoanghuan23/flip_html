@@ -1,6 +1,6 @@
 # Xeko và bảng
 Kiểm tra Xeko đứng trọn người ở bên trái, giữ chân, thân và đầu cố định. Chỉ tay và khẩu hình chuyển động.
-Mặt bảng rộng 75–80% khung hình. Viền bảng hòa hợp với bối cảnh. Chữ, hình và sơ đồ hiện đúng lời đọc, gọn trong lòng bảng.
+Mặt bảng trắng phải rõ ràng, trống và đủ không gian cho nội dung bài học. Viền bảng hòa hợp với bối cảnh. Chữ, hình và sơ đồ hiện đúng lời đọc, gọn trong lòng bảng.
 
 # Kiểm duyệt
 

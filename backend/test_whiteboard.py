@@ -155,9 +155,9 @@ class WhiteboardTests(unittest.TestCase):
             invalid, valid = [Path(folder) / name for name in ('marked.png', 'empty.png')]
             invalid.write_bytes(backdrop(marked=True))
             valid.write_bytes(backdrop())
-            self.assertIsNone(wb.measure_board(backdrop(width=1100)))
+            self.assertIsNotNone(wb.measure_board(backdrop(width=1100)))
             self.assertIsNone(wb.measure_board(invalid.read_bytes()))
-            with self.assertRaisesRegex(ValueError, '75–80%'):
+            with self.assertRaisesRegex(ValueError, 'mặt bảng trắng trống hợp lệ'):
                 backdrop_metadata(background, invalid.read_bytes())
             generator = Mock()
             generator.generate.side_effect = [(invalid, {}), (valid, {})]

@@ -169,7 +169,10 @@ class CharacterKitStudio:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', style_id) or not re.fullmatch(r'[a-f0-9]{32}', kit_id):
             raise FileNotFoundError
         for base in (self.work_root, self.root):
-            directory = kit_path(base, kit_id, self.root, self.work_root)
+            try:
+                directory = kit_path(base, kit_id, self.root, self.work_root)
+            except FileNotFoundError:
+                continue
             if (not resolved_path(directory).is_relative_to(resolved_path(base)) or directory.is_symlink()
                     or (directory / 'kit').is_symlink()):
                 raise FileNotFoundError

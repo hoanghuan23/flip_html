@@ -632,7 +632,7 @@ def generate_backdrop(generator, prompt, size, references):
                                         requested_size=size, reference_images=references)
         if measure_board(path.read_bytes()):
             return path, info
-    raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống chiếm 75–80% chiều ngang.')
+    raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống hợp lệ.')
 
 
 def backdrop_metadata(asset, data, *, uploaded_stage=False):
@@ -642,7 +642,7 @@ def backdrop_metadata(asset, data, *, uploaded_stage=False):
     if board:
         return {'board_bounds': board}
     if asset.get('board_in_background'):
-        raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống chiếm 75–80% chiều ngang.')
+        raise ValueError('Ảnh bối cảnh cần một mặt bảng trắng trống hợp lệ.')
     return {}
 
 

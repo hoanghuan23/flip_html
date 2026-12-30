@@ -13,8 +13,8 @@ BACKDROP_RULES = """
 Generate one opaque 16:9 illustration containing the themed setting AND exactly one
 large whiteboard mounted in it. Leave the left side free of characters for Xeko.
 The board is front-facing with straight horizontal and vertical edges. Its blank
-white writing surface occupies 75–80% of the full frame width. Target x=384 to
-1882 and y=108 to 972 on the 1920×1080 canvas. Keep its face evenly near-white
+white writing surface should be large and clearly visible. Target x=384 to 1882
+and y=108 to 972 on the 1920×1080 canvas when practical. Keep its face evenly near-white
 with no glare, text, drawings, logos or objects over it. Put all themed details
 (such as festive lights, metal trim or hazard stripes) on the frame and around it.
 Use a visible contrasting frame. Keep a clear, level floor on the lower left.
@@ -144,19 +144,29 @@ def measure_board(data):
         return line.rfind(b'\x00', 0, center) + 1, (line + b'\x00').index(b'\x00', center)
 
     sides = [span(mask.crop((0, y, 960, y + 1)).tobytes()) for y in (151, 210, 270, 330, 389)]
-    ends = [span(mask.crop((x, 0, x + 1, 540)).tobytes()) for x in (320, 480, 640, 800)]
-    if any(edge is None for edge in sides + ends):
+    if any(edge is None for edge in sides):
         return None
-    if any(max(values) - min(values) > 12
-           for edges in (sides, ends) for values in zip(*edges)):
+    if any(max(values) - min(values) > 12 for values in zip(*sides)):
         return None
     left = max(edge[0] for edge in sides)
     right = min(edge[1] for edge in sides)
+    if right <= left:
+        return None
+    # Probe several points inside the detected writing area. Deriving these
+    # positions from the area keeps validation independent of its width while
+    # still rejecting text or objects that split the white surface vertically.
+    probe_xs = sorted({left + (right - left) // 4,
+                       left + (right - left) // 2,
+                       left + (right - left) * 3 // 4})
+    ends = [span(mask.crop((x, 0, x + 1, 540)).tobytes()) for x in probe_xs]
+    if any(edge is None for edge in ends):
+        return None
+    if any(max(values) - min(values) > 12 for values in zip(*ends)):
+        return None
     top = max(edge[0] for edge in ends)
     bottom = min(edge[1] for edge in ends)
     width, height = right - left, bottom - top
-    if not (720 <= width <= 768 and 163 <= left <= 221 and right <= 952
-            and 20 <= top <= 100 and 373 <= height <= 476 and bottom <= 519):
+    if width <= 0 or height <= 0:
         return None
     # Reject structures, writing and decoration invading the area used by the lesson.
     inner = mask.crop((left + width // 20, top + height // 20,

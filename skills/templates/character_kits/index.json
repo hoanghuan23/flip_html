@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "styleId": "shared",
+  "characters": [
+    {
+      "id": "78de1d1a217c4faabc6a7586bec64d90",
+      "name": "xeko",
+      "description": "Nhân vật nam hoạt hình nhỏ tuổi, thân hình trẻ em với đầu lớn và thân người thấp. Khuôn mặt tròn, da màu đào, hai má hồng, tai tròn, mắt trắng rất lớn với con ngươi đen, mũi nhỏ và miệng cười. Tóc nâu đậm gần như đen, dựng nhọn sang hai bên. Nhân vật đứng thẳng, hướng mặt và cơ thể về phía trước. Có hai tay với bàn tay tròn ở hai bên thân, hai chân ngắn, tất trắng và giày thể thao trắng pha đỏ. Toàn bộ nhân vật có đường viền đen dày. Mặc áo hoodie màu đỏ có biểu tượng hình chữ nhật trắng với nút phát màu đỏ ở giữa. Quần short màu tím than, tất trắng và giày thể thao trắng có các mảng màu đỏ. Đeo một túi đeo chéo nhỏ màu tím than qua ngực, túi nằm ở vùng hông trái của nhân vật.",
+      "status": "review_passed",
+      "config": "78de1d1a217c4faabc6a7586bec64d90/kit/character_presets.json"
+    }
+  ]
+}
