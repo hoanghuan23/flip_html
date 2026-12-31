@@ -7,10 +7,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import threading
 import time
 from urllib.parse import quote, unquote, urlsplit
 
+from background_music import choose as choose_music
 from token_usage import FIELDS, measured_usage
 from .. import codex_cli as cli
 from .tools import TOOLS, publish_asset
@@ -19,6 +21,8 @@ from .tools import TOOLS, publish_asset
 AUDIO_TYPES = {'.wav', '.mp3', '.ogg'}
 TTS_FAILURE_RULE = ('Chỉ request_tts (VieNeu) được tạo thuyết minh. Không dùng nguồn giọng đọc khác '
                     '(plugin Sound, SAPI, edge-tts, gTTS, file tải về). Dừng job, không gọi finish_video và báo lỗi này.')
+# A phase may outlast its narration by one short breath, never by a silent stretch.
+VOICE_TAIL = 1.0
 ASSET_TYPES = AUDIO_TYPES | {'.js', '.mjs', '.css', '.woff', '.woff2', '.ttf', '.otf',
                              '.png', '.jpeg', '.jpg', '.webp', '.gif'}
 
@@ -51,14 +55,21 @@ def mojibake_text(value):
             return found
     return None
 
+# Whole string literals such as 'maps/base.png'; a literal joined with "+" is only part of a path.
+SCRIPT_IMAGE = re.compile(r'''(?<!\+)(?<!\+ )(["'`])([^"'`\s<>{}$\\:?#]+\.(?:png|jpe?g|webp|gif))(?:[?#][^"'`\s]*)?\1(?!\s*\+)''', re.I)
+
+
 class PhaseAssets(HTMLParser):
     def __init__(self):
         super().__init__()
         self.references = []
+        self.script_images = []
         self.in_style = False
+        self.in_script = False
 
     def handle_starttag(self, tag, attrs):
         self.in_style = tag == 'style'
+        self.in_script = tag == 'script' and 'json' not in (dict(attrs).get('type') or '')
         for name, value in attrs:
             if not value:
                 continue
@@ -70,8 +81,12 @@ class PhaseAssets(HTMLParser):
     def handle_endtag(self, tag):
         if tag == 'style':
             self.in_style = False
+        elif tag == 'script':
+            self.in_script = False
 
     def handle_data(self, data):
+        if self.in_script:
+            self.script_images.extend(match[2] for match in SCRIPT_IMAGE.finditer(data))
         if self.in_style:
             self.references.extend(asset_references(data, '.css'))
 
@@ -181,6 +196,7 @@ class AgentVideoSession(cli.VideoAgentSession):
         files = {p for p in html.parent.rglob('*') if p.is_file() and not p.is_symlink()
                  and p.suffix.lower() in ASSET_TYPES and p.resolve().is_relative_to(self.root)
                  and not p.is_relative_to(self.root / 'style_reference')}
+        files |= self._script_images(html, source)
         pending = [(html, source)]
         checked = set()
         while pending:
@@ -203,6 +219,24 @@ class AgentVideoSession(cli.VideoAgentSession):
                 if asset.suffix.lower() == '.css':
                     pending.append((asset, asset.read_text(encoding='utf-8')))
         return files
+
+    def _script_images(self, html, source):
+        """Images loaded by inline JavaScript; a missing one is a 404 in preview and fails the MP4 export."""
+        parser = PhaseAssets()
+        parser.feed(source)
+        found = set()
+        for reference in parser.script_images:
+            asset = html.parent / unquote(reference)
+            if (asset.is_file() and not asset.is_symlink()
+                    and asset.resolve().is_relative_to(self.root)):
+                found.add(asset.resolve())
+            elif '/' in reference:  # A bare file name may be joined with a folder at runtime.
+                same_name = [Path(os.path.relpath(p, html.parent)).as_posix()
+                             for p in sorted(self.root.rglob('*')) if p.is_file() and p.name == asset.name]
+                hint = f' Dùng {same_name[0]!r}.' if same_name else ''
+                raise ValueError(f'JavaScript của phase tải ảnh không tồn tại: {reference[:160]!r}. Đường dẫn phải '
+                                 f'tương đối từ file HTML trong workspace, không phải path của publish_asset.{hint}')
+        return found
 
     def start_turn(self, settings):
         from .prompts import SYSTEM_INSTRUCTIONS, DEVELOPER_INSTRUCTIONS
@@ -234,7 +268,9 @@ class AgentVideoSession(cli.VideoAgentSession):
         if self.error:
             raise cli.CodexError(self.error)
         if not self.finished.is_set() or not self.script_path:
-            raise cli.CodexError('Agent chưa gửi artifact hoàn chỉnh bằng finish_video.')
+            reason = (self.last_agent_message or '').strip()
+            raise cli.CodexError('Agent chưa gửi artifact hoàn chỉnh bằng finish_video.'
+                                 + (f' Agent báo: {reason[:600]}' if reason else ''))
         # The last telemetry event can arrive after finish_video.
         self.write_snapshot(complete=True)
         return self.script_path, self.snapshot()
@@ -255,8 +291,10 @@ class AgentVideoSession(cli.VideoAgentSession):
             return
         if not isinstance(params, dict) or params.get('threadId') != self.thread_id:
             return
-        if method in ('item/agentMessage', 'item/agent_message'):
-            item = params.get('item') or params.get('message') or {}
+        item = params.get('item') if method == 'item/completed' else None
+        if (method in ('item/agentMessage', 'item/agent_message')
+                or (isinstance(item, dict) and item.get('type') == 'agentMessage')):
+            item = item or params.get('item') or params.get('message') or {}
             text = item.get('text') if isinstance(item, dict) else None
             if text:
                 self.last_agent_message = str(text)
@@ -335,7 +373,8 @@ class AgentVideoSession(cli.VideoAgentSession):
             from ..narration import synthesize
             text = str(args.get('text', '')).strip()
             if not text:
-                raise ValueError('Thiếu lời thoại.')
+                raise ValueError('Thiếu lời thoại: text rỗng. Đây là lỗi tham số, không phải lỗi VieNeu; '
+                                 'đọc lại narration của phase rồi gọi request_tts lại, không dừng job.')
             try:
                 audio, metadata = synthesize(text, self.audio_cache(), voice=args.get('voice') or None)
             except ValueError as error:
@@ -350,6 +389,8 @@ class AgentVideoSession(cli.VideoAgentSession):
                     'mouth_fps': MOUTH_FPS, 'mouth_states': audio_mouth_states(target)}
         if name == 'publish_asset':
             return publish_asset(self, args)
+        if name == 'render_frames':
+            return self.render_frames(args)
         from .map_tools import TOOL_NAMES as MAP_TOOLS
         if name in MAP_TOOLS:
             from .map_tools import MapTools
@@ -440,6 +481,38 @@ class AgentVideoSession(cli.VideoAgentSession):
         shutil.copy2(source, target)
         return target.relative_to(self.output_root).as_posix()
 
+    def render_frames(self, args):
+        html = self.safe_path(str(args.get('html_path', '')))
+        if not html.is_file() or html.suffix.lower() not in ('.html', '.htm'):
+            raise ValueError('html_path phải là file HTML trong workspace.')
+        times = args.get('times')
+        if (not isinstance(times, list) or not 1 <= len(times) <= 8
+                or not all(isinstance(t, (int, float)) and math.isfinite(t) and 0 <= t <= 120 for t in times)):
+            raise ValueError('times cần 1–8 mốc giây trong khoảng 0–120.')
+        from .map_tools import chrome_path
+        node = shutil.which('node')
+        if not node:
+            raise ValueError('Thiếu Node.js để chụp khung hình.')
+        script = Path(__file__).resolve().parents[2] / 'scripts' / 'render_frames.mjs'
+        request = self.root / '.render_frames.json'
+        request.write_text(json.dumps({'root': str(self.root), 'html': html.relative_to(self.root).as_posix(),
+                                       'times': times, 'output_dir': 'review', 'chrome': chrome_path()}),
+                           encoding='utf-8')
+        try:
+            result = subprocess.run([node, str(script), str(request)], capture_output=True, text=True,
+                                    encoding='utf-8', errors='replace', timeout=180)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError('Chụp khung hình quá 3 phút: trang có thể bị treo trong renderAt.') from error
+        finally:
+            request.unlink(missing_ok=True)
+        lines = result.stdout.strip().splitlines()
+        if result.returncode or not lines:
+            raise ValueError('Không chụp được khung hình: ' + (result.stderr or result.stdout)[-800:])
+        report = json.loads(lines[-1])
+        report['note'] = ('Mở từng PNG để xem. Sửa mọi mục trong problems trước khi publish_phase.'
+                          if report['problems'] else 'Mở từng PNG để xem trước khi publish_phase.')
+        return report
+
     def publish_phase(self, args):
         html = self.safe_path(args['html_path'])
         if not html.is_file() or html.suffix.lower() != '.html':
@@ -447,7 +520,7 @@ class AgentVideoSession(cli.VideoAgentSession):
         source_html = html.read_text(encoding='utf-8')
         if not re.search(r"window\.renderAt\s*=(?!=)", source_html):
             raise ValueError('HTML phase phải expose window.renderAt(time) để preview và export.')
-        from render_hyperframes import MetadataParser
+        from render_hyperframes import MetadataParser, inline_fonts
         size = MetadataParser(source_html).size
         if size and size != (1920, 1080):
             raise ValueError(f'Canvas phase {size[0]}×{size[1]} phải là 1920×1080.')
@@ -476,6 +549,13 @@ class AgentVideoSession(cli.VideoAgentSession):
             actual = probe_audio(audio)
             if actual > duration + .01:
                 raise ValueError(f'Audio dài {actual:.3f}s vượt thời lượng phase {duration}s.')
+        else:
+            actual = self.phases[phase_id]['audio']['duration']
+        if duration > actual + VOICE_TAIL + .01:
+            raise ValueError(f'Phase dài {duration:g}s nhưng thuyết minh chỉ {actual:.2f}s: người xem sẽ chờ '
+                             f'{duration - actual:.1f}s im lặng. Đặt duration trong khoảng {actual:.2f}–'
+                             f'{actual + VOICE_TAIL:.2f}s, canh lại mốc animation theo lời đọc và renderAt '
+                             'theo duration mới, rồi publish lại.')
         # File numbers stay stable even when the screenplay is reordered.
         index = self.file_numbers.setdefault(phase_id, len(self.file_numbers) + 1)
         if phase_id not in self.phase_order:
@@ -493,6 +573,9 @@ class AgentVideoSession(cli.VideoAgentSession):
             destination = bundle / source.relative_to(root)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
+            if destination.suffix.lower() == '.css':
+                destination.write_text(inline_fonts(destination.read_text(encoding='utf-8'), destination.parent,
+                                                    bundle, html=False), encoding='utf-8')
         base = quote((bundle / html.parent.relative_to(root)).relative_to(self.output_root).as_posix()) + '/'
         if re.search(r'<base\s', source_html, flags=re.IGNORECASE):
             published_html = re.sub(r'<base\s+[^>]*>', f'<base href="{base}">', source_html,
@@ -502,6 +585,8 @@ class AgentVideoSession(cli.VideoAgentSession):
                                     count=1, flags=re.IGNORECASE)
         else:
             published_html = f'<base href="{base}">' + source_html
+        # Preview/export iframes are sandboxed: fonts loaded by URL fail CORS there.
+        published_html = inline_fonts(published_html, self.output_root, self.output_root)
         target.write_text(published_html, encoding='utf-8')
         if args.get('audio_path'):
             audio_dir = self.output_root / 'assets' / 'audio'
@@ -542,6 +627,7 @@ class AgentVideoSession(cli.VideoAgentSession):
                     'phases': [self.phases[key] for key in self.phase_order if key in self.phases],
                     'styleRevision': self.job_config.get('styleRevision', 1),
                     'assetMode': self.job_config.get('assetMode', 'mixed'),
+                    'music': choose_music(self.job_config.get('projectId') or self.snapshot_id),
                     **({'assets': previous['assets']} if isinstance(previous.get('assets'), list) else {}),
                     **({'tokenUsage': usage} if usage else {})}
         self.output_root.mkdir(parents=True, exist_ok=True)

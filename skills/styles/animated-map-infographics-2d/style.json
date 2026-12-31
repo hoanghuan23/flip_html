@@ -23,9 +23,9 @@
   ],
   "composition": {
     "format": "khung ngang 16:9, 1920×1080, 30 FPS; bản đồ phủ toàn khung",
-    "hierarchy": "trên trái: dòng địa danh nhỏ chữ hoa kèm vạch ngắn màu tuyến; ngay dưới: tiêu đề hai dòng, dòng 1 trắng, dòng 2 cùng màu tuyến của cảnh; dưới giữa: câu chú thích 1–2 dòng chữ trắng đậm; cuối khung: dòng nguồn nhỏ và thanh tiến độ mảnh màu tuyến",
+    "hierarchy": "trên trái: dòng địa danh nhỏ chữ hoa kèm vạch ngắn màu tuyến; ngay dưới: tiêu đề hai dòng, dòng 1 trắng, dòng 2 cùng màu tuyến của cảnh; dưới giữa: câu chú thích 1–2 dòng chữ trắng đậm; cuối khung: thanh tiến độ mảnh màu tuyến, không ghi nguồn bản đồ",
     "framing": "mỗi cảnh một vùng nhìn chứa trọn tuyến đang nói và đủ mốc để định hướng; lớp tối mờ ở mép trên và mép dưới để chữ dễ đọc",
-    "layer_order": ["bản đồ nền", "lớp tối mờ mép trên và dưới", "tuyến phụ mờ", "tuyến chính", "mũi tên và nút", "nhãn đường", "chú thích khoảng cách", "tiêu đề và chú thích", "nguồn và thanh tiến độ"],
+    "layer_order": ["bản đồ nền", "lớp tối mờ mép trên và dưới", "tuyến phụ mờ", "tuyến chính", "mũi tên và nút", "nhãn đường", "chú thích khoảng cách", "tiêu đề và chú thích", "thanh tiến độ"],
     "safe_area": "chữ và nút quan trọng nằm trong lề 96 px"
   },
   "animation": {
@@ -50,7 +50,7 @@
       "mũi tên chỉ hướng và nút tròn trắng",
       "nhãn tên đường đặt dọc theo đường",
       "tiêu đề hai dòng, dòng 2 cùng màu tuyến",
-      "câu chú thích ngắn phía dưới, dòng nguồn và thanh tiến độ"
+      "câu chú thích ngắn phía dưới và thanh tiến độ"
     ],
     "negative": [
       "panel đặc che một phần bản đồ",

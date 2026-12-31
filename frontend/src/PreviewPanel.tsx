@@ -36,6 +36,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   const [skillChatOpen, setSkillChatOpen] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicRef = useRef<HTMLAudioElement>(null);
   const [audioReady, setAudioReady] = useState(false);
   const stale = previewNeedsUpdate(project);
   const phase = snapshot?.phases[phaseIndex] || snapshot?.phases[0];
@@ -47,6 +48,9 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     ? phase.url.replace(/\/phase_([1-9]\d*)\.html$/, "/preview_phase_$1.html")
     : phase?.url;
   const audioDuration = phase?.audio?.duration ?? 0;
+  const music = snapshot?.music;
+  // The music runs through the whole video: a phase starts where the previous ones end.
+  const phaseOffset = (snapshot?.phases ?? []).slice(0, phaseIndex).reduce((sum, item) => sum + item.duration, 0);
   const inNarration = time < audioDuration;
   const codeOnly = snapshot?.assetMode === "code";
   const aiPreview = motionPreview || !!snapshot?.agentFirst;
@@ -98,6 +102,21 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
     else audio.pause();
     return () => audio.pause();
   }, [playing, inNarration, phase?.url]);
+  function syncMusic(at: number) {
+    const track = musicRef.current;
+    if (!track || !music) return;
+    track.volume = music.volume;
+    if (track.duration > 0) track.currentTime = (phaseOffset + at) % track.duration;
+  }
+  useEffect(() => {
+    const track = musicRef.current;
+    if (!track) return;
+    if (playing) {
+      syncMusic(time);
+      void track.play().catch(() => {});  // Music is optional: the voice still plays.
+    } else track.pause();
+    return () => track.pause();
+  }, [playing, phase?.url, music?.url]);
   useEffect(() => {
     if (!phase || !playing) return;
     let frame = 0, last = performance.now();
@@ -131,6 +150,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
   }
   function seek(value: number) {
     if (audioRef.current) audioRef.current.currentTime = Math.min(value, phase?.audio?.duration || value);
+    syncMusic(value);
     setTime(value);
   }
 
@@ -197,6 +217,7 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
               onCanPlay={() => setAudioReady(true)} onError={() => {
                 setPlaying(false); setAudioReady(false); setFrameError("Không tải được audio thuyết minh. Hãy tạo lại đồ họa.");
               }} />}
+            {music && <audio ref={musicRef} src={music.url} loop preload="auto" />}
             {<div className={s.transport}>
               <button className={s.playButton} aria-label={playing ? "Tạm dừng preview" : "Phát preview"}
                 disabled={!frameLoaded || (!!phase?.audio && !audioReady)} onClick={() => {
@@ -212,7 +233,8 @@ export default function PreviewPanel({ project, previewBusy, status, exporting, 
         </div>
         <div className={s.previewDisclaimer}><Film size={14} />
           {aiPreview ? "Hình ảnh và animation được AI tạo từ kịch bản và phong cách đã chọn. " : "Preview từ phiên bản trước. "}
-          <>HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh." : ", không có âm thanh."}</>
+          <>HTML animation giữ thời lượng từng phase{snapshot.phases.some(p => p.audio) ? " và giọng thuyết minh" : ""}{
+            music ? `, nhạc nền “${music.name}”.` : snapshot.phases.some(p => p.audio) ? "." : ", không có âm thanh."}</>
         </div>
       </details>}
       {assets.length > 0 && <details className={s.animationDetails}>

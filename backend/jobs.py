@@ -108,11 +108,20 @@ class JobManager:
                 job = self.update(job_id, status='running', stage='preparing', startedAt=now())
             directory = self.jobs / job_id
             output = directory / 'video.mp4'
-            snapshot = (preview_record(self.storage, job['snapshotId'])[0] if isinstance(self.state, PgState)
-                        else resolve_output(self.storage / 'previews', job['snapshotId']))
+            if isinstance(self.state, PgState):
+                snapshot, record = preview_record(self.storage, job['snapshotId'])
+            else:
+                snapshot = resolve_output(self.storage / 'previews', job['snapshotId'])
+                try:
+                    record = json.loads((snapshot / 'snapshot.json').read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    record = {'id': job['snapshotId'], 'projectId': job.get('projectId')}
             command = [sys.executable, '-u', str(ROOT / 'render_hyperframes.py'),
                        '--input', str(snapshot),
                        '--output', str(output)]
+            from background_music import MUSIC_DIR, for_snapshot
+            if music := for_snapshot(record):
+                command += ['--music', str(MUSIC_DIR / music['file']), '--music-volume', str(music['volume'])]
             tool_env = worker_env(self.state)
             local_tools = configure_video_tools(tool_env, self.storage)
             hyperframes_command = os.environ.get('HYPERFRAMES_COMMAND')

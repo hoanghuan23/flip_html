@@ -3,9 +3,10 @@
 The Agent's sandbox has no network, so these run in the backend against public
 OpenStreetMap services, cache every answer on disk and write results into the
 Agent workspace. Requests carry a generic application name only. The satellite
-basemap uses Esri World Imagery and must be credited as the result's attribution says.
+basemap uses Esri World Imagery.
 """
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -29,6 +30,9 @@ ATTRIBUTION = '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap'
 MAX_PLACES = 12
 MAX_ROADS = 12
 MAX_BBOX_DEGREES = 1.0
+MAX_WAYPOINTS = 10
+MAX_ROUTE_DEGREES = 0.12  # every highway in the box is downloaded: keep the request small
+SNAP_METERS = 300
 REPO = Path(__file__).resolve().parents[2]
 _nominatim_lock = threading.Lock()
 _last_nominatim = [0.0]
@@ -50,6 +54,17 @@ TOOL_SPECS = [
          'bbox': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4},
          'basemap': {'type': 'string'}},
          'required': ['names', 'bbox'], 'additionalProperties': False}},
+    {'type': 'function', 'name': 'route_path',
+     'description': 'Shortest real route along OpenStreetMap roads and paths through waypoints [[lon,lat],...] in '
+                    'order (from geocode_places). mode foot (default: footpaths, bridges, pedestrian streets) or '
+                    'drive (car roads, one-way respected). Writes GeoJSON in maps/ and returns length_km, the '
+                    'streets passed with a mid point for labels and, with basemap, pixels and pixel bounds. Use it '
+                    'for every drawn route instead of joining landmarks with straight lines.',
+     'inputSchema': {'type': 'object', 'properties': {
+         'waypoints': {'type': 'array', 'minItems': 2, 'maxItems': MAX_WAYPOINTS,
+                       'items': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2}},
+         'mode': {'enum': ['foot', 'drive']}, 'basemap': {'type': 'string'}},
+         'required': ['waypoints'], 'additionalProperties': False}},
     {'type': 'function', 'name': 'bake_basemap',
      'description': 'Render a label-free vector basemap PNG (3840x2160, twice the 1920x1080 frame, for camera '
                     'pan/zoom) of bbox [west,south,east,north] into maps/. theme dark (default), light, or satellite '
@@ -193,6 +208,71 @@ def length_km(line):
     return total
 
 
+NO_FOOT = {'motorway', 'motorway_link', 'construction', 'proposed', 'abandoned', 'raceway', 'bus_guideway',
+           'platform', 'elevator', 'escape', 'razed'}
+DRIVE = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street',
+         'service', 'road', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link'}
+
+
+def meters(a, b):
+    """Equirectangular distance in metres between two [lon, lat] points: exact enough within a city."""
+    x = math.radians(b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    return 6371000 * math.hypot(x, math.radians(b[1] - a[1]))
+
+
+def route_graph(elements, mode):
+    """Adjacency {node: [(next, metres, way index)]} and node coordinates from Overpass ways."""
+    graph, points, ways = {}, {}, []
+    for element in elements:
+        tags = element.get('tags', {})
+        highway, nodes, geometry = tags.get('highway', ''), element.get('nodes') or [], element.get('geometry') or []
+        if len(nodes) < 2 or len(nodes) != len(geometry) or tags.get('access') in ('no', 'private'):
+            continue
+        if mode == 'foot':
+            if highway in NO_FOOT or tags.get('foot') in ('no', 'private'):
+                continue
+            forward = backward = True
+        else:
+            if highway not in DRIVE or tags.get('motor_vehicle') in ('no', 'private') or tags.get('motorcar') == 'no':
+                continue
+            oneway = tags.get('oneway', 'yes' if tags.get('junction') in ('roundabout', 'circular') else 'no')
+            forward, backward = oneway != '-1', oneway not in ('yes', '1', 'true', '-1')
+        ways.append(tags.get('name') or '')
+        index = len(ways) - 1
+        coords = [[p['lon'], p['lat']] for p in geometry]
+        for node, coord in zip(nodes, coords):
+            points[node] = coord
+        for a, b, ca, cb in zip(nodes, nodes[1:], coords, coords[1:]):
+            length = meters(ca, cb)
+            if forward:
+                graph.setdefault(a, []).append((b, length, index))
+            if backward:
+                graph.setdefault(b, []).append((a, length, index))
+    return graph, points, ways
+
+
+def shortest_path(graph, start, goal):
+    """Dijkstra; returns [(node, way index used to reach it)] from start to goal, or None."""
+    best, previous, queue = {start: 0.0}, {}, [(0.0, start)]
+    while queue:
+        cost, node = heapq.heappop(queue)
+        if node == goal:
+            path = [(goal, previous.get(goal, (None, None))[1])]
+            while node != start:
+                node = previous[node][0]
+                path.append((node, previous.get(node, (None, None))[1]))
+            return path[::-1]
+        if cost > best[node]:
+            continue
+        for following, length, way in graph.get(node, ()):
+            total = cost + length
+            if total < best.get(following, math.inf):
+                best[following] = total
+                previous[following] = (node, way)
+                heapq.heappush(queue, (total, following))
+    return None
+
+
 def chrome_path():
     configured = os.environ.get('CHROME_PATH') or os.environ.get('PUPPETEER_EXECUTABLE_PATH')
     if configured:
@@ -220,6 +300,8 @@ class MapTools:
             return self.roads(args)
         if name == 'bake_basemap':
             return self.bake(args)
+        if name == 'route_path':
+            return self.route(args)
         raise ValueError('Công cụ bản đồ không hợp lệ: ' + str(name))
 
     def workspace_file(self, value):
@@ -261,6 +343,12 @@ class MapTools:
                 places.append({'name': name, 'found': False})
                 continue
             row = rows[0]
+            if ((row.get('category') == 'boundary' or row.get('type') == 'administrative')
+                    and road_key(row.get('name', '')) != road_key(name)):
+                # "Nhà thờ Lớn Hà Nội" falls back to the city itself: never hand that point out as the place.
+                places.append({'name': name, 'found': False, 'matched_only': row.get('display_name', '')[:200],
+                               'hint': 'Chỉ khớp tới vùng hành chính. Bỏ tên thành phố/quận khỏi name, đặt vào near.'})
+                continue
             south, north, west, east = (float(v) for v in row['boundingbox'])
             place = {'name': name, 'found': True, 'lon': float(row['lon']), 'lat': float(row['lat']),
                      'bbox': [west, south, east, north], 'osm_name': row.get('display_name', '')[:300],
@@ -317,6 +405,87 @@ class MapTools:
                 'note': ('Features are ordered longest first per road. A divided road has one line per carriageway: '
                          'draw one of them with a thick stroke, trimmed to the stretch the script describes. '
                          'status construction marks roads not yet open.')}
+
+    def route(self, args):
+        waypoints = args.get('waypoints')
+        if (not isinstance(waypoints, list) or not 2 <= len(waypoints) <= MAX_WAYPOINTS
+                or not all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float))
+                           and math.isfinite(v) for v in p) for p in waypoints)):
+            raise ValueError(f'waypoints cần 2–{MAX_WAYPOINTS} điểm [lon, lat] lấy từ geocode_places.')
+        mode = args.get('mode') or 'foot'
+        if mode not in ('foot', 'drive'):
+            raise ValueError('mode phải là foot hoặc drive.')
+        meta = self.basemap(args.get('basemap'))
+        lons, lats = [p[0] for p in waypoints], [p[1] for p in waypoints]
+        # Room for detours around water or blocks: 30% of the span, at least about 500 m.
+        pad_lon, pad_lat = max(.3 * (max(lons) - min(lons)), .005), max(.3 * (max(lats) - min(lats)), .005)
+        west, south, east, north = valid_bbox([round(min(lons) - pad_lon, 4), round(min(lats) - pad_lat, 4),
+                                               round(max(lons) + pad_lon, 4), round(max(lats) + pad_lat, 4)])
+        if east - west > MAX_ROUTE_DEGREES or north - south > MAX_ROUTE_DEGREES:
+            raise ValueError('Các điểm cách nhau quá xa để tìm đường; chia thành nhiều chặng ngắn hơn.')
+        query = f'[out:json][timeout:90];way["highway"]({south},{west},{north},{east});out geom;'
+        data = cached(self.cache / 'route_ways', query, lambda: overpass(query))
+        graph, points, ways = route_graph(data.get('elements', []), mode)
+        if not graph:
+            raise ValueError('Không có đường nào trong vùng các điểm.')
+        snapped = []
+        for point in waypoints:
+            node = min(graph, key=lambda n: meters(points[n], point))
+            distance = meters(points[node], point)
+            if distance > SNAP_METERS:
+                raise ValueError(f'Điểm {point} cách đường gần nhất {distance:.0f} m; kiểm tra lại toạ độ.')
+            snapped.append((node, round(distance)))
+        steps = []  # (node, way index)
+        for (start, _), (goal, _) in zip(snapped, snapped[1:]):
+            leg = shortest_path(graph, start, goal)
+            if leg is None:
+                raise ValueError(f'Không tìm được đường {mode} giữa {points[start]} và {points[goal]}.')
+            steps.extend(leg if not steps else leg[1:])
+        line = [points[node] for node, _ in steps]
+        project = projector(meta) if meta else None
+        streets = []  # consecutive stretches of one named way
+        for (a, _), (b, way) in zip(steps, steps[1:]):
+            name = ways[way] if way is not None else ''
+            if streets and streets[-1]['name'] == name:
+                streets[-1]['coords'].append(points[b])
+            else:
+                streets.append({'name': name, 'coords': [points[a], points[b]]})
+        summary = []
+        for street in streets:
+            coords = street.pop('coords')
+            length = sum(meters(p, q) for p, q in zip(coords, coords[1:]))
+            if not street['name'] or length < 40:
+                continue
+            walked, middle = 0.0, coords[0]
+            for p, q in zip(coords, coords[1:]):
+                walked += meters(p, q)
+                if walked >= length / 2:
+                    middle = q
+                    break
+            row = {'name': street['name'], 'length_m': round(length), 'mid': [round(v, 7) for v in middle]}
+            if project:
+                row['mid_pixel'] = list(project(*middle))
+            summary.append(row)
+        properties = {'mode': mode, 'length_km': round(length_km(line), 3)}
+        result = {'mode': mode, 'length_km': properties['length_km'], 'streets': summary,
+                  'snapped_m': [d for _, d in snapped], 'attribution': '© OpenStreetMap contributors'}
+        if project:
+            pixels = [list(project(*p)) for p in line]
+            properties['pixels'] = pixels
+            xs, ys = [p[0] for p in pixels], [p[1] for p in pixels]
+            result['pixel_bounds'] = [min(xs), min(ys), max(xs), max(ys)]
+            result['waypoint_pixels'] = [list(project(*points[node])) for node, _ in snapped]
+        digest = hashlib.sha256(json.dumps([waypoints, mode, meta and meta['projection']]).encode()).hexdigest()[:10]
+        target = self.workspace / 'maps' / f'route-{digest}.geojson'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({'type': 'FeatureCollection', 'features': [{
+            'type': 'Feature', 'properties': properties,
+            'geometry': {'type': 'LineString', 'coordinates': line}}]}, ensure_ascii=False), encoding='utf-8')
+        result['path'] = target.relative_to(self.workspace).as_posix()
+        result['note'] = ('Draw the route from properties.pixels of the GeoJSON. Place nodes at waypoint_pixels '
+                          'and street labels at mid_pixel. Fit the camera to pixel_bounds so the whole route stays '
+                          'clear of the title and caption areas.')
+        return result
 
     def bake(self, args):
         bbox = valid_bbox(args.get('bbox'))

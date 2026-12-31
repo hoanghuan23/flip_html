@@ -12,6 +12,7 @@ Chrome và FFmpeg. Không gọi AI, không sinh lại asset, không thêm âm th
 from __future__ import annotations
 
 import argparse
+import base64
 from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
@@ -367,7 +368,25 @@ body > {keep},body :has({stage}) > {keep}{{display:none!important}}
     return style + source
 
 
-def prepare_project(scenes: list[Scene], project: Path, fps: int) -> dict:
+def prepare_music(source: Path, target: Path, duration: float, volume: float):
+    """Loop the track over the whole video at background level, fading in and out."""
+    if not source.is_file():
+        raise PreviewError(f"Thiếu file nhạc nền {source.name}.")
+    if not 0 < volume <= 1:
+        raise PreviewError("Âm lượng nhạc nền phải trong khoảng (0, 1].")
+    fade_out = min(2.5, duration / 3)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Cut by sample count: "-t" on a looped Opus input ends ~70 ms short and HyperFrames
+    # would then shorten the slot. apad covers the tail if the loop stops early.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", str(source),
+                    "-af", f"aresample=48000,apad,atrim=end_sample={round(duration * 48000)},volume={volume},"
+                           f"afade=t=in:d={min(1.5, duration / 3):.3f},"
+                           f"afade=t=out:st={duration - fade_out:.3f}:d={fade_out:.3f}",
+                    "-ac", "2", str(target)], check=True, capture_output=True)
+
+
+def prepare_project(scenes: list[Scene], project: Path, fps: int, music: Path | None = None,
+                    music_volume: float = 0.2) -> dict:
     project = project.resolve()
     for scene in scenes:
         if project.is_relative_to(scene.preview_root) or scene.preview_root.is_relative_to(project):
@@ -404,7 +423,7 @@ def prepare_project(scenes: list[Scene], project: Path, fps: int) -> dict:
                 for item in scene.path.parent.glob(pattern):
                     shutil.copy2(item, target.parent / item.name)
         source = scene.path.read_text(encoding="utf-8")
-        source = export_source(source)
+        source = inline_fonts(export_source(source), scene.path.parent, scene.preview_root)
         target.write_text(source, encoding="utf-8")
         src = quote(target.relative_to(project).as_posix(), safe="/")
         (project / "compositions" / f"{scene_id}.html").write_text(
@@ -426,6 +445,12 @@ def prepare_project(scenes: list[Scene], project: Path, fps: int) -> dict:
         rows.append({"id": scene_id, "source": str(scene.path), "title": scene.title,
                      "start": start, "duration": scene.duration, "kind": scene.kind})
         start = math.fsum([start, scene.duration])
+    if music:
+        # Ghép sẵn nhạc đủ thời lượng: HyperFrames chỉ cần phát một track nền.
+        prepare_music(music, project / "assets" / "music.wav", start, music_volume)
+        hosts.append(f'    <audio id="background-music" class="clip" src="assets/music.wav" data-start="0" '
+                     f'data-duration="{number(start)}" data-track-index="3" data-track-kind="audio" '
+                     'preload="auto"></audio>')
     width, height = scenes[0].size
     gsap = Path(__file__).resolve().parent / 'frontend/node_modules/gsap/dist/gsap.min.js'
     if gsap.is_file():
@@ -453,14 +478,67 @@ def prepare_project(scenes: list[Scene], project: Path, fps: int) -> dict:
     (project / "index.html").write_text(html, encoding="utf-8")
     manifest = {"generator": MARKER, "hyperframes_version": HYPERFRAMES_VERSION,
                 "duration": start, "fps": fps, "width": width, "height": height,
-                "audio": "voiceover" if has_audio else "silent", "scenes": rows}
+                "audio": "voiceover" if has_audio else "silent",
+                "music": music.name if music else None, "scenes": rows}
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
+
+
+FONT_TYPES = {".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf"}
+FONT_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+?)\1\s*\)""", re.IGNORECASE)
+BASE_HREF = re.compile(r"""<base\s[^>]*href\s*=\s*(['"])([^'"]*)\1""", re.IGNORECASE)
+
+
+def inline_fonts(source: str, directory: Path, root: Path, html: bool = True) -> str:
+    """Nhúng font cục bộ thành data URL.
+
+    Preview và export chạy phase trong iframe sandbox (origin "null"); trình duyệt
+    tải @font-face theo chế độ CORS nên font qua URL bị chặn và
+    document.fonts.load() báo "A network error occurred.", làm cảnh không bao giờ sẵn sàng.
+    """
+    if html and (base := BASE_HREF.search(source)):
+        href = urlsplit(base[2])
+        if not href.scheme and not href.netloc and not href.path.startswith("/"):
+            directory = directory / unquote(href.path)
+    root = root.resolve()
+
+    def replace(match):
+        url = urlsplit(match[2])
+        mime = FONT_TYPES.get(Path(url.path).suffix.lower())
+        if not mime or url.scheme or url.netloc or url.path.startswith("/"):
+            return match[0]
+        font = (directory / unquote(url.path)).resolve()
+        if not font.is_relative_to(root) or not font.is_file():
+            return match[0]
+        return f"url('data:{mime};base64,{base64.b64encode(font.read_bytes()).decode()}')"
+
+    return FONT_URL.sub(replace, source)
 
 
 def run(command: list[str], cwd: Path):
     print("+ " + shlex.join(command), flush=True)
     subprocess.run(command, cwd=cwd, check=True)
+
+
+def check_errors(project: Path) -> str:
+    """Tóm tắt lỗi trong báo cáo check mới nhất để giao diện nêu đúng nguyên nhân."""
+    reports = sorted((project / ".hyperframes/artifacts/checks").glob("*.json"), key=lambda p: p.stat().st_mtime)
+    try:
+        report = load_json(reports[-1])
+    except (IndexError, OSError, ValueError):
+        return ""
+    messages = []
+    for section in report.values():
+        for finding in (section.get("findings") or []) if isinstance(section, dict) else []:
+            if finding.get("severity") != "error":
+                continue
+            message = str(finding.get("message") or finding.get("code"))
+            if finding.get("code") == "http_error" and finding.get("url"):
+                # Chỉ nêu tên file: đường dẫn nội bộ không có ích cho người dùng.
+                message = "không tải được " + unquote(urlsplit(finding["url"]).path).rsplit("/", 1)[-1]
+            if message not in messages:
+                messages.append(message)
+    return "; ".join(messages[:3])[:500]
 
 
 def verify_video(output: Path, duration: float, fps: int, width: int | None = None,
@@ -512,6 +590,8 @@ def main(argv=None) -> int:
     parser.add_argument("--project-dir", type=Path, help="Mặc định: <output_stem>_hyperframes cạnh MP4.")
     parser.add_argument("--prepare-only", action="store_true", help="Chỉ tạo project, không cần Node/Chrome/FFmpeg.")
     parser.add_argument("--overwrite", action="store_true", help="Cho phép ghi đè MP4 đã có.")
+    parser.add_argument("--music", type=Path, help="Nhạc nền lặp suốt video, đặt dưới giọng thuyết minh.")
+    parser.add_argument("--music-volume", type=float, default=0.2, help="Hệ số âm lượng nhạc nền (0–1].")
     parser.add_argument("--hyperframes-command", default=f"npx --yes hyperframes@{HYPERFRAMES_VERSION}",
                         help="Lệnh CLI thay thế, ví dụ 'hyperframes' nếu đã cài local.")
     args = parser.parse_args(argv)
@@ -529,7 +609,7 @@ def main(argv=None) -> int:
             for tool in ("node", "ffmpeg", "ffprobe"):
                 if not shutil.which(tool):
                     raise PreviewError(f"Thiếu {tool}. Cài Node.js >=22, Chrome và FFmpeg trước khi render.")
-        manifest = prepare_project(scenes, project, EXPORT_FPS)
+        manifest = prepare_project(scenes, project, EXPORT_FPS, args.music, args.music_volume)
         print(f"Project: {project}\n{len(scenes)} phase · {manifest['duration']:g}s · {EXPORT_FPS} fps", flush=True)
         if args.prepare_only:
             print("Đã tạo project. Bỏ --prepare-only để kiểm tra và xuất MP4.")
@@ -539,7 +619,12 @@ def main(argv=None) -> int:
             raise PreviewError("--hyperframes-command không được rỗng.")
         gpu_options = (["--no-browser-gpu"] if any(scene.kind == "three-js" for scene in scenes)
                        and os.getenv("VIDEO_SOFTWARE_WEBGL", "").lower() in ("1", "true") else [])
-        run(command + ["check", "--json", *gpu_options], project)
+        try:
+            run(command + ["check", "--json", *gpu_options], project)
+        except subprocess.CalledProcessError as exc:
+            if detail := check_errors(project):
+                raise PreviewError(f"Preview không qua kiểm tra trước khi xuất: {detail}") from exc
+            raise
         midpoints = ",".join(number(s["start"] + s["duration"] / 2) for s in manifest["scenes"])
         run(command + ["snapshot", "--at", midpoints, *gpu_options], project)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -550,7 +635,7 @@ def main(argv=None) -> int:
                        "--workers", "1", "--output", str(output), *gpu_options], project)
         print("Xác minh MP4…", flush=True)
         verify_video(output, manifest["duration"], EXPORT_FPS, manifest["width"], manifest["height"],
-                     expected_audio=manifest['audio'] == 'voiceover')
+                     expected_audio=manifest['audio'] == 'voiceover' or bool(manifest['music']))
         print(f"Video hoàn chỉnh: {output}")
         return 0
     except (PreviewError, OSError, subprocess.CalledProcessError, KeyError) as exc:

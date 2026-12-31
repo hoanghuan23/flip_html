@@ -3,6 +3,10 @@
 !*.py
 !scripts/
 !scripts/bake_basemap.mjs
+!scripts/render_frames.mjs
+!assets/
+!assets/music/
+!assets/music/**
 !backend/
 !backend/**
 !config/

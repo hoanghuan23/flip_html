@@ -30,9 +30,11 @@ quan trọng nhất.
 
 Workspace không có mạng; dùng ba công cụ của ứng dụng, chúng lưu đệm kết quả:
 
-1. `geocode_places(names, near)`: toạ độ các địa danh, nút giao, cây cầu. Thêm
-   `near` (quận, thành phố) để tránh nhầm nơi trùng tên. Không tìm thấy thì không
-   tự bịa toạ độ: bỏ mốc đó hoặc ghi rõ là minh họa.
+1. `geocode_places(names, near)`: toạ độ các địa danh, nút giao, cây cầu. Tên
+   thành phố, quận để trong `near`, không ghép vào `names` (vd `Nhà thờ Lớn` với
+   near `Hà Nội`). Không tìm thấy thì không tự bịa toạ độ: bỏ mốc đó hoặc ghi rõ
+   là minh họa. Gọi lại với `basemap` sau khi có ảnh nền để lấy `x`/`y` đặt nút và
+   nhãn địa danh; không ước lượng vị trí bằng mắt.
 2. `bake_basemap(bbox, theme)`: chọn một bbox `[west, south, east, north]` bao
    trọn mọi cảnh (lấy từ các toạ độ vừa tra, nới thêm khoảng 15%), gọi một lần cho
    cả video. Chọn `theme` theo nội dung và brief:
@@ -40,23 +42,37 @@ Workspace không có mạng; dùng ba công cụ của ứng dụng, chúng lưu
    - `light`: chỉ khi yêu cầu nhắc "nền sáng";
    - `satellite`: chỉ khi yêu cầu nhắc "vệ tinh" hoặc "ảnh vệ tinh" (ảnh Esri World
      Imagery đã làm tối nhẹ).
-   Kết quả là ảnh 3840×2160 không chữ trong `maps/` kèm phép chiếu Web Mercator và
-   dòng `attribution` phải ghi lên khung.
-   `publish_asset` ảnh đó với `kind=background`.
+   Kết quả là ảnh 3840×2160 không chữ trong `maps/` kèm phép chiếu Web Mercator.
+   Không ghi `attribution` của bản đồ nền hay tuyến đường lên khung.
+   `publish_asset` ảnh đó với `kind=background`. Trong HTML phase vẫn tải ảnh theo
+   đường dẫn workspace tương đối từ file HTML (vd `maps/ten-anh.png`), không dùng
+   `path` mà `publish_asset` trả về.
 3. `fetch_roads(names, bbox, basemap)`: hình học thật của các con đường theo tên.
    Truyền `basemap` để mỗi đoạn có sẵn `pixels` trên ảnh nền. Kết quả xếp đoạn dài
    nhất trước; đường đôi có hai làn, chỉ vẽ một làn. Cắt đúng khúc kịch bản nói
    tới, dựa vào `start`/`end` và toạ độ các mốc. `status: construction` là đường
    chưa thông xe.
 
-Vẽ tuyến bằng `Line`/`Path` từ các điểm `pixels`, không nối thẳng giữa các mốc khi
-đã có dữ liệu đường thật. Mọi dữ liệu có trước khi dựng; code cảnh không tải gì.
+4. `route_path(waypoints, mode, basemap)`: lộ trình thật đi qua các mốc theo thứ
+   tự, bám đường và lối đi OSM (`foot` cho đi bộ, `drive` cho xe). Dùng cho mọi
+   chặng đi từ điểm này tới điểm khác. Kết quả có `pixels` của tuyến, `length_km`,
+   `waypoint_pixels` cho nút, `streets` (tên phố đi qua, `mid_pixel` để đặt nhãn) và
+   `pixel_bounds` để chọn vùng nhìn.
+
+Vẽ tuyến từ các điểm `pixels` của `route_path` (lộ trình) hoặc `fetch_roads` (một
+con đường). Không bao giờ tự nối thẳng giữa các mốc hay tự chấm điểm tuyến: tuyến
+như vậy cắt qua hồ, nhà và sông. Khoảng cách và thời gian đi lấy từ `length_km`.
+Mọi dữ liệu có trước khi dựng; code cảnh không tải gì.
 
 ## Bố cục và trình bày
 
 Ảnh nền 3840×2160 gấp đôi khung: scale 0.5 thấy toàn vùng; mỗi cảnh chọn vùng nhìn
 bằng cách dịch và phóng ảnh nền cùng toàn bộ lớp tuyến trong một node chung, để
 tuyến luôn khớp đường.
+
+Vùng an toàn: tiêu đề chiếm khoảng 300 px trên cùng, câu chú thích và thanh tiến độ
+khoảng 300 px dưới cùng. Tính vùng nhìn từ `pixel_bounds` (cộng nhãn) sao cho tuyến, nút và
+nhãn đang kể nằm trọn trong dải giữa đó và trong khung, kể cả khi camera đẩy hay pan.
 
 - **Dòng địa danh**: trên trái, chữ hoa nhỏ trắng (vd "TP HCM / THỦ THIÊM"), trước
   có vạch ngắn màu tuyến của cảnh.
@@ -71,11 +87,10 @@ tuyến luôn khớp đường.
 - **Chú thích khoảng cách/mốc**: đường gióng mảnh cùng màu tuyến kèm số đậm (vd "≈ 1 km"),
   chỉ dùng số có nguồn hoặc tính từ `length_km`.
 - **Câu chú thích**: dưới giữa, 1–2 dòng trắng đậm 36–44 px, tóm ý lời đọc của cảnh.
-- **Nguồn và tiến độ**: dòng nguồn nhỏ 22–26 px màu `#94A3B8` ở cuối khung ghi
-  `attribution` của bản đồ nền (nền vệ tinh: "Ảnh vệ tinh © Esri, Maxar, Earthstar
-  Geographics"), "Đường © OpenStreetMap contributors" khi có tuyến từ `fetch_roads`,
-  cùng nguồn tin nếu có; dưới cùng là thanh tiến độ mảnh màu tuyến chạy theo thời
-  lượng video.
+- **Tiến độ**: dưới cùng là thanh tiến độ mảnh màu tuyến chạy theo thời lượng video.
+  Không có dòng nguồn bản đồ ("© OpenStreetMap", "OpenMapTiles", "Esri"…); chỉ khi
+  nội dung có nguồn tin thì ghi nguồn tin đó bằng dòng nhỏ 22–26 px màu `#94A3B8`
+  ngay trên thanh tiến độ.
 - Lớp tối mờ ở mép trên và mép dưới khung (gradient từ nền) để chữ đọc rõ trên bản đồ.
 
 ## Chuyển động
@@ -97,7 +112,8 @@ Tuyến lấy từ OpenStreetMap là hình học đường thật; tuyến dự 
 ghi "sơ đồ minh họa". Mốc thời gian, khoảng cách, tình trạng thông xe phải có trong
 nội dung hoặc nguồn; không tự bịa.
 
-Tự kiểm tra theo [review.md](references/review.md) trước mỗi lần publish.
+Tự kiểm tra theo [review.md](references/review.md) trước mỗi lần publish, trên các
+khung `render_frames` chụp từ chính HTML phase (không vẽ lại cảnh bằng công cụ khác).
 
 ## Motion Canvas
 

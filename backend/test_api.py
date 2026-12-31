@@ -10,6 +10,7 @@ from backend.app import PHASE_BRIDGE, create_app
 from backend.jobs import JobManager
 from backend.models import ExportConfig, ExportRequest
 from render_hyperframes import PreviewError, verify_video
+from background_music import with_music
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
@@ -73,7 +74,7 @@ class ApiTests(unittest.TestCase):
 
     def test_legacy_pipeline_routes_are_gone_but_preview_and_export_routes_remain(self):
         snapshot = self.preview()
-        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), with_music(snapshot))
         self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
         for path in ('/api/previews', '/api/graphics', '/api/scripts', '/api/script-revisions', '/api/animation-edits'):
             self.assertEqual(self.client.post(path, json={}).status_code, 404, path)
@@ -124,7 +125,7 @@ class ApiTests(unittest.TestCase):
         snapshot = self.preview()
         directory = self.root / 'previews' / snapshot['id']
         directory.rename(directory.with_name('du-an-thu-nghiem--' + snapshot['id']))
-        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), with_music(snapshot))
         self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
         self.assertEqual(self.client.get('/api/previews/' + snapshot['id'] + '/index.html').status_code, 200)
         self.assertEqual(self.export(snapshot).status_code, 202)
@@ -155,7 +156,7 @@ class ApiTests(unittest.TestCase):
         (directory / 'preview.json').write_text(json.dumps(snapshot))
         # A leftover file from an earlier attempt must not become visible.
         (directory / 'phase_2.html').write_text('stale phase')
-        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), snapshot)
+        self.assertEqual(self.client.get('/api/previews/' + snapshot['id']).json(), with_music(snapshot))
         self.assertEqual(self.client.get(snapshot['phases'][0]['url']).status_code, 200)
         for filename in ('phase_2.html', 'index.html'):
             self.assertEqual(self.client.get('/api/previews/' + snapshot['id'] + '/' + filename).status_code, 404)

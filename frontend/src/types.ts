@@ -125,6 +125,8 @@ export interface PreviewSnapshot {
   phases: { id: string; name: string; duration: number; url: string; audio?: {url: string; duration: number};
     fallback?: "limited_motion" | "storyboard"; visualReview?: "needs_review" }[];
   assets?: { path: string; url: string; kind?: string; label?: string; phaseId?: string }[];
+  /** Background track looped under the narration; null when switched off. */
+  music?: { id: string; name: string; url: string; volume: number } | null;
   sourceSignature?: string;
   scriptId?: string;
   categoryId?: CategoryId;

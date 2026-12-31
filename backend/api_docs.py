@@ -302,6 +302,7 @@ PARAMETER_DESCRIPTIONS = {
     'snapshot_id': COMMON_FIELDS['snapshotId'],
     'phase_number': 'Số thứ tự phase đã công bố, bắt đầu từ 1.',
     'asset_path': 'Phần đường dẫn sau `/assets/` trong URL tài nguyên do HTML của preview sử dụng.',
+    'filename': 'Tên tệp nhạc nền trong trường `music.url` của bản xem trước, ví dụ `nhe-nhang.ogg`.',
     'job_id': 'Dùng `id` trả về từ `POST /api/exports`.',
     'op_id': 'Dùng `id` trả về từ `script-edits` hoặc `phase-edits` của dự án.',
     'download': 'Dùng `true` để tải tệp hoặc `false` để phát trong trình duyệt.',

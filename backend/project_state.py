@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from background_music import with_music
 from . import database
 from .output_paths import output_id, resolve_output
 from .state import JOB_STATE_COLUMNS, artifact_path, job_state_from_row, owner, published_artifact
@@ -191,6 +192,7 @@ def postgres_project_state(storage, project_id):
 
 
 def state_view(storage, project_id, jobs, exports, preview, phase_edit):
+    preview = with_music(preview)
     video = latest(jobs['videos'])
     script = latest(jobs['scripts'])
     graphics = latest(jobs['graphics'])

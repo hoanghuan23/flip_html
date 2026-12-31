@@ -93,7 +93,27 @@ def cli_environment():
                'HOMEPATH', 'LANG', 'LOCALAPPDATA', 'OS', 'PATH', 'PATHEXT', 'PROGRAMDATA',
                'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PYTHONUTF8', 'SSL_CERT_FILE', 'SYSTEMDRIVE',
                'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'USER', 'USERNAME', 'USERPROFILE', 'WINDIR'}
-    return {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    for key in env:
+        if key.upper() == 'PATH':
+            env[key] = python_on_path(env[key])
+            break
+    return env
+
+
+def python_on_path(path):
+    """Agents run `python`; distros that ship only python3 turn that into 'command not found'."""
+    if os.name == 'nt' or shutil.which('python', path=path):
+        return path
+    folder = Path(tempfile.gettempdir()) / 'flip_html_python'
+    link = folder / 'python'
+    try:
+        folder.mkdir(exist_ok=True)
+        if not os.path.lexists(link):
+            link.symlink_to(sys.executable)
+    except OSError:
+        return path
+    return os.pathsep.join([str(folder), path])
 
 
 def check_login(program, env):

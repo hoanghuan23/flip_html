@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from background_music import with_music
+
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
@@ -81,7 +83,7 @@ class ProjectStateTests(unittest.TestCase):
         before = {p: p.read_bytes() for p in self.storage.rglob('*') if p.is_file()}
         state = self.state()
         self.assertEqual(state['script'], script)
-        self.assertEqual(state['preview'], preview)
+        self.assertEqual(state['preview'], with_music(preview))
         self.assertEqual(state['graphics'], graphics)
         self.assertEqual(state['video'], video)
         self.assertEqual(state['activeTasks'], [])
@@ -202,7 +204,7 @@ class ProjectStateTests(unittest.TestCase):
         self.write('previews/development-broken/snapshot.json', {'projectId': self.project})
         state = self.state()
         self.assertEqual(state['script']['id'], self.script_id)
-        self.assertEqual(state['preview'], preview)
+        self.assertEqual(state['preview'], with_music(preview))
 
     def test_other_projects_and_invalid_ids_do_not_leak_into_state(self):
         self.job('videos', self.video_id, status='queued')

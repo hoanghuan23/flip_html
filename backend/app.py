@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import State
 
+from background_music import track_path, with_music
 from . import database
 from .api_docs import API_DESCRIPTION, EXPORTS, OPENAPI_TAGS, PREVIEWS, PROJECTS, SYSTEM, VIDEOS, install_request_docs
 from .jobs import JobManager, PreviewNotFoundError, ROOT
@@ -340,7 +341,15 @@ def create_app(storage_root: Path | None = None, *, templates_root: Path | None 
     @app.get('/api/previews/{snapshot_id}', tags=[PREVIEWS], summary='Đọc thông tin bản xem trước animation',
              description='Xem thời lượng, kích thước và danh sách đoạn đã sẵn sàng trong `phases`.')
     def get_preview(snapshot_id: str):
-        return snapshot_record(snapshot_id)[1]
+        return with_music(snapshot_record(snapshot_id)[1])
+
+    @app.get('/api/music/{filename}', tags=[PREVIEWS], summary='Lấy bản nhạc nền',
+             description='Trình phát preview dùng endpoint này để phát nhạc nền dưới giọng thuyết minh.')
+    def music_file(filename: str):
+        path = track_path(filename)
+        if not path:
+            raise HTTPException(404, 'Không tìm thấy bản nhạc nền.')
+        return FileResponse(path, media_type='audio/ogg', headers={'Cache-Control': 'public, max-age=86400'})
 
     @app.get('/api/previews/{snapshot_id}/index.html', tags=[PREVIEWS],
              summary='Mở trình phát HTML của bản xem trước hoàn chỉnh',
@@ -413,7 +422,11 @@ window.addEventListener('message',event=>{{
                 or path.suffix.lower() not in ASSET_TYPES):
             raise HTTPException(404, 'Không tìm thấy tài nguyên preview.')
         cache = 'no-store' if asset_path.startswith(('agent/', 'audio/phase_')) else 'public, max-age=31536000, immutable'
-        return FileResponse(path, headers={'Cache-Control': cache})
+        headers = {'Cache-Control': cache}
+        if path.suffix.lower() in ('.woff', '.woff2', '.ttf', '.otf'):
+            # Phase iframes are sandboxed (origin "null"); @font-face requests are CORS requests.
+            headers['Access-Control-Allow-Origin'] = '*'
+        return FileResponse(path, headers=headers)
 
     @app.post('/api/exports', status_code=202, tags=[EXPORTS], summary='Bắt đầu xuất MP4 từ bản xem trước',
               description='Gửi `snapshotId` của bản xem trước hoàn chỉnh và `config`. '

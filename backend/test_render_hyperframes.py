@@ -185,6 +185,20 @@ class RenderHyperframesTests(unittest.TestCase):
         self.assertIn('#stage{position:absolute!important', css)
         self.assertIn('<script src="assets/motion-canvas-abc.js"></script>', exported)
 
+    def test_inline_fonts_resolves_base_href_and_stays_inside_root(self):
+        bundle = self.root / "assets" / "agent" / "phase_1"
+        (bundle / "assets" / "fonts").mkdir(parents=True)
+        (bundle / "assets" / "fonts" / "inter.woff2").write_bytes(b"wOF2")
+        (self.root / "outside.woff2").write_bytes(b"x")
+        page = ('<head><base href="assets/agent/phase_1/"><style>'
+                "@font-face{src:url('assets/fonts/inter.woff2')}"
+                '@font-face{src:url("../../../outside.woff2")}'
+                "@font-face{src:url(https://cdn.example/x.woff2)}</style>")
+        result = render.inline_fonts(page, self.root, bundle)
+        self.assertIn("url('data:font/woff2;base64,d09GMg==')", result)
+        self.assertIn('url("../../../outside.woff2")', result)
+        self.assertIn("url(https://cdn.example/x.woff2)", result)
+
     def test_invalid_duration_and_empty_input(self):
         for value in (0, -1, float("nan"), float("inf"), True, None):
             with self.subTest(value=value), self.assertRaises(render.PreviewError):

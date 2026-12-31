@@ -150,10 +150,10 @@ class AgentVideoFixtures(unittest.TestCase):
         first = session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Một',
                               'html_path': 'scene.html', 'duration': 2})
         second = session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'two', 'name': 'Hai',
-                               'html_path': 'scene.html', 'duration': 3})
+                               'html_path': 'scene.html', 'duration': 1.5})
         snapshot = json.loads((session.output_root / 'preview.json').read_text())
         self.assertEqual([p['id'] for p in snapshot['phases']], ['one', 'two'])
-        self.assertEqual(snapshot['duration'], 5)
+        self.assertEqual(snapshot['duration'], 3.5)
         self.assertEqual(first['preview_url'], '/api/previews/' + 'a' * 32 + '/phase_1.html')
         self.assertEqual(second['preview_url'], '/api/previews/' + 'a' * 32 + '/phase_2.html')
         self.assertEqual([event[0] for event in events], ['phases', 'phases'])
@@ -165,12 +165,12 @@ class AgentVideoFixtures(unittest.TestCase):
         session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Cũ',
                       'html_path': 'scene.html', 'duration': 2})
         session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'two', 'name': 'Hai',
-                      'html_path': 'scene.html', 'duration': 3})
+                      'html_path': 'scene.html', 'duration': 1.5})
         session.tool({'_name': 'publish_phase', 'audio_path': 'voice.wav', 'phase_id': 'one', 'name': 'Mới',
-                      'html_path': 'scene.html', 'duration': 4})
+                      'html_path': 'scene.html', 'duration': 2.2})
         snapshot = json.loads((session.output_root / 'preview.json').read_text())
         self.assertEqual([(row['id'], row['name'], row['duration']) for row in snapshot['phases']],
-                         [('one', 'Mới', 4), ('two', 'Hai', 3)])
+                         [('one', 'Mới', 2.2), ('two', 'Hai', 1.5)])
 
     def test_publish_keeps_phase_source_and_html_edit_keeps_audio(self):
         session = self.session()
@@ -318,6 +318,47 @@ class AgentVideoFixtures(unittest.TestCase):
         self.assertIn('assets/agent/phase_1/phases/', page)
         self.assertNotIn('scale(', page)
         self.assertEqual((session.output_root / 'assets/agent/phase_1/assets/sky blue.png').read_bytes(), b'asset')
+
+    def test_script_image_must_exist_relative_to_phase_html(self):
+        session = self.session()
+        (session.root / 'maps').mkdir()
+        (session.root / 'maps/base.png').write_bytes(b'map')
+        html = session.root / 'phase_1.html'
+        page = "<head></head><script>const map=new Image();map.src='%s';window.renderAt=t=>t;</script>"
+        args = dict(phase_id='a', name='Một', duration=2, html_path='phase_1.html', audio_path='voice.wav')
+        html.write_text(page % 'assets/base.png', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, "Dùng 'maps/base.png'"):
+            session.publish_phase(args)
+        html.write_text(page % 'maps/base.png', encoding='utf-8')
+        session.publish_phase(args)
+        self.assertEqual((session.output_root / 'assets/agent/phase_1/maps/base.png').read_bytes(), b'map')
+        # Only part of a path: resolved at runtime, so it cannot be judged here.
+        html.write_text(page % "assets/'+'x/base.png", encoding='utf-8')
+        session.publish_phase(args)
+
+    def test_phase_cannot_outlast_its_narration(self):
+        session = self.session()
+        (session.root / 'scene.html').write_text('<script>window.renderAt=t=>t;</script>', encoding='utf-8')
+        args = dict(phase_id='one', name='Một', html_path='scene.html', audio_path='voice.wav')
+        with self.assertRaisesRegex(ValueError, 'thuyết minh chỉ 1.25s'):
+            session.publish_phase(dict(args, duration=6))  # voice 1.25 s: 4.75 s of silence
+        session.publish_phase(dict(args, duration=2.25))
+        # An HTML-only edit keeps the published voice and is held to the same limit.
+        session.edit_mode = 'html'
+        del args['audio_path']
+        with self.assertRaisesRegex(ValueError, 'Đặt duration'):
+            session.publish_phase(dict(args, duration=3))
+        session.publish_phase(dict(args, duration=1.5))
+
+    def test_render_frames_validates_page_and_times(self):
+        session = self.session()
+        (session.root / 'phase_1.html').write_text('<script>window.renderAt=t=>t;</script>', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'html_path'):
+            session.tool({'_name': 'render_frames', 'html_path': 'voice.wav', 'times': [1]})
+        with self.assertRaisesRegex(ValueError, 'times'):
+            session.tool({'_name': 'render_frames', 'html_path': 'phase_1.html', 'times': []})
+        with self.assertRaisesRegex(ValueError, 'workspace'):
+            session.tool({'_name': 'render_frames', 'html_path': '../x.html', 'times': [1]})
 
     def test_invalid_audio_does_not_replace_published_phase(self):
         session = self.session()

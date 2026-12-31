@@ -10,7 +10,8 @@
         "character-cartoon",
         "data-visualization",
         "storytelling-cartoon-2d",
-        "animated-map-infographics-2d"
+        "animated-map-infographics-2d",
+        "editorial-paper-cut-2d"
       ]
     }
   ],
@@ -65,6 +66,21 @@
       "revision": 1,
       "publication": "9426f35796c140829326bca695b33bab",
       "saved_draft_id": "3fccb3f18dc04c28a2a8a51b2ac68742",
+      "saved_draft_revision": 1
+    },
+    {
+      "id": "editorial-paper-cut-2d",
+      "name": "Editorial Paper Cut 2D",
+      "description": "Đồ họa giải thích 2D kết hợp cắt ghép giấy, nét thủ công và chất liệu in retro; nền xanh xám đậm, minh họa màu trầm cùng hệ chữ báo chí rõ ràng.",
+      "asset_mode": "mixed",
+      "render_engine": "motion-canvas",
+      "skill_path": "skills/styles/editorial-paper-cut-2d/SKILL.md",
+      "style_path": "skills/styles/editorial-paper-cut-2d/style.json",
+      "preview_path": "skills/styles/editorial-paper-cut-2d/preview_style.png",
+      "user_created": true,
+      "revision": 1,
+      "publication": "2f9749563e6b4343970bd5691ff48399",
+      "saved_draft_id": "1df5d85f09b245d88ef984d53ae19c5b",
       "saved_draft_revision": 1
     }
   ]

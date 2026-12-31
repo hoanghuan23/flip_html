@@ -107,3 +107,4 @@ def load_render_context(style_id, category_id=None):
         raise ValueError('Phong cách không được phép trong nhóm chủ đề đã chọn.')
     context = load_render_style(style_id)
     return context
+ 

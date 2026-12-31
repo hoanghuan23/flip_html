@@ -48,7 +48,7 @@ class MapToolsTests(unittest.TestCase):
         return 'maps/base-dark.png'
 
     def test_tools_are_offered_to_the_agent(self):
-        self.assertTrue({'geocode_places', 'fetch_roads', 'bake_basemap'} <= {tool['name'] for tool in TOOLS})
+        self.assertTrue({'geocode_places', 'fetch_roads', 'bake_basemap', 'route_path', 'render_frames'} <= {tool['name'] for tool in TOOLS})
 
     def test_projection_puts_the_center_in_the_middle_of_the_image(self):
         x, y = projector(basemap_meta())(106.7325, 10.785)
@@ -56,6 +56,47 @@ class MapToolsTests(unittest.TestCase):
         self.assertAlmostEqual(y, 1080, delta=.2)
         east, _ = projector(basemap_meta())(106.74, 10.785)
         self.assertGreater(east, x)
+
+    def test_geocode_rejects_a_fallback_to_the_city(self):
+        rows = [{'lat': '21.02', 'lon': '105.84', 'boundingbox': ['21', '21.1', '105.8', '105.9'],
+                 'display_name': 'Hà Nội, Việt Nam', 'name': 'Hà Nội', 'type': 'administrative', 'category': 'boundary'}]
+        with patch.object(map_tools, 'http_json', return_value=rows), patch.object(map_tools.time, 'sleep'):
+            place = self.tools.call('geocode_places', {'names': ['Nhà thờ Lớn Hà Nội'], 'near': 'Hà Nội'})['places'][0]
+        self.assertFalse(place['found'])
+        self.assertIn('near', place['hint'])
+        self.assertNotIn('lon', place)
+
+    def test_route_goes_around_water_and_names_streets(self):
+        # A square block: the short diagonal is a footway closed to walkers, so the route takes two sides.
+        def ways(*rows):
+            return {'elements': [{'type': 'way', 'nodes': nodes, 'tags': tags,
+                                  'geometry': [{'lon': x, 'lat': y} for x, y in coords]}
+                                 for nodes, coords, tags in rows]}
+        a, b, c, d = [106.70, 10.77], [106.71, 10.77], [106.71, 10.78], [106.70, 10.78]
+        data = ways(([1, 2], [a, b], {'highway': 'residential', 'name': 'Phố Nam'}),
+                    ([2, 3], [b, c], {'highway': 'residential', 'name': 'Phố Đông'}),
+                    ([1, 4], [a, d], {'highway': 'residential', 'name': 'Phố Tây', 'oneway': 'yes'}),
+                    ([4, 3], [d, c], {'highway': 'residential', 'name': 'Phố Bắc', 'oneway': 'yes'}),
+                    ([1, 3], [a, c], {'highway': 'footway', 'foot': 'no'}))
+        basemap = self.write_basemap()
+        with patch.object(map_tools, 'http_json', return_value=data) as http:
+            foot = self.tools.call('route_path', {'waypoints': [a, c], 'basemap': basemap})
+            # Driving back from c to a cannot use the one-way western and northern streets.
+            drive = self.tools.call('route_path', {'waypoints': [c, a], 'mode': 'drive'})
+        self.assertEqual(http.call_count, 1)  # one Overpass answer cached for both routes
+        self.assertEqual([s['name'] for s in drive['streets']], ['Phố Đông', 'Phố Nam'])
+        self.assertEqual(len(foot['streets']), 2)
+        self.assertAlmostEqual(foot['length_km'], 2.2, delta=.1)
+        route = json.loads((self.workspace / foot['path']).read_text(encoding='utf-8'))
+        pixels = route['features'][0]['properties']['pixels']
+        self.assertEqual(len(pixels), 3)
+        self.assertEqual(foot['waypoint_pixels'][0], pixels[0])
+        self.assertIn('mid_pixel', foot['streets'][0])
+        with self.assertRaisesRegex(ValueError, 'cách đường gần nhất'):
+            with patch.object(map_tools, 'http_json', return_value=data):
+                self.tools.call('route_path', {'waypoints': [a, [106.705, 10.775]]})
+        with self.assertRaisesRegex(ValueError, 'quá xa'):
+            self.tools.call('route_path', {'waypoints': [a, [106.9, 10.9]]})
 
     def test_bbox_is_validated(self):
         self.assertEqual(valid_bbox(BBOX), BBOX)

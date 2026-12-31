@@ -1,0 +1,148 @@
+{
+  "design": {
+    "description": "Đồ họa giải thích 2D kết hợp cắt ghép giấy, nét thủ công và chất liệu in retro; nền xanh xám đậm, minh họa màu trầm cùng hệ chữ báo chí rõ ràng.",
+    "asset_mode": "mixed",
+    "reason": "Các ảnh tham chiếu gợi một ngôn ngữ biên tập trực quan: nền giấy xanh xám có dòng kẻ mờ, vật thể cắt rời với mép không hoàn hảo, màu kem ấm và đỏ đất làm điểm nhấn. Hệ đường nối nét đứt, vòng tròn và mũi tên giúp diễn giải quan hệ mà không làm mất khoảng thở. Phong cách giữ đặc trưng chất liệu và phân cấp thông tin này, nhưng không sao chép công trình, nội dung, logo hay bố cục cụ thể.",
+    "background": "#304F5B",
+    "palette": [
+      {
+        "name": "Xanh xám nền",
+        "hex": "#304F5B"
+      },
+      {
+        "name": "Kem giấy",
+        "hex": "#F4E2BE"
+      },
+      {
+        "name": "Trắng ngà",
+        "hex": "#E7E5D9"
+      },
+      {
+        "name": "Đỏ đất",
+        "hex": "#C75B4E"
+      },
+      {
+        "name": "Xanh giấy bạc màu",
+        "hex": "#8FB5B6"
+      },
+      {
+        "name": "Vàng chỉ dẫn",
+        "hex": "#E4D755"
+      },
+      {
+        "name": "Than mực",
+        "hex": "#303A3C"
+      },
+      {
+        "name": "Nâu giấy",
+        "hex": "#A48D73"
+      }
+    ],
+    "traits": {
+      "Chất liệu": "Giấy sợi mịn, hạt in nhẹ và màu loang kín đáo.",
+      "Đường nét": "Nét chì hoặc mực khô hơi lệch, không rung nhiễu.",
+      "Hình khối": "Mảng cắt ghép phẳng, mép thủ công và chi tiết chọn lọc.",
+      "Sắc thái": "Trầm, ấm, hoài cổ nhưng rõ ràng và đáng tin cậy.",
+      "Thông tin": "Phân cấp báo chí, ưu tiên quan hệ và dữ kiện.",
+      "Không gian": "Bố cục thoáng, cụm nội dung độc lập và điểm nhấn tiết chế."
+    },
+    "visual": {
+      "nền": "Nền xanh xám đậm đồng nhất; vân giấy rất nhẹ, các đường kẻ ngang mảnh và thưa, độ tương phản thấp hơn mọi nội dung.",
+      "minh_họa": "Nhân vật, công trình và đồ vật là các lớp giấy cắt ghép 2D; phối cảnh chính diện hoặc ba phần tư nông. Kết hợp mảng màu phẳng với vệt màu thủ công, tránh mô hình 3D bóng.",
+      "nhân_vật": "Tỉ lệ giản lược, biểu cảm tiết chế, trang phục phù hợp ngữ cảnh. Giữ hình dáng và màu nhận diện nhất quán; đa dạng diện mạo khi nội dung cần.",
+      "chất_liệu": "Texture nằm trong từng mảng, không che chữ hay làm sai hình dạng biểu đồ. Viền cắt hơi bất quy tắc; bóng tiếp xúc mềm, nhỏ, chỉ để tách lớp.",
+      "chữ": "Chữ, số và nhãn dựng bằng code. Dùng sans-serif hỗ trợ đầy đủ dấu tiếng Việt cho tiêu đề và thông tin; serif nghiêng chỉ dành cho trích dẫn có nguồn. Tối đa hai họ chữ, ba cấp kích thước trong một cảnh.",
+      "đồ_họa_thông_tin": "Biểu đồ và sơ đồ dựng bằng code, hình học sạch; màu và texture hòa với minh họa. Đường nối nét đứt, mũi tên vẽ tay có hướng rõ; không xuyên qua chữ.",
+      "điểm_nhấn": "Mảng giấy kem, nhãn đỏ đất hoặc nét vàng chỉ dẫn; mỗi cụm chỉ có một điểm nhấn chính. Không dùng đồng thời quá nhiều màu nổi."
+    },
+    "composition": {
+      "khung_hình": "Thiết kế theo tỉ lệ đầu ra; bản minh họa Studio là 1920×1080. Chừa vùng an toàn khoảng 6–8% quanh khung.",
+      "phân_cấp": "Một trọng tâm chính, tối đa ba cụm phụ. Dùng kích thước, khoảng cách và nền giấy để phân cấp trước khi thêm màu.",
+      "bố_cục": "Có thể dùng trục ngang, cụm tỏa tâm hoặc luồng từ trái sang phải theo nội dung; không mặc định sao chép bố cục dọc của tham chiếu.",
+      "kết_nối": "Chỉ nối những thành phần có quan hệ được nội dung xác nhận. Giữ đường đi ngắn, ít giao cắt và có khoảng cách với mép vật thể.",
+      "khoảng_thở": "Dành khoảng một phần tư diện tích cho không gian âm; hạn chế vật trang trí không mang thông tin."
+    },
+    "animation": {
+      "nguyên_tắc": "Áp dụng cho các video sử dụng phong cách về sau: chuyển động nhẹ, có mục đích, đi theo nhịp lời thuyết trình và thứ tự hiểu thông tin.",
+      "xuất_hiện": "Các cụm lần lượt mờ hiện kết hợp trượt ngắn hoặc mở lớp giấy; tránh bật nảy mạnh và xoay quá mức.",
+      "đường_nối": "Vẽ tiến dọc đường bằng code sau khi các đầu mối đã xuất hiện; mũi tên kết thúc ở đúng đích.",
+      "nhịp": "Mỗi thời điểm chỉ một cụm chuyển động chính; giữ đủ lâu để đọc và quan sát trước khi chuyển trọng tâm.",
+      "lớp_ảnh": "Tách các phần cần chuyển động; ưu tiên dịch chuyển lớp nhẹ, không làm méo mặt, công trình hay chất liệu.",
+      "chữ_và_dữ_liệu": "Chữ xuất hiện theo cụm nghĩa, không nhảy từng ký tự. Biểu đồ chuyển từ trạng thái dữ liệu hợp lệ sang trạng thái tiếp theo, không tạo cảm giác sai tỉ lệ.",
+      "máy_quay": "Ưu tiên khung ổn định; chỉ dịch hoặc phóng nhẹ khi cần dẫn mắt. Không rung giả máy quay.",
+      "khả_năng_dựng": "Chọn phương thức ảnh hoặc code theo từng chủ thể và khả năng renderer; không yêu cầu mọi lớp ảnh phải có chuyển động nội tại."
+    },
+    "capabilities": {
+      "character_kit": "image",
+      "other_characters": "both",
+      "motion": "image_and_code",
+      "illustrations": true,
+      "reference_images": true
+    },
+    "input_rules": "Đọc ảnh đính kèm để rút ra chất liệu giấy, bảng màu trầm, nét thủ công, phân cấp báo chí và cách nối thông tin. Không lấy nội dung, logo, chữ, hình công trình hay bố cục nguyên mẫu làm tài sản bắt buộc. Mô tả chủ đề và dữ kiện mới quyết định hình minh họa; không suy diễn dữ kiện từ ảnh tham chiếu. Nếu thiếu chi tiết trang trí, dùng hình khối trung tính nhất quán với phong cách.",
+    "planning_rules": "Xác định một thông điệp chính và các quan hệ cần giải thích cho mỗi cảnh. Chọn bố cục trước, sau đó phân lớp minh họa, chữ và sơ đồ; chữ, số, biểu đồ luôn dựng bằng code. Với video tương lai, lập thứ tự xuất hiện theo lời dẫn và dành nhịp đọc rõ ràng. Không áp dụng lịch chuyển động vào sample_scene tĩnh.",
+    "assets_rules": "Tạo minh họa riêng cho chủ đề với nền trong suốt khi cần ghép lớp; giữ thống nhất ánh sáng, nét cắt và độ hạt. Không nhúng ảnh tham chiếu làm bản xem trước. Không để chữ hoặc số quan trọng nằm trong ảnh tạo sinh. Nhãn, số liệu, biểu đồ và đường nối dùng code; texture chỉ là lớp thị giác, không thay thế dữ liệu.",
+    "review_rules": "Kiểm tra dấu tiếng Việt, độ tương phản, phân cấp và vùng an toàn. Đối chiếu số liệu, tỉ lệ biểu đồ và hướng mũi tên với đầu vào; không thêm số liệu minh họa như dữ kiện thật. Bảo đảm texture không làm khó đọc, mép cắt không có quầng và bảng màu đồng nhất. Kiểm tra không có logo sao chép. Bản Studio phải là một minh họa tĩnh 1920×1080, không chú thích, phụ đề hoặc điều khiển phát.",
+    "references": {},
+    "examples": {},
+    "phase_topics": {},
+    "positive": [
+      "Nền xanh xám đậm có vân giấy kín đáo",
+      "Đường kẻ ngang mờ, không cạnh tranh với nội dung",
+      "Cắt ghép giấy với nét thủ công có kiểm soát",
+      "Màu kem và đỏ đất tạo tương phản ấm",
+      "Đường nối nét đứt có ý nghĩa",
+      "Typography báo chí hỗ trợ tiếng Việt",
+      "Biểu đồ chính xác, dựng bằng code",
+      "Bố cục thoáng và trọng tâm rõ"
+    ],
+    "negative": [
+      "Sao chép logo, chữ hoặc nội dung tham chiếu",
+      "Dùng ảnh tải lên làm toàn bộ bản xem trước",
+      "Màu neon, gradient bóng hoặc hiệu ứng 3D nhựa",
+      "Texture dày che chữ và dữ liệu",
+      "Ảnh tạo sinh chứa nhãn hoặc số liệu quan trọng",
+      "Đường nối tùy tiện gây hiểu sai quan hệ",
+      "Chuyển động dồn dập, rung hoặc bật nảy quá mức",
+      "Bố cục chật kín và quá nhiều điểm nhấn"
+    ],
+    "sample_scene": "Một minh họa tĩnh duy nhất, khung ngang 1920×1080, không chữ, không chú thích và không điều khiển phát. Trên nền xanh xám đậm có vân giấy nhẹ và dòng kẻ ngang mờ, một công trình dân dụng trung tính bằng giấy cắt ghép nằm lệch trái trong mảng tròn kem lớn. Công trình có tường xanh bạc màu, mái đỏ đất và cửa tối, chi tiết nét tay giản lược, không logo. Phía phải là hai cụm giấy nhỏ: một nhân vật cắt ghép bán thân với trang phục trung tính và một sơ đồ ba nút hình học không nhãn. Các đường nét đứt vàng nhạt nối ba cụm theo một cấu trúc rõ ràng, không hàm ý số liệu cụ thể. Một vài mảnh giấy trắng ngà tạo lớp phụ, bóng tiếp xúc rất nhẹ. Toàn cảnh có khoảng thở rộng, màu trầm đồng nhất và chất liệu thủ công tinh tế.",
+    "assistant_message": "Đề xuất giữ nền xanh xám có vân giấy, minh họa cắt ghép thủ công và bảng màu retro trầm. Chữ báo chí, sơ đồ và biểu đồ được dựng rõ ràng bằng code; chuyển động về sau nhẹ, tuần tự theo lời dẫn. Bản minh họa mẫu là một bố cục tĩnh, không chữ, thể hiện chất liệu và cách tổ chức thông tin có thể dùng cho nhiều chủ đề.",
+    "name": "Editorial Paper Cut 2D"
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "text": "Xin chào! Bạn muốn tạo phong cách đồ họa như thế nào? Hãy mô tả ý tưởng hoặc gửi cho tôi một hình ảnh tham khảo.",
+      "images": []
+    },
+    {
+      "role": "user",
+      "text": "Tạo phong cách đồ họa chuyển động 2D dành cho video giải thích tin tức, lấy cảm hứng từ các hình ảnh tham chiếu. Sử dụng hình minh họa cắt ghép giấy, nét vẽ thủ công, bề mặt có texture nhẹ, bảng màu trầm và hơi hướng retro. Nền xanh xám đậm có vân giấy và đường kẻ mờ.\n\nKết hợp nhân vật, công trình, đồ vật, biểu tượng, biểu đồ và sơ đồ minh họa với đường nối nét đứt, mũi tên và typography mang tính báo chí. Chuyển động nhẹ nhàng, các thành phần xuất hiện tuần tự theo lời thuyết trình, đường nối được vẽ động, bố cục linh hoạt và có khoảng thở.\n\nGiữ tính trực quan, tinh tế, nhất quán về màu sắc và chất liệu. Có khả năng áp dụng cho nhiều chủ đề khác nhau, không sao chép nội dung hay logo trong ảnh tham chiếu.",
+      "images": [
+        {
+          "id": "9807dea412be4f64971dae8249a14312",
+          "filename": "image.png"
+        },
+        {
+          "id": "bb962052ab61491aa55c7ac5c340c3f3",
+          "filename": "image.png"
+        },
+        {
+          "id": "cac4bf2a6f73410b8dad3cf42c607f49",
+          "filename": "image.png"
+        },
+        {
+          "id": "ea726af6f7384bc3930c4963fc76a822",
+          "filename": "image.png"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "text": "Đề xuất giữ nền xanh xám có vân giấy, minh họa cắt ghép thủ công và bảng màu retro trầm. Chữ báo chí, sơ đồ và biểu đồ được dựng rõ ràng bằng code; chuyển động về sau nhẹ, tuần tự theo lời dẫn. Bản minh họa mẫu là một bố cục tĩnh, không chữ, thể hiện chất liệu và cách tổ chức thông tin có thể dùng cho nhiều chủ đề.",
+      "images": []
+    }
+  ],
+  "revision": 1
+}

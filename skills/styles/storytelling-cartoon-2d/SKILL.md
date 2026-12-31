@@ -52,7 +52,13 @@ Cảnh có nhân vật nhìn thấy phải dùng ngữ pháp máy quay như các
 
 `request_tts` trả về `mouth_states`: mỗi ký tự ứng với 1/`mouth_fps` giây tính từ đầu audio của câu thoại, `0` đóng, `1` hé, `2` mở.
 
-Với mỗi ảnh nhân vật thấy rõ mặt trong lúc người đó nói (two-shot, cận, qua vai phía người nói), sinh thêm hai bản sửa từ chính ảnh đó, chỉ đổi miệng: miệng hé và miệng mở. Cắt cùng một ô nhỏ quanh miệng (môi và một ít da xung quanh) từ hai bản sửa, đặt làm lớp miệng khít lên miệng của ảnh gốc; ảnh gốc giữ miệng đóng. Điều khiển lớp miệng theo `mouth_states` tại thời điểm câu thoại trong phase: `0` ẩn lớp miệng, `1` hiện miệng hé, `2` hiện miệng mở. Chỉ người đang nói mới động miệng; người nghe và lúc ngắt nghỉ giữ miệng đóng. Kiểm tra một frame giữa từ và một frame lúc ngắt: lớp miệng khít mặt, không lộ viền, lệch màu hay nhảy nét.
+Với mỗi ảnh nhân vật thấy rõ mặt trong lúc người đó nói (two-shot, cận, qua vai phía người nói), sinh thêm hai bản sửa từ chính ảnh đó, chỉ đổi miệng: miệng hé và miệng mở. Ảnh gốc phải là miệng đóng; nếu ảnh sinh ra đang há miệng thì sinh thêm bản sửa miệng đóng và dùng bản đó làm ảnh gốc. Miệng hé và miệng mở rộng ngang bằng miệng trong ảnh gốc hoặc hơn, theo đúng nét vẽ của nhân vật.
+
+Cắt cùng một ô quanh miệng từ hai bản sửa: đo khung bao miệng lớn nhất trong ba bản, ô cắt rộng khoảng 1,6 lần và cao khoảng 2 lần khung bao đó, để phủ kín miệng gốc cùng một ít da xung quanh. Đặt lớp miệng đúng vị trí và cùng tỷ lệ với ảnh gốc (tính theo % kích thước ảnh, scale cùng ảnh khi đổi cỡ cảnh). Điều khiển lớp miệng theo `mouth_states` tại thời điểm câu thoại trong phase: `0` ẩn lớp miệng, `1` hiện miệng hé, `2` hiện miệng mở. Chỉ người đang nói mới động miệng; người nghe và lúc ngắt nghỉ giữ miệng đóng.
+
+Không vẽ miệng bằng CSS, SVG hay hình khối code chồng lên ảnh: miệng như vậy lệch nét, lệch cỡ và không khớp mặt.
+
+Kiểm tra bằng cách cắt cận vùng miệng ở một frame trạng thái `2` và một frame lúc ngắt: miệng mở lớn hơn miệng đóng, che hết miệng gốc, không lộ viền ô cắt, lệch màu hay nhảy nét.
 
 ## Khung xen
 
