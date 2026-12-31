@@ -27,7 +27,7 @@
       "id": "842a364200a54a0586af6c26e64f5c67",
       "name": "Bình",
       "description": "Bình là nhân vật nữ chibi đứng gần chính diện, hơi hướng về bên trái ảnh, với bàn tay mở bên trái ảnh đang chào. Đầu tròn rất lớn chiếm khoảng một phần ba chiều cao, má đầy, cằm tròn, da đào và má hồng. Mắt nâu hình bầu dục dọc nằm trong hai tròng kính lớn, mũi một nét cong nhỏ và miệng cười khép. Thân gọn dưới áo nỉ rộng, tay áo phồng nhẹ, bắp chân thẳng nhỏ dần, ngón tay vẽ riêng và giày mũi tròn. Viền nâu đậm trơn, mảng bóng dịu. Áo hoodie vàng mật ong có mũ, hai dây rút trắng và túi trước lớn. Quần xanh than dài, xắn gấu xanh xám. Giày thể thao buộc dây màu trắng kem. Kính gọng nâu và hai kẹp tóc xanh xám, vàng.",
-      "status": "review_passed",
+      "status": "needs_revision",
       "config": "binh/kit/character_presets.json"
     }
   ]

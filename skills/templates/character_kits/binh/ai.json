@@ -3,12 +3,12 @@
   "styleId": "shared",
   "folder": "binh",
   "name": "Bình",
-  "filename": "custom_4052294325074bc59e8cb8fe0b2e5000.png",
+  "filename": "custom_a8dfe0c070b7457f9324c106b1c01860.png",
   "format": "png",
-  "size": 405225,
+  "size": 413159,
   "createdAt": "2026-12-27T15:36:51.066829+00:00",
-  "imageUrl": "/api/styles/shared/kits/842a364200a54a0586af6c26e64f5c67/files/previews/custom_4052294325074bc59e8cb8fe0b2e5000.png",
+  "imageUrl": "/api/styles/shared/kits/842a364200a54a0586af6c26e64f5c67/files/previews/custom_a8dfe0c070b7457f9324c106b1c01860.png",
   "origin": "ai",
-  "preview": "previews/custom_4052294325074bc59e8cb8fe0b2e5000.png",
-  "status": "review_passed"
+  "preview": "previews/custom_a8dfe0c070b7457f9324c106b1c01860.png",
+  "status": "needs_revision"
 }
